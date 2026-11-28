@@ -257,8 +257,8 @@ final class Web
     /**
      * 一个节点的事实卡：一次取全，每个 section 自己报可用性。
      *
-     * 同时保留旧的顶层键（geometry / layout / properties / causality），让现有页面
-     * 不必在这一次改动里重写；新代码只读 `sections`。
+     * 只回 `sections` 信封。曾经另发一套扁平键（boxModel / props / why）给旧页面用，
+     * 那层把四态压回二态 —— `unavailable` 与 `empty` 到页面就分不出来了。
      *
      * @param array<string, mixed> $query
      * @return array{status: int, type: string, body: string}
@@ -286,39 +286,16 @@ final class Web
         }
 
         $sections = (array) ($context['sections'] ?? []);
-        $props = $this->sectionData($sections, 'properties');
+        $props = \is_array($sections['properties']['data'] ?? null) ? $sections['properties']['data'] : [];
+        $props['node'] ??= $node;
 
         return $this->json([
             'node' => $node,
             'frame' => (int) ($context['frame'] ?? 0),
             'sections' => $sections,
-            'boxModel' => $this->sectionData($sections, 'geometry'),
-            'props' => $props,
-            // 同一份行模型喂给终端与 Web：页面不该自己解析编码值，否则两个出口
-            // 对同一个字段迟早给出两种说法。
+            // 行模型由 properties 段派生：页面不解析编码值，终端与页面同一份说法。
             'propsView' => Props::rows($props),
-            'constraints' => $this->sectionData($sections, 'layout'),
-            'why' => $this->sectionData($sections, 'causality'),
         ]);
-    }
-
-    /** @param array<string, array<string, mixed>> $sections */
-    private function sectionData(array $sections, string $name): array
-    {
-        $one = $sections[$name] ?? null;
-        if (!\is_array($one)) {
-            return ['found' => false, 'reason' => 'section-missing'];
-        }
-        if (($one['status'] ?? '') === 'error') {
-            return ['error' => (string) ($one['reason'] ?? 'section-error')];
-        }
-        if (($one['status'] ?? '') === 'ok') {
-            return \is_array($one['data'] ?? null) ? $one['data'] : ['found' => false];
-        }
-
-        $miss = \is_array($one['data'] ?? null) ? $one['data'] : [];
-
-        return ['found' => false, 'reason' => (string) ($one['reason'] ?? $one['status'] ?? 'not-found')] + $miss;
     }
 
     /** @param array<string, mixed> $query */

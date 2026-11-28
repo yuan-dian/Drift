@@ -917,9 +917,6 @@ async function loadFrame(frame, keepSelected) {
   state.frame = boxes.frame;
   state.lastFrame = boxes.frame;
   state.boxes = boxes.rows || [];
-  // 绘制是**这一帧**的事实，与几何同一次刷新取回；`captured:false` 表示预算没开，
-  // 页面据此显示"未采集"而不是"没重画"——后者是一个会骗人的结论。
-  state.paint = await get(`/api/paint?frame=${state.frame}`).catch(() => null);
   await loadTree();
   if (!keepSelected) state.selected = 0;
 
@@ -1390,7 +1387,8 @@ async function loadCard(node) {
     const card = await get(`/api/node?node=${node}&frame=${state.frame}`);
     // 快速切换选中时旧应答可能后到：它会把四层画成上一个节点的盒子。
     if (state.selected !== node) return;
-    state.boxModel = card.boxModel || null;
+    const geo = card.sections && card.sections.geometry;
+    state.boxModel = geo && geo.status === 'ok' ? geo.data : null;
     renderCard(card);
     scheduleDraw();
   } catch (e) {
@@ -1476,17 +1474,68 @@ function renderNode(node) {
   }
 }
 
-// 一个节点这一帧的绘制状态。三态必须分开报：**没采**（预算没开）/ **没画** /
-// **画了**（其中"边界重录"还带原因）。混成两句会让"没采"看起来像"没重画"。
-function paintFact(node) {
-  const p = state.paint;
-  if (!p || p.frame !== state.frame) return '—';
-  if (p.found === false) {
-    return p.reason === 'paint-not-captured' ? '未采集' : `查不到（${p.reason || '?'}）`;
-  }
-  const reason = (p.misses || {})[node];
-  if (reason) return `边界重录（${reason}）`;
-  return (p.painted || []).includes(node) ? '重画' : '未重画';
+/**
+ * 段信封。页面只关心两件事：这段有没有内容（status），没有的话为什么（reason）。
+ * 措辞集中在 sectionWhy 一处，避免每段各写一套"查不到"。
+ */
+function section(card, name) {
+  const one = (card.sections || {})[name];
+  return one && typeof one === 'object'
+    ? one
+    : { status: 'unavailable', reason: 'section-missing', data: null };
+}
+
+const SECTION_WHY = {
+  'no-frame': '证据里还没有帧',
+  'frame-out-of-window': '这一帧不在采集窗口里',
+  'frame-not-recorded': '这一帧没有记录',
+  'outside-geometry-window': '这一帧在几何窗口外',
+  'outside-network-window': '这一帧在网络窗口外',
+  'outside-async-window': '这一帧在异步窗口外',
+  'geometry-not-captured': '这层没采集几何',
+  'no-render-box': '这个节点这一帧没有渲染盒',
+  'parent-outside-window': '父级的几何不在窗口里',
+  'paint-not-captured': '这层没开绘制预算',
+  'paint-truncated': '绘制列表被截断，它可能落在没列出的部分',
+  'no-paint-record': '这一帧没有绘制记录（绘制窗口比帧窗口窄）',
+  'not-painted': '这一帧没有重画它',
+  'boundary-recording': '碰到边界/遮挡，被重录而没有真正重绘',
+  'no-landed-request': '这一帧没有请求在它上面落地',
+  'unknown-request': '网络窗口里没有这个请求',
+  'bodies-not-captured': '这层没采集报文',
+  'body-not-retained': '报文已过期，不在保留窗口里',
+  'async-not-captured': '这层没采集异步任务',
+  'unknown-job': '异步窗口里没有这个任务',
+  'reflection-unavailable': '这个宿主不能反射（AOT 下没有属性）',
+  'unknown-node': '证据里没有这个节点',
+  'node-evicted': '这个节点已被回收',
+  'node-unmounted': '这个节点已从树上摘下',
+  'node-not-born': '这一帧它还没出生',
+  'node-gone': '这一帧它已经消失',
+  'timeline-unavailable': '没有可用的帧时间轴',
+  'invalid-range': '帧区间不合法',
+  'no-callsite': '这条链没带调用点',
+  'malformed-site': '调用点地址不合法',
+  'file-not-loaded': '这个文件不在源码索引里',
+  'no-method-covers-line': '这一行没有覆盖它的方法',
+  'source-not-found': '查不到源码位置',
+  'not-found': '这一层没有它的记录',
+  'section-missing': '这段没请求',
+};
+
+/** 约束链的来源。原值是标识符，直接摆给用户等于没解释。 */
+const HOP_SOURCE = {
+  base: '父级直接套用',
+  'parent-flex': '父级 Flex 布局改写',
+  'child-custom': '子节点自己改了尺寸',
+  'parent-performLayout': '父级 performLayout 改写',
+};
+
+function sectionWhy(card, name) {
+  const s = section(card, name);
+  const text = SECTION_WHY[s.reason] || s.reason || s.status;
+  const detail = s.data && s.data.detail ? `（${s.data.detail}）` : '';
+  return text + detail;
 }
 
 /** 四边相同给一个数，否则 l/t/r/b —— 与真机 HUD 同一条读法 */
@@ -1507,33 +1556,44 @@ function fmtNum(v) {
 function renderCard(card) {
   const host = document.getElementById('card');
   host.textContent = '';
-  const bm = card.boxModel || {};
 
-  if (bm.error) {
-    host.appendChild(el('div', 'dim', bm.error));
+  const id = section(card, 'identity');
+  if (id.status === 'ok' && id.data) {
+    const d = id.data;
+    // 只有"不再是活的"才值得占位：active 是常态，写在头上等于每张卡都带一条噪声。
+    const gone = d.status === 'evicted' ? ' · 已回收' : (d.status === 'unknown' ? ' · 证据里没有' : '');
+    host.appendChild(el('div', 'cardhead', `#${d.node} ${d.type || '?'}${gone}`));
+    if (d.path) host.appendChild(el('div', 'dim small', d.path));
+  }
+
+  drawGeometry(host, card);
+  drawSource(host, card);
+  drawProps(host, card);
+  drawLayout(host, card);
+  drawCausality(host, card);
+  drawPaint(host, card);
+  drawNetwork(host, card);
+}
+
+function drawGeometry(host, card) {
+  const g = section(card, 'geometry');
+  if (g.status !== 'ok' || !g.data) {
+    host.appendChild(el('div', 'none', `几何：${sectionWhy(card, 'geometry')}`));
     return;
   }
-  if (bm.found === false) {
-    host.appendChild(el('div', 'dim', `几何查不到（${bm.reason || '?'}）`));
-    return;
-  }
-
-  const table = el('table');
-  // 类型不在 `boxModel` 里（它是单节点几何），在 `boxes` 的行上 —— 两处都指向同一个节点，
-  // 页面上读一次已经有的那份，不为一个字段再发一个请求。
-  const row = state.boxes.find((r) => r.node === card.node);
+  const bm = g.data;
   const rows = [
-    ['类型', (row && row.type) || bm.type || '?'],
+    ['类型', bm.type || (section(card, 'identity').data || {}).type || '?'],
     ['尺寸', `${bm.size?.w ?? '?'} × ${bm.size?.h ?? '?'}`],
     ['margin', edges(bm.margin)],
     ['border', fmtNum((bm.border || {}).width ?? 0)],
     ['padding', edges(bm.padding)],
     ['偏移', `${bm.offset?.x ?? '?'}, ${bm.offset?.y ?? '?'}（相对父内容盒）`],
     ['父', bm.parent || '—'],
-    ['本帧绘制', paintFact(card.node)],
     ['内容盒约束', `${bm.inner?.minW ?? '?'}…${bm.inner?.maxW ?? '?'}`],
     ['收到约束', `${bm.applied?.minW ?? '?'}…${bm.applied?.maxW ?? '?'}`],
   ];
+  const table = el('table');
   for (const [k, v] of rows) {
     const tr = el('tr');
     tr.appendChild(el('th', '', k));
@@ -1541,77 +1601,137 @@ function renderCard(card) {
     table.appendChild(tr);
   }
   host.appendChild(table);
-
-  const source = card.sections && card.sections.source;
-  if (source) {
-    host.appendChild(el('h3', '', '源码'));
-    if (source.status === 'ok' && source.data) {
-      const d = source.data;
-      const a = el('a', 'source', `${d.method || d.site || '?'} · ${d.file}:${d.line}`);
-      if (d.editorUri) {
-        a.href = d.editorUri;
-        a.target = '_blank';
-        a.rel = 'noreferrer';
-      }
-      host.appendChild(a);
-    } else {
-      host.appendChild(el('div', 'none', `源码不可用（${source.reason || source.status}）`));
-    }
+  // 几何按变化存：帧已发生而几何没重采样时用的是上一条。这行不写，读者会拿
+  // 旧盒去解释新帧。
+  if (bm.stale) {
+    host.appendChild(el('div', 'note', `几何取最近一条（帧 #${g.frame}），请求的是帧 #${bm.requestedFrame}`));
   }
+}
 
+function drawSource(host, card) {
+  const s = section(card, 'source');
+  host.appendChild(el('h3', '', '源码'));
+  if (s.status === 'ok' && s.data) {
+    const d = s.data;
+    const a = el('a', 'source', `${d.method || d.site || '?'} · ${d.file}:${d.line}`);
+    if (d.editorUri) {
+      a.href = d.editorUri;
+      a.target = '_blank';
+      a.rel = 'noreferrer';
+    }
+    host.appendChild(a);
+  } else {
+    host.appendChild(el('div', 'none', sectionWhy(card, 'source')));
+  }
+}
+
+function drawProps(host, card) {
   const view = card.propsView;
   host.appendChild(el('h3', '', '属性'));
   if (!view || !view.rows || view.rows.length === 0) {
-    // `props` 是 dev 反射，按需读活树；节点这一帧没挂上就读不到。说清是"读不到"
-    // 而不是"没有属性"——两者对一个 inspector 是不同的结论。
-    host.appendChild(el('div', 'none', (view && view.title) || '属性读不到'));
-  } else {
-    host.appendChild(el('div', 'dim small', view.title));
-    const t = el('table', 'props');
-    for (const row of view.rows) {
-      const tr = el('tr');
-      tr.appendChild(el('th', '', `${row.owner}::${row.name}`));
-      const td = el('td');
-      td.appendChild(el('div', '', row.value));
-      if (row.detail && row.detail.length) {
-        const detail = el('div', 'detail');
-        detail.textContent = row.detail.join('\n');
-        td.appendChild(detail);
-      }
-      tr.appendChild(td);
-      t.appendChild(tr);
-    }
-    host.appendChild(t);
-    for (const note of view.notes || []) host.appendChild(el('div', 'note', note));
+    // 反射读不到 ≠ 没有属性：两者对一个 inspector 是不同的结论。
+    host.appendChild(el('div', 'none', (view && view.title) || sectionWhy(card, 'properties')));
+    return;
   }
+  host.appendChild(el('div', 'dim small', view.title));
+  const t = el('table', 'props');
+  for (const row of view.rows) {
+    const tr = el('tr');
+    tr.appendChild(el('th', '', `${row.owner}::${row.name}`));
+    const td = el('td');
+    td.appendChild(el('div', '', row.value));
+    if (row.detail && row.detail.length) {
+      const detail = el('div', 'detail');
+      detail.textContent = row.detail.join('\n');
+      td.appendChild(detail);
+    }
+    tr.appendChild(td);
+    t.appendChild(tr);
+  }
+  host.appendChild(t);
+  for (const note of view.notes || []) host.appendChild(el('div', 'note', note));
+}
 
-  const cons = card.constraints || {};
+function drawLayout(host, card) {
   host.appendChild(el('h3', '', '约束链'));
-  if (cons.error || cons.found === false) {
-    host.appendChild(el('div', 'none', cons.error || `查不到（${cons.reason || '?'}）`));
-  } else if (!Array.isArray(cons.chain) || cons.chain.length === 0) {
-    host.appendChild(el('div', 'none', '没有父级约束跳'));
-  } else {
-    for (const hop of cons.chain) {
-      const line = el('div', 'hop', `#${hop.from} → #${hop.to} · ${hop.source || '?'}`);
-      if (!hop.verified) line.appendChild(el('span', 'bad', ' · 未核对'));
-      host.appendChild(line);
-    }
-    if (cons.cut) host.appendChild(el('div', 'none', `还有 ${cons.omitted ?? 0} 跳未展开`));
+  const l = section(card, 'layout');
+  if (l.status !== 'ok' || !l.data) {
+    host.appendChild(el('div', 'none', sectionWhy(card, 'layout')));
+    return;
   }
+  const chain = l.data.chain || [];
+  if (chain.length === 0) {
+    host.appendChild(el('div', 'none', '没有父级约束跳'));
+    return;
+  }
+  for (const hop of chain) {
+    const line = el('div', 'hop', `#${hop.from} → #${hop.to} · ${HOP_SOURCE[hop.source] || hop.source || '?'}`);
+    if (!hop.verified) line.appendChild(el('span', 'bad', ' · 未核对'));
+    host.appendChild(line);
+  }
+  if (l.data.cut) host.appendChild(el('div', 'none', `还有 ${l.data.omitted ?? 0} 跳未展开`));
+  if (l.data.stale) {
+    host.appendChild(el('div', 'note', `约束取最近一条（帧 #${l.frame}），请求的是帧 #${l.data.requestedFrame}`));
+  }
+}
 
-  const why = card.why || {};
-  const KIND = { state: '状态写入', inherited: '随父重建', none: '未记录' };
+function drawCausality(host, card) {
+  // 因果边的 kind 来自 Recorder::noteRebuild / noteStateWrite（state / parent / unknown），
+  // 与旧 why() 的 trail.kind 不是同一套，别混用。
+  const KIND = { state: '状态写入', parent: '随父重建', unknown: '未记录' };
   host.appendChild(el('h3', '', '重建因果'));
-  if (why.error) {
-    host.appendChild(el('div', 'none', why.error));
-  } else if (!why.rebuilt) {
-    host.appendChild(el('div', 'none', `帧 #${why.frame ?? '?'} 没有重建它`));
-  } else {
-    for (const t of why.trail || []) {
-      const cause = `${KIND[t.kind] || t.kind || '未记录'}${t.site ? ` @ ${t.site}` : ''}`;
-      host.appendChild(el('div', 'cause', `${t.path || '?'} · ${cause}`));
+  const w = section(card, 'causality');
+  if (w.status !== 'ok' || !w.data) {
+    host.appendChild(el('div', 'none', sectionWhy(card, 'causality')));
+    return;
+  }
+  if (!w.data.rebuilt) {
+    host.appendChild(el('div', 'none', `帧 #${w.frame ?? '?'} 没有重建它`));
+    return;
+  }
+  for (const t of w.data.causes || []) {
+    const from = t.from === null || t.from === undefined ? '' : `#${t.from} → `;
+    const site = t.site ? ` @ ${t.site}` : '';
+    const detail = t.detail ? `（${t.detail}）` : '';
+    host.appendChild(el('div', 'cause', `${from}#${t.to} · ${KIND[t.kind] || t.kind || '未记录'}${site}${detail}`));
+  }
+}
+
+function drawPaint(host, card) {
+  host.appendChild(el('h3', '', '本帧绘制'));
+  const p = section(card, 'paint');
+  if (p.status === 'ok' && p.data) {
+    const d = p.data;
+    host.appendChild(el('div', 'dim small', `重画 · 命中 ${d.layerHits ?? '?'}/${d.paintedTotal ?? '?'} 层`));
+    if (d.stale) {
+      host.appendChild(el('div', 'note', `绘制取最近一条（帧 #${d.frame}），请求的是帧 #${d.requestedFrame}`));
     }
+    return;
+  }
+  host.appendChild(el('div', 'none', sectionWhy(card, 'paint')));
+}
+
+function drawNetwork(host, card) {
+  host.appendChild(el('h3', '', '落到它的请求'));
+  const n = section(card, 'network');
+  if (n.status !== 'ok' || !n.data) {
+    host.appendChild(el('div', 'none', sectionWhy(card, 'network')));
+    return;
+  }
+  for (const r of n.data.requests || []) {
+    // 耗时与帧区间从泳道已加载的行里补 —— 同一个请求不为此再问一次后端。
+    const full = state.network.find((one) => Number(one.request) === Number(r.request)) || {};
+    const failed = r.ok === false || Number(r.status || 0) >= 400;
+    const ms = full.elapsedMs === undefined ? '' : ` · ${full.elapsedMs}ms`;
+    const line = el('a', `reqlink${failed ? ' failed' : ''}`,
+      `#${r.request} ${r.method || '?'} ${r.url || '?'} · ${r.status ?? '?'}${ms}`);
+    line.onclick = (ev) => {
+      ev.preventDefault();
+      state.activeRequest = Number(r.request);
+      markActiveRequest();
+      showRequest(Number(r.request));
+    };
+    host.appendChild(line);
   }
 }
 

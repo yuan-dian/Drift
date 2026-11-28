@@ -120,8 +120,9 @@ final class WebTest extends SmokeTestCase
         $node = (int) $boxes['rows'][0]['node'];
         $card = $this->json($port, "/api/node?node={$node}&frame=1");
         check('回显的就是问的那个节点', (int) $card['node'] === $node, (string) $card['node']);
-        check('几何查得到', ($card['boxModel']['found'] ?? false) === true, \json_encode($card['boxModel']));
-        check('几何的节点号与问的一致', (int) $card['boxModel']['node'] === $node);
+        $geo = $card['sections']['geometry'] ?? [];
+        check('几何查得到', ($geo['status'] ?? '') === 'ok', \json_encode($geo));
+        check('几何的节点号与问的一致', (int) ($geo['data']['node'] ?? 0) === $node);
         check('节点卡带 section 信封', ($card['sections']['geometry']['status'] ?? '') === 'ok', \json_encode($card['sections'] ?? []));
 
         $bad = $this->json($port, '/api/node');
@@ -212,7 +213,7 @@ final class WebTest extends SmokeTestCase
 
         $node = (int) \substr((string) $matches[0]['address'], \strlen('node:'));
         $card = $this->json($port, "/api/node?node={$node}&frame=1");
-        check('搜到的地址能被节点卡解析', ($card['boxModel']['node'] ?? 0) === $node, \json_encode($card['boxModel'] ?? []));
+        check('搜到的地址能被节点卡解析', (int) ($card['sections']['geometry']['data']['node'] ?? 0) === $node, \json_encode($card['sections'] ?? []));
 
         $missing = $this->json($port, '/api/find');
         check('缺 pattern 说清缺什么', ($missing['error'] ?? '') === 'bad_request', \json_encode($missing));

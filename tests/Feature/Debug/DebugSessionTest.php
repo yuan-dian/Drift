@@ -6,6 +6,7 @@ namespace Drift\Dev\Tests\Feature\Debug;
 use Drift\App\Application;
 use Drift\DevTools\App\DebugSession;
 use Drift\Debug\Session\Recorder;
+use Drift\Debug\Session\RecordOptions;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
@@ -238,6 +239,41 @@ final class DebugSessionTest extends SmokeTestCase
                 '没发请求的节点回 empty 而非 unavailable',
                 ($net['sections']['network']['status'] ?? '') === 'empty',
                 \json_encode($net['sections']['network'] ?? []),
+            );
+        } finally {
+            $session->close();
+        }
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 绘制段在预算开着时必须是 `ok`，且指向真实有记录的帧。
+     *
+     * 不断言命中数：探针夹具下 `hits` 恒为 0，比出来的 0 === 0 是假绿。
+     */
+    public function testNodeContextPaintIsAvailableWhenBudgetIsOn(): void
+    {
+        $app = $this->boot();
+        $session = DebugSession::open($app, $this->constraints(), RecordOptions::of(paint: true));
+
+        try {
+            $session->pump(0.0);
+            QueryState::$last?->increment();
+            $session->pump(16.0);
+
+            $raw = $session->query('paint', []);
+            $painted = \array_map('\intval', (array) ($raw['painted'] ?? []));
+            check('绘制预算开着且有重画节点', $painted !== [], \json_encode(['found' => $raw['found'] ?? null]));
+
+            $node = $painted[0];
+            $ctx = $session->query('nodeContext', ['node' => $node, 'frame' => 2, 'sections' => 'paint']);
+            $paint = $ctx['sections']['paint'] ?? [];
+            check('绘制段可用', ($paint['status'] ?? '') === 'ok', \json_encode($paint));
+            check(
+                '绘制段指向有记录的那一帧',
+                (int) ($paint['frame'] ?? -1) === (int) ($raw['frame'] ?? 0),
+                \json_encode(['段' => $paint['frame'] ?? null, '查询面' => $raw['frame'] ?? null]),
             );
         } finally {
             $session->close();

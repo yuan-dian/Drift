@@ -48,11 +48,16 @@ final class WebInfoTest extends SmokeTestCase
     {
         $start = \strpos($js, $name);
         self::assertIsInt($start, "找不到 {$name}");
-        $end = \strpos($js, "\nasync function ", $start + 1);
-        if ($end === false) {
-            $end = \strpos($js, "\nfunction ", $start + 1);
+
+        // 取"最近的"下一个函数头。只找 "\nfunction " 会跨过中间的 async 函数，
+        // 把好几个函数吞进这一段 —— 判据就退化成"整份文件里有没有"。
+        $end = \strlen($js);
+        foreach (["\nfunction ", "\nasync function "] as $needle) {
+            $at = \strpos($js, $needle, $start + 1);
+            if ($at !== false && $at < $end) {
+                $end = $at;
+            }
         }
-        self::assertIsInt($end, "找不到 {$name} 的结尾");
 
         return \substr($js, $start, $end - $start);
     }
@@ -90,10 +95,16 @@ final class WebInfoTest extends SmokeTestCase
         ]);
 
         $body = $this->body($web->route('GET', '/api/node', ['node' => 7, 'frame' => 2]));
-        check('节点卡带约束链', ($body['constraints']['chain'][0]['from'] ?? 0) === 3, \json_encode($body['constraints'] ?? []));
-        check('节点卡带因果链', ($body['why']['trail'][0]['kind'] ?? '') === 'state', \json_encode($body['why'] ?? []));
-        check('约束链按请求的帧取', ($body['constraints']['node'] ?? 0) === 7, \json_encode($body['constraints'] ?? []));
+        $layout = $body['sections']['layout'] ?? [];
+        $causal = $body['sections']['causality'] ?? [];
+        check('节点卡带约束链', ($layout['data']['chain'][0]['from'] ?? 0) === 3, \json_encode($layout));
+        check('节点卡带因果链', ($causal['data']['trail'][0]['kind'] ?? '') === 'state', \json_encode($causal));
+        check('约束链按请求的帧取', ($layout['data']['node'] ?? 0) === 7, \json_encode($layout));
         check('新页面可读 section 信封', ($body['sections']['geometry']['status'] ?? '') === 'ok', \json_encode($body['sections'] ?? []));
+
+        // 旧扁平键把四态压回二态，已删；有人加回来就说明又造了第二份真相。
+        $flat = \array_intersect(['boxModel', 'props', 'constraints', 'why'], \array_keys($body));
+        check('不再发旧扁平键', $flat === [], \implode(',', $flat));
 
         // 页面读的是行模型，不是编码值：`{kind,value}` 这种查询层形态不该漏到前端。
         $view = $body['propsView'] ?? [];
@@ -132,6 +143,93 @@ final class WebInfoTest extends SmokeTestCase
         check('回执是请求的详情', ($this->body($ok)['rows'][0]['url'] ?? '') === 'https://example.test/a', $ok['body']);
 
         check('缺请求号 400', $web->route('GET', '/api/request')['status'] === 400, '没有 request 参数却没拒绝');
+    }
+
+    /** 绘制与"落到它的请求"两段：数据早就一次取回了，页面曾经直接扔掉。 */
+    public function testNodeCardShowsPaintAndLandedRequests(): void
+    {
+        $web = $this->web([
+            'nodeContext' => [
+                'node' => 7,
+                'frame' => 2,
+                'sections' => [
+                    'identity' => [
+                        'status' => 'ok', 'reason' => null, 'frame' => null, 'live' => false,
+                        'data' => ['node' => 7, 'type' => 'Table', 'path' => 'App > Table', 'status' => 'alive'],
+                    ],
+                    'paint' => [
+                        'status' => 'empty', 'reason' => 'boundary-recording', 'frame' => 2, 'live' => false,
+                        'data' => ['found' => false, 'reason' => 'boundary-recording', 'detail' => 'clip'],
+                    ],
+                    'network' => [
+                        'status' => 'ok', 'reason' => null, 'frame' => 2, 'live' => false,
+                        'data' => [
+                            'found' => true, 'frame' => 2,
+                            'requests' => [[
+                                'request' => 4, 'method' => 'GET', 'url' => 'https://example.test/a',
+                                'status' => 200, 'ok' => true,
+                            ]],
+                        ],
+                    ],
+                ],
+            ],
+        ]);
+
+        $body = $this->body($web->route('GET', '/api/node', ['node' => 7, 'frame' => 2]));
+        $paint = $body['sections']['paint'] ?? [];
+        $net = $body['sections']['network'] ?? [];
+        check('绘制段的边界重录原因透传', ($paint['reason'] ?? '') === 'boundary-recording', \json_encode($paint));
+        check('落地请求按段透传', ($net['data']['requests'][0]['request'] ?? 0) === 4, \json_encode($net));
+
+        $js = (string) \file_get_contents(\dirname(__DIR__, 3) . '/devtools/View/web/app.js');
+        $card = $this->functionOf($js, 'function renderCard(card)');
+        check('两段都接进卡片', \str_contains($card, 'drawPaint(') && \str_contains($card, 'drawNetwork('), $card);
+        check('绘制段读信封', \str_contains($this->functionOf($js, 'function drawPaint(host, card)'), "section(card, 'paint')"), 'drawPaint');
+        check('网络段读信封', \str_contains($this->functionOf($js, 'function drawNetwork(host, card)'), "section(card, 'network')"), 'drawNetwork');
+        check('边界重录有页面说法', \str_contains($js, "'boundary-recording':"), 'SECTION_WHY 缺 boundary-recording');
+    }
+
+    /**
+     * 页面上的每张"标识符 → 人话"表都必须覆盖后端真会给出的取值。
+     *
+     * 后端新增一个 reason 而页面漏了，用户看到的是 `no-render-box` 这种原文 ——
+     * 这与"没做这张表"是同一种缺陷，只是更不容易被发现。
+     */
+    public function testPagePhraseTablesCoverEveryValueTheBackendEmits(): void
+    {
+        $root = \dirname(__DIR__, 3);
+        $emitted = [];
+        foreach ([
+            'devtools/Session/NodeContext.php',
+            'devtools/Session/SourceLocator.php',
+            'devtools/Session/Query.php',
+            'devtools/Session/GeometryQuery.php',
+            'devtools/Session/CausalQuery.php',
+            'devtools/Session/StructureQuery.php',
+            'devtools/Session/TrafficQuery.php',
+        ] as $file) {
+            $code = (string) \file_get_contents($root . '/' . $file);
+            // 这些文件里的 kebab-case 字面量只有两类：层的 reason 与约束来源。
+            \preg_match_all("/'([a-z]+(?:-[a-z]+)+)'/", $code, $m);
+            foreach ($m[1] as $one) {
+                $emitted[$one] = true;
+            }
+        }
+
+        self::assertGreaterThan(20, \count($emitted), '抓到的取值太少，正则大概失效了');
+
+        $js = (string) \file_get_contents($root . '/devtools/View/web/app.js');
+        $tables = $this->functionOf($js, 'const SECTION_WHY')
+            . $this->functionOf($js, 'const HOP_SOURCE');
+        $missing = [];
+        foreach (\array_keys($emitted) as $value) {
+            if (!\str_contains($tables, "'{$value}':")) {
+                $missing[] = $value;
+            }
+        }
+
+        check('每个取值都有页面说法', $missing === [], '缺：' . \implode(' / ', $missing));
+        check('约束来源走措辞表', \str_contains($this->functionOf($js, 'function drawLayout(host, card)'), 'HOP_SOURCE['), 'drawLayout');
     }
 
     /** 发现卡：metric / 判据 / 复算必须是可见节点，不能只在 tooltip 里。 */

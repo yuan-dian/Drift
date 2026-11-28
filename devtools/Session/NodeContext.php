@@ -169,34 +169,56 @@ final class NodeContext
             : $this->miss($data, $frame, []);
     }
 
+    /** 绘制窗口比帧窗口窄：请求帧超出时退回最近一条，与几何同一套 stale 语义。 */
+    private function paintFrame(int $frame): int
+    {
+        $to = (int) ($this->history->paintCoverage()['to'] ?? 0);
+
+        return $to > 0 && $frame > $to ? $to : $frame;
+    }
+
     private function paint(int $node, int $frame): array
     {
         if ($frame <= 0) {
             return $this->unavailable('no-frame', $frame);
         }
+        $at = $this->paintFrame($frame);
         try {
-            $data = $this->queries->paint($frame);
+            $data = $this->queries->paint($at);
         } catch (\Throwable $e) {
             return $this->error($e);
         }
         if (($data['found'] ?? false) !== true) {
-            return $this->unavailable((string) ($data['reason'] ?? 'paint-not-captured'), $frame);
+            return $this->unavailable((string) ($data['reason'] ?? 'paint-not-captured'), $at);
         }
 
         $painted = \array_map('\intval', (array) ($data['painted'] ?? []));
         if (\in_array($node, $painted, true)) {
             return $this->ok([
                 'painted' => true,
-                'frame' => $frame,
-                'layerHits' => (int) ($data['layerHits'] ?? 0),
+                'frame' => $at,
+                'requestedFrame' => $frame,
+                'stale' => $at !== $frame,
+                'layerHits' => (int) ($data['hits'] ?? 0),
                 'paintedTotal' => (int) ($data['paintedTotal'] ?? 0),
-            ], $frame);
+            ], $at);
         }
         if (($data['truncated'] ?? false) === true) {
-            return $this->unavailable('paint-truncated', $frame);
+            return $this->unavailable('paint-truncated', $at);
         }
 
-        return $this->empty('not-painted', $frame);
+        // 在 misses 里 = 这一帧碰到了边界/遮挡，被重录而没有真正重绘。这与
+        // "压根没画"是两件事：前者说明它本来该画。
+        $miss = (array) ($data['misses'] ?? []);
+        if (isset($miss[$node])) {
+            return $this->miss(
+                ['found' => false, 'reason' => 'boundary-recording', 'detail' => (string) $miss[$node]],
+                $at,
+                [],
+            );
+        }
+
+        return $this->empty('not-painted', $at);
     }
 
     private function network(int $node, ?array $align, ?\Throwable $error, int $frame): array

@@ -479,5 +479,21 @@ h2 {
   font-size: 12px;
   word-break: break-all;
 }
+#card .cardhead {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+#card a.reqlink {
+  display: block;
+  padding: 2px 0;
+  color: var(--accent);
+  font-size: 12px;
+  cursor: pointer;
+  word-break: break-all;
+}
+#card a.reqlink:hover { text-decoration: underline; }
+#card a.reqlink.failed { color: var(--bad); }
 #card .hop .bad { color: var(--bad); }
 #card .none { color: var(--dim); font-size: 12px; }
