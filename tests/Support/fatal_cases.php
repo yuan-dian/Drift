@@ -104,7 +104,9 @@ use Drift\Widget\Wrap;
 use Drift\Widget\YearMonth;
 
 $case = '';
-$logPath = \dirname(__DIR__, 2) . '/Errors.log';
+// 默认落临时目录，不落仓库根：子进程继承父进程的 TMP（bootstrap 已指向统一根），
+// 所以这份日志会跟着那一整棵树在 PHPUnit 退出时被删掉。
+$logPath = \sys_get_temp_dir() . '/drift-fatal-' . \getmypid() . '.log';
 
 foreach (\array_slice($argv, 1) as $arg) {
     if (\str_starts_with($arg, '--case=')) {

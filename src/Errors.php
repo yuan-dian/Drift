@@ -150,13 +150,18 @@ final class Errors
         return self::$ring;
     }
 
-    /** @internal 测试用：清空状态，避免用例互相污染 */
+    /**
+     * @internal 测试用：清空运行状态，避免用例互相污染
+     *
+     * ★ 不重置 `$logPath`：它是显式注入的落点（`setLogPath`），不是运行状态。
+     *   清掉它等于让日志悄悄换回 `getcwd()/Errors.log` —— 测试进程的 cwd 是仓库根，
+     *   于是每次跑测试都往项目里追加一份，正是需要被消除的那种隐式落盘。
+     */
     public static function reset(): void
     {
         self::$ring = [];
         self::$fatalBox = null;
         self::$aborting = false;
-        self::$logPath = '';
     }
 
     /**
