@@ -130,6 +130,8 @@ $cmd = match ($name) {
     'font-scan'     => $build('font-scan-chars.php', $rest, $root),
     'golden-report' => $build('golden-report.php', $rest, $root),
     'grab'          => $build('build-grab.php', $rest, $root),
+    // 收产物：默认只列，--yes 才删（见脚本头注的两档划分）。
+    'clean'         => $build('drift-clean.php', $rest, $root),
     default => null,
 };
 
@@ -168,6 +170,7 @@ __DRIFT_DEBUG_VERBS__
   composer font-scan                          扫字面量非 ASCII 字符集（字模生成）
   composer golden-report                      golden 失败现场 HTML（先量再呈现）
   composer grab                               重建 tools/probe-grab.exe（需 MSVC）
+  composer clean -- [--all] [--yes]           清构建与调试产物（默认只列不删）
 
   composer run --list      看全部 scripts 及说明
 

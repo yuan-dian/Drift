@@ -33,6 +33,9 @@ final class Shot
     /** 环形保留张数：够翻最近几秒，不会把 `.drift/` 撑成几百兆。 */
     private const KEEP = 12;
 
+    /** 会话目录闲置多久算死（秒）：宿主退出不删目录，但不能留一个月 */
+    private const SESSION_TTL_SECONDS = 3600.0;
+
     /** 两枪之间的最小间隔（毫秒）。取帧是观察，不是测量。 */
     public const MIN_GAP_MS = 250.0;
 
@@ -276,14 +279,43 @@ final class Shot
     private function prune(): void
     {
         $files = \glob($this->shotDir() . '/s*.png') ?: [];
-        if (\count($files) <= self::KEEP) {
-            return;
+        if (\count($files) > self::KEEP) {
+            \usort($files, static fn(string $a, string $b): int => (\filemtime($a) ?: 0) <=> (\filemtime($b) ?: 0));
+            foreach (\array_slice($files, 0, \count($files) - self::KEEP) as $f) {
+                @\unlink($f);
+            }
         }
 
-        \usort($files, static fn(string $a, string $b): int => (\filemtime($a) ?: 0) <=> (\filemtime($b) ?: 0));
-        $drop = \array_slice($files, 0, \count($files) - self::KEEP);
-        foreach ($drop as $f) {
-            @\unlink($f);
+        $this->pruneDeadSessions();
+    }
+
+    /**
+     * 回收已死会话的目录。
+     *
+     * 宿主退出不删目录（留着能翻刚关掉的窗口），但每个进程一个新会话号 ——
+     * 不回收就是一进程一目录、永不消失。判据只看 mtime：活跃会话一直在写图，
+     * 目录时间戳跟着动，所以"闲置一小时"等价于"这个宿主已经不在了"。
+     */
+    private function pruneDeadSessions(): void
+    {
+        $root = $this->dir . '/shot';
+        $mine = (string) $this->sessionId;
+        $now = \microtime(true);
+
+        foreach (\glob($root . '/*', \GLOB_ONLYDIR) ?: [] as $dir) {
+            if (\basename($dir) === $mine) {
+                continue;
+            }
+            $stat = @\stat($dir);
+            if ($stat === false || $now - (int) $stat['mtime'] <= self::SESSION_TTL_SECONDS) {
+                continue;
+            }
+            foreach (\scandir($dir) ?: [] as $one) {
+                if ($one !== '.' && $one !== '..') {
+                    @\unlink($dir . '/' . $one);
+                }
+            }
+            @\rmdir($dir);
         }
     }
 }

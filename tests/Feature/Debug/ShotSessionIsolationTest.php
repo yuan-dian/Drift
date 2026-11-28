@@ -111,9 +111,48 @@ final class ShotSessionIsolationTest extends SmokeTestCase
         }
     }
 
-    private function rmTree(string $dir): void
+    /**
+     * 死掉的会话目录不能永久占着 `.drift/shot`。
+     *
+     * 每个宿主进程一个新会话号，宿主退出又不删目录 —— 不回收就是一进程一目录。
+     * 判据只看 mtime，所以这条测试用 `touch` 造"两小时前"的目录，再拍满一轮触发 prune。
+     */
+    public function testPruneReclaimsDeadSessionDirectories(): void
     {
-        $files = new \RecursiveIteratorIterator(
+        $dir = $this->tempDir();
+        try {
+            foreach (['live', 'dead-1', 'dead-2'] as $name) {
+                \mkdir($dir . '/shot/' . $name, 0775, true);
+            }
+            \touch($dir . '/shot/live/want', \time() - 1);
+            foreach (['dead-1', 'dead-2'] as $name) {
+                \file_put_contents($dir . '/shot/' . $name . '/s1.png', 'x');
+                \touch($dir . '/shot/' . $name . '/s1.png', \time() - 7200);
+                \touch($dir . '/shot/' . $name, \time() - 7200);
+            }
+
+            $shot = new Shot($dir, 0.0, 'live');
+            for ($i = 0; $i < 12; $i++) {
+                $shot->capture(new RasterCanvas(4, 2), $i, 1000.0 + $i * 300.0);
+            }
+
+            check(
+                '闲置一小时的会话目录被回收',
+                !\is_dir($dir . '/shot/dead-1') && !\is_dir($dir . '/shot/dead-2'),
+                (string) \json_encode(\glob($dir . '/shot/*', \GLOB_ONLYDIR)),
+            );
+            check(
+                '当前会话目录保留',
+                \is_dir($dir . '/shot/live') && \is_file($dir . '/shot/live/shot.json'),
+                'live 目录或元数据没了',
+            );
+        } finally {
+            $this->rmTree($dir);
+        }
+    }
+
+    private function rmTree(string $dir): void
+    {        $files = new \RecursiveIteratorIterator(
             new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
             \RecursiveIteratorIterator::CHILD_FIRST,
         );

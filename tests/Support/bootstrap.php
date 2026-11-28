@@ -103,3 +103,8 @@ if ($base !== false && $base !== '') {
 
 // 测试进程的 cwd 是仓库根，默认日志路径会把 Errors.log 写在项目里。
 \Drift\Errors::setLogPath($root . \DIRECTORY_SEPARATOR . 'Errors.log');
+
+// 两个诊断量具默认写 `build/*.out`（相对 cwd）。测试会把 $on 强行置真，
+// 于是每轮都在仓库里留两份报告 —— 落点跟日志一样重定向。
+\Drift\App\FramePhase::$report = $root . \DIRECTORY_SEPARATOR . 'frame.trace.out';
+\Drift\Layout\LayoutSelfCheck::$report = $root . \DIRECTORY_SEPARATOR . 'layout.check.out';

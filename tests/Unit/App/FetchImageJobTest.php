@@ -148,6 +148,38 @@ final class FetchImageJobTest extends TestCase
     }
 
     #[Test]
+    public function 缓存目录按数量上限回收最旧的(): void
+    {
+        $dir = \sys_get_temp_dir() . \DIRECTORY_SEPARATOR . 'drift-prune-' . \uniqid('', true);
+        @\mkdir($dir, 0777, true);
+
+        $file = static fn(string $n): string => $dir . \DIRECTORY_SEPARATOR . 'drift-image-' . \md5($n) . '.jpg';
+
+        try {
+            for ($i = 1; $i <= 5; $i++) {
+                \file_put_contents($file((string) $i), \str_repeat('x', 32));
+                \touch($file((string) $i), \time() - (10 - $i) * 60); // i 越大越新
+            }
+
+            FetchImageJob::pruneCache($dir, 10);
+            self::assertCount(5, \glob($dir . \DIRECTORY_SEPARATOR . 'drift-image-*') ?: [], '没超上限时一个都不该删');
+
+            FetchImageJob::pruneCache($dir, 2);
+            $left = \glob($dir . \DIRECTORY_SEPARATOR . 'drift-image-*') ?: [];
+            \sort($left);
+
+            $expected = [$file('4'), $file('5')];
+            \sort($expected);
+            self::assertSame($expected, $left, '超限时只留最新的，按 mtime 而不是文件名');
+        } finally {
+            foreach (\glob($dir . \DIRECTORY_SEPARATOR . '*') ?: [] as $one) {
+                @\unlink($one);
+            }
+            @\rmdir($dir);
+        }
+    }
+
+    #[Test]
     public function 没有后台端口时不发网络请求(): void
     {
         ImageAssets::install(null);

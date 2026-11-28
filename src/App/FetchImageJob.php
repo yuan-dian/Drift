@@ -23,6 +23,15 @@ final class FetchImageJob implements NamedJob, TimedJob
 
     private const FETCH_TIMEOUT_S = 60.0;
 
+    /** 缓存目录的保留上限。不设 TTL：数量有界就够，过期但没超限的图留着无害。 */
+    private const MAX_CACHE_FILES = 400;
+
+    /** 每写这么多次才扫一次目录 —— 列目录比写一个文件贵得多 */
+    private const PRUNE_EVERY = 32;
+
+    /** 本进程写盘次数 */
+    private static int $writes = 0;
+
     /** Host 默认 30s 会把慢图掐死；单图自己的 HTTP 上限是 60s */
     public function timeoutMs(): int
     {
@@ -119,6 +128,42 @@ final class FetchImageJob implements NamedJob, TimedJob
             throw new \RuntimeException('图片缓存落盘失败：' . $path);
         }
 
+        if (++self::$writes % self::PRUNE_EVERY === 0) {
+            self::pruneCache($dir);
+        }
+
         return $path;
+    }
+
+    /**
+     * 把缓存目录收在 `$keep` 个文件以内（按 mtime 留最新的）。
+     *
+     * ★ 用 `stat()['mtime']` 而不是 `filemtime()`：后者不在 tpc 的扩展映射表里
+     *   （同 `BlackBox::pruneSidecars`）。
+     * ★ 删失败自吞：缓存没命中最坏是重下一张，不能让回收变成新的失败出口。
+     */
+    public static function pruneCache(string $dir, int $keep = self::MAX_CACHE_FILES): void
+    {
+        $files = \glob(\rtrim($dir, '\\/') . \DIRECTORY_SEPARATOR . 'drift-image-*');
+        if ($files === false || \count($files) <= $keep) {
+            return;
+        }
+
+        /** @var list<array{0: string, 1: int}> $byAge 旧 → 新 */
+        $byAge = [];
+        foreach ($files as $file) {
+            $stat = @\stat($file);
+            $byAge[] = [$file, $stat === false ? 0 : (int) $stat['mtime']];
+        }
+        \usort($byAge, static fn(array $a, array $b): int => $a[1] <=> $b[1]);
+
+        $budget = \count($byAge) - $keep;
+        foreach ($byAge as [$file, $_mtime]) {
+            if ($budget <= 0) {
+                break;
+            }
+            @\unlink($file);
+            --$budget;
+        }
     }
 }
