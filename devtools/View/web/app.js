@@ -1584,14 +1584,14 @@ function drawGeometry(host, card) {
   const bm = g.data;
   const rows = [
     ['类型', bm.type || (section(card, 'identity').data || {}).type || '?'],
-    ['尺寸', `${bm.size?.w ?? '?'} × ${bm.size?.h ?? '?'}`],
+    ['尺寸', `${fmtNum(bm.size?.w)} × ${fmtNum(bm.size?.h)}`],
     ['margin', edges(bm.margin)],
     ['border', fmtNum((bm.border || {}).width ?? 0)],
     ['padding', edges(bm.padding)],
-    ['偏移', `${bm.offset?.x ?? '?'}, ${bm.offset?.y ?? '?'}（相对父内容盒）`],
+    ['偏移', `${fmtNum(bm.offset?.x)}, ${fmtNum(bm.offset?.y)}（相对父内容盒）`],
     ['父', bm.parent || '—'],
-    ['内容盒约束', `${bm.inner?.minW ?? '?'}…${bm.inner?.maxW ?? '?'}`],
-    ['收到约束', `${bm.applied?.minW ?? '?'}…${bm.applied?.maxW ?? '?'}`],
+    ['内容盒约束', `${fmtNum(bm.inner?.minW)}…${fmtNum(bm.inner?.maxW)}`],
+    ['收到约束', `${fmtNum(bm.applied?.minW)}…${fmtNum(bm.applied?.maxW)}`],
   ];
   const table = el('table');
   for (const [k, v] of rows) {

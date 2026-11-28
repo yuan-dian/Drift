@@ -424,7 +424,7 @@ h2 {
   vertical-align: top;
 }
 /* 属性表左列是 `类::字段`，比几何表的短标签长得多：让它换行，别把值挤出去。 */
-#card table.props th { width: 45%; white-space: normal; word-break: break-all; }
+#card table.props th { width: 1%; white-space: nowrap; }
 #card table.props td { vertical-align: top; word-break: break-word; }
 #card td { font-family: ui-monospace, Consolas, monospace; padding: 2px 0; }
 #card td .detail {
