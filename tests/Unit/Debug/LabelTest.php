@@ -44,27 +44,4 @@ final class LabelTest extends TestCase
         self::assertTrue($halo->left < $border->left && $halo->bottom() > $border->bottom());
     }
 
-    public function testCornersFollowTheRect(): void
-    {
-        $rect = new Rect(0.0, 0.0, 100.0, 40.0);
-        $segments = Label::corners($rect, 7.0);
-
-        self::assertCount(8, $segments, '四个角各两条线段');
-        // 左上角：横段从 (0,0) 向右，竖段从 (0,0) 向下
-        self::assertSame([0.0, 0.0, 7.0, 0.0], $segments[0]);
-        self::assertSame([0.0, 0.0, 0.0, 7.0], $segments[1]);
-        // 右下角：横段向左、竖段向上，都从 (100,40) 出发
-        self::assertSame([100.0, 40.0, 93.0, 40.0], $segments[6]);
-        self::assertSame([100.0, 40.0, 100.0, 33.0], $segments[7]);
-    }
-
-    /** 框比两倍角标还小时，角标必须收窄 —— 否则四个角的线会叠在一起变成一团。 */
-    public function testCornersClampOnSmallRects(): void
-    {
-        $small = new Rect(0.0, 0.0, 6.0, 4.0);
-        foreach (Label::corners($small, 7.0) as $i => [$x1, $y1, $x2, $y2]) {
-            self::assertLessThanOrEqual(3.0, \abs($x2 - $x1), '第 ' . $i . ' 段横向超过半宽');
-            self::assertLessThanOrEqual(2.0, \abs($y2 - $y1), '第 ' . $i . ' 段纵向超过半高');
-        }
-    }
 }

@@ -17,24 +17,11 @@ use Drift\Theme\ThemeData;
 /**
  * 叠加层上的小标签：`320×48` 这种"值就在框边上"的读数。
  *
- * ## 为什么要有缓存上限
- *
- * 度量器（`DeterministicMetricsProvider`）按 `(文本, 样式, 宽度, 缩放)` 缓存
- * 段落，**没有上限**，且它的 `clearCache()` 不在接口上。叠加层一旦每帧标
- * "当前尺寸"，拖窗口时会每秒灌进几十上百个新键 —— 那是"用了没定界"，与
- * 文件刷盘那条纪律同源。所以这里自己兜一层：超过 `CACHE_MAX` 整体清空。
- *
- * 清空而不做 LRU：标签文本的种类本来就少（尺寸 + 几个间距值），清空之后下一帧
- * 重新排一次，代价远小于维护访问序。
- *
- * ## 为什么不擦掉度量器里那些键
- *
- * 碰不到。`TextMetricsProvider` 接口只暴露 `layout` / `advance`，`clearCache()`
- * 是实现的私有便利 —— 从这里清它会连带清掉应用自己的段落缓存，下一帧整页重排，
- * 用一次"看不见的卡顿"换一个"看不见的内存峰值"，不划算。
- *
- * 真正的定界在调用方：{@see Inspector} 只在**几何稳定的帧**才标文字，拖窗口
- * 与动画期间一个键都不新增。这一层只是最后一道闸。
+ * 度量器按 `(文本, 样式, 宽度, 缩放)` 缓存段落且**没有上限**，接口上也没有
+ * `clearCache()`。叠加层每帧标"当前尺寸"会在拖窗口时灌进无界的新键 —— 又是"用了没定界"，
+ * 所以这里超过 `CACHE_MAX` 整体清空；不做 LRU，因为文本种类少，下一帧重排比维护访问序便宜。
+ * 碰不到度量器自己的缓存（强行清会连带清掉应用的段落缓存），真正的定界在 {@see Inspector}：
+ * 只在几何稳定的帧标文字，这里只是最后一道闸。
  *
  * @internal 叠加层绘制细节；`src` 不认识它
  */
@@ -76,29 +63,6 @@ final class Label
     public static function halo(Rect $r): Rect
     {
         return new Rect($r->left - 2.0, $r->top - 2.0, $r->width + 4.0, $r->height + 4.0);
-    }
-
-    /**
-     * 四角 L 形角标：`[[x1,y1,x2,y2], ...]`，共 8 段。
-     *
-     * 纯几何，不碰画布 —— 判据可以直接比坐标，不需要像素。
-     *
-     * @return list<array{0: float, 1: float, 2: float, 3: float}>
-     */
-    public static function corners(Rect $r, float $len): array
-    {
-        $l = $r->left;
-        $t = $r->top;
-        $rt = $r->right();
-        $b = $r->bottom();
-        $n = \max(1.0, \min($len, \min($r->width, $r->height) / 2.0));
-
-        return [
-            [$l, $t, $l + $n, $t], [$l, $t, $l, $t + $n],
-            [$rt, $t, $rt - $n, $t], [$rt, $t, $rt, $t + $n],
-            [$l, $b, $l + $n, $b], [$l, $b, $l, $b - $n],
-            [$rt, $b, $rt - $n, $b], [$rt, $b, $rt, $b - $n],
-        ];
     }
 
     /**

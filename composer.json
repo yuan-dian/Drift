@@ -89,7 +89,7 @@
     "font-scan": "@php bin/drift font-scan",
     "golden-report": "@php bin/drift golden-report",
     "grab": "@php bin/drift grab",
-        "clean": "@php bin/drift clean"
+    "clean": "@php bin/drift clean"
   },
   "scripts-descriptions": {
     "check": "V2 日常验证的历史别名；等价于 verify",

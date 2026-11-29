@@ -15,21 +15,12 @@ use Drift\DevTools\View\Rules\Severity;
 /**
  * Web 视图的服务端：路由 + JSON 应答。**不含 HTML / CSS / JS**（在 `web/` 下）。
  *
- * ## 它不加工任何东西
+ * `/api/*` 只给查询层原样数组加信封，不改名、不排序、不算派生值 —— 加工就是第四份真相
+ * （终端、机器、页面之外再来一份"整理过的"），分叉时没人能判断哪份错。唯一例外是
+ * `/api/node` 把两个查询并进一个信封，只省往返不算派生。
  *
- * `/api/*` 的响应体一律是查询层的原样数组加个信封，不改名、不排序、不算派生值。
- * 任何一处加工都会成为**第四份真相**：终端一份、机器一份、页面一份、再加一份
- * "服务端贴心整理过的"。而分叉的表现是"页面上 42ms，报告里 42.05ms"，没人能
- * 判断哪份是错的。
- *
- * 唯一的例外是 `/api/node`：它把 `boxModel` 与 `props` 并放进同一个信封。两个
- * 查询各自原样，合并只是省一次往返 —— 不是派生。
- *
- * ## 为什么阈值要随载荷走
- *
- * `thresholds` 出现在 `/api/brief` 里，页面显示阈值时只读它。页面若自己写一个
- * `16.6`，那么"页面说慢帧线是 16.6"与"服务端按 5ms 判"会同时成立，而两边都
- * 不像错的。B4 §7：页面不许有第二个数字。
+ * `thresholds` 随 `/api/brief` 走：页面若自己写 16.6，"页面说"与"服务端判"会同时成立。
+ * B4 §7：页面不许有第二个数字。
  *
  * @internal 证据层内部；`devtools/bin/debug-web.php` 是它唯一的调用方
  */
@@ -37,9 +28,6 @@ final class Web
 {
     /** 启动时定下的规则选择；查询串可以再覆盖（见 {@see selectionWith()}）。 */
     private readonly RuleSelection $selection;
-
-    /** 源码上下文按需建：不点开源码段的会话，一次扫描都不做。 */
-    private ?SourceCatalog $catalog = null;
 
     /**
      * @param null|\Closure(string, array<string, mixed>): array<string, mixed> $control
@@ -263,15 +251,6 @@ final class Web
     }
 
     /**
-     * 一个节点的事实卡：一次取全，每个 section 自己报可用性。
-     *
-     * 只回 `sections` 信封。曾经另发一套扁平键（boxModel / props / why）给旧页面用，
-     * 那层把四态压回二态 —— `unavailable` 与 `empty` 到页面就分不出来了。
-     *
-     * @param array<string, mixed> $query
-     * @return array{status: int, type: string, body: string}
-     */
-    /**
      * 节点卡源码段的展开：给 `file` 与 `line`，回这一行上下的一段。
      *
      * 路径判据全在 {@see SourceCatalog::snippet()} —— 这一层只做参数校验与错误码映射，
@@ -283,7 +262,7 @@ final class Web
         $line = (int) ($query['line'] ?? 0);
         $radius = (int) ($query['radius'] ?? 12);
 
-        $answer = $this->catalog()->snippet($file, $line, $radius);
+        $answer = SourceCatalog::shared()->snippet($file, $line, $radius);
         if (($answer['found'] ?? false) === true) {
             return $this->json($answer);
         }
@@ -298,19 +277,14 @@ final class Web
     }
 
     /**
-     * 源码索引用 `getcwd()` 而不是 `$this->root`。
+     * 节点卡只回 `sections` 信封：曾另发一套扁平键给旧页面，那层把四态压回二态，
+     * `unavailable` 与 `empty` 到页面就分不出来。propsView 由同一段 properties 派生。
      *
-     * `$this->root` 是**静态资源目录**（`devtools/View/web`），拿它当仓库根去找
-     * `src/Widget/Column.php` 必然 404。而节点卡里那个 `file` 是 {@see SourceLocator}
-     * 给的，它用的就是 `getcwd()` —— 两边不同根，页面点开源码就永远读不到。
+     * @param array<string, mixed> $query
      */
-    private function catalog(): SourceCatalog
-    {
-        return $this->catalog ??= new SourceCatalog((string) \getcwd());
-    }
-
     private function node(array $query): array
-    {        $node = (int) ($query['node'] ?? 0);
+    {
+        $node = (int) ($query['node'] ?? 0);
         if ($node <= 0) {
             return $this->error(400, 'bad_request', '缺少 node 参数（节点 id 从 /api/boxes 的 node 字段取）');
         }

@@ -12,11 +12,9 @@ namespace Drift\DevTools\Session;
  */
 final class SourceLocator
 {
-    private static ?SourceCatalog $catalog = null;
-
     public static function reset(): void
     {
-        self::$catalog = null;
+        SourceCatalog::resetShared();
     }
 
     public static function available(): bool
@@ -117,7 +115,7 @@ final class SourceLocator
 
     private static function catalog(): SourceCatalog
     {
-        return self::$catalog ??= new SourceCatalog((string) \getcwd());
+        return SourceCatalog::shared();
     }
 
     private static function normalise(string $file): string

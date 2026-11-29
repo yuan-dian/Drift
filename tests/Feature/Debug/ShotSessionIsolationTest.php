@@ -152,7 +152,8 @@ final class ShotSessionIsolationTest extends SmokeTestCase
     }
 
     private function rmTree(string $dir): void
-    {        $files = new \RecursiveIteratorIterator(
+    {
+        $files = new \RecursiveIteratorIterator(
             new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
             \RecursiveIteratorIterator::CHILD_FIRST,
         );

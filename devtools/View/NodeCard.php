@@ -203,7 +203,7 @@ final class NodeCard
             );
         }
 
-        return $parts === [] ? '有落地请求' : \implode('；', $parts);
+        return $parts === [] ? '无落地请求' : \implode('；', $parts);
     }
 
     /** 属性段只给标题与规模：字段明细是 `debug props` 的活，节点卡不抢。 */

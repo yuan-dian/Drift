@@ -18,6 +18,9 @@ final class SourceCatalog
     /** 只扫会出现在因果 site 里的目录。 */
     private const array DIRS = ['src', 'apps', 'devtools', 'tests', 'tools'];
 
+    /** 进程内唯一一份：节点卡定位与源码展开读同一棵缓存，不各扫一遍全仓。 */
+    private static ?self $shared = null;
+
     /**
      * @var array{
      *     methods: array<string, list<array{0: string, 1: int, 2: int}>>,
@@ -28,6 +31,21 @@ final class SourceCatalog
 
     public function __construct(private readonly string $root)
     {
+    }
+
+    /**
+     * 仓库根索引。根取 `getcwd()`：视图的静态资源目录不是仓库根，
+     * 而节点卡里的 `file` 也按仓库相对路径给，两边必须同根。
+     */
+    public static function shared(): self
+    {
+        return self::$shared ??= new self((string) \getcwd());
+    }
+
+    /** 换根 / 测试重建时调用，别让上一轮的文件冒充这一轮。 */
+    public static function resetShared(): void
+    {
+        self::$shared = null;
     }
 
     /** @return array<string, list<array{0: string, 1: int, 2: int}>> */

@@ -80,8 +80,8 @@ final class WebViewContractTest extends TestCase
         $js = self::sources()['js'];
         $web = self::sources()['web'];
 
-        \preg_match_all("~'/api/[a-z0-9/-]+'~i", $web, $m);
-        $served = \array_map(static fn(string $s): string => \trim($s, "'"), $m[0]);
+        $served = self::served($web);
+        self::assertNotSame([], $served, '没从 Web::route() 里找到任何 /api 路由');
 
         \preg_match_all('~/api/[a-z0-9/-]+~i', $js, $n);
 
@@ -127,7 +127,8 @@ final class WebViewContractTest extends TestCase
     }
 
     public function testEveryServerStateHasWordingOnThePage(): void
-    {        $js = self::sources()['js'];
+    {
+        $js = self::sources()['js'];
         $context = self::sources()['context'];
 
         \preg_match_all("~'status'\\s*=>\\s*'([a-z]+)'~", $context, $m);
@@ -165,6 +166,25 @@ final class WebViewContractTest extends TestCase
                 "页面用了 `{$sharp}`：内容全部来自证据包，拼字符串等于把数据当代码",
             );
         }
+    }
+
+    /**
+     * 宿主真正挂出的路径。只扫 `route()` 方法体：注释里写 `'/api/foo'` 不是路由，
+     * 按全文扫会让页面调了一个不存在的接口却假通过。
+     *
+     * @return list<string>
+     */
+    private static function served(string $web): array
+    {
+        $start = \strpos($web, 'public function route(');
+        if ($start === false) {
+            return [];
+        }
+        $end = \strpos($web, 'private function ', $start);
+        $body = $end === false ? \substr($web, $start) : \substr($web, $start, $end - $start);
+        \preg_match_all("~'(/api/[a-z0-9/-]+)'~i", $body, $m);
+
+        return \array_values(\array_unique($m[1]));
     }
 
     /** @return list<string> 页面里 `card, 'x'` 形式的段名 */

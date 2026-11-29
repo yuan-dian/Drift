@@ -76,7 +76,7 @@ final class Props
             }
             $groups[$last]['fields'][] = [
                 'name' => (string) ($field['name'] ?? '?'),
-                'value' => self::value($value, 0),
+                'value' => self::value($value),
                 'detail' => self::details($value, 1),
             ];
             ++$total;
@@ -135,7 +135,7 @@ final class Props
     }
 
     /** @param array<string, mixed> $value */
-    private static function value(array $value, int $depth): string
+    private static function value(array $value): string
     {
         $kind = (string) ($value['kind'] ?? 'unknown');
         $raw = $value['value'] ?? null;
@@ -170,7 +170,7 @@ final class Props
             $properties = $value['props'] ?? [];
             $shown = \array_slice($properties, 0, self::DETAIL_LIMIT);
             foreach ($shown as $property) {
-                $out[] = (string) ($property['name'] ?? '?') . ' = ' . self::value($property['value'] ?? [], $depth);
+                $out[] = (string) ($property['name'] ?? '?') . ' = ' . self::value($property['value'] ?? []);
                 foreach (self::details($property['value'] ?? [], $depth + 1) as $line) {
                     $out[] = '  ' . $line;
                 }
@@ -187,7 +187,7 @@ final class Props
             $items = $value['items'] ?? [];
             $shown = \array_slice($items, 0, self::DETAIL_LIMIT);
             foreach ($shown as $item) {
-                $out[] = '[' . (string) ($item['key'] ?? '') . '] = ' . self::value($item['value'] ?? [], $depth);
+                $out[] = '[' . (string) ($item['key'] ?? '') . '] = ' . self::value($item['value'] ?? []);
                 foreach (self::details($item['value'] ?? [], $depth + 1) as $line) {
                     $out[] = '  ' . $line;
                 }

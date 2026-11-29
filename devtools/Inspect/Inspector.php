@@ -156,7 +156,7 @@ final class Inspector
             return false;
         }
 
-        $viewport = $this->viewport($roots);
+        $viewport = $this->viewport($roots) ?? Rect::zero();
         $theme = $app->theme();
         $selected = $this->selected($roots, $recorder);
         $chain = $this->chainIds($selected);
@@ -207,11 +207,9 @@ final class Inspector
 
         $roots = $app->treeRoots();
         $selected = $roots === [] ? null : $this->selected($roots, $recorder);
-        $viewport = null;
-        $size = $roots === [] ? null : $roots[0]->effectiveBox()?->size();
-        if ($size !== null) {
-            $viewport = new Rect(0.0, 0.0, $size->width, $size->height);
-        }
+        // 与绘制共用同一份视口推导；HUD 这里要的是"没采到就是 null"，
+        // 绘制要的是"没有视口就当零尺寸"，各自兜底，不各算一遍。
+        $viewport = $this->viewport($roots);
 
         return $this->hudData($recorder, $selected, $app->debugPickArmed(), $viewport);
     }
@@ -427,12 +425,19 @@ final class Inspector
         return $drew;
     }
 
-    /** @param list<Element> $roots */
-    private function viewport(array $roots): Rect
+    /**
+     * 视口只在这里从主树推导；`null` = 没有可用的视口尺寸。
+     *
+     * @param list<Element> $roots
+     */
+    private function viewport(array $roots): ?Rect
     {
+        if ($roots === []) {
+            return null;
+        }
         $size = $roots[0]->effectiveBox()?->size();
         if ($size === null) {
-            return Rect::zero();
+            return null;
         }
 
         return new Rect(0.0, 0.0, $size->width, $size->height);
