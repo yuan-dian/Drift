@@ -244,8 +244,6 @@ final class NodeContext
         } catch (\Throwable $e) {
             return $this->error($e);
         }
-        // 命中分支不带 node（它只回字段），补上：下游渲染器不该为了一个 id 再去问一次。
-        $data['node'] ??= $node;
         if (($data['found'] ?? false) === true) {
             return $this->ok($data, null, true);
         }

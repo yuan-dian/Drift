@@ -52,6 +52,23 @@ $frames = null;
 $json = false;
 
 foreach (\array_slice($argv, 1) as $arg) {
+    if ($arg === '--help' || $arg === '-h') {
+        // 走共用参数层的出口由它统一答 --help；这里自己解析 argv，得自己答。
+        \fwrite(\STDOUT, <<<TXT
+用法：debug-ctl [state|pause|resume] [--frames=N] [--session=<id>] [--json]
+
+  不带动作        看状态（同 state）
+  pause           让自走的宿主停下
+  resume          让它接着跑
+  resume --frames=N   只走 N 帧再停（单步），会等到真的停下再打印
+
+  --session=<id>  同目录有多个会话时点名
+  --json          结构化输出（形状与 state 查询一致）
+
+TXT);
+        exit(0);
+    }
+
     if ($arg === '--json') {
         $json = true;
     } elseif (\str_starts_with($arg, '--frames=')) {

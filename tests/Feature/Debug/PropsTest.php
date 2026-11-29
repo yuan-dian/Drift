@@ -211,6 +211,22 @@ final class PropsTest extends SmokeTestCase
         $this->flushChecks();
     }
 
+    public function testHitAndMissBothEchoTheNodeId(): void
+    {
+        // 命中分支曾经只回字段不回 node，渲染器就打出「节点 #0」——两个出口里
+        // 只有走过 NodeContext 的那个自己补了 id，`debug props` 直连查询所以裸奔。
+        // 判据钉在数据源：谁问的号，答案里就得有谁。
+        [$app, $session] = $this->open(new SwapWidget());
+        $node = $app->root()?->debugId ?? 0;
+
+        $hit = $session->query('props', ['node' => $node]);
+        check('命中分支回显 node', ($hit['node'] ?? null) === $node, \json_encode($hit['node'] ?? null));
+
+        $miss = $session->query('props', ['node' => 999999]);
+        check('未命中分支同样回显 node', ($miss['node'] ?? null) === 999999, \json_encode($miss['node'] ?? null));
+        $this->flushChecks();
+    }
+
     public function testPropsIsIntrospectionNotEvidence(): void
     {
         [$app, $session] = $this->open(new SwapWidget());

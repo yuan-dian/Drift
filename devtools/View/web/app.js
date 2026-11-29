@@ -1641,7 +1641,14 @@ function drawProps(host, card) {
   const t = el('table', 'props');
   for (const row of view.rows) {
     const tr = el('tr');
-    tr.appendChild(el('th', '', `${row.owner}::${row.name}`));
+    // 类名与字段名分两行：320px 的侧栏里 `NullableChildRenderObjectWidget::kid`
+    // 一行放不下，而 `white-space: nowrap`（上一轮为了不折断 `contextMenu`）
+    // 会把值挤到只剩几十像素。类名允许折（它是类名，断在哪都还认得），
+    // 字段名仍 nowrap（折断就换了个词）。
+    const th = el('th');
+    th.appendChild(el('span', 'owner', row.owner));
+    th.appendChild(el('span', 'fname', `::${row.name}`));
+    tr.appendChild(th);
     const td = el('td');
     td.appendChild(el('div', '', row.value));
     if (row.detail && row.detail.length) {

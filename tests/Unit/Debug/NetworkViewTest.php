@@ -46,6 +46,19 @@ final class NetworkViewTest extends TestCase
         self::assertStringNotContainsString('本次只列', $lines[0]);
     }
 
+    public function testTwoKindsOfEmptyAreDifferentSentences(): void
+    {
+        // "采集开着但没请求"与"根本没采"对读者是相反的动作：一个去看应用，
+        // 一个去开采集。都说成「无请求」就是让读者选错下一步。
+        $none = Network::skeleton(['window' => ['captured' => true], 'total' => 0, 'rows' => []]);
+        $off = Network::skeleton(['window' => ['captured' => false], 'total' => 0, 'rows' => []]);
+
+        self::assertStringContainsString('采集开着', $none[1]);
+        self::assertStringNotContainsString('未开启', $none[1]);
+        self::assertStringContainsString('未开启网络采集', $off[1]);
+        self::assertStringNotContainsString('采集开着', $off[1]);
+    }
+
     public function testSkeletonMarksFailedRequestAsErr(): void
     {
         $lines = Network::skeleton([

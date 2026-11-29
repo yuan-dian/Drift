@@ -139,6 +139,8 @@ final class LiveQuery
 
         return [
             'found' => true,
+            // 两条分支（未命中 / 命中）都回显 node：视图拿到的地址必须能自己说明是几号。
+            'node' => $node,
             'liveFrame' => $this->history->lastFrameId(),
             'widget' => self::shortClass($widget::class),
             'element' => self::shortClass($element::class),

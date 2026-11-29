@@ -146,6 +146,29 @@ final class CliTest extends SmokeTestCase
         $this->flushChecks();
     }
 
+    public function testScriptsOutsideTheSharedSchemaAnswerHelpThemselves(): void
+    {
+        // 走 Commands::extras() 的出口，--help 由 SessionScope 统一生成（上一条判据覆盖）。
+        // 剩下的自己解析 argv，得自己答 —— ctl 就漏过，报「未知参数：--help」。
+        // 差集是活的：以后新增一个手写出口，它自动落进这条判据。
+        $manual = \array_diff(\array_keys(Registry::all()), \array_keys(Commands::extras()));
+        check('确实有手写解析的出口', $manual !== [], '');
+
+        // host 是纯 stdio 协议进程（文件头写着「命令行参数一概不看」），--help 静默退出是对的。
+        // 它只需要不把 --help 当错误，不必给出人读的帮助。
+        $protocolOnly = ['host'];
+
+        foreach ($manual as $verb) {
+            [$code, $out, $err] = $this->cli($verb, ['--help']);
+            check("{$verb} 不把 --help 当未知参数", !\str_contains($err, '未知参数'), \trim($err));
+            if (!\in_array($verb, $protocolOnly, true)) {
+                check("{$verb} 的 --help 正常退出", $code === 0, \trim($err));
+                check("{$verb} 的 --help 有内容", \trim($out) !== '', $verb);
+            }
+        }
+        $this->flushChecks();
+    }
+
     public function testAnUndeclaredActionCannotSlipThrough(): void
     {
         // 判据 1 依赖"每个出口都声明了词表"：漏一个不会静默变成默认行为。

@@ -73,7 +73,9 @@ button.on {
 main {
   flex: 1;
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr) 320px;
+  /* 右栏放的是节点卡 —— 唯一"要看全文"的组件。320 太挤：长类名与
+     属性值两边互相挤，值被折成每行两三个词。让出一部分给画布。 */
+  grid-template-columns: 280px minmax(0, 1fr) 380px;
   /* flex 子项默认 min-height:auto，会让内容把整页撑得比窗口高，画布跟着溢出。 */
   min-height: 0;
   overflow: hidden;
@@ -423,8 +425,18 @@ h2 {
   white-space: nowrap;
   vertical-align: top;
 }
-/* 属性表左列是 `类::字段`，比几何表的短标签长得多：让它换行，别把值挤出去。 */
-#card table.props th { width: 1%; white-space: nowrap; }
+/* 属性表左列是 `类::字段`，比几何表的短标签长得多：让它换行，别把值挤出去。
+   拆成两段——类名（.owner）可断，字段名（.fname）不可断：`contextMenu` 折断
+   就换了另一个词，而 `NullableChildRenderObjectWidget` 断在哪都还认得。 */
+/* 类名一列按内容自适应：固定布局在这个 320px 侧栏里会把类名压到溢出重叠。 */
+#card table.props th { width: 1%; }
+#card table.props th .owner {
+  display: block;
+  font-size: 10px;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+#card table.props th .fname { white-space: nowrap; }
 #card table.props td { vertical-align: top; word-break: break-word; }
 #card td { font-family: ui-monospace, Consolas, monospace; padding: 2px 0; }
 #card td .detail {

@@ -44,7 +44,11 @@ final class Network
         )];
 
         if ($shown === 0) {
-            $lines[] = '  （无请求；可用 --request=N 查具体报文）';
+            // 采集默认开（`RecordOptions::of(network: true)`）；关掉时空白就是"没采"。
+            // 两种空白对读者是相反的动作：一个去看应用，一个去开采集。与 Async 同口径。
+            $lines[] = ($window['captured'] ?? true) === true
+                ? '  （无请求 —— 采集开着，这段证据里真的没有落地请求；--request=N 查具体报文）'
+                : '  （未开启网络采集 —— 空白不是"没有请求"）';
 
             return $lines;
         }
