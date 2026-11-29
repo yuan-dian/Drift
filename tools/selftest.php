@@ -239,6 +239,16 @@ function drift_lint_selftest(string $root, Linter $linter): bool
             'docs/ProjectNameBad.md:' . Diagnostic::ERROR,
             'docs/ProjectNameBad.md:' . Diagnostic::ERROR,
         ],
+        // 常量整数除法（2026-11-29）：`16 / 9` 与 `-7 / 2` 除不尽 ⇒ 该响；
+        //   IntDivisionGood 一条都不该响 —— 钉住除尽 / 浮点字面量 / intdiv / 除零 / 带括号五种边界。
+        'int-literal-division' => [
+            'apps/IntDivisionBad.php:' . Diagnostic::ERROR,
+            'apps/IntDivisionBad.php:' . Diagnostic::ERROR,
+        ],
+        // 转换方法带参（2026-11-29 补：此前是"期望 0 / 实际 0"的空转）。
+        'conversion-method-arity' => [
+            'apps/ConversionMethodBad.php:' . Diagnostic::ERROR,
+        ],
     ];
 
     $ok = true;

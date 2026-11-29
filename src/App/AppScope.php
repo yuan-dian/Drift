@@ -365,6 +365,24 @@ final class AppScope
         return $this;
     }
 
+    /**
+     * 装配网络中间件（组合根一行，追加语义）。
+     *
+     * 与 `setHttpTransport()` 同一条约束：更新同一实例，不换门面 —— PumpHost
+     * 缓存的是它，换实例会让 submit 与 pump 分属两个门面。
+     *
+     * 只作用于 `AsyncHttp`；Job 里直接调 `Http::get()` 的路径不经过中间件
+     * （worker 不执行 `start()`，见 `HttpMiddleware` 的说明）。
+     *
+     * @api
+     */
+    public function setHttpMiddleware(\Drift\App\Io\HttpMiddleware ...$middleware): self
+    {
+        $this->asyncHttp()->useMiddleware(...$middleware);
+
+        return $this;
+    }
+
     // ── 业务状态恢复 ────────────────────────────────────────────────────
 
     /** 组合根在建应用之前装配；store 构造即恢复，应用构造时读 bucket 已有值。 */

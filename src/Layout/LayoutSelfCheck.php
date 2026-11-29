@@ -25,9 +25,14 @@ final class LayoutSelfCheck
     private const int SAMPLE_EVERY = 16;
 
     /**
-     * 报告文件（getcwd() 相对）。
+     * 报告落点（getcwd() 相对）。测试重定向到临时根，别往仓库里写。
      */
-    private const string REPORT = 'build/layout.check.out';
+    public static string $report = 'build/layout.check.out';
+
+    /** 两次落盘的最小间隔（秒）：报告是量具不是账本，丢最后不到一秒的计数可接受 */
+    private const float WRITE_GAP = 1.0;
+
+    private static float $lastWrite = -1.0e9;
 
     /** 已执行比对次数 */
     public static int $checks = 0;
@@ -95,8 +100,7 @@ final class LayoutSelfCheck
             }
         }
 
-        // 每帧都刷报告，不只采样帧：frames 要表达"当前跑到第几帧"，
-        // 否则真机上看着像丢帧（实际只是报告没跟上）。
+        // 非采样帧也刷（内部节流到每秒一次）：只在采样帧写，真机上看着像丢帧。
         self::writeReport();
     }
 
@@ -105,9 +109,17 @@ final class LayoutSelfCheck
      *
      * 开关与报告同在 build/ 下 ⇒ 开关被 is_file() 找到时目录一定存在，
      * 写不会因目录缺失而静默失败。
+     *
+     * ★ 按时间节流：每帧一次写盘是纯浪费，一秒粒度足够看出帧数是否在走。
      */
-    private static function writeReport(): void
+    private static function writeReport(bool $force = false): void
     {
+        $now = \microtime(true);
+        if (!$force && $now - self::$lastWrite < self::WRITE_GAP) {
+            return;
+        }
+        self::$lastWrite = $now;
+
         $lines = [
             'switch     build/layout.check',
             'frames     ' . self::$frames,
@@ -117,16 +129,23 @@ final class LayoutSelfCheck
         foreach (self::$recent as $r) {
             $lines[] = '  · ' . $r['class'] . ' · ' . $r['field'];
         }
-        \file_put_contents(self::REPORT, implode("\n", $lines) . "\n");
+        \file_put_contents(self::$report, implode("\n", $lines) . "\n");
     }
 
-    /** 清零（测试 / bench 每轮开头调） */
+    /** 立刻落盘一次（测试断言 / 退出前用，绕过节流） */
+    public static function flush(): void
+    {
+        self::writeReport(true);
+    }
+
+    /** 清零（测试 / bench 每轮开头调）。落点是注入的配置，不清 —— 同 Errors::logPath */
     public static function reset(): void
     {
         self::$frames = 0;
         self::$checks = 0;
         self::$mismatches = 0;
         self::$recent = [];
+        self::$lastWrite = -1.0e9;
     }
 
     private static function boot(): void
@@ -139,7 +158,7 @@ final class LayoutSelfCheck
         //   打包后静默不生效。
         self::$on = self::$on || \is_file('build/layout.check');
         if (self::$on) {
-            self::writeReport();
+            self::writeReport(true);
         }
     }
 

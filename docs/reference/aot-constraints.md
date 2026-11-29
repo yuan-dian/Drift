@@ -70,6 +70,8 @@
 
 **代码纪律。** 除法两端至少有一个写成 `(float)`，让非整除保留小数。优先用局部的 `(float)` 或 `std::any()`，不为了这一条给整文件加 `use varint_types`——那是兼容出口，不是推荐默认值。
 
+**能静态拦一半。** 两个字面量整数相除且除不尽（`16 / 9`）由 lint 规则 `int-literal-division` 当场报红，不必等 T2。它刻意不报三类：`8 / 4`（除尽，两侧都是 int 2）、`16.0 / 9`（浮点字面量）、`340.0 * 2 / 3` 里的 `2 / 3`（乘除链中间项，值域由链首决定）——误报会让这条规则被关掉，比漏报更贵。操作数带括号或来自变量时也在漏报范围内，那些仍归 T2。
+
 **否则怎样。** 违反后数值静默偏小，几何或进度类计算会悄悄错位，任何解释器侧验证都发现不了。若某个文件确实需要 Zend 整数扩展语义而引入 `use varint_types;`，必须重跑 AOT 等价与指纹检查，不能用"解释器绿"代替。
 
 ## 九、降级诊断与错误码
@@ -92,9 +94,9 @@
 
 约束是否有效，按三层验证，判据清单只在 `php bin/drift verify --list`：
 
-- **T0**，纯 PHP：跑 lint 与静态判据，覆盖 `callback-arity`、`attribute-unqualified`、`str-concat-loop` 等可静态判定的纪律。
-- **T1**，dev 壳：`php tools/drift-dev.php <app>`，改 `apps/<app>/src/` 的 PHP 即时生效，能验解释器和壳层逻辑，但验不了 AOT 生成物。
-- **T2**，真机 AOT：`php tools/drift-build.php <app> --full` 加真机探针。属性读 arity、`#[Native]` 做节点、继承字段 `private`、`?->` 静默读空、整数除法截断这些只有 T2 能拦住。
+- **T0**，纯 PHP：跑 lint 与静态判据，覆盖 `callback-arity`、`attribute-unqualified`、`str-concat-loop`、`int-literal-division` 等可静态判定的纪律。
+- **T1**，dev 壳：`php tools/drift-dev.php <app>`，改 `apps/<app>/src/` 的 PHP 即时生效，能验解释器和壳层逻辑，但验不了 AOT 生成物。真窗口的五条判据（标题 / 客户区尺寸 / 有内容 / DPI 感知 / shutdown 退出码）在这一层就能跑：`verify --device` 的 `window` 档，无 dev.exe 或无桌面会话时如实报"没测到"。
+- **T2**，真机 AOT：`php tools/drift-build.php <app> --full` 加真机探针。属性读 arity、`#[Native]` 做节点、继承字段 `private`、`?->` 静默读空、**变量之间的**整数除法截断这些只有 T2 能拦住（常量形态已由 T0 的 `int-literal-division` 拦）。
 
 改 `src/` 或 `cpp-src/` 必须跑 T2 重编译验证。命令入口与分层细节见[命令速查](./cli.md)，测试分层与 CI 见[协作流程](../contributing/workflow.md)。
 

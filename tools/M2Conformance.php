@@ -467,6 +467,18 @@ function newRenderSites(array $tokens, array $classRanges): array
         if ($short === null || !str_starts_with($short, 'Render')) {
             continue;
         }
+        // 一个文件多个类时，别的类的 `new` 不能算到本类头上 —— 否则第一个类里
+        // 合法的造盒会被第二个（没有造盒方法的）类认领成"不在 createRenderObject 内"。
+        $owned = false;
+        foreach ($classRanges as $range) {
+            if ($i >= $range[0] && $i <= $range[1]) {
+                $owned = true;
+                break;
+            }
+        }
+        if (!$owned) {
+            continue;
+        }
         $inside = false;
         foreach ($classRanges as $range) {
             $methods = methodBodies($tokens, $range);
@@ -839,6 +851,33 @@ check(
     '量具 · W1b 正例不报（createRenderObjectFromState 内造盒）',
     array_filter(scanSingleBoxPath($selftestIndex), static fn (string $f): bool => str_starts_with($f, 'W1bProbe.php')) === [],
     '第二条造盒路径没被认 —— 这正是 Spinner 假红的成因',
+);
+// W1c 正例：同文件两个类，第一个类合法造盒，第二个类不造盒。
+// 不按类归属过滤时，第一个类的 `new` 会被第二个类认领 ⇒ 假红（LiveText 的形状）。
+$write('W1cProbe.php', <<<'PHP'
+<?php
+declare(strict_types=1);
+namespace Drift\ConformanceSelfTest;
+use Drift\Layout\{RenderBox, RenderSpinner};
+use Drift\Rendering\ColorToken;
+use Drift\Widget\{BuildContext, RenderBoxWidget};
+final class W1cProbe extends RenderBoxWidget
+{
+    public function createRenderObject(BuildContext $context): RenderBox
+    {
+        return new RenderSpinner(8.0, 0, $context->color(ColorToken::Accent));
+    }
+}
+final class W1cSidecar
+{
+    public string $label = 'no box here';
+}
+PHP);
+$selftestIndex = classIndex($selftestFiles);
+check(
+    '量具 · W1c 正例不报（同文件第二个类不造盒）',
+    array_filter(scanSingleBoxPath($selftestIndex), static fn (string $f): bool => str_starts_with($f, 'W1cProbe.php')) === [],
+    '造盒点位没按类区间归属 —— 别的类的 new 会被认领，这是 LiveText 假红的成因',
 );
 
 // ── 二、静态扫描 src/Widget（W1 / W2 / W3）─────────────────────────────

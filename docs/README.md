@@ -27,8 +27,10 @@
 | 扩展控件：组合还是自绘、怎么接线 | [自定义控件](guides/custom-widgets.md) |
 | 建语义树、接 Windows UIA 无障碍 | [语义与无障碍](guides/semantics.md) |
 | 用平台端口、处理多窗口、DPI、IME 与 ABI | [平台与窗口](guides/platform-ports.md) |
+| 第一次用调试器，5 分钟从简报定位到节点 | [调试器上手](guides/debug-walkthrough.md) |
 | 诊断静默失败、看懂错误码与退化日志 | [调试](guides/debugging.md) |
 | 跑 T0/T1/T2、理解 CI 与什么时候必须上真机 | [测试与验证](guides/testing.md) |
+| 构建卡住了先看这里：真卡 / 假卡 / 孤儿进程 | [构建卡住怎么办](guides/build-troubleshooting.md) |
 | 获取 Skia/字体包、管版本、发版 | [依赖与发布](guides/dependencies-and-release.md) |
 
 ## 理解机制
@@ -38,6 +40,9 @@
 | 三棵树、身份、写即标脏、组合根、依赖方向 | [心智模型](concepts/model.md) |
 | 一帧的阶段、时钟、事件回贴、跳帧与多窗口 | [帧管线](concepts/frame-pipeline.md) |
 | 约束布局、Canvas op 流、三后端、确定性与文本栈 | [渲染模型](concepts/rendering.md) |
+| 一帧为什么变成这样、因果怎么记、调试器边界在哪 | [调试模型](concepts/debug-model.md) |
+| 记录怎么变成可追问、可复算、可携带的证据；投影与消费者怎么分工；检查器与网络怎么接入 | [证据模型](concepts/evidence-model.md) |
+| 调试器还差什么、按什么顺序补、怎么算完成 | [调试器成熟度路线](concepts/debugger-roadmap.md) |
 
 ## 查阅
 

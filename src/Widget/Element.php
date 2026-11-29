@@ -5,6 +5,7 @@ namespace Drift\Widget;
 
 use Drift\Core\Pipeline;
 use Drift\Core\PipelineAccess;
+use Drift\Debug\Session\Recorder;
 use Drift\Errors;
 use Drift\Layout\RenderBox;
 
@@ -41,6 +42,36 @@ abstract class Element
 
     /** 本节点是否在动效活跃表里（语义："表里现在有没有我"，由收/出表两处写）。 */
     protected bool $animationActive = false;
+
+    /**
+     * 调试录制用的稳定节点号（`0` = 还没分配）。
+     *
+     * 元素生命周期内不变，跨帧 diff 与 `why()` 寻址都用它；`key` 属于调和身份，
+     * 位置一变就不稳，不能拿来当调试引用。
+     *
+     * 号由**录制器**发（{@see \Drift\Debug\Session\Recorder::idOf()}），不在这里分配：
+     * 编号必须"每个会话从 1 开始、按首次出现顺序递增"，否则 `Digest` 的
+     * "两次重放逐值相同" 判据永远红（它拿 id 序列当同一批控件的证据）。
+     *
+     * 与 {@see $debugSession} 一起读：号只在**发它的那个会话**里有效。
+     */
+    public int $debugId = 0;
+
+    /**
+     * 发 `$debugId` 的那个录制会话的代号（`0` = 还没发过）。
+     *
+     * ★ 没有这个字段就只能靠 `$debugId === 0` 判"要不要分配"，而会话重开时
+     *   元素还带着上一个会话的号、新会话的登记表却是空的 —— 于是
+     *   ① 直接读 `$nodes[旧号]` 得到 `Undefined array key`，该节点从此没有父也
+     *      没有类型（`pathOf()` 空串、`cascade` 把它画成根，全都看起来正常）；
+     *   ② 就算改成"表里没有就重新分配"，新会话可能已经把同一个号发给了另一个
+     *      元素，两个元素共用一个地址，证据直接串味。
+     *
+     * 判"号是不是本会话发的"，这两个洞一起堵住。
+     *
+     * @internal
+     */
+    public int $debugSession = 0;
 
     public function __construct(Widget $widget)
     {
@@ -277,6 +308,40 @@ abstract class Element
     }
 
     /**
+     * 活树的「渲染盒 ⇒ 最近 Element」映射，父先子后（子覆盖父）。
+     *
+     * ★ 焦点反查与调试点选共用这**一份**：早先焦点链自己收一遍，调试若再写
+     *   一遍就会长出两份口径（一个用 `renderObject()`、一个用 `effectiveBox()`），
+     *   包装层的归属悄悄分叉而两边都"能跑"。
+     *
+     * 用 `effectiveBox()` 而不是 `renderObject()`：StatelessWidget 常没有自己的盒，
+     * 拿 `renderObject()` 会让这层包装节点永远反查不到；而父先子后的覆盖顺序保证
+     * 同一个盒有多个 Element 认领时取最深的那个（A44）。
+     *
+     * @param list<Element> $roots 主树在前，浮层在后
+     * @return array<int, Element> `spl_object_id(RenderBox)` => Element
+     * @internal 焦点 / 调试查询用，不参与布局
+     */
+    public static function boxOwners(array $roots): array
+    {
+        $owners = [];
+        $collect = static function (Element $element) use (&$collect, &$owners): void {
+            $box = $element->effectiveBox();
+            if ($box !== null) {
+                $owners[\spl_object_id($box)] = $element;
+            }
+            $element->visitChildren($collect);
+        };
+        foreach ($roots as $root) {
+            if ($root instanceof Element) {
+                $collect($root);
+            }
+        }
+
+        return $owners;
+    }
+
+    /**
      * 滚动容器指标（`IScrollProvider` 的数据面）：默认无，`StatefulElement` 在
      * `state` 实现 `ScrollMetrics` 时给。语义构建期现读，天然实时、无缓存陈旧。
      *
@@ -397,6 +462,10 @@ abstract class Element
         $this->pipeline()->bumpContent(); // ★ 声明可能变了（`focusOrder` / `disabled` / 标签）
         $this->syncBox(); // §13.2：新描述到了 ⇒ 盒按配置判等决定复用还是换新
         $this->didUpdateWidget($newWidget);
+        // ★ 调和更新**也是一次重建**：父节点产出新描述 ⇒ 本节点重新 `build()`。
+        //   这条路不经 `settlePass()`，所以记录点必须在这里也挂一次；漏了它，
+        //   "哪些节点重建了"就只剩"自己 setState 的"，父带子的传播全部不可见。
+        Recorder::tapRebuild($this);
         $this->rebuild();
     }
 
@@ -502,6 +571,7 @@ abstract class Element
     protected function settlePass(): void
     {
         if ($this instanceof StatefulElement && $this->state()?->needsBuild()) {
+            Recorder::tapRebuild($this); // 帧因果：脏节点在 settle 里重建
             $this->rebuild(); // rebuild() 内部消费脏标记
         }
 
@@ -551,6 +621,70 @@ abstract class Element
         foreach ($this->children as $child) {
             $visitor($child);
         }
+    }
+
+    /**
+     * 按调试节点号在**本子树**里找元素（先序，自身优先，命中即返回）。
+     *
+     * ★ 递归，不是只看一层。曾经只有"根 + 直接子节点"一层（`Query::findElement` 的
+     *   老写法），于是任何深度 ≥ 2 的节点都查不到 —— 而失败理由是
+     *   `node-unmounted`，那句话是**错的**：节点明明挂着，是查找没往下走。
+     *   表象是"读到一半的 props 突然没了"，看着像反射坏了。
+     *
+     * ★ `$owns` 判"这个号是不是本会话发的"（{@see \Drift\Debug\Session\Recorder::owns()}）：
+     *   两个会话可能把同一个号发给不同元素，只比数字会把证据串味。
+     *
+     * @param (callable(Element): bool)|null $owns null = 只比数字（调用方已确认只有一个会话）
+     */
+    public function findByDebugId(int $id, ?callable $owns = null): ?Element
+    {
+        if ($id <= 0) {
+            return null;
+        }
+
+        if ($this->debugId === $id && ($owns === null || $owns($this))) {
+            return $this;
+        }
+
+        foreach ($this->children as $child) {
+            $hit = $child->findByDebugId($id, $owns);
+            if ($hit !== null) {
+                return $hit;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * 在**多棵树**里按调试节点号找元素（主树在前、浮层在后，命中即返回）。
+     *
+     * ★ 为什么"逐根走一遍"也要收在这里：树的查找有两个消费者 —— 查询面
+     *   （{@see \Drift\DevTools\Session\Query}）和驱动面（高亮要把号解析成活元素）。
+     *   驱动面拿不到 `Query`（那是另一个方向的依赖），于是那 6 行循环会写成两份，
+     *   而两份循环漂开之后的表现是"查询能查到、高亮查不到"这种最难查的半坏。
+     *
+     * @param list<mixed> $roots 树根（非 `Element` 的项跳过：调用方给的列表可能混着别的）
+     * @param (callable(Element): bool)|null $owns 同 {@see self::findByDebugId()}
+     */
+    public static function findInRoots(array $roots, int $id, ?callable $owns = null): ?Element
+    {
+        if ($id <= 0) {
+            return null;
+        }
+
+        foreach ($roots as $root) {
+            if (!$root instanceof self) {
+                continue;
+            }
+
+            $hit = $root->findByDebugId($id, $owns);
+            if ($hit !== null) {
+                return $hit;
+            }
+        }
+
+        return null;
     }
 
     public function childCount(): int

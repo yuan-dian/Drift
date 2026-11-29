@@ -8,6 +8,7 @@ use Drift\Commands\CommandArg;
 use Drift\Commands\CommandHandler;
 use Drift\Commands\CommandRouter;
 use Drift\Core\Pipeline;
+use Drift\Debug\Session\Recorder;
 use Drift\Errors;
 use Drift\Geometry\Axis;
 use Drift\Geometry\BoxConstraints;
@@ -21,6 +22,7 @@ use Drift\Input\SemanticsExpandEvent;
 use Drift\Input\SemanticsInvokeEvent;
 use Drift\Input\SemanticsScrollEvent;
 use Drift\Input\SemanticsSetValueEvent;
+use Drift\Input\SemanticsTree;
 use Drift\Input\TapTracker;
 use Drift\Input\ThemeChangedEvent;
 use Drift\Input\WindowDeactivatedEvent;
@@ -73,6 +75,83 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
 
     /** 上一次真的画上屏的环目标（`null` = 上次没画） */
     private ?Element $paintedFocus = null;
+
+    /**
+     * 调试叠加层要描边的元素（`null` = 没有）。由调试会话经
+     * {@see \Drift\App\Application::setDebugHighlight()} 设置。
+     *
+     * ★ 存 `Element` 而不是节点号：号是调试层的词汇（`Recorder` 发、每会话重发），
+     *   壳读不懂它，也不该为它去依赖 `Debug\Session` 的查找。
+     */
+    private ?Element $debugHighlight = null;
+
+    /** 上一次真的画上屏的叠加目标（与 `$paintedFocus` 同一个口径，同一类记账） */
+    private ?Element $paintedHighlight = null;
+
+    /**
+     * 拾取模式是否开着。只影响 HUD 的一个标记：不改结构、不参与判据。
+     *
+     * ★ 真相在宿主（`LiveTicker::$pickArmed`）；这里只是让屏幕能说出来。
+     */
+    private bool $debugPickArmed = false;
+
+    /**
+     * 这个窗口的录制器（`null` = 没在录）。
+     *
+     * ★ 录制器**属于应用**而不是进程：一个进程可以有两个窗口，而一份录制器同时收
+     *   两个窗口的帧就是串证据（节点表混进别人的节点、帧号被别人的帧推走、指纹跟着变）。
+     *   存这里而不是每次问静态的"当前录制器"：静态那个在帧外没有窗口上下文，问到谁
+     *   全看最后一次装的是谁。见 `Recorder::bindTo()`。
+     */
+    private ?Recorder $debugRecorder = null;
+
+    /**
+     * 帧出口观察者（`null` = 没人看）。在 `afterPaint` 最末调用，画布尚有效。
+     *
+     * ★ 存在的唯一理由是"给画面一个出口"：像素只有这一刻拿得到（`endFrame()` 之后
+     *   画布就被释放了）。它**不参与任何决策** —— 不标脏、不请求帧、不改 `paintRequested`，
+     *   所以挂上它对被测对象零影响。持 `Canvas` 而不是具体后端类型，是为了不让
+     *   壳认识 Raster / Skia。
+     *
+     * @var null|\Closure(Canvas, int): void
+     */
+    private ?\Closure $frameObserver = null;
+
+    /**
+     * 调试叠加层的绘制闭包（`null` = 没装）。由调试会话经
+     * {@see \Drift\App\Application::setDebugOverlay()} 装/摘。
+     *
+     * ★ 壳只负责**时机**：内容画完、快照拍完、`endFrame()` 之前。画什么、什么颜色、
+     *   谁是容器 —— 全在 `devtools/` 里，壳一个色值都不知道（A72 的位置划界）。
+     * ★ 存闭包而不是接口：装它的是 devtools，而 `src` 不得引用 `Drift\DevTools\`
+     *   （结构断言）；闭包是唯一不需要 `src` 认识对方类型的注入形状。
+     *
+     * @var null|\Closure(Canvas): bool 返回"这一帧画了东西吗"，壳只拿它记账
+     */
+    private ?\Closure $debugOverlay = null;
+
+    /**
+     * 叠加层的"该重画"版本号（`++` 于装/摘与显式请求）。
+     *
+     * ★ 为什么要版本号而不是比对闭包：闭包是同一个对象，策略层内部换了开关
+     *   （`inspect --on=bounds`）它也没变。A51 的坑是"设了但屏幕上什么都没有" ——
+     *   叠加层绕过了 `setState`，`Frame::run()` 的三条判据一条都不动，不给它
+     *   一条自己的失效信号，整帧就被跳过。
+     */
+    private int $debugOverlayVersion = 0;
+
+    /** 上一次真的上屏的叠加层版本（与 `$paintedHighlight` 同一类记账） */
+    private int $paintedOverlayVersion = 0;
+
+    /**
+     * 有人要一张图，但树没变 ⇒ 这一帧本来会整段跳过绘制（`Frame::run()` 的快路）。
+     * 置上它，下一帧强制画一次，画完就清。
+     *
+     * ★ 与"环形重绘"不同：它是**一次性**的，且只由观察者触发。没有它的话，
+     *   一个已经静止的应用永远拍不到第一张图 —— 画面通道对"起来就不动的窗口"
+     *   完全失效，而那恰好是最常见的观察场景。
+     */
+    private bool $paintOnDemand = false;
 
     /** UI 线程 id（`GetCurrentThreadId`，`attach()` 时记；`getmypid()` 区分不了线程）。 */
     private int $uiThreadId = 0;
@@ -162,6 +241,9 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
      * @var list<string>|null
      */
     private ?array $frameTrace = null;
+
+    /** 本帧事实（段名 / 是否跳过 settle、paint），仅录制开启时建；`null` = 没开录制 */
+    private ?array $devFacts = null;
 
     /**
      * 被跳过的零视口帧数。只用于观测，不参与决策。
@@ -458,26 +540,53 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     }
 
     /**
+     * 全部渲染树根 + 各自的视口原点：主树在前，浮层按栈序在后。
+     *
+     * 与 {@see self::treeRoots()} 同一份数据，只是把浮层偏移一起带出来 —— 点选反查
+     * 要按 `InputRouter` 的口径把视口坐标减掉根原点。两个出口共用这个唯一收集点，
+     * 不在 Debug 层再写第二处浮层遍历（A43 ⑥ / A44）。
+     *
+     * @internal 经 {@see \Drift\App\Application::treeRootOrigins()} 给查询面用
+     *
+     * @return list<array{element: Element, x: float, y: float}>
+     */
+    public function treeRootOrigins(): array
+    {
+        $roots = [];
+        $root = $this->root;
+        if ($root !== null) {
+            $roots[] = ['element' => $root, 'x' => 0.0, 'y' => 0.0];
+        }
+
+        foreach ($this->overlayHost->overlays()->all() as $entry) {
+            if ($entry->element !== null) {
+                $roots[] = [
+                    'element' => $entry->element,
+                    'x' => $entry->x,
+                    'y' => $entry->y,
+                ];
+            }
+        }
+
+        return $roots;
+    }
+
+    /**
      * 本应用的全部渲染树根：主树在前，浮层按栈序在后（`null` = 不在树里）。
      *
      * ★ 浮层是**第二棵树**。主题下发 / 窗口档下发 / 焦点链 / 动画发现四处都要走它，
      *   原先各写一遍 `foreach (overlays()->all())` —— "漏了浮层"是反复踩到的那类坑
      *   （菜单里的 Spinner 不转、菜单项 Tab 不到、换了主题菜单不变），且都不报错。
      *
+     * @internal 经 {@see \Drift\App\Application::treeRoots()} 给查询面用。
+     *
      * @return list<Element>
      */
-    private function treeRoots(): array
+    public function treeRoots(): array
     {
         $roots = [];
-        $root = $this->root;
-        if ($root !== null) {
-            $roots[] = $root;
-        }
-
-        foreach ($this->overlayHost->overlays()->all() as $entry) {
-            if ($entry->element !== null) {
-                $roots[] = $entry->element;
-            }
+        foreach ($this->treeRootOrigins() as $entry) {
+            $roots[] = $entry['element'];
         }
 
         return $roots;
@@ -560,6 +669,13 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         // 切了不恢复 —— 帧后测试/探针读的正是刚跑完这一帧的计数。
         Pipeline::enter($this->pipeline);
 
+        // 绘制域是可选预算：只有当前录制器显式开了它，才把观察者接到管线上。
+        // 每帧设一次而不是安装时设一次：会话可能在两个帧之间开 / 关。
+        $recorder = Recorder::current();
+        $this->pipeline->setPaintObserver(
+            $recorder !== null && $recorder->options()->paint() ? $recorder : null,
+        );
+
         // 帧开始的请求记为已服务，帧内新增的留给下一帧；必须在四个泵之前。
         $this->pipeline->beginFrame();
 
@@ -576,6 +692,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
 
         // 段名与分段计时同源：两者都只经 `stage()` 推一次，手写两份必漂。
         $this->frameTrace = FramePhase::begin();
+        $this->devFacts = Recorder::installed() ? ['stages' => [], 'settleSkipped' => false, 'paintSkipped' => false, 'overlays' => []] : null;
 
         // ① 外部数据先到，回调里 setState 的脏标记由紧随的 settle 消费。
         $this->stage(FrameStage::PUMP_IO, function (): void {
@@ -620,22 +737,44 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         if ($this->frameTrace !== null) {
             $this->frameTrace[] = FrameStage::SETTLE;
         }
+        if ($this->devFacts !== null) {
+            $this->devFacts['stages'][] = FrameStage::SETTLE;
+        }
 
         // 本帧要不要画：`Frame` 只看树，看不见应用级叠加 —— 焦点环目标变了没画、
-        // 浮层锚点换了但面板还落后。取跑帧前的目标：paint 只会画跑帧前那个环。
+        // 高亮目标变了没画、浮层锚点换了但面板还落后。取跑帧前的目标：paint 只会
+        // 画跑帧前那个环 / 那个高亮。
+        //
+        // ★ 高亮必须并进这一条判据。只把它交给 `afterPaint` 而不管 `paintRequested`，
+        //   表现是"设了高亮但屏幕上什么都没有"：`Frame` 发现树没变就整帧跳过，
+        //   闭包根本不跑。这类静默只有把失效信号一起并进来才堵得住。
         $ringBefore = $this->focusRingTarget();
-        $paintRequested = $ringBefore !== $this->paintedFocus
+        $highlightBefore = $this->debugHighlight;
+        $overlayBefore = $this->debugOverlayVersion;
+        $paintRequested = $this->paintOnDemand
+            || $ringBefore !== $this->paintedFocus
+            || $highlightBefore !== $this->paintedHighlight
+            || $overlayBefore !== $this->paintedOverlayVersion
             || $this->overlayLayout->panelsLagBehind();
 
         // 窗口帧：约束来自客户区，"内容比窗口大"是合法状态 ⇒ C5/C6 降级为裁剪 + diagnostic，
         // 不中止进程。直接调 `Frame::run()` 的测试仍按严格口径，写错布局照样红。
-        $painted = LayoutTolerance::withinWindow(fn(): bool => $frame->run($root, $constraints, $timestampMs, $this->overlayHost->overlays()->all(), function (Canvas $canvas): void {
+        $painted = LayoutTolerance::withinWindow(fn(): bool => $frame->run($root, $constraints, $timestampMs, $this->overlayHost->overlays()->all(), function (Canvas $canvas) use ($highlightBefore): void {
+            // 顺序即语义（A81）：焦点环是应用自己的绘制（非调试时也在），跟着内容算；
+            // 快照必须落在**任何调试标记之前**，否则底图记的是"我上一秒点了谁"；
+            // 调试叠加压在最上层，只上屏、不进图。
             $this->paintFocusRing($canvas);
+            $this->capturePainted($canvas);
+            $this->paintDebugOverlay($canvas, $highlightBefore);
         }, $paintRequested));
 
-        // 环真的上屏才记账；跳过或 paint 抛异常 ⇒ 不记账 ⇒ 下一帧继续请求。
+        // 真的上屏才记账；跳过或 paint 抛异常 ⇒ 不记账 ⇒ 下一帧继续请求。
         if ($painted) {
             $this->paintedFocus = $ringBefore;
+            $this->paintedHighlight = $highlightBefore;
+            $this->paintedOverlayVersion = $overlayBefore;
+            // 一次性：画成就清。留着不清就成了"每帧都强制重画"，静止的应用空转烧 CPU。
+            $this->paintOnDemand = false;
         }
 
         // ⑤ 迟到挂载补 tick：④ 在 settle 之前跑，而页面挂在 settle 段 ⇒ 新挂上的 State 当帧
@@ -703,6 +842,9 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         if ($this->frameTrace !== null) {
             $this->frameTrace[] = $stage;
         }
+        if ($this->devFacts !== null) {
+            $this->devFacts['stages'][] = $stage;
+        }
 
         return SurfaceProfile::time($stage, $body);
     }
@@ -720,11 +862,19 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
      */
     private function continueFrame(int $settleSkipBefore, int $paintSkipBefore): void
     {
+        // 两条出口（正常 / 零视口）都会到这里，跳过标记只在这里落一次。
+        if ($this->devFacts !== null) {
+            $this->devFacts['settleSkipped'] = $this->pipeline->settleSkipCount() > $settleSkipBefore;
+            $this->devFacts['paintSkipped'] = $this->pipeline->paintSkipCount() > $paintSkipBefore;
+        }
+
         if ($this->animating || $this->pumps->hasPolledAsync()) {
             $this->pipeline->scheduleNextFrame();
         }
 
         if ($this->focusRingTarget() !== $this->paintedFocus
+            || $this->debugHighlight !== $this->paintedHighlight
+            || $this->debugOverlayVersion !== $this->paintedOverlayVersion
             || $this->overlayLayout->panelsLagBehind()
         ) {
             $this->pipeline->scheduleFrame();
@@ -783,15 +933,28 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
 
         LayoutTolerance::withinWindow(function () use ($constraints, $frame, $root): void {
             $this->overlayLayout->placeOverlays($constraints);
-            $frame->run(
+            $highlight = $this->debugHighlight;
+            $painted = $frame->run(
                 $root,
                 $constraints,
                 $this->lastTimestampMs,
                 $this->overlayHost->overlays()->all(),
-                function (Canvas $canvas): void {
+                function (Canvas $canvas) use ($highlight): void {
                     $this->paintFocusRing($canvas);
+                    // ★ 拖动帧**不拍照**：这条路没有 `beginFrame/endFrame`，录制器帧号
+                    //   停在上一帧，而布局已经按新尺寸排完 ⇒ 拍出来的图配上一帧的框，
+                    //   就是"底图与线框错位"。宁可在拖动期间不动底图。
+                    // `$record = false`：这一帧不进录制，`overlayDrawn` 也不该记账
+                    // （往 `devFacts` 里写一笔只会被下一帧覆盖 —— 靠"别人会重置"成立的
+                    // 正确性是隐式的，这里显式关掉）。
+                    $this->paintDebugOverlay($canvas, $highlight, false);
                 },
             );
+            // 重排这条路也要记账：不记的话，下一帧的 `paintRequested` 仍认为高亮没上屏，
+            // 白画一次（并让 `overlayDrawn` 说"没上屏"而实际已经在了）。
+            if ($painted) {
+                $this->paintedHighlight = $highlight;
+            }
         });
     }
 
@@ -833,7 +996,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
      */
     public function wantsFrame(): bool
     {
-        return $this->pipeline->wantsFrame();
+        return $this->paintOnDemand || $this->pipeline->wantsFrame();
     }
 
     /**
@@ -869,6 +1032,12 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     public function frameCount(): int
     {
         return $this->frameSerial;
+    }
+
+    /** 本帧事实（段名 / 跳过标记）；没开录制时为空数组。 */
+    public function frameFacts(): array
+    {
+        return $this->devFacts ?? [];
     }
 
     /**
@@ -964,6 +1133,23 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     public function setSemanticsSink(callable $sink): void
     {
         $this->semanticsSink = \Closure::fromCallable($sink);
+    }
+
+    /**
+     * 现建一棵语义树给 dev 内省（A77）：与 UIA 推送共用 `SemanticsBuilder::build()`
+     * 的同一口径（焦点 / 可聚焦表 / 子树禁用 / 几何），但**不挂 sink、不进每帧**。
+     *
+     * ★ 返回对象只在 dev 进程内存里转一圈，不写记录、不进证据包；下标口径与
+     *   `toArrays()['nodes']`（即 UIA 快照）同源。两次查询之间树可能变，与 UIA
+     *   的快照竞态同一性质，所以查询面必须带 `liveFrame`。
+     */
+    public function semanticsTree(): SemanticsTree
+    {
+        return SemanticsBuilder::build(
+            $this->root,
+            $this->focus?->focused(),
+            $this->focus?->focusableIds(),
+        );
     }
 
     /**
@@ -1459,6 +1645,13 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
      */
     public function dispatchInput(InputEvent $event, ?float $timestampMs = null): ?CursorShape
     {
+        // ★ 脚本在**唯一漏斗**上记（`Application::dispatchInput()` 只是转发到这里），
+        //   不在命令行里记：`--click=x,y` 是命令行语法，引擎看到的是 down + up 两条
+        //   事件。记在漏斗上，任何驱动（CLI / 测试 / 真窗口）录出来的脚本形状一致。
+        //   ★ 必须在 `$this->taps->annotate()` **之前**（它在 inner 里）：标注是按时间
+        //   算出来的结果，脚本记输入、重放重算；记结果会让重放再标一次（双击变三击）。
+        Recorder::tapInput($event, $timestampMs);
+
         $epochBefore = $this->pipeline->paintEpoch();
 
         try {
@@ -1634,10 +1827,209 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
             return;
         }
 
-        $box->paintFocusOutline(
+        $box->paintOutline(
             $canvas,
             Paint::stroke($this->theme()->color(ColorToken::Accent), 2.0),
         );
+    }
+
+    /**
+     * 绑定 / 解绑这个窗口的录制器（`null` = 解绑）。
+     *
+     * ★ 只改"这个窗口归谁记账"，不动 `Recorder::current()`：帧内的当前录制器由
+     *   {@see \Drift\App\Application::frame()} 压栈决定，帧外那个是进程默认值。
+     *   两件事混在一起写，就会出现"绑定顺手改全局"的副作用 —— 那等于把这次修复
+     *   又变回进程单例。
+     *
+     * @internal 由 `Application::setDebugRecorder()` 转发（调试会话专用）
+     */
+    public function setDebugRecorder(?Recorder $recorder): void
+    {
+        $this->debugRecorder = $recorder;
+    }
+
+    /** 这个窗口**绑定**的录制器（不走"借无主的"那条兜底）。 */
+    public function boundRecorder(): ?Recorder
+    {
+        return $this->debugRecorder;
+    }
+
+    /**
+     * 这一帧该用哪一份录制器（`null` = 这一帧不录）。
+     *
+     * 自己的优先；没有自己的就只能借**无主**的那一份（测试 / bench 手工装的）。
+     * 有主的一律不借：那是另一个窗口的证据，借到了就是静默串证据。
+     */
+    public function frameRecorder(): ?Recorder
+    {
+        return $this->debugRecorder ?? Recorder::unowned();
+    }
+
+    /**
+     * 设置调试叠加层的目标（`null` = 清除）。
+     *
+     * ★ 只改"下一帧画什么"：不标脏、不重建、不重排。高亮不是状态变更，它不该让
+     *   settle 跑一遍 —— 想让它上屏靠的是 `frame()` 里的 `paintRequested`，
+     *   不是 `setState()`。
+     * ★ 同值早退 + 排一帧：高亮恰恰发生在"页面已经稳定、没人会再标脏"的时候，
+     *   不主动请求就永远画不出来。
+     *
+     * @internal 由 `Application::setDebugHighlight()` 转发（调试会话专用）
+     */
+    public function setDebugHighlight(?Element $element): void
+    {
+        if ($this->debugHighlight === $element) {
+            return;
+        }
+
+        $this->debugHighlight = $element;
+        $this->pipeline->scheduleFrame();
+    }
+
+    /**
+     * 拾取模式开/关。与高亮同一条纪律：叠加层绕过 `setState`，不排帧就不会重画，
+     * HUD 上的 `PICK` 会等到下一次真实输入才出现。
+     */
+    public function setDebugPickArmed(bool $armed): void
+    {
+        if ($this->debugPickArmed === $armed) {
+            return;
+        }
+
+        $this->debugPickArmed = $armed;
+        $this->pipeline->scheduleFrame();
+    }
+
+    public function debugPickArmed(): bool
+    {
+        return $this->debugPickArmed;
+    }
+
+    /**
+     * 帧出口的快照：`endFrame()` 之前**唯一**能取像素的时刻（画布随后被释放）。
+     *
+     * 调用方保证它落在任何调试标记之前：快照回答"应用长什么样"，不回答"调试器
+     * 刚才点了谁"（A81）。帧号取录制器的号而不是 `frameSerial` —— 观察者要拿它去
+     * 和 `boxes?frame=N` 配对，两个计数器各走一条线，混用就是"图与框差一帧"。
+     */
+    private function capturePainted(Canvas $canvas): void
+    {
+        if ($this->frameObserver === null) {
+            return;
+        }
+
+        ($this->frameObserver)($canvas, $this->debugRecorder?->frameId() ?? 0);
+    }
+
+    /**
+     * 调试叠加：高亮与检查器层的绘制出口，**只上屏、不进快照**。
+     *
+     * 压在所有内容之上，也包括焦点环。旧顺序是"高亮在下、焦点环在上"（理由：更短暂、
+     * 更该立刻看见的在上）；快照纪律要求焦点环随内容先画，两者换位后重叠时
+     * "当前调试目标"优先 —— 这个取舍是有意的，不是漏改。
+     *
+     * ★ 高亮**不改结构**：不标脏、不重建、不重排，只是在已经画好的画布上多一圈
+     *   描边。所以它进不了 `Digest::ofFrame()`（`rebuilt` / `causes` / `stages` /
+     *   `skip` 都不该变），"高亮真的上了屏"只能由像素或下面这笔记账来证明。
+     *
+     * @param bool $record 这一帧是不是录制中的正常帧（决定要不要把"叠加已上屏"报给录制器）
+     */
+    private function paintDebugOverlay(Canvas $canvas, ?Element $highlight, bool $record = true): void
+    {
+        // 检查器层先画：它是**填充**（四层盒、全体边界），高亮是**描边**，
+        // 描边压在上面才看得见"选中的是哪个"。反过来会让 2px 主框被色块盖住。
+        // 它自己回答画没画（可能开着但一个盒都不在视口里），壳不替它猜 ——
+        // 一层一个布尔，正是 A51 说的"别再各加一组字段"。
+        $drewInspect = $this->debugOverlay !== null && ($this->debugOverlay)($canvas) === true;
+
+        $drewHighlight = false;
+
+        if ($highlight !== null) {
+            $box = $highlight->effectiveBox();
+            // 已卸载 / 没有尺寸 ⇒ 这一帧画不出来。**不报**给录制器：让
+            // `overlayDrawn()` 停在上一次成功那一帧，读者才分得清"请求了"与"上屏了"。
+            if ($box !== null && $box->hasSize()) {
+                $box->paintOutline(
+                    $canvas,
+                    Paint::stroke($this->theme()->color(ColorToken::Warning), 2.0),
+                );
+                $drewHighlight = true;
+            }
+        }
+
+        if ($record && $this->devFacts !== null) {
+            if ($drewHighlight) {
+                $this->devFacts['overlays']['highlight'] = true;
+            }
+            if ($drewInspect) {
+                $this->devFacts['overlays']['inspect'] = true;
+            }
+        }
+    }
+
+    /**
+     * 挂/摘帧出口观察者（`null` = 摘）。见 {@see self::$frameObserver}。
+     *
+     * ★ 不写 `paintRequested`：观察者多一个，帧就该多画一帧 —— 那会让"打开调试视图"
+     *   改变应用的帧节奏，而这套系统所有证据都建立在"观察不改变被测对象"上。
+     *   静止的应用画面本来就不变，复用它最后一帧即可。
+     *
+     * @param null|\Closure(Canvas, int): void $observer
+     * @internal 由 `Application::setFrameObserver()` 转发（调试会话专用）
+     */
+    public function setFrameObserver(?\Closure $observer): void
+    {
+        $this->frameObserver = $observer;
+    }
+
+    /**
+     * 装/摘检查器叠加层（`null` = 摘）。
+     *
+     * ★ 装/摘都**请求一帧**：叠加层绕过 `setState`，树与浮层都没变时 `Frame::run()`
+     *   整帧跳过，表现就是"装了但屏幕上什么都没有"（A51 的原坑）。
+     * ★ 闭包返回"这一帧画了东西吗"，只用于记账，不参与绘制决策 —— 壳不替策略层
+     *   判断"开着但没东西可画"（选中已卸载、盒全在视口外、所有层都关了）。
+     *
+     * @param null|\Closure(Canvas): bool $painter
+     * @internal 由 `Application::setDebugOverlay()` 转发（调试会话专用）
+     */
+    public function setDebugOverlay(?\Closure $painter): void
+    {
+        $this->debugOverlay = $painter;
+        ++$this->debugOverlayVersion;
+        $this->pipeline->scheduleFrame();
+    }
+
+    /**
+     * 叠加层的输入变了（开关、选中），要再画一帧。
+     *
+     * ★ 与 {@see self::requestPaint()} 分工：那是画面通道"补第一张图"的一次性请求，
+     *   语义是"树没变也画一遍"；这里是"叠加层自己该重画了"。混用之后
+     *   "这一帧是谁要的"就重新变成一句猜。
+     * ★ 没装时早退：版本号空涨会让 `paintRequested` 恒真，把静止的应用打回满帧。
+     */
+    public function requestOverlayRepaint(): void
+    {
+        if ($this->debugOverlay === null) {
+            return;
+        }
+
+        ++$this->debugOverlayVersion;
+        $this->pipeline->scheduleFrame();
+    }
+
+    /**
+     * 请求画一帧（一次性）。给画面通道在"应用已经静止"时补上第一张图。
+     *
+     * ★ 不打破"观察不改变被测对象"：它不改树、不改布局、不产生任何证据，
+     *   只让本来就存在的这一帧真的走一遍绘制。帧**号**会 +1，所以调用方必须在
+     *   取到图之后重新读帧号，不能拿调用前的号去配对。
+     *
+     * @internal 调试观察者专用
+     */
+    public function requestPaint(): void
+    {
+        $this->paintOnDemand = true;
     }
 
     /**

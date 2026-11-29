@@ -22,6 +22,19 @@
 
 ### Breaking
 
+- **`drift debug` 无参数默认输出从帧报告改为简报**：零参数（或第一项是选项）以前转发
+  `debug-report`（帧因果表），现在转发 `debug-brief`（预算内简报 + 下一步查哪）。
+  `report` 动词本身不变。理由：第一次敲的人要的是"现在什么情况"，因果表是定位之后
+  才读的。裁决 A96。
+
+- **快照从此只记应用，不含调试装饰**：`Recorder` 的快照帧在调试高亮 / 检查器叠加**之前**
+  拍（A81）。此前高亮框会被烤进底图、`repaintForResize()` 还会顺手多拍一张 —— 于是
+  "同一份脚本跑两遍"因调试开关不同拿到不同快照，而帧号在 resize 路径上不前进（那条路
+  没有 `beginFrame`），多出来的那张快照与上一帧同号。现在拍帧与画装饰是两个动作。
+  叠加层"有没有真的上屏"仍照记，但改按层：`Recorder::ledger()['overlay']` 从
+  `{frame, node}|null` 变成 `layer => {frame, node}` 的映射，`History::overlayDrawn()`
+  带层名参数（默认 `highlight`）。两个叠加层能独立失败，"高亮上了屏"不等于
+  "检查器也上了屏"。
 - **`ScrollView::vertical()` 改名为 `isVertical()`**：与 `LazyList` / `Flex` 的同一判据同名
   （此前同一个问题有三个叫法，读代码要先确认是哪一种容器的哪个词）。唯一消费者是
   `ScrollViewState`，应用侧零改动。
@@ -46,6 +59,13 @@
 - 诊断工具的相应路径假设同步更新（`probe_win.py` / `probe-window.py` /
   `probe-two-windows.py` / `probe-hotreload-p15.php`）。
 
+- **调试协议升到 2：事件与响应共用一条 NDJSON 管道**：顶层有整数 `id` 是响应，有字符串
+  `event` 是事件，两者皆无回 `BAD_RESPONSE`；事件信封 `{event, seq, data}`，`seq` 是宿主
+  单调序号、不是帧号，首版只有 `frame`，`data` 为 `{id, cost}`（`cost` 量不到给 `null`）。
+  `MIN_VERSION = VERSION = 2`：旧 AOT exe 带 `protocol: 1` 会收到明确的 `unsupported_version`，
+  不再静默按当前版解释。预览阶段无仓库外消费者，宿主默认推给所有已连接通道，不设
+  `subscribe`；这个前提的失效条件写在裁决 A80。
+
 - **`Bind` 的 builder 收 `BuildContext`**：原先要求 `fn (): Widget`，于是任何"细粒度
   订阅 + 需要当前主题色"的段落都得额外造一个只为了把 ctx 带进 `build()` 的
   `StatelessWidget` 壳（watermark 里这样的壳有 4 个）。现在统一为
@@ -63,7 +83,168 @@
   判据分别是"调 `->select()`/`->watch()` 必须标接口"与"`SubjectBuilder` 不许存字段"，
   被守护的 API 消失后它们只会匹配到应用自己同名的非订阅方法。
 
+- **`verify` 的退出码与 JSON `status` 分了三态**：此前只把 `127`（命令起不来）算"没测到"，
+  判据自己返回的 `2` 被算成红。现在 `2` 与 `127` 同归没测到：有步骤没测到 ⇒ 整体退出 `2`，
+  `items[].status` 从 `ok|fail` 变成 `ok|fail|skip`（顶层仍是 `ok` 布尔值与 `exitCode`）。
+  自动化上有一处语义变化——"某步返回 2"
+  以前得到退出码 `1`（有红），现在得到 `2`（没测到）；按 `status !== 'ok'` 判严的断言不受
+  影响，`skip` 仍不算通过。裁决 A89。
+
 ### 已实现
+
+- **调试入口收敛：一条命令到"看见"，帮助按阶段分组**：`drift dev <app> --web` 起壳时
+  自动开 live 调试、伴生 `debug-web` 并打开浏览器；壳重启时面板跟着换（不挂在旧端口）。
+  `debug web` 新增 `--open`（用默认浏览器打开面板）。`drift debug` 帮助按「常用 / 深入 /
+  底层」分组，`host` / `ctl` 这类基础设施不再和 `brief` 并列；没有会话时的提示补了三种
+  起步方式。裁决 A96。
+
+- **网络中间件：请求 / 响应拦截有了业务入口，短路自报 mock**：`AsyncHttp::useMiddleware()`
+  （或组合根 `AppScope::setHttpMiddleware()`）装配 `HttpMiddleware`，洋葱模型 ——
+  `handle(HttpRequest, $next)` 里可加鉴权头、改 URL、`then` 解包响应、失败重试；
+  不调 `next` 就是短路（mock / 离线响应）。`HttpRequest` 是 readonly 值对象，
+  `HttpResponse` 补了 `withBody` / `withStatus` / `withHeader` / `withUrl` /
+  `withElapsedMs`（值替换，不原地改）。短路必须自报：记 `path=middleware` /
+  `mock=true`，不伪装成一次真实往返；Web 网络泳道与请求详情都显示标记。
+  边界：Job 里直接调 `Http::get()` 不经过中间件（worker 不执行 `start()`），见裁决 A94。
+
+- **网络面板补请求列表；响应头随报文采、整值脱敏**：`Redactor::scrubHeaders()` 按头名
+  整值替换（body 正则对 `Authorization: Bearer …` 只遮第一个词，凭证会漏），带前缀的
+  `X-Api-Key` 也遮；头随 `NetworkBodyRecord` 进 `bodies` 预算，不进骨架。Web 网络面板加
+  请求列表（ID / 方法 / URL / 状态 / 耗时 / 帧 / 触发 / 标记）与四个筛选（全部 / 失败 /
+  mock / 慢 >500ms），点击行落到请求详情；终端 `debug network --request` 也打印头。
+  时序分段（DNS / 连接 / TTFB）暂不做：新 `CURLINFO_*` 常量本地无法验 AOT。裁决 A95。
+
+- **`drift clean`：清理构建与调试产物，默认只列不删**：看过清单再加 `--yes`。默认档清
+  `_build/`、`_codegen/`、`.drift/`、`build/*.out`，`--all` 才把 `apps/<name>/build` 与
+  仓库根的 exe / lib / exp / map / obj 一并计入。清单是写死的白名单，`build/base.yml`、
+  `build/app.manifest` 这类构建输入永远不在里面。裁决 A85。
+
+- **常量整数除法进 lint 内环**：新规则 `int-literal-division` 只判"两个字面量整数相除且
+  **除不尽**"——解释器得 float、AOT 得截断的 int，而 `php -l` 与解释器都不报。`8 / 4`
+  （两侧都是 int 2）、`16.0 / 9`（浮点字面量）、`340.0 * 2 / 3` 里的链中间项、除零都不报：
+  一条会误报的 AOT 规则会被关掉，比不写更差。裁决 A88。
+
+- **`verify --device` 新增 `window` 档**：走 dev 壳跑真窗口五判据（标题 / 客户区 / 有内容 /
+  DPI 感知 / shutdown 退出码），改 PHP 不用重编译。必须用 `--dev` 而不是 `--dev-runner`
+  —— 后者重拼 PATH 会把运行时排到系统 PHP 前面，壳加载到错版本 DLL 后秒退，探针会误报成
+  "窗口出来前就退出了"。无 dev.exe 或无桌面会话时返回 `2`（没测到），不算红。裁决 A89。
+
+- **DevTools 对照评审与路线更新**：新增 `_legacy-docs/REVIEW-DevTools对照成熟检查器-2026-11-28.md`，按 26 项能力给当前分支 **7.2**、成熟基线 **8.75**；证据链与成熟工具持平，Web 属性编辑 / 源码落点 / 生态是短板。`ROADMAP` 与[调试器成熟度路线](docs/concepts/debugger-roadmap.md)同步收口 P9（真机检查器与 HUD），P10 明确收敛顺序；真机 hover follow、3D / 设计稿叠加与插件生态保持不做。
+
+- **Web 视图与终端同词，判据止于契约**：四态前缀改为 `· 空` / `— 未采集` / `✗ 出错`，`error` 不再把异常原文当说明；新增源码契约判据（段名双向闭合、`/api/*` ⊆ 路由表、每种 `status` 都有前缀、禁 `innerHTML` / `eval` / `new Function`），渲染正确性交 `testing.md` 五条人工清单 —— 页面常挂 SSE，headless 端到端不稳定，不把 flaky 的判据塞进 `unit`。裁决 A90。
+
+- **真机检查器补上文字读数**：选中盒标 `w×h`，盒模型环标非零 padding / border，选中框加外描边。只在「视口 + 选中盒尺寸」签名稳定的帧标文字，拖窗口期间只有框没有数字；`Label` 自身缓存上限 128，只标选中节点不标祖先，避免拖窗口把无上限的度量缓存灌满。裁决 A91。
+
+- **源码上下文可按需展开**：`/api/source` 只收仓库内相对路径，拒 `..` 与盘符、`realpath` 必须仍在根内、超 1 MB 不整读；源码索引与节点卡共用 `getcwd()`（Web 的 `$root` 是静态资源目录，不能拿来当仓库根）。`?snippet=1` 可直达。裁决 A92。
+
+- **属性面板按 owner 分组**：`Props::rows()` 改为 `groups` + `total`，相邻同名 owner 做 run-length 合并（不全局重排字段），类全名独占一行，值列回到约 230px；终端 `debug props` 与页面读同一份 `groups`。内部接口形状有破坏性调整，不是公开 API。裁决 A93。
+
+- **真机 HUD 说人话，段取渲染三件套**：身份带面包屑（`TextFieldCell #673 in Dock > Card`）、
+  尺寸带 px 与屏幕坐标、帧耗时带 60fps 预算参照、约束翻成"宽锁定 608 / 尺寸由内容决定"、
+  间距用中文且 0 不占位（全零写 `无间距`）。分段改读 `FrameRecord::stageNs` 的
+  布局 / 绘制 / 整理，**不再读 `stages`** —— 后者只有壳的 pump 段，会显示
+  `pumpIo 0 / pumpTasks 0.1 ...` 这种与布局无关、又全是 0 的噪声；低于 0.05ms 的段不占位。
+  拾取模式下 `↑/↓` 在命中链上换层——点中的永远是最深节点，父级 padding 往往才是要看的。
+
+- **真机拾取改成模式，并支持窗口内快捷键**：`Ctrl+Shift+I` 进出拾取，点哪选哪，
+  不再"点一次就失效"；应用自己绑了同一组合时让位，只留 `debug-pick-live`。
+  模式期间 HUD 首行标 `PICK`，`/api/state.picking` 与 Web 顶栏同步显示"拾取中"。
+  `debug-pick-live` 默认只进入模式，`--wait` 才等一次点击。
+
+- **Web 检查器补盒模型四层图与开关镜像**：选中节点时 canvas 按 `boxModel` 的
+  margin / border / padding 数值画四层（与真机同一套公式），节点卡片补三行数值；
+  顶栏镜像真机此刻开着的层（`真机叠加 bounds · hud`），不提供控制。
+
+- **真机检查器加 HUD 层**：`debug inspect --layer=hud` 在窗口右下角叠一块实底面板，
+  三行 —— `#帧号 耗时 重画数` / `类名 宽x高` / `pad | border | margin`。
+  帧号、耗时、重画数取**上一完成帧**（`Recorder::stats()`）：`paint()` 跑在帧中间，
+  正在录的帧还没有 `costMs`，混用会让 HUD 出现"帧号是新的、耗时是旧的"。`hudValues()`
+  同时是绘制输入与 `inspect` 回执，测试拿它与 `stats()`、`BoxLayers` 逐值比。`hud` 与
+  `box-model` 一样需要先选中。第四行发现计数暂缺：`Facts::gather()` 每帧跑会把规则引擎
+  拖进热路径，完整列表在 Web。
+
+- **`drift-build` 极简化：786 行 → 254 行，编译决策全归 tpc**。删掉输入指纹、SKIP 短路、
+  清缓存、旧产物备份还原、ABI preflight、`--dry` —— 这些都是重复 tpc 已有的能力。
+  脚本只剩三件事：把 bash 变成 MSVC 环境（tpc 找不到 cl.exe / ini / PHPX）、跑 tpc
+  （stdout/stderr **直连终端**，不经管道，所以实时）、判产物（`exit==0` **且** 新 exe 存在）。
+  `--full` 只透传 `--force`。
+  起因：2026-11-01 那次"新增类没生成 `.cc`"的 stale 事故**不可复现**（复现实验：新增类在
+  增量下正常生成 `.cc`，只重编 19 个单元），而"输入一变就清缓存"的保险让改一行 PHP
+  付 7 倍时间（474s vs 68s）。连带的 `StalePolicy` / `StalePolicyTest` /
+  `tools/build-stale-check.php` 与 verify 的 `stalepolicy` 步骤一并退役。
+
+- **构建不再因环境块超限而"0.2 秒失败"**：`Environment::prepare()` 新增 `pruneEnv()`。
+  Windows 每进程环境块上限 32767 字节，宿主 IDE / 智能体注入的 `CODEBUDDY_MCP_CONFIG`
+  一条就 15KB，287 个变量合计 34KB，`CreateProcess` 截断后 PHP 的 curl 扩展初始化失败，
+  tpc 报 `Unable to start curl module` 并立刻退出 —— 同一条命令在干净 shell 里却完全正常。
+  现在先整片剔宿主前缀（`CODEBUDDY_*` / `WORKBUDDY_*`），仍超预算再按体积降序剔，
+  但 `PATH` / `SystemRoot` / `TEMP` / `PHPRC` / `INCLUDE` / `LIB` 等必需项永不碰
+  （比较按大写：Windows 环境变量不区分大小写）。裁掉的项会打一行告知。
+  判据 `tools/env-budget-check.php`：含 20KB 假变量的正反例，并用裁剪后的 env 真起
+  一个 PHP 验证 curl 能加载。
+
+- **构建不再"卡住"看得见也收拾得干净**：`drift-build` 的子进程监督抽成
+  `Drift\Dev\Build\Supervisor`，三件事一起解决 ——
+  - **输出实时透传**：tpc 的 stdout/stderr 写 `_build/tpc.stdout.log`，脚本按偏移增量转发，
+    `Compiling [███]` 的 `\r` 进度条原样上屏。此前输出攒在管道里、进程退出才一次性落盘，
+    "真卡"与"只是慢"在屏幕上完全一样。根因是 Windows 匿名管道**设不了非阻塞**
+    （`stream_set_blocking()` 直接返回 false），读管道会阻塞到 EOF。
+  - **停滞看门狗**：判据是「最后一次进展距今」而不是「开工至今」（真全量要 200s+，总超时必误杀）。
+    进展取两处——输出文件变长、`build/` 与 `apps/<app>/build/` 下文件数或 mtime 变化；两者同时静默
+    超过 `--stall-timeout`（默认 300s，可用 `DRIFT_BUILD_STALL_TIMEOUT` 覆盖）即判停滞，
+    `taskkill /T /F` 清整棵进程树，并给"这是上游 tpc 收尾死锁、直接重跑"的明确错误。
+  - **孤儿兜底**：构建 PID 落 `_build/tpc.pid`；父进程被 SIGTERM 直接截断时 shutdown 钩子跑不到，
+    下次启动先清这个残留 —— 它握着 MSVC 的 PDB 锁，不清理则"卡一次之后次次卡"。
+  - 判据 `tools/build-supervise-check.php`（21 条，含正反例）：静默必须被杀、持续输出不许误杀、
+    只落盘也算进展、孙进程一起消失、pid 文件指向自己时绝不自杀。
+  - 构建失败时旧产物**先改名备份、成功才删**：此前先 `unlink` 再 `proc_open`，启动失败就让用户
+    既没有新 exe 也没有旧 exe。
+- **`drift-build` 参数解析按选项表走**：`--jobs 2 hello` 不再把 `2` 当应用名（此前只有
+  `--jobs=2` 能用，而空格写法才是人最自然的写法）；未知选项直接报错（`--increment` 静默失效
+  会让"又走了全量"变成无从解释）；`--jobs` 默认 **1**（本机 `cl.exe` 并发会偶发挂死，安全值
+  不该是手动开关）；`--full` 与 `--incremental` 同时给时明确提示前者优先。
+- **`--dry` 不要求工具链**：缺 MSVC / PHPX 时降级为警告并照常打印决策 —— 它存在的意义就是
+  "环境坏了先看决策"，此前却在 `--dry` 分支之前就把缺失当致命。新增 `--print-command`
+  打印真实 argv 与 `PHPRC` / `PHPX_HOME` / `INCLUDE` / `LIB`。
+- **根 `php.ini` 出库**：它由构建生成、内容是构建机绝对路径（`extension_dir`），提交它等于
+  让别人 clone 后拿到一个指向不存在目录的 ini。已移出版本控制并进 `.gitignore`；
+  `drift-dev` 在这种情况下会自己拼一份最小可用的（不再写出空 ini 让壳报 `undefined mb_substr`）。
+- **`drift-dev` 停进程按本次 PID**：此前 `taskkill /IM dev.exe` 会连带杀掉别的终端里那个实例
+  （它的 `finally` 不跑、业务状态直接丢）。现在启动前记 `tasklist` 集合、启动后取差集，
+  只停自己那个；认不出 PID 时才退回 `/IM`，并打一行警告。壳编译改走 `proc_open` + 实时透传
+  （`passthru()` 不返回句柄，父进程被截断时 `cmd.exe` 与 `tpc.php` 都留成孤儿）。
+  `--print-runtime` 提到编译分支之前（壳指纹一变，这条诊断此前要先等三分钟编译）。
+- **`docs/guides/build-troubleshooting.md`**：真卡 / 假卡 / 孤儿三类症状的判别表、看门狗口径、
+  为什么不要随手 `kill`、手动干预时为什么必须 `/T`。
+
+- **`debug inspect`：真机叠加层**。协议新增 `inspect` 动词（干预组第 4 个，与 `highlight`
+  同形：不进证据包 / 指纹 / 重放，但进 `state.inspector` 与 `state.inspectorDrawn`），
+  两个叠加层可分别开关、覆盖式传参（`--layer=a,b` 与 `--layer=a --layer=b` 同义）：
+  - `bounds`：全体盒边界。容器淡画（alpha 64）、叶子浓（144）、选中节点整条祖先链满
+    （255）；视口外的盒不画。
+  - `box-model`：选中节点的 margin / border / padding / content 四环。边框在盒边线上
+    描、内外各半宽，所以环厚恰等于 `borderWidth`（`border` 不占布局，减进原点就是错）。
+  - 数据读**活树**（`RenderBox::absoluteOrigin()` + `Modifier`），不读几何记录：后者只留
+    60 帧内变过的节点，空闲几秒就滚出窗口。`BoxLayers::of()` 的字段名与 `boxModel()` 对齐，
+    判据是"同一帧两边逐值相同"，不是"看起来差不多"。
+  - 壳侧只认一个 `?\Closure(Canvas): bool`（返回"这一帧画了东西吗"）—— 注入形状如此，
+    `src/` 才不必引用 `Drift\DevTools\`（A72）。叠加层绕过 `setState`，闭包是同一对象，
+    故用单调递增的 `debugOverlayVersion` 驱动重绘；它进 `frame()` 与 `continueFrame()`
+    两处判定，漏一处就是"开了 inspect 屏幕没反应"。
+- **调试器事件通道（A80）**：`frame` 事件与请求/响应共用同一条 NDJSON 管道。事件名与
+  `data` 形状只在 `Events::describe()` 声明并双向闭合；`RemoteSession::call()` 遇到事件先入
+  256 条有界缓冲再继续等响应，新增 `events()` / `waitEvents()` / `droppedEvents()`。宿主侧
+  `Host::advance(\Closure)` 与 `publishFrame()` 是唯一发布点，靠 `publishedFrame` 水位线做
+  边沿触发；写失败的通道当场摘除，不影响其他观察者。管道传输的 `readable()` 恒 `false`、
+  `waitEvents()` 只取已有缓冲，socket 上才用 `stream_select` 主动等。事件不进证据、指纹
+  与重放。
+- **`debug web` 改由 SSE 唤醒**：`HttpServer` 从单连接阻塞改成 `stream_select` 多连接循环，
+  handler 可返回一次性响应或 `{stream}` 流式响应；`/api/events` 推 `frame`（协议事件）与
+  `tick`（Web 兜底节拍，不进 `Events::ALL`），前端 `EventSource` + 200ms 合并窗口替代
+  定时轮询。判据钉住“流开着时另一个 `/api/state` 仍在 1 秒内应答”，否则单连接阻塞下
+  一条 SSE 会占死服务位。顺带修掉 A73 搬迁后静态资源根失效导致的 web 404。
+- **调试宿主两处收敛**：`FrameTable` 合并原先两份帧表/墙钟实现；`Host::dispatch()` 改成
+  动词 → handler 一张表，`unavailable()` 检查只留一处，`Methods::ALL` 与 handler 表双向闭合。
 
 - **UIA `IScrollProvider`（滚动容器无障碍）**：语义节点新增 `scrollAxis` 三态
   （`0` 非滚动容器 / `1` 水平 / `2` 垂直）与 `scrollOffset` / `scrollMax` /
