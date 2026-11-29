@@ -80,7 +80,7 @@
 | `tree` | `debug-tree.php` | driver | 结构树：第 N 帧那棵树（谁在、谁已消失、谁这一帧重建了） | `--root` `--depth` `--limit` `--frame` `--from` `--out` `--attach` `--session` |
 | `tree-diff` | `debug-tree-diff.php` | driver | 两帧结构对比：谁出生、谁离开、谁在中间重建了 | `--base` `--frame` `--limit` `--from` `--out` `--attach` `--session` |
 | `a11y` | `debug-a11y.php` | driver | 语义树：读屏看到的节点与状态（L2 内省，不是证据） | `--index` `--x` `--y` `--limit` `--attach` `--session` |
-| `node` | `debug-node.php` | driver | 一个节点的三域对齐：因果 / 几何 / 网络 | `--node` `--frame` `--attach` `--session` |
+| `node` | `debug-node.php` | driver | 节点卡：身份 / 几何 / 约束 / 因果 / 绘制 / 网络 / 属性 / 源码，每段自报可用性 | `--node` `--frame` `--sections` `--attach` `--session` |
 | `find` | `debug-find.php` | driver | 在证据里找：给一段文本，回一串可追问的地址 | `--pattern` `--domain` `--limit` `--case-sensitive` `--from` `--attach` `--session` |
 | `eval` | `debug-eval.php` | protocol | dev 壳内省：对活宿主求任意 PHP 表达式（默认关，不是证据） | — |
 | `pick` | `debug-pick.php` | driver | 按视口坐标点选，给命中链与每层路径 | `--x` `--y` `--node` `--attach` `--session` |
@@ -128,7 +128,7 @@
 
 > 应用自身的 Fatal 退出码也是 `3`（见[调试指南](../guides/debugging.md)），那是**产物进程**的码，与 CLI 无关；两者不要混用。
 
-`network` 看网络骨架与报文，`async` 看三个 TaskHost 后端调度过的 job 时间线（默认关，用 `--async` 开），`node` 把一个节点的因果 / 几何 / 网络三域对齐，`find` 在证据里按字面文本找出一串可追问的地址，`pick` 按视口坐标给出命中链，`props` 读 Widget / State 配置，`highlight` 让一个节点在屏上被描边并用像素回答"真的上屏了没"，`inspect` 往真机窗口上叠布局边界、选中节点的盒模型四层与 HUD（覆盖式开关），`loop` 用重开同一页来证明等价；这些出口的参数见上表与各自的 `--help`。
+`network` 看网络骨架与报文，`async` 看三个 TaskHost 后端调度过的 job 时间线（默认关，用 `--async` 开），`node` 给一个节点的八段卡片（身份 / 几何 / 约束 / 因果 / 绘制 / 网络 / 属性 / 源码，每段自报可用性），与网页节点卡读同一个查询，`find` 在证据里按字面文本找出一串可追问的地址，`pick` 按视口坐标给出命中链，`props` 读 Widget / State 配置，`highlight` 让一个节点在屏上被描边并用像素回答"真的上屏了没"，`inspect` 往真机窗口上叠布局边界、选中节点的盒模型四层与 HUD（覆盖式开关），`loop` 用重开同一页来证明等价；这些出口的参数见上表与各自的 `--help`。
 
 | composer 脚本 | 作用 |
 |---|---|

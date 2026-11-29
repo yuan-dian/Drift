@@ -6,7 +6,7 @@ declare(strict_types=1);
  * `debug-find` —— 在证据里找：给一段文本，回一串**地址**。
  *
  * 搜索与追问是一对：`find` 只回答"哪些地址提到了它"，不回答"为什么会这样"。
- * 拿到 `node:12` 之后去 `debug node --node=12 --frame=N` 看三域对齐，拿到
+ * 拿到 `node:12` 之后去 `debug node --node=12` 看八段卡片，拿到
  * `request:3` 之后去 `debug network --request=3 --bodies` 看报文 —— 地址是
  * 两端之间唯一不会漂的东西（行号、屏幕位置、数组下标都会漂）。
  *

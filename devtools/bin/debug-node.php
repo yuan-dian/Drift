@@ -3,44 +3,49 @@
 declare(strict_types=1);
 
 /**
- * `debug-node` —— 跨域对齐的出口：给一个节点和一个帧，并排看因果 / 几何 / 网络。
+ * `debug-node` —— 节点卡：一个节点的八段事实（身份 / 几何 / 约束 / 因果 / 绘制 /
+ * 网络 / 属性 / 源码），每段自报"有 / 空 / 未采集 / 出错"。
  *
- * 为什么是显式 node + frame 而不是"帮我找"：三个域的缺省帧语义不同，让命令
- * 替你选帧就会重演"看起来对齐、实际各取各的"。`--frame` 必填正是这条纪律的
- * 可执行形式——`align()` 查询也不接受缺省帧。
- *
- * 只读查询面（`align`），本地与 `--remote` 同一条路；投影层给一条可复算的
- * 发现，地址指回 `why(node, frame)`，不冒充 bug。
+ * 与网页节点卡读同一个查询（`nodeContext`），只是渲染不同 —— 两个出口给两套
+ * 说法会让"同一个节点"在终端与浏览器上得出不同结论。
  *
  * 用法：
- *   php devtools/bin/debug-node.php --page=table --frames=1 --click=400,300 --node=1 --frame=2
- *   php devtools/bin/debug-node.php ... --node=1 --frame=2 --json
- *   php devtools/bin/debug-node.php ... --node=1 --frame=2 --remote
+ *   php devtools/bin/debug-node.php --page=table --frames=1 --click=400,300 --node=2
+ *   php devtools/bin/debug-node.php ... --node=2 --frame=3 --sections=geometry,source
+ *   php devtools/bin/debug-node.php ... --node=2 --json
  *
  * 参数：
- *   --node=N / --frame=N  必填：节点 id 与显式帧号
- *   其余驱动参数同 debug-brief / debug-network
+ *   --node=N       必填：节点 id
+ *   --frame=N      省略 = 最后一帧；几何/绘制会回退到最近一次采样并标 `stale`
+ *   --sections=a,b 只问这几段（默认全要）
+ *   其余驱动参数同 debug-report
  *
- * @internal 未进 VerifyPlan：S4 视图规则还在定
+ * @internal 未进 VerifyPlan
  */
 
 require __DIR__ . '/../autoload.php';
 
 use Drift\DevTools\Cli\SessionScope;
-use Drift\DevTools\View\Align;
+use Drift\DevTools\View\NodeCard;
 
 SessionScope::open('node', $argv)->run(static function (SessionScope $scope): int {
     $args = $scope->args;
     $node = $args->int('node');
-    $frame = $args->int('frame');
-    if ($node <= 0 || $frame <= 0) {
-        \fwrite(\STDERR, "用法：debug-node <AppClass|路由id> --page=<路由id> --node=N --frame=N [--json] [--remote]\n");
+    if ($node <= 0) {
+        \fwrite(\STDERR, "用法：debug-node --page=<路由id> --node=N [--frame=N] [--sections=a,b] [--json]\n");
 
         return 2;
     }
 
-    $answer = $scope->query('align', ['node' => $node, 'frame' => $frame]);
-    $scope->emit($answer, Align::lines(...));
+    $frame = $args->int('frame');
+
+    // 0 表示"没点名帧"：传 0 会被 NodeContext 当成"没有帧"，而省略才是"最后一帧"。
+    $answer = $scope->query('nodeContext', [
+        'node' => $node,
+        'frame' => $frame > 0 ? $frame : null,
+        'sections' => $args->str('sections') ?? '',
+    ]);
+    $scope->emit($answer, NodeCard::lines(...));
 
     return 0;
 });

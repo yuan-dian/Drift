@@ -621,6 +621,18 @@ final class Query
     }
 
     /**
+     * 按短类名查声明行（没有调用点时的退路，结果带 `via = type`）。
+     *
+     * @return array<string, mixed>
+     *
+     * @see LiveQuery::classSource()
+     */
+    public function classSource(string $type): array
+    {
+        return $this->live->classSource($type);
+    }
+
+    /**
      * 按视口坐标点选：命中链（根→最深的盒）+ 每层节点 / Widget / 路径，含浮层原点。
      *
      * @param list<array{element: \Drift\Widget\Element, x: float, y: float}> $roots

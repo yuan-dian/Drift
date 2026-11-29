@@ -244,6 +244,8 @@ final class NodeContext
         } catch (\Throwable $e) {
             return $this->error($e);
         }
+        // 命中分支不带 node（它只回字段），补上：下游渲染器不该为了一个 id 再去问一次。
+        $data['node'] ??= $node;
         if (($data['found'] ?? false) === true) {
             return $this->ok($data, null, true);
         }
@@ -275,6 +277,22 @@ final class NodeContext
             }
         }
         if ($site === '') {
+            // 没调用点不等于没得说：`rebuilt=false` 时链上没有 site，但"这个控件
+            // 定义在哪"仍然是可回答的。用身份里的短类名退到类声明行，并标
+            // `via=type` —— 那一行不是这段 UI 的调用点，不能让它冒充。
+            $type = $this->history->typeOf($node);
+            if ($type === '') {
+                return $this->empty('no-callsite', $frame);
+            }
+            try {
+                $byType = $this->queries->classSource($type);
+            } catch (\Throwable $e) {
+                return $this->error($e);
+            }
+            if (($byType['found'] ?? false) === true) {
+                return $this->ok($byType, $frame);
+            }
+
             return $this->empty('no-callsite', $frame);
         }
 
@@ -289,6 +307,7 @@ final class NodeContext
                 : $this->empty((string) ($data['reason'] ?? 'source-not-found'), $frame);
         }
 
+        $data['via'] = 'site';
         $data['editorUri'] = SourceLink::uri((string) $data['file'], (int) $data['line']);
 
         return $this->ok($data, $frame);

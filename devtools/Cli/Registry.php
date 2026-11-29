@@ -35,7 +35,7 @@ final class Registry
             ['tree', 'debug-tree.php', '结构树：第 N 帧那棵树（谁在、谁已消失、谁这一帧重建了）', true],
             ['tree-diff', 'debug-tree-diff.php', '两帧结构对比：谁出生、谁离开、谁在中间重建了', true],
             ['a11y', 'debug-a11y.php', '语义树：读屏看到的节点与状态（L2 内省，不是证据）', true],
-            ['node', 'debug-node.php', '一个节点的三域对齐：因果 / 几何 / 网络', true],
+            ['node', 'debug-node.php', '节点卡：身份 / 几何 / 约束 / 因果 / 绘制 / 网络 / 属性 / 源码，每段自报可用性', true],
             ['find', 'debug-find.php', '在证据里找：给一段文本，回一串可追问的地址', true],
             ['eval', 'debug-eval.php', 'dev 壳内省：对活宿主求任意 PHP 表达式（默认关，不是证据）', false],
             ['pick', 'debug-pick.php', '按视口坐标点选，给命中链与每层路径', true],

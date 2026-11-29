@@ -167,6 +167,21 @@ final class ProbeTest extends SmokeTestCase
         $this->flushChecks();
     }
 
+    public function testClassSourceFallsBackToDeclarationLine(): void
+    {
+        SourceLocator::reset();
+        $answer = SourceLocator::classAt('SourceLocator');
+        check('命中类声明', ($answer['found'] ?? null) === true, self::show($answer));
+        check('文件是自身', ($answer['file'] ?? null) === 'devtools/Session/SourceLocator.php', self::show($answer));
+        check('行号落在类头之前', ((int) ($answer['line'] ?? 0)) > 0);
+        check('标注来源是类型而不是调用点', ($answer['via'] ?? null) === 'type');
+        check('给了编辑器地址', \preg_match('#(:|&line=)\d+$#', (string) ($answer['editorUri'] ?? '')) === 1, self::show($answer));
+
+        check('空类型', (SourceLocator::classAt('  ')['reason'] ?? null) === 'malformed-type');
+        check('没索引过的类', (SourceLocator::classAt('NoSuchWidgetClass')['reason'] ?? null) === 'class-not-indexed');
+        $this->flushChecks();
+    }
+
     public function testSourceIsNotEvidence(): void
     {
         [, $session] = $this->open(new Text('hello'));

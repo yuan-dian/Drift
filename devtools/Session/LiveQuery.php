@@ -81,6 +81,16 @@ final class LiveQuery
     }
 
     /**
+     * 按短类名查声明行：调用点缺失时的退路，见 {@see SourceLocator::classAt()}。
+     *
+     * @return array<string, mixed>
+     */
+    public function classSource(string $type): array
+    {
+        return SourceLocator::classAt($type);
+    }
+
+    /**
      * 按节点读 Widget / State 配置（dev 反射，纯内省，不是证据）。
      *
      * ★ 帧号不是参数：属性读的是**现在**的活树，给一个历史帧号却返回当前值

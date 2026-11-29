@@ -97,6 +97,7 @@ final class DebugSessionTest extends SmokeTestCase
                 'props' => ['node' => $nodeId],
                 'memory' => [],
                 'source' => ['site' => 'no-such-file.php:1'],
+                'classSource' => ['type' => 'NoSuchWidget'],
                 'pick' => ['x' => 1.0, 'y' => 2.0],
                 'state' => [],
             ];

@@ -4,9 +4,12 @@ declare(strict_types=1);
 namespace Drift\DevTools\Session;
 
 /**
- * 项目源码索引：文件 → 方法行区间。
+ * 项目源码索引：文件 → 方法行区间 + 类名 → 声明行。
  *
  * 用 `PhpToken` 扫文件，不依赖类是否已加载；`SourceLocator` 只负责把 site 翻成答案。
+ *
+ * 两份索引共用一趟扫描：方法区间回答"这段调用写在哪个方法里"，类声明行回答
+ * "这个控件类定义在哪"——后者是节点没有调用点时的退路（`rebuilt=false` 时常见）。
  *
  * @internal L2 内省，不进证据包、不进指纹、不进 AOT 产物
  */
@@ -15,8 +18,13 @@ final class SourceCatalog
     /** 只扫会出现在因果 site 里的目录。 */
     private const array DIRS = ['src', 'apps', 'devtools', 'tests', 'tools'];
 
-    /** @var array<string, list<array{0: string, 1: int, 2: int}>>|null */
-    private ?array $methods = null;
+    /**
+     * @var array{
+     *     methods: array<string, list<array{0: string, 1: int, 2: int}>>,
+     *     classes: array<string, array{file: string, line: int}>
+     * }|null
+     */
+    private ?array $index = null;
 
     public function __construct(private readonly string $root)
     {
@@ -25,13 +33,36 @@ final class SourceCatalog
     /** @return array<string, list<array{0: string, 1: int, 2: int}>> */
     public function methods(): array
     {
-        return $this->methods ??= $this->scan();
+        return $this->index()['methods'];
     }
 
-    /** @return array<string, list<array{0: string, 1: int, 2: int}>> */
+    /**
+     * 短类名 → 声明位置。同名类按 {@see DIRS} 顺序先到先得（`src/` 在前），
+     * 因为调用方给的是 `History::typeOf()` 的短名，没有命名空间可区分。
+     *
+     * @return array<string, array{file: string, line: int}>
+     */
+    public function classes(): array
+    {
+        return $this->index()['classes'];
+    }
+
+    /**
+     * @return array{
+     *     methods: array<string, list<array{0: string, 1: int, 2: int}>>,
+     *     classes: array<string, array{file: string, line: int}>
+     * }
+     */
+    private function index(): array
+    {
+        return $this->index ??= $this->scan();
+    }
+
+    /** @return array{methods: array<string, list<array{0: string, 1: int, 2: int}>>, classes: array<string, array{file: string, line: int}>} */
     private function scan(): array
     {
-        $out = [];
+        $methods = [];
+        $classes = [];
         foreach (self::DIRS as $dir) {
             $path = $this->root . '/' . $dir;
             if (!\is_dir($path)) {
@@ -50,9 +81,13 @@ final class SourceCatalog
                     if (\str_contains($full, '/vendor/')) {
                         continue;
                     }
+                    $rel = $this->relative($full);
                     $found = $this->parse($full);
-                    if ($found !== []) {
-                        $out[$this->relative($full)] = $found;
+                    if ($found['methods'] !== []) {
+                        $methods[$rel] = $found['methods'];
+                    }
+                    foreach ($found['classes'] as $name => $line) {
+                        $classes[$name] ??= ['file' => $rel, 'line' => $line];
                     }
                 }
             } catch (\Throwable) {
@@ -60,15 +95,20 @@ final class SourceCatalog
             }
         }
 
-        return $out;
+        return ['methods' => $methods, 'classes' => $classes];
     }
 
-    /** @return list<array{0: string, 1: int, 2: int}> */
+    /**
+     * @return array{
+     *     methods: list<array{0: string, 1: int, 2: int}>,
+     *     classes: array<string, int>
+     * }
+     */
     private function parse(string $file): array
     {
         $code = @\file_get_contents($file);
         if (!\is_string($code) || $code === '') {
-            return [];
+            return ['methods' => [], 'classes' => []];
         }
 
         $tokens = \PhpToken::tokenize($code);
@@ -78,7 +118,7 @@ final class SourceCatalog
         $pendingClass = null;
         $pendingMethod = null;
         $depth = 0;
-        $out = [];
+        $out = ['methods' => [], 'classes' => []];
 
         for ($i = 0; $i < $count; ++$i) {
             $token = $tokens[$i];
@@ -113,6 +153,7 @@ final class SourceCatalog
                 if ($pendingClass !== null) {
                     if ($pendingClass['name'] !== null) {
                         $classes[] = ['name' => $pendingClass['name'], 'depth' => $depth];
+                        $out['classes'][$pendingClass['name']] = $pendingClass['line'];
                     }
                     $pendingClass = null;
                 } elseif ($pendingMethod !== null) {
@@ -126,7 +167,7 @@ final class SourceCatalog
                 if ($method !== null && $depth === $method['depth']) {
                     $class = $classes === [] ? null : $classes[\count($classes) - 1];
                     if ($class !== null) {
-                        $out[] = [$class['name'] . '::' . $method['name'], $method['line'], $token->line];
+                        $out['methods'][] = [$class['name'] . '::' . $method['name'], $method['line'], $token->line];
                     }
                     $method = null;
                 }
@@ -140,7 +181,7 @@ final class SourceCatalog
             if ($pendingMethod !== null && $token->text === ';') {
                 $class = $classes === [] ? null : $classes[\count($classes) - 1];
                 if ($class !== null) {
-                    $out[] = [
+                    $out['methods'][] = [
                         $class['name'] . '::' . $pendingMethod['name'],
                         $pendingMethod['line'],
                         $pendingMethod['line'],

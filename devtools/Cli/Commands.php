@@ -100,7 +100,8 @@ final class Commands
             ],
             'node' => [
                 Opt::int('node', 0, 0, null, '节点 id（必填）'),
-                Opt::int('frame', 0, 0, null, '帧号（必填）'),
+                Opt::int('frame', 0, 0, null, '帧号（省略 = 最后一帧）'),
+                Opt::str('sections', null, '只问这几段，逗号分隔'),
                 ...$live(),
             ],
             // `--pattern` 不叫 `--text`：后者已经是驱动词表里的"输入文本"，

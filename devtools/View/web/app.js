@@ -1516,6 +1516,8 @@ const SECTION_WHY = {
   'invalid-range': '帧区间不合法',
   'no-callsite': '这条链没带调用点',
   'malformed-site': '调用点地址不合法',
+  'malformed-type': '节点身份里没有类型名',
+  'class-not-indexed': '源码索引里没有这个类',
   'file-not-loaded': '这个文件不在源码索引里',
   'no-method-covers-line': '这一行没有覆盖它的方法',
   'source-not-found': '查不到源码位置',
@@ -1613,7 +1615,9 @@ function drawSource(host, card) {
   host.appendChild(el('h3', '', '源码'));
   if (s.status === 'ok' && s.data) {
     const d = s.data;
-    const a = el('a', 'source', `${d.method || d.site || '?'} · ${d.file}:${d.line}`);
+    // via=type 是"没有调用点，退到类定义行"：不能印成方法名，那会假装有调用点。
+    const how = d.via === 'type' ? '类定义（无调用点）' : (d.method || d.site || '?');
+    const a = el('a', 'source', `${how} · ${d.file}:${d.line}`);
     if (d.editorUri) {
       a.href = d.editorUri;
       a.target = '_blank';

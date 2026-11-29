@@ -63,6 +63,7 @@ final class QueryRouter implements SessionQueries
         'props' => '按节点读 Widget / State 配置（dev 反射活树，即时内省、不是证据、不进包）',
         'memory' => '进程内存与活树对象存活跨度（dev 内省，WeakMap 台账，不是证据、不进包）',
         'source' => '把 site（file:line）解释成方法定义位置（dev 反射，即时内省、不是证据）',
+        'classSource' => '按短类名取声明行：没有调用点时的退路，结果带 via=type',
         'pick' => '按视口坐标点选：命中链（根→最深的盒）+ 每层节点 / Widget / 路径，含浮层原点',
         'highlight' => '高亮状态：现在高亮谁 / 何时请求 / 最后一次真的上屏在哪帧',
         'digest' => '记录指纹：节点表 + 逐帧因果哈希（不含时间，可跨进程比对）',
@@ -184,6 +185,7 @@ final class QueryRouter implements SessionQueries
             'maxFields' => ['int', 120],
         ]],
         'memory' => ['memory', ['roots' => ['inject', 'treeRoots'], 'limit' => ['int', 40]]],
+        'classSource' => ['classSource', ['type' => ['string']]],
         'source' => ['source', ['site' => ['string']]],
         'pick' => ['pick', [
             'x' => ['float'],

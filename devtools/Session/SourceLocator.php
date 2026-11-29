@@ -78,6 +78,43 @@ final class SourceLocator
         ];
     }
 
+    /**
+     * 按短类名找声明行。节点没有调用点时（`rebuilt=false` 常见）用它回答
+     * "这个控件定义在哪"——不是调用点，所以结果一律带 `via = type`。
+     *
+     * @return array<string, mixed>
+     */
+    public static function classAt(string $type): array
+    {
+        $type = \trim($type);
+        $miss = static fn(string $reason): array => [
+            'type' => $type, 'found' => false, 'reason' => $reason,
+            'file' => null, 'line' => null, 'via' => 'type',
+        ];
+        if ($type === '') {
+            return $miss('malformed-type');
+        }
+        if (!self::available()) {
+            return $miss('reflection-unavailable');
+        }
+
+        $hit = self::catalog()->classes()[$type] ?? null;
+        if ($hit === null) {
+            return $miss('class-not-indexed');
+        }
+
+        return [
+            'type' => $type,
+            'found' => true,
+            'reason' => null,
+            'file' => $hit['file'],
+            'line' => $hit['line'],
+            'definedAt' => $hit['file'] . ':' . $hit['line'],
+            'via' => 'type',
+            'editorUri' => SourceLink::uri($hit['file'], $hit['line']),
+        ];
+    }
+
     private static function catalog(): SourceCatalog
     {
         return self::$catalog ??= new SourceCatalog((string) \getcwd());
