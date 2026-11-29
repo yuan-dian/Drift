@@ -92,6 +92,14 @@
 
 ### 已实现
 
+- **表格配色收口到 `TableTheme`；叠加与遮罩从硬编码变 token**：`TableState` 的 9 处
+  配色决策搬进 `TableTheme`（`ThemeExtension`），字段全可空 ⇒ 应用可只覆盖选中底、
+  其余仍跟主题走；控件侧走 `ThemeData::tableTheme()`，不必自己判空。顺带把"选中底 =
+  `Accent` 压 36/255"从三处重复收成一处。新增 `ColorToken::OverlayHover` /
+  `OverlayPressed`（强调实心底上的提亮，与 `Hover` / `Pressed` 的换底色分工）与
+  `Scrim`（模态遮罩），`Button` / `Segment` / `ModalHost` 里 5 处 `new Color(...)`
+  清零 ⇒ `src/Widget` 现在零硬编码颜色。裁决 A97。
+
 - **调试入口收敛：一条命令到"看见"，帮助按阶段分组**：`drift dev <app> --web` 起壳时
   自动开 live 调试、伴生 `debug-web` 并打开浏览器；壳重启时面板跟着换（不挂在旧端口）。
   `debug web` 新增 `--open`（用默认浏览器打开面板）。`drift debug` 帮助按「常用 / 深入 /

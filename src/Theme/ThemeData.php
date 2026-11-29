@@ -226,6 +226,19 @@ final class ThemeData
         return $this->extensions[$class] ?? null;
     }
 
+    /**
+     * 表格配色；未挂 `TableTheme` 时给默认实例。
+     *
+     * ★ 包一层是为了让控件不必写 `extension(TableTheme::class) ?? TableTheme::fallback()`：
+     *   那个组合每行都要判空 + 转类型，而它落在"每行取一次底色"的路径上。
+     */
+    public function tableTheme(): TableTheme
+    {
+        $extension = $this->extensions[TableTheme::class] ?? null;
+
+        return $extension instanceof TableTheme ? $extension : TableTheme::fallback();
+    }
+
     /** @return array<string, ThemeExtension> */
     public function extensions(): array
     {

@@ -6,6 +6,7 @@ namespace Drift\Widget;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderModalHost;
 use Drift\Rendering\Color;
+use Drift\Rendering\ColorToken;
 
 /**
  * 模态宿主（`Modal::build()` 的产物，§A.3.7）。
@@ -50,6 +51,6 @@ final class ModalHost extends SingleChildRenderObjectWidget
 
     public function createRenderObject(BuildContext $context): RenderBox
     {
-        return new RenderModalHost($this->barrier ?? new Color(0, 0, 0, 90));
+        return new RenderModalHost($this->barrier ?? $context->color(ColorToken::Scrim));
     }
 }

@@ -256,6 +256,31 @@ final class ThemeCapabilityTest extends SmokeTestCase
         $this->flushChecks();
     }
 
+    /**
+     * 文档声明的成员数 == 枚举实际成员数。
+     *
+     * ★ 上一条只查单向（文档提到的 token 必须存在），所以"枚举长了三个、文档还写 17"
+     *   会静默通过。这里补上数量对账，否则那条只是"没有幽灵成员"，管不住漏记。
+     */
+    public function testDocumentedCountsMatchEnumMembers(): void
+    {
+        $src = (string) file_get_contents($this->path('docs/guides/text-and-theme.md'));
+
+        foreach ([ColorToken::cases(), MetricToken::cases()] as $cases) {
+            $name = (new \ReflectionEnum($cases[0]))->getShortName();
+            $declared = $this->documentedCount($src, $name);
+            $actual = \count($cases);
+
+            check(
+                "主题 · {$name} 的文档计数与实际成员数一致（-1 = 文档没声明）",
+                $declared === $actual,
+                "declared={$declared} actual={$actual}",
+            );
+        }
+
+        $this->flushChecks();
+    }
+
     public function testExtractorsCatchDrift(): void
     {
         $fake = "见 `src/Theme/Ghost.php` 与 `src/Theme/ThemeData.php`；\n"
