@@ -58,7 +58,10 @@ final readonly class HttpRequest
         return $this->withOpt('headers', $headers);
     }
 
-    /** 删一个请求头（大小写不敏感）。@api */
+    /**
+     * 删一个请求头（大小写不敏感）。
+     * @api
+     */
     public function withoutHeader(string $name): self
     {
         return $this->withOpt('headers', $this->headersWithout($name));

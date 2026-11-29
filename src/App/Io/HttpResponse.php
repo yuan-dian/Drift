@@ -128,7 +128,10 @@ final class HttpResponse
         return new self($status, $this->headers, $this->body, $this->url, $this->elapsedMs);
     }
 
-    /** 设一个响应头；同名（大小写不敏感）覆盖。@api */
+    /**
+     * 设一个响应头；同名（大小写不敏感）覆盖。
+     * @api
+     */
     public function withHeader(string $name, string $value): self
     {
         $headers = $this->headers;
