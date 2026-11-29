@@ -69,6 +69,17 @@
       <p id="netscope" class="dim small">仅统计经 Drift HTTP 客户端的请求 · 每格一帧，静止空帧已折叠</p>
       <p id="asyncscope" class="dim small">异步泳道只列后端调度过的任务 · await / sleep 不是 job</p>
     </details>
+
+    <details id="netlist" open>
+      <summary>请求列表 <span id="netcount" class="dim"></span></summary>
+      <div id="netfilter">
+        <button type="button" data-filter="all" class="on">全部</button>
+        <button type="button" data-filter="failed">失败</button>
+        <button type="button" data-filter="mock">mock</button>
+        <button type="button" data-filter="slow">慢（&gt;500ms）</button>
+      </div>
+      <div id="netrows"></div>
+    </details>
   </section>
 
   <section id="side">

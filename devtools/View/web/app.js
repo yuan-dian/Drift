@@ -53,6 +53,7 @@ const state = {
   frames: [],
   network: [],
   networkCaptured: false,
+  netFilter: 'all',
   activeRequest: 0,
   // 异步泳道：和 network 一样只画查询面的 rows，不在前端重算队列/等待帧。
   async: [],
@@ -471,8 +472,13 @@ async function showRequest(id) {
           ? `${m.bytes ?? '?'} 字节 · ${m.format || 'text'} · 脱敏 ${m.redacted ?? 0}`
             + `${m.truncated ? ' · 存档截断' : ''}${m.queryTruncated ? ' · 查询截断' : ''}`
           : '';
-        bodyText.textContent = `请求  ${meta(body.requestMeta)}\n${body.requestBody ?? ''}`
-          + `\n\n响应  ${meta(body.responseMeta)}\n${body.responseBody ?? ''}`;
+        const block = (label, m, text, headers) => {
+          const hs = Object.keys(headers || {});
+          const head = hs.length ? `\n${hs.map((k) => `${k}: ${headers[k]}`).join('\n')}\n` : '';
+          return `${label}  ${meta(m)}\n${head}${text}`;
+        };
+        bodyText.textContent = block('请求', body.requestMeta, body.requestBody ?? '', body.requestHeaders)
+          + '\n\n' + block('响应', body.responseMeta, body.responseBody ?? '', body.responseHeaders);
       } catch (e) {
         bodyText.textContent = e.message;
       }
@@ -637,10 +643,12 @@ function renderNetwork() {
   const host = document.getElementById('netlane');
   if (!host) return;
   host.textContent = '';
+  bindNetFilter();
   if (state.network.length === 0) {
     // "没开采集"与"开了但没请求"是两件事：前者不能让读者以为应用没发过请求。
     host.appendChild(el('div', 'empty',
       state.networkCaptured ? '这段证据没有请求' : '这份证据没有开网络采集'));
+    renderNetworkList();
     return;
   }
 
@@ -657,6 +665,7 @@ function renderNetwork() {
     host.appendChild(bar);
   }
   placeNetwork();
+  renderNetworkList();
 }
 
 /**
@@ -689,6 +698,72 @@ function markActiveRequest() {
   for (const bar of document.querySelectorAll('#netlane .req')) {
     bar.classList.toggle('active', Number(bar.dataset.request) === state.activeRequest);
   }
+}
+
+/** 筛选按钮只绑一次（onclick 赋值幂等），切换后只重画列表，不重画泳道。 */
+function bindNetFilter() {
+  for (const b of document.querySelectorAll('#netfilter button')) {
+    b.onclick = () => {
+      state.netFilter = b.dataset.filter || 'all';
+      for (const x of document.querySelectorAll('#netfilter button')) {
+        x.classList.toggle('on', x === b);
+      }
+      renderNetworkList();
+    };
+  }
+}
+
+/**
+ * 请求列表：与泳道同源（/api/network），补上"按条件找一条"的能力。
+ * 过滤在前端做 —— 列表已经是查询面给的窗口，再问一次后端只会多一次往返。
+ */
+function renderNetworkList() {
+  const host = document.getElementById('netrows');
+  const count = document.getElementById('netcount');
+  if (!host) return;
+  host.textContent = '';
+
+  const f = state.netFilter || 'all';
+  const rows = state.network.filter((r) => {
+    if (f === 'failed') return r.ok === false || Number(r.status || 0) >= 400;
+    if (f === 'mock') return r.mock === true;
+    if (f === 'slow') return Number(r.elapsedMs || 0) > 500;
+    return true;
+  });
+  if (count) {
+    count.textContent = rows.length === state.network.length
+      ? `${rows.length} 条`
+      : `${rows.length} / ${state.network.length} 条`;
+  }
+
+  if (!rows.length) {
+    host.appendChild(el('div', 'empty',
+      f === 'all' ? '这段证据没有请求' : '没有符合筛选的请求'));
+    return;
+  }
+
+  const table = el('table');
+  const head = el('tr');
+  for (const h of ['ID', '方法', 'URL', '状态', '耗时', '帧', '触发', '标记']) {
+    head.appendChild(el('th', '', h));
+  }
+  table.appendChild(head);
+
+  for (const r of rows) {
+    const failed = r.ok === false || Number(r.status || 0) >= 400;
+    const tr = el('tr', `${failed ? 'failed' : ''}${r.mock ? ' mock' : ''}`);
+    tr.onclick = () => showRequest(Number(r.request));
+    tr.appendChild(el('td', '', String(r.request)));
+    tr.appendChild(el('td', '', r.method || '?'));
+    tr.appendChild(el('td', 'url', r.url || r.path || '?'));
+    tr.appendChild(el('td', '', r.status ? String(r.status) : 'ERR'));
+    tr.appendChild(el('td', '', `${Number(r.elapsedMs || 0).toFixed(1)}ms`));
+    tr.appendChild(el('td', '', `#${r.startedAtFrame ?? '?'}→${r.settledAtFrame || '在飞'}`));
+    tr.appendChild(el('td', '', r.mock ? '中间件短路' : (r.path === 'worker' ? '进程池' : '帧内')));
+    tr.appendChild(el('td', 'flag', r.mock ? 'mock' : ''));
+    table.appendChild(tr);
+  }
+  host.appendChild(table);
 }
 
 /** 异步泳道：列表原样取自 /api/async，只把 job 的帧区间贴到帧条上。 */

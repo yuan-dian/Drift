@@ -148,6 +148,8 @@ final class AsyncHttp
         $captureBodies = Recorder::current()?->options()->bodies() ?? false;
         // 请求体摘要：callable 进不了证据，文件只留名字与字节数（不读上传内容）。
         $requestSummary = $captureBodies ? self::requestSummary($opts) : '';
+        // 请求头只随报文一起采（bodies 预算）；脱敏在 NetworkBodyRecord 里做。
+        $requestHeaders = $captureBodies ? self::headersArray($opts['headers'] ?? null) : [];
 
         $future = $worker
             ? $this->submitWorker($method, $url, $opts, $requestId)
@@ -156,7 +158,7 @@ final class AsyncHttp
         if ($requestId > 0) {
             // onSettle 不派生 Future：onProgress 与 Fatal 判据都不受影响。
             // 观察者在 then() 之前跑 ⇒ 结算同帧的 setState 能被记成这条请求的落地。
-            $future->onSettle(static function (bool $ok, mixed $payload) use ($requestId, $requestSummary, $captureBodies): void {
+            $future->onSettle(static function (bool $ok, mixed $payload) use ($requestId, $requestSummary, $captureBodies, $requestHeaders): void {
                 if ($payload instanceof HttpResponse) {
                     Recorder::tapNetworkSettle(
                         $requestId,
@@ -166,7 +168,13 @@ final class AsyncHttp
                         $ok,
                     );
                     if ($captureBodies) {
-                        Recorder::tapNetworkBody($requestId, $requestSummary, $payload->body());
+                        Recorder::tapNetworkBody(
+                            $requestId,
+                            $requestSummary,
+                            $payload->body(),
+                            $requestHeaders,
+                            $payload->headers(),
+                        );
                     }
 
                     return;
@@ -175,7 +183,7 @@ final class AsyncHttp
                 // 只记"这条请求没成"——骨架要的是对齐，不是错误全文。正文按预算决定。
                 Recorder::tapNetworkSettle($requestId, 0, 0, 0.0, false);
                 if ($captureBodies) {
-                    Recorder::tapNetworkBody($requestId, $requestSummary, '');
+                    Recorder::tapNetworkBody($requestId, $requestSummary, '', $requestHeaders);
                 }
             });
         }
@@ -278,6 +286,34 @@ final class AsyncHttp
         }
 
         return \implode("\n", $lines);
+    }
+
+    /**
+     * `opts['headers']` 拍平成 `string => string`（同名多值用 `, ` 合并）。
+     *
+     * `Http::prepare()` 允许值是 `list<string>`；证据只存标量文本，所以在这里归一，
+     * 而不是让下游猜。
+     *
+     * @return array<string, string>
+     */
+    private static function headersArray(mixed $headers): array
+    {
+        if (!\is_array($headers)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($headers as $name => $value) {
+            $name = (string) $name;
+            if ($name === '') {
+                continue;
+            }
+            $out[$name] = \is_array($value)
+                ? \implode(', ', \array_map('\strval', $value))
+                : (string) $value;
+        }
+
+        return $out;
     }
 
     /** multipart 或 body 超过阈值 ⇒ 走进程池 */

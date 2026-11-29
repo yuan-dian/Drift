@@ -1046,6 +1046,8 @@ final class Recorder implements PaintObserver
         int $requestId,
         string $requestRaw,
         string $responseRaw,
+        array $requestHeaders = [],
+        array $responseHeaders = [],
     ): void {
         if (!$this->options->bodies()) {
             return;
@@ -1059,6 +1061,8 @@ final class Recorder implements PaintObserver
             $responseRaw,
             NetworkBodyRecord::MAX_BYTES,
             $this->options->redact(),
+            $requestHeaders,
+            $responseHeaders,
         );
     }
 
@@ -1450,9 +1454,14 @@ final class Recorder implements PaintObserver
         self::$current?->noteNetworkProgress($requestId, $fraction);
     }
 
-    public static function tapNetworkBody(int $requestId, string $requestRaw, string $responseRaw): void
-    {
-        self::$current?->noteNetworkBody($requestId, $requestRaw, $responseRaw);
+    public static function tapNetworkBody(
+        int $requestId,
+        string $requestRaw,
+        string $responseRaw,
+        array $requestHeaders = [],
+        array $responseHeaders = [],
+    ): void {
+        self::$current?->noteNetworkBody($requestId, $requestRaw, $responseRaw, $requestHeaders, $responseHeaders);
     }
 
     public static function tapAsyncSubmit(string $backend, string $job, int $worker): int

@@ -30,6 +30,8 @@ final readonly class NetworkBodyRecord
     /**
      * @param array{bytes: int, truncated: bool, redacted: int, format: string} $request
      * @param array{bytes: int, truncated: bool, redacted: int, format: string} $response
+     * @param array<string, string> $requestHeaders 已脱敏的请求头（空 = 没采）
+     * @param array<string, string> $responseHeaders 已脱敏的响应头（空 = 没采）
      */
     public function __construct(
         public int $requestId,
@@ -37,6 +39,8 @@ final readonly class NetworkBodyRecord
         public array $request,
         public string $responseBody,
         public array $response,
+        public array $requestHeaders = [],
+        public array $responseHeaders = [],
     ) {
     }
 
@@ -53,11 +57,25 @@ final readonly class NetworkBodyRecord
         string $responseRaw,
         int $maxBytes = self::MAX_BYTES,
         bool $redact = true,
+        array $requestHeaders = [],
+        array $responseHeaders = [],
     ): self {
         $request = self::prepare($requestRaw, $maxBytes, $redact);
         $response = self::prepare($responseRaw, $maxBytes, $redact);
 
-        return new self($requestId, $request['text'], $request['meta'], $response['text'], $response['meta']);
+        // 头单独脱敏：整值替换，不复用 body 的正则（Bearer 后面那段会漏）。
+        $req = $redact ? Redactor::scrubHeaders($requestHeaders) : ['headers' => $requestHeaders];
+        $res = $redact ? Redactor::scrubHeaders($responseHeaders) : ['headers' => $responseHeaders];
+
+        return new self(
+            $requestId,
+            $request['text'],
+            $request['meta'],
+            $response['text'],
+            $response['meta'],
+            $req['headers'],
+            $res['headers'],
+        );
     }
 
     /**
@@ -153,8 +171,10 @@ final readonly class NetworkBodyRecord
             'request' => $this->requestId,
             'requestBody' => $this->requestBody,
             'requestMeta' => $this->request,
+            'requestHeaders' => $this->requestHeaders,
             'responseBody' => $this->responseBody,
             'responseMeta' => $this->response,
+            'responseHeaders' => $this->responseHeaders,
         ];
     }
 
@@ -172,6 +192,8 @@ final readonly class NetworkBodyRecord
             $req,
             (string) ($raw['responseBody'] ?? ''),
             $res,
+            \array_map('\strval', (array) ($raw['requestHeaders'] ?? [])),
+            \array_map('\strval', (array) ($raw['responseHeaders'] ?? [])),
         );
     }
 
@@ -209,12 +231,14 @@ final readonly class NetworkBodyRecord
             $out['requestMeta'] = $clipped
                 ? \array_merge($this->request, ['truncated' => true, 'queryTruncated' => true])
                 : $this->request;
+            $out['requestHeaders'] = $this->requestHeaders;
         }
         if ($part === 'both' || $part === 'response') {
             [$out['responseBody'], $clipped] = $this->clip($this->responseBody, $maxBytes);
             $out['responseMeta'] = $clipped
                 ? \array_merge($this->response, ['truncated' => true, 'queryTruncated' => true])
                 : $this->response;
+            $out['responseHeaders'] = $this->responseHeaders;
         }
 
         return $out;

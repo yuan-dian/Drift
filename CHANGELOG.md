@@ -96,6 +96,13 @@
   `mock=true`，不伪装成一次真实往返；Web 网络泳道与请求详情都显示标记。
   边界：Job 里直接调 `Http::get()` 不经过中间件（worker 不执行 `start()`），见裁决 A94。
 
+- **网络面板补请求列表；响应头随报文采、整值脱敏**：`Redactor::scrubHeaders()` 按头名
+  整值替换（body 正则对 `Authorization: Bearer …` 只遮第一个词，凭证会漏），带前缀的
+  `X-Api-Key` 也遮；头随 `NetworkBodyRecord` 进 `bodies` 预算，不进骨架。Web 网络面板加
+  请求列表（ID / 方法 / URL / 状态 / 耗时 / 帧 / 触发 / 标记）与四个筛选（全部 / 失败 /
+  mock / 慢 >500ms），点击行落到请求详情；终端 `debug network --request` 也打印头。
+  时序分段（DNS / 连接 / TTFB）暂不做：新 `CURLINFO_*` 常量本地无法验 AOT。裁决 A95。
+
 - **`drift clean`：清理构建与调试产物，默认只列不删**：看过清单再加 `--yes`。默认档清
   `_build/`、`_codegen/`、`.drift/`、`build/*.out`，`--all` 才把 `apps/<name>/build` 与
   仓库根的 exe / lib / exp / map / obj 一并计入。清单是写死的白名单，`build/base.yml`、

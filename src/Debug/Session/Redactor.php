@@ -141,6 +141,47 @@ final class Redactor
         return false;
     }
 
+    /**
+     * 请求 / 响应头脱敏：按头名**整值替换**，不走 body 的正则。
+     *
+     * body 的正则对 `Authorization: Bearer abc123` 只遮住 `Bearer`，真凭证漏在
+     * 后面；而头的语义是"整值就是凭证"。头名用**包含**判定（`X-Api-Key` 也要遮），
+     * 与 `isSecretKey()` 的精确判定分开 —— 后者给 JSON 键用，避免误伤 `token_count`。
+     *
+     * @param array<string, string> $headers
+     * @return array{headers: array<string, string>, count: int}
+     */
+    public static function scrubHeaders(array $headers): array
+    {
+        $out = [];
+        $count = 0;
+        foreach ($headers as $name => $value) {
+            $name = (string) $name;
+            if (self::isSecretHeader($name)) {
+                $out[$name] = self::REDACTED;
+                $count = $count + 1;
+                continue;
+            }
+            $out[$name] = (string) $value;
+        }
+
+        return ['headers' => $out, 'count' => $count];
+    }
+
+    /** 头名含凭证词就遮（`X-Api-Key` / `X-Auth-Token` 这类带前缀的也要遮）。 */
+    private static function isSecretHeader(string $name): bool
+    {
+        $normalized = \str_replace(['-', '_'], '', \strtolower($name));
+        foreach (self::SECRET_PATTERNS as $pattern) {
+            $needle = self::canonical($pattern);
+            if ($needle !== '' && \str_contains($normalized, $needle)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static function keysPattern(): string
     {
         return \implode('|', self::SECRET_PATTERNS);

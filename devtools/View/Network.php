@@ -122,6 +122,15 @@ final class Network
                     : '脱敏 ' . (int) ($meta['redacted'] ?? 0) . ' 处',
                 ($meta['truncated'] ?? false) === true ? '已截断' : '完整',
             );
+            /** @var array<string, string> $headers */
+            $headers = \is_array($answer[$key . 'Headers'] ?? null) ? $answer[$key . 'Headers'] : [];
+            if ($headers !== []) {
+                // 头先于 body 打：定位"是不是被网关换了 Content-Type"时，头比正文先要用。
+                $lines[] = '  ' . $name . '头（' . \count($headers) . ' 项）';
+                foreach ($headers as $headerName => $headerValue) {
+                    $lines[] = '    ' . $headerName . ': ' . $headerValue;
+                }
+            }
             foreach (\explode("\n", (string) ($answer[$key . 'Body'] ?? '')) as $line) {
                 $lines[] = "    {$line}";
             }
