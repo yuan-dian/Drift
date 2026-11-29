@@ -78,7 +78,28 @@
   判据分别是"调 `->select()`/`->watch()` 必须标接口"与"`SubjectBuilder` 不许存字段"，
   被守护的 API 消失后它们只会匹配到应用自己同名的非订阅方法。
 
+- **`verify` 的退出码与 JSON `status` 分了三态**：此前只把 `127`（命令起不来）算"没测到"，
+  判据自己返回的 `2` 被算成红。现在 `2` 与 `127` 同归没测到：有步骤没测到 ⇒ 整体退出 `2`，
+  JSON `status` 从 `ok|fail` 变成 `ok|fail|skip`。自动化上有一处语义变化——"某步返回 2"
+  以前得到退出码 `1`（有红），现在得到 `2`（没测到）；按 `status !== 'ok'` 判严的断言不受
+  影响，`skip` 仍不算通过。裁决 A89。
+
 ### 已实现
+
+- **`drift clean`：清理构建与调试产物，默认只列不删**：看过清单再加 `--yes`。默认档清
+  `_build/`、`_codegen/`、`.drift/`、`build/*.out`，`--all` 才把 `apps/<name>/build` 与
+  仓库根的 exe / lib / exp / map / obj 一并计入。清单是写死的白名单，`build/base.yml`、
+  `build/app.manifest` 这类构建输入永远不在里面。裁决 A85。
+
+- **常量整数除法进 lint 内环**：新规则 `int-literal-division` 只判"两个字面量整数相除且
+  **除不尽**"——解释器得 float、AOT 得截断的 int，而 `php -l` 与解释器都不报。`8 / 4`
+  （两侧都是 int 2）、`16.0 / 9`（浮点字面量）、`340.0 * 2 / 3` 里的链中间项、除零都不报：
+  一条会误报的 AOT 规则会被关掉，比不写更差。裁决 A88。
+
+- **`verify --device` 新增 `window` 档**：走 dev 壳跑真窗口五判据（标题 / 客户区 / 有内容 /
+  DPI 感知 / shutdown 退出码），改 PHP 不用重编译。必须用 `--dev` 而不是 `--dev-runner`
+  —— 后者重拼 PATH 会把运行时排到系统 PHP 前面，壳加载到错版本 DLL 后秒退，探针会误报成
+  "窗口出来前就退出了"。无 dev.exe 或无桌面会话时返回 `2`（没测到），不算红。裁决 A89。
 
 - **DevTools 对照评审与路线更新**：新增 `_legacy-docs/REVIEW-DevTools对照成熟检查器-2026-11-28.md`，按 26 项能力给当前分支 **7.2**、成熟基线 **8.75**；证据链与成熟工具持平，Web 属性编辑 / 源码落点 / 生态是短板。`ROADMAP` 与[调试器成熟度路线](docs/concepts/debugger-roadmap.md)同步收口 P9（真机检查器与 HUD），P10 明确收敛顺序；真机 hover follow、3D / 设计稿叠加与插件生态保持不做。
 

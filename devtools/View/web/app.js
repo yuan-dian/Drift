@@ -1533,11 +1533,18 @@ const HOP_SOURCE = {
   'parent-performLayout': '父级 performLayout 改写',
 };
 
+/**
+ * 四态前缀，与终端 `debug node` 同词。缺了它，"这段是空的"与"这层没采"
+ * 在页面上是同一种灰字，`error` 还会把异常原文直接摆给读者当说明。
+ */
+const STATUS_PREFIX = { ok: '', empty: '· 空', unavailable: '— 未采集', error: '✗ 出错' };
+
 function sectionWhy(card, name) {
   const s = section(card, name);
   const text = SECTION_WHY[s.reason] || s.reason || s.status;
   const detail = s.data && s.data.detail ? `（${s.data.detail}）` : '';
-  return text + detail;
+  const prefix = STATUS_PREFIX[s.status] || '';
+  return prefix === '' ? text + detail : `${prefix} · ${text}${detail}`;
 }
 
 /** 四边相同给一个数，否则 l/t/r/b —— 与真机 HUD 同一条读法 */

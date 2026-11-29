@@ -166,6 +166,10 @@
 
 依赖包的获取、校验与发布流程见[依赖与发布](../guides/dependencies-and-release.md)。
 
+## 维护与清理
+
+`php bin/drift clean`（composer 别名 `composer clean`）清构建与调试产物。**默认只列出清单与体积，不删**：看过清单再加 `--yes`。默认档清 `_build/`、`_codegen/`、`.drift/`、`build/*.out`；`--all` 才把 `apps/<name>/build` 与仓库根的 exe / lib / exp / map / obj 一并计入。清单是写死的白名单，`build/base.yml`、`build/app.manifest` 这类**构建输入永远不在里面**。它不进验证计划、也不进 CI——一次误删几个 G 的代价远大于多敲一次确认。裁决 A85。
+
 ## 相关
 
 - [AOT 约束与代码纪律](./aot-constraints.md)

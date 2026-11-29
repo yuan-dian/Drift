@@ -51,7 +51,7 @@ $build = static function (string $script, array $rest, string $root): array {
 $verify = [PHP_BINARY, $root . '/tests/Verify/verify.php'];
 
 /**
- * `drift debug <verb> …` —— 十二个调试出口共用一个动词。
+ * `drift debug <verb> …` —— 全部调试出口共用一个动词，清单由注册表生成。
  *
  * 它们共享同一套驱动词表（`--page` / `--frames` / `--click` / `--hold` …），
  * 只有"问什么"不同。平级子命令时这套词表要背八遍，且拼错一个只能靠
@@ -118,7 +118,7 @@ $cmd = match ($name) {
         $root . '/tools/probe-window.py',
         ...$rest,
     ],
-    // 调试：一个动词 + 22 个出口，见 $debug（A73 / A74 后唯一入口）。
+    // 调试：一个动词 + 注册表里的全部出口，见 $debug（A73 / A74 后唯一入口）。
     // 收敛前的平级旧名 panel / brief / debug-host 已退役（A75）：统一走 `debug <动词>`。
     'debug' => $debug($rest, $root),
     // 手工工具：按需调用，不进 VerifyPlan / CI。

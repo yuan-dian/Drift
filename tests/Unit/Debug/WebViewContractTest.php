@@ -1,0 +1,139 @@
+<?php
+declare(strict_types=1);
+
+namespace Drift\Dev\Tests\Unit\Debug;
+
+use Drift\DevTools\Session\NodeContext;
+use Drift\DevTools\View\NodeCard;
+use Drift\DevTools\View\Web;
+use PHPUnit\Framework\TestCase;
+use ReflectionClass;
+
+/**
+ * Web 视图与宿主之间的契约：段名、接口、四态三项都必须双向闭合。
+ *
+ * 页面出错的方式是静默的 —— 少一段、接口改名、状态没措辞都不抛异常，
+ * 只会少一块内容，或把机器码直接印给读者。浏览器里的渲染正确性不在这里
+ * （见 docs/guides/testing.md 的人工清单），这里只钉住"改了一边、另一边没跟上"。
+ */
+final class WebViewContractTest extends TestCase
+{
+    /** @var array<string, string>|null */
+    private static ?array $cache = null;
+
+    /** @return array<string, string> 文件短名 => 源码（JS 已去行注释） */
+    private static function sources(): array
+    {
+        if (self::$cache !== null) {
+            return self::$cache;
+        }
+
+        $view = \dirname((string) (new ReflectionClass(NodeCard::class))->getFileName());
+
+        $js = (string) \file_get_contents($view . '/web/app.js');
+        // 注释里会提到接口名（"阈值来自 /api/brief"），不剥掉就会把说明文字当调用。
+        $js = (string) \preg_replace('~(?<!:)//[^\n]*~', '', $js);
+
+        self::$cache = [
+            'js'      => $js,
+            'web'     => (string) \file_get_contents((string) (new ReflectionClass(Web::class))->getFileName()),
+            'context' => (string) \file_get_contents((string) (new ReflectionClass(NodeContext::class))->getFileName()),
+        ];
+
+        return self::$cache;
+    }
+
+    /** @return list<string> 终端与页面共用的段名 */
+    private static function sections(): array
+    {
+        $const = (new ReflectionClass(NodeCard::class))->getReflectionConstant('LABELS');
+        $labels = $const === false ? [] : (array) $const->getValue();
+
+        return \array_keys($labels);
+    }
+
+    public function testEverySectionHasAConsumerOnThePage(): void
+    {
+        $js = self::sources()['js'];
+
+        foreach (self::sections() as $name) {
+            self::assertMatchesRegularExpression(
+                "~card,\\s*'" . \preg_quote($name, '~') . "'~",
+                $js,
+                "服务端有 `{$name}` 段，页面没有取它：加段时只改了 NodeCard，页面会少一块且不报错",
+            );
+        }
+    }
+
+    public function testPageAsksOnlyForSectionsThatExist(): void
+    {
+        $js = self::sources()['js'];
+        $known = self::sections();
+
+        self::assertSame([], \array_values(\array_diff(self::called($js), $known)), '页面取了一个服务端没有的段名');
+    }
+
+    public function testEveryEndpointOnThePageIsServed(): void
+    {
+        $js = self::sources()['js'];
+        $web = self::sources()['web'];
+
+        \preg_match_all("~'/api/[a-z0-9/-]+'~i", $web, $m);
+        $served = \array_map(static fn(string $s): string => \trim($s, "'"), $m[0]);
+
+        \preg_match_all('~/api/[a-z0-9/-]+~i', $js, $n);
+
+        $missing = \array_values(\array_unique(\array_diff($n[0], $served)));
+        self::assertSame([], $missing, '页面调用了宿主没挂的接口：改名只改了一边，面板会一直空着');
+    }
+
+    public function testEveryServerStateHasWordingOnThePage(): void
+    {
+        $js = self::sources()['js'];
+        $context = self::sources()['context'];
+
+        \preg_match_all("~'status'\\s*=>\\s*'([a-z]+)'~", $context, $m);
+        $states = \array_values(\array_unique($m[1]));
+        self::assertNotSame([], $states, '没从 NodeContext 里找到任何状态取值');
+
+        self::assertSame(1, \preg_match('~const STATUS_PREFIX = \{(.*?)\};~s', $js, $block), '页面缺 STATUS_PREFIX 表');
+        $table = $block[1];
+
+        foreach ($states as $state) {
+            self::assertMatchesRegularExpression(
+                '~\\b' . $state . "\\s*:~",
+                $table,
+                "服务端会给出 `{$state}`，页面没有对应前缀：三种非 ok 的状态会长得一模一样",
+            );
+        }
+
+        foreach (['empty', 'unavailable', 'error'] as $state) {
+            self::assertSame(
+                1,
+                \preg_match('~\\b' . $state . "\\s*:\\s*'([^']+)'~", $table, $one),
+                "`{$state}` 的前缀是空串：它就不是前缀了",
+            );
+        }
+    }
+
+    public function testPageBuildsNoHtmlFromStrings(): void
+    {
+        $js = self::sources()['js'];
+
+        foreach (['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'eval(', 'new Function'] as $sharp) {
+            self::assertStringNotContainsString(
+                $sharp,
+                $js,
+                "页面用了 `{$sharp}`：内容全部来自证据包，拼字符串等于把数据当代码",
+            );
+        }
+    }
+
+    /** @return list<string> 页面里 `card, 'x'` 形式的段名 */
+    private static function called(string $js): array
+    {
+        \preg_match_all("~card,\\s*'([a-z-]+)'~", $js, $m);
+
+        return \array_values(\array_unique($m[1]));
+    }
+}
