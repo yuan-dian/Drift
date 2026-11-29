@@ -208,16 +208,17 @@ Chrome 能列出"元素上挂了哪些监听器"，因为 DOM 有 `addEventListe
 
 | 默认记（骨架，进证据面） | 按预算采（报文，`RecordOptions::bodies()` 开启后按 id 查） | 不记 |
 |---|---|---|
-| `method`、`url`、`host` | 请求体（非 multipart） | 响应头全文 |
-| 状态码、响应字节数、耗时 | 响应体 | 绝对墙钟（有帧号就够） |
-| `startedAtFrame` / `settledAtFrame` | 脱敏处数、截断标记 | 完整调用栈 |
-| **发起者**（`request()` 调用点，复用 `callSite()`） | 格式（JSON / text） | 完整进度曲线 |
-| 落地后 N 帧内该子树的重建数 | — | `onProgress` 只存一条终值标量 |
+| `method`、`url`、`host` | 请求体（非 multipart） | 绝对墙钟（有帧号就够） |
+| 状态码、响应字节数、耗时 | 响应体 | 完整调用栈 |
+| `startedAtFrame` / `settledAtFrame` | 请求头 / 响应头（按头名整值脱敏，A95） | 完整进度曲线 |
+| **发起者**（`request()` 调用点，复用 `callSite()`） | 脱敏处数、截断标记 | `onProgress` 只存一条终值标量 |
+| 落地后 N 帧内该子树的重建数 | 格式（JSON / text） | — |
 
 三条取舍的理由：
 
 - **骨架默认轻量**：可导出、可被 AI 读、不撑爆协议单条 8MB 的上限；抓包工具在"看报文"上做得更好，证据的定位先是骨架。
 - **报文单独一层**：接口 200、耗时正常、落地也对，但字段是错的、用户数据不对——这类问题光看骨架永远定位不了。用户明确提出后这条从"边界情况"升为"主流场景"，翻转了原裁决。`RecordOptions` 默认不抓正文；显式开启后按 `requestId` 单独查（`networkBody`），未开启时报 `bodies-not-captured`，不与“抓了但为空”混为一谈。单条截断 64KB、JSON 递归脱敏凭证键（业务字段保留，否则"rows 是空的"就看不见）、独立 200 条窗口、**不进 digest**（体量大且时刻变化会让指纹失效）。
+- **头也必须整值脱敏，不能蹭 body 的正则**（A95）：`Redactor::scrub()` 遇到 `Authorization: Bearer abc123` 只遮住第一个词（`Bearer`），真凭证留在后面，还照样报"脱敏 1 处"。头的语义是"整值就是凭证"，所以走 `Redactor::scrubHeaders()` 按头名判定后整值替换；头名用**包含**匹配（`X-Api-Key` 这类带前缀的也要遮），与 JSON 键的精确匹配分开。头随报文进 `bodies` 预算，**不进骨架、不进 digest**。
 - **必须记帧号**：抓包给不了这个。有了 `startedAtFrame` / `settledAtFrame`，瀑布图能直接贴在帧时间轴上，而不是另开一条独立的时间基准。
 
 ### 因果边怎么建
