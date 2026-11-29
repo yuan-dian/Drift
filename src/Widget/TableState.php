@@ -21,7 +21,6 @@ use Drift\Layout\RenderBox;
 use Drift\Layout\RenderTable;
 use Drift\Layout\RenderTextField;
 use Drift\Rendering\Color;
-use Drift\Rendering\ColorToken;
 use Drift\Rendering\MetricToken;
 use Drift\Text\TextAlign;
 use Drift\Text\TextChange;
@@ -114,9 +113,6 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     private ?string $dividerHoverKey = null;
 
     private ?string $dividerDragKey = null;
-
-    /** 选中行底色的透明度（0–255，约 14%）—— 半透明 `Accent`，不新增 `AccentContainer` token */
-    private const int SELECTED_ALPHA = 36;
 
     /** 列宽手柄的命中区宽（逻辑像素）—— 与 Excel 同量级 */
     private const float RESIZE_HANDLE_W = 5.0;
@@ -1540,6 +1536,9 @@ final class TableState extends State implements Scrollable, EditableText, Constr
      */
     private function rowBackground(int $index, string|int|null $key, BuildContext $ctx, bool $striped): ?Color
     {
+        $theme = $ctx->theme();
+        $palette = $theme->tableTheme();
+
         // ★ 格级行为下，拖动与选中都按**格**染（见 `cellTint()`）—— 整行不再染，
         //   否则"选了 2 格"会表现成"整行都选中了"，那是另一套语义。
         if ($this->view()->selectionBehaviorValue() === TableSelectionBehavior::Rows) {
@@ -1549,23 +1548,23 @@ final class TableState extends State implements Scrollable, EditableText, Constr
                 $low = \min($this->dragAnchor['row'], $this->dragTo['row']);
                 $high = \max($this->dragAnchor['row'], $this->dragTo['row']);
                 if ($index >= $low && $index <= $high) {
-                    return $ctx->color(ColorToken::Accent)->withAlpha(self::SELECTED_ALPHA);
+                    return $palette->selectedFill($theme);
                 }
             }
 
             if ($key !== null) {
                 $selection = $this->view()->selectionSet();
                 if ($selection !== null && $selection->has($key)) {
-                    return $ctx->color(ColorToken::Accent)->withAlpha(self::SELECTED_ALPHA);
+                    return $palette->selectedFill($theme);
                 }
             }
         }
 
         if ($key !== null && $this->hoverKey === $key) {
-            return $ctx->color(ColorToken::Hover);
+            return $palette->hoverFill($theme);
         }
 
-        return $striped && $index % 2 === 1 ? $ctx->color(ColorToken::Pane) : null;
+        return $striped && $index % 2 === 1 ? $palette->stripedFill($theme) : null;
     }
 
     /**
@@ -1586,13 +1585,16 @@ final class TableState extends State implements Scrollable, EditableText, Constr
             return null;
         }
 
+        $theme = $ctx->theme();
+        $palette = $theme->tableTheme();
+
         if ($this->dragTo !== null && $this->dragAnchor !== null) {
             $rowLow = \min($this->dragAnchor['row'], $this->dragTo['row']);
             $rowHigh = \max($this->dragAnchor['row'], $this->dragTo['row']);
             $colLow = \min($this->dragAnchor['col'], $this->dragTo['col']);
             $colHigh = \max($this->dragAnchor['col'], $this->dragTo['col']);
             if ($index >= $rowLow && $index <= $rowHigh && $col >= $colLow && $col <= $colHigh) {
-                return $ctx->color(ColorToken::Accent)->withAlpha(self::SELECTED_ALPHA);
+                return $palette->selectedFill($theme);
             }
         }
 
@@ -1602,7 +1604,7 @@ final class TableState extends State implements Scrollable, EditableText, Constr
 
         $selection = $this->view()->selectionSet();
         if ($selection !== null && $selection->covers($rowKey, $colKey)) {
-            return $ctx->color(ColorToken::Accent)->withAlpha(self::SELECTED_ALPHA);
+            return $palette->selectedFill($theme);
         }
 
         return null;
@@ -2362,8 +2364,9 @@ final class TableState extends State implements Scrollable, EditableText, Constr
         $content = $title;
         if ($dir !== null) {
             $icon = $dir === TableSortDirection::Ascending ? IconName::ArrowUp : IconName::ArrowDown;
+            $theme = $ctx->theme();
             $content = Row::make()
-                ->children([$title, Icon::make($icon, 12.0)->color($ctx->color(ColorToken::Accent))])
+                ->children([$title, Icon::make($icon, 12.0)->color($theme->tableTheme()->sortArrow($theme))])
                 ->spacing(4.0)
                 ->cross(FlexAlign::Center);
         }
@@ -2434,11 +2437,14 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     private function dividerColor(BuildContext $ctx, TableColumn $column): Color
     {
         $key = $column->keyName();
+        $theme = $ctx->theme();
+        $palette = $theme->tableTheme();
+
         if ($this->dividerHoverKey === $key || $this->dividerDragKey === $key) {
-            return $ctx->color(ColorToken::Accent);
+            return $palette->activeDivider($theme);
         }
 
-        return $ctx->color(ColorToken::Border);
+        return $palette->divider($theme);
     }
 
     /**

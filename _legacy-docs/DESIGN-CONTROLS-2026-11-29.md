@@ -1,19 +1,20 @@
-# UI 层方案：三件该改的事
+# UI 层方案：控件层落地记录
 
-> 2026-11-29 · 方案（review 修正版）· 未改 `src/` · 待裁决
+> 2026-11-29 · 方案 + 落地 · 裁决 A97
 >
-> 本版依据真实影响面收缩了范围，并按 review 修正了 6 处错误假设。
+> 本版依据真实影响面收缩了范围：从"三件"缩到"一件"，且那件已按实测形态落地。
+> 落地过程又推翻了原方案的两处写法（§2.2 / §2.5），一并记在下面。
 
 ## 0. 结论
 
-只做**三件代码 + 两条规则**。其余不动。
+**一件代码 + 两条规则**。其余不动。
 
-### 只剩一件代码
+### 那一件已落地
 
 | # | 事 | 状态 |
 |---|---|---|
-| 1 | **主题收口** | 待做：17 处（12 处 `$ctx->color/metric` + 5 处 `new Color`） |
-| 2 | ~~Table 拆分~~ | **已完成**：`TableSelection` / `TableSort` / `TableColumnWidth` / `TableRange` 等 **15 个文件**已独立 |
+| 1 | **主题收口** | **已完成**：`TableTheme`（`ThemeExtension`）+ 3 个新 token，`src/Widget` 零硬编码颜色 |
+| 2 | ~~Table 拆分~~ | **已完成**（早于本方案）：`TableSelection` / `TableSort` / `TableColumnWidth` / `TableRange` 等 **15 个文件**已独立 |
 | 3 | ~~热路径去闭包~~ | **不成立**：实测闭包只慢 3ns/次；`LayoutBuilder` 零调用、`itemBuilder` 不存在 |
 
 两个发现（2026-11-29 实测）：
@@ -57,50 +58,61 @@ Table::make(array $columns, array $rows)
 
 `Button::make('保存')` 与 `new Button('保存')` 语义相同，是"两种拼法"而不是"两套 API"。文档写清"两者等价，任选"，比 1579 处改动划算。
 
-## 2. 第一件：主题收口
+## 2. 第一件：主题收口（已落地）
 
-### 2.1 现状：17 处，不是 12 处
+### 2.1 现状复查：17 处里只有 9 处是真决策
 
 ```
 $ctx->color(ColorToken::X) / $ctx->metric(MetricToken::Y)   12 处
-  └─ TableState.php 11 处，Bind.php 1 处
+  └─ TableState.php 11 处，Bind.php 1 处（docblock 示例，不是代码）
+       ├─ 9 处配色决策  ← 该收
+       └─ 2 处 metric 几何兜底（rowHeightPx() ?? metric(RowHeight)）  ← 不收
 
 new Color(...) 硬编码                                        5 处
+  └─ Button 2 / Segment 2 / ModalHost 1
 ```
 
-**修正**：之前只数了 `$ctx->color`，漏了 5 处 `new Color(...)`。这些同样不吃主题，换主题时不会跟着变。
+**修正（落地时发现）**：原方案说"目标零 `ColorToken` / `MetricToken` / `new Color`"，
+这个判据过严。`metric()` 的几何兜底是主题的**正当用法**（"没显式设行高就用主题默认"），
+搬进 `TableTheme` 只会多一层间接。`src/Widget` 里另有 70 处普通 `color()`（Button 的
+`Chrome`、Segment 的 `Muted` 等），那些是"这个控件该用哪个 token"的决策，同理不搬。
 
-目标：**零 `ColorToken` / `MetricToken` / `new Color`**。5 处硬编码逐条判断——是"语义色"就换 token，是"叠加效果"（如 hover 白色半透明）就保留并注明理由。
+真正该动的是两类：**表格的 9 处决策**（散在 2737 行里，且"选中底"重复三次）
+与 **5 处硬编码**（Button 与 Segment 各有一份完全相同的「白色 40 / 70」）。
 
-### 2.2 改法：主题持有 ThemeData，方法只收业务参数
+### 2.2 改法：方法收 `ThemeData`（不是构造持有）
 
 ```php
-final class TableTheme
+final class TableTheme implements ThemeExtension
 {
-    // 构造时注入，方法不再收 $ctx —— 避免 $ctx->theme()->tableStyle()->rowBackground($ctx, ...) 绕圈
-    public function __construct(private readonly ThemeData $theme) {}
+    // 字段全可空，null = 按全局主题推导 ⇒ 应用能只覆盖一项
+    public function __construct(
+        private readonly ?Color $selectedFill = null,
+        private readonly ?Color $hoverFill = null,
+        // …
+    ) {}
 
-    public function rowBackground(bool $selected, int $index): ?Color
+    public function selectedFill(ThemeData $theme): Color
     {
-        if ($selected) {
-            return $this->theme->color(ColorToken::Accent)->withAlpha(24);
-        }
-        return $index % 2 === 1 ? $this->theme->color(ColorToken::Pane) : null;
-    }
-
-    public function headerStyle(): TextStyle
-    {
-        return $this->theme->textStyle(TextRole::Caption);
+        return $this->selectedFill ?? $theme->color(ColorToken::Accent)->withAlpha(self::SELECTED_ALPHA);
     }
 }
 
 // 控件里
-$bg = $ctx->theme()->tableStyle()->rowBackground($selected, $index);
+$theme = $ctx->theme();
+$palette = $theme->tableTheme();
+return $palette->selectedFill($theme);
 ```
 
-**修正**：原写法 `rowBackground(BuildContext $ctx, ...)` 与 `$ctx->theme()->tableStyle()` 构成循环依赖（从 `$ctx` 拿主题，又把 `$ctx` 传回去读 token）。改为构造持有 `ThemeData`。
+**修正（落地时发现）**：原方案写"构造时注入 `ThemeData`"，这条**不可行**——
+`TableTheme` 本身存在 `ThemeData` 的 `extensions` 数组里，构造时那个 `ThemeData`
+还没建成，谈不上持有。改成方法收参数。Flutter 的 `DataTableThemeData` 也是同一形状
+（字段存 null，回落时才读 `ColorScheme`）。
 
-`BuildContext::color()` / `metric()` / `textSize()` **保留**——主题实现者（`TableTheme` / `ButtonTheme`）需要读 token，但控件不再直接调。
+另一处：原示例的 alpha 写 `24`，实际沿用代码里的 `36`——那是既有视觉，方案不该顺手改。
+
+`BuildContext::color()` / `metric()` / `textSize()` **保留**：控件仍要用它们取
+"这一处该用什么 token"，只是表格的成组决策不再散落。
 
 ### 2.3 优先级：字段级合并
 
@@ -116,22 +128,37 @@ $bg = $ctx->theme()->tableStyle()->rowBackground($selected, $index);
 
 与 CSS 层叠同构，也是 Flutter `merge()` 的语义。`BoxStyle` 字段已全可空，基础已具备。
 
-### 2.4 必须回答：主题切换时的重算成本（review 补充）
+**落地范围**：`TableTheme` 只实现下面两层（应用挂了扩展 → 用它的非 null 字段；否则读 token），
+没有"控件实例级 `->style()`"那一层——表格的逐实例微调用的是既有 `Table::rowHeight()` 一类
+控件 API，不另造一条样式覆盖链。上面两层足以支撑"默认即对 + 可整组换"。
 
-`TableTheme` 每次 `tableStyle()` 都 new 一个，`rowBackground()` 每行调一次（可见 20 行 = 20 次）。这比现在"控件自己拼 token"多一层对象分配。
+### 2.4 重算成本：选了 A/B 之外的第三条
 
-两条路，**实施前必须选定**：
+原方案担心"每次 `tableTheme()` 都 new 一个，每行调一次"。实际落地用**静态驻留默认实例**，
+A 和 B 都不需要：
 
-| 方案 | 做法 | 代价 |
+| 方案 | 做法 | 结果 |
 |---|---|---|
-| A. 每帧重算 | `tableStyle()` 每次 new | 简单；每帧 20 次小对象分配，需量具验 |
-| B. 主题级缓存 | `ThemeData` 内缓存 `TableTheme` 实例，`withExtension` 时失效 | 多一个缓存；A91 已踩过"无上限缓存"的坑，必须绑主题版本 |
+| ~~A. 每帧重算~~ | 每次 new | 每行一次分配 —— 没必要 |
+| ~~B. 主题级缓存~~ | `ThemeData` 内缓存 + 版本失效 | 多一个缓存，A91 踩过无上限缓存的坑 |
+| **C. 静态驻留（已用）** | `TableTheme::fallback()` 返回同一个全 null 实例 | 零分配、零缓存机制 |
 
-倾向 **B**，但先按 A 落地并用 `recorder-overhead` 量具确认，超标再上缓存。
+C 成立的理由：默认实例**字段全 readonly 且全 null**，共享它没有任何副作用；而应用挂了
+自定义 `TableTheme` 时，那个实例本来就存在 `ThemeData::extensions` 里（只有一份），
+`tableTheme()` 只是取回同一引用。两条路径都不产生新对象，所以缓存无从谈起。
 
-### 2.5 验收
+`TableThemeTest` 里钉了身份判据：`fallback()` 两次调用必须是同一实例 —— 不是为了省分配，
+而是 `AppScope::enter()` 用 `!=` 判多窗口主题一致，每次 new 会让"配置相同、缓存冷热不同"
+的两个主题判不等，报一条假的主题不一致。
 
-`src/Widget/` 零 `ColorToken::` / `MetricToken::` / `new Color(`（lint 守；白名单仅限注明的叠加效果）。
+### 2.5 验收（落地后修正）
+
+| 判据 | 口径 |
+|---|---|
+| `src/Widget/` 零 `new Color(` | **已达成**（硬编码清零，est 5 处） |
+| `TableState` 零 `ColorToken` | **已达成**（9 处决策进 `TableTheme`） |
+| `src/Widget/` 零 `ColorToken` | **不要求**（70 处普通取色是正当用法，见 §2.1） |
+| 文档 token 计数 == 枚举成员数 | **已加判据**：原文档写 17 个、实际已 20 个，旧判据只做单向检查没咬红 |
 
 ## 3. Table 拆分：已完成（以下保留作参考）
 
@@ -322,26 +349,36 @@ interface ValueInput
 
 约束：控件字段保持 `protected` 可变 + `mutate()` 守卫；构造必填靠参数校验；值对象可 `readonly`。
 
-## 9. 验收（按 review 修正）
+## 9. 验收（落地后修正）
 
-1. `src/Widget/` 零 `ColorToken::` / `MetricToken::` / `new Color(`（白名单仅限注明的叠加效果）。
-2. `Table` 的 **`@api` 方法 ≤ 10**；拆分后每个类 ≤ 600 行；四块各自可单测。
-3. 热路径 builder 零 `\Closure`（`LayoutBuilder` / itemBuilder；`Bind` 保留）。
+1. `src/Widget/` 零 `new Color(` —— **已达成**；`TableState` 零 `ColorToken` —— **已达成**。
+   不要求 `src/Widget/` 零 `ColorToken`（70 处普通取色是正当用法，见 §2.1）。
+2. `Table` 的 **`@api` 方法 ≤ 10**；拆分后每个类 ≤ 600 行；四块各自可单测。（Table 拆分早已完成，此项仅作口径）
+3. 热路径 builder 零 `\Closure`（`LayoutBuilder` / itemBuilder；`Bind` 保留）。（实测后不再要求，见 §4）
 4. 控件构造签名零 `Future` 参数（lint）。
 5. 自定义控件链式 setter 全部调 `mutate()`（lint）。
 6. **golden 全部重跑**：主题收口改了颜色解析路径，即使色值相同，alpha 计算也可能差 1。
+7. 文档 token 计数与枚举成员数一致 —— **已加判据**（旧判据只做单向检查，17 vs 实际 20 没咬红）。
 
-**不再要求**：`make()` 零命中、目录重排、统一构造写法、`on*` 的 lint。
+**不再要求**：`make()` 零命中、目录重排、统一构造写法、`on*` 的 lint、
+"控件层零 `ColorToken`"。
 
-## 10. 已知风险（review 后）
+## 10. 已知风险（落地后）
 
-| 风险 | 缓解 |
+| 风险 | 处理 |
 |---|---|
-| `TableTheme` 每帧 new，20 行 = 20 次分配 | 先按 A 落地，`recorder-overhead` 量具验；超标切 B（主题级缓存 + 版本失效） |
-| `Table` 补 `__construct` 时校验逻辑搬家 | 校验抽成私有方法，`make()` 与 `__construct` 都调它 |
-| `Table` 拆分破坏调用方 | 保留旧方法一个版本，标 `@deprecated`，内部转调新类 |
-| golden 变色 | 先跑一次基线，逐张确认差异原因（alpha 四舍五入可接受） |
+| ~~`TableTheme` 每帧 new~~ | **已解**：`fallback()` 静态驻留，零分配零缓存（§2.4） |
+| 新增 token 让主题面变宽 | 3 个 token 都有真实消费者（`theme` 判据守着）；HC 形态逐条给了判断理由 |
+| 应用挂自定义 `TableTheme` 后主题判等 | `TableTheme` 是 readonly 值对象，同配置 `==` 相等；已加判据 |
+| `Table` 补 `__construct` 时校验逻辑搬家 | 未做（Table 拆分早已完成，无需动） |
+| golden 变色 | 色值全部沿用原值（alpha 36 / 白 40/70 / 黑 90），只换取值路径，应零差异 |
 
 ## 11. 一句话
 
-三件代码（主题 17 处、Table 3678 行、闭包 3 处）+ 两规则（事件分工、数据边界）。`make()` 与 `new` 并存，目录扁平保留。review 修正了 6 处错误假设，其中两处（`make()` 等价、`Bind` 可替代）如果照原方案做会出错。
+**一件代码（表格配色收进 `TableTheme` + 3 个 token 消掉硬编码）+ 两规则（事件分工、数据边界）。**
+`make()` 与 `new` 并存，目录扁平保留，闭包不动——这三项都用实测数据否掉了。
+
+方案演进中推翻了自己 8 处判断：`make()` 等价（实际 Table 是带校验的构造）、`Bind` 可替代
+（粒度不同）、Table 需拆分（早已完成）、闭包是性能问题（3ns）、`ColorToken` 归零（`metric()`
+兜底是正当用法）、构造持有 `ThemeData`（自引用不可行）、主题级缓存（静态驻留即可）、
+文档计数有判据（其实只做单向检查）。

@@ -362,14 +362,14 @@ class Button extends RenderBoxWidget implements Activatable
 
     /**
      * 悬停状态色：Default/Flat 用主题 Hover 底；Primary/Danger 是实心强调底，
-     * 叠 Hover 会被染灰 ⇒ 改用白色半透明提亮。
+     * 叠 Hover 会被染灰 ⇒ 改用 `OverlayHover`（只提亮不改色相）。
      * 解析在这里（Widget 层能碰主题），RenderButton 只收值。
      */
     protected function resolveHoverOverlay(BuildContext $context): ?Color
     {
         return match ($this->variant) {
             ButtonVariant::Default, ButtonVariant::Flat => $context->color(ColorToken::Hover),
-            ButtonVariant::Primary, ButtonVariant::Danger => new Color(255, 255, 255, 40),
+            ButtonVariant::Primary, ButtonVariant::Danger => $context->color(ColorToken::OverlayHover),
         };
     }
 
@@ -386,7 +386,7 @@ class Button extends RenderBoxWidget implements Activatable
     {
         return match ($this->variant) {
             ButtonVariant::Default, ButtonVariant::Flat => $context->color(ColorToken::Pressed),
-            ButtonVariant::Primary, ButtonVariant::Danger => new Color(255, 255, 255, 70),
+            ButtonVariant::Primary, ButtonVariant::Danger => $context->color(ColorToken::OverlayPressed),
         };
     }
 }

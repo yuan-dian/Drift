@@ -12,7 +12,11 @@
 
 ## 颜色、字号 token 与主题
 
-颜色、字号、间距都写 token，不写死。`ColorToken`（17 个封闭枚举）有基础角色 `Pane` / `Surface` / `Chrome` / `Text` / `Muted` / `Border` / `Accent` / `Hover` / `Pressed`，状态前景 `Danger` / `Success` / `Warning` / `Info`，以及配对容器底 `DangerSurface` / `SuccessSurface` / `WarningSurface` / `InfoSurface`，各有 `lightValue()` / `darkValue()`。状态消息不要自己拼 `kind → 颜色`：用 `StatusTone` 把语义档位映射成前景/底一对（`Loading` 与 `Warning` 同为橙色系但语义分开）。`MetricToken` 有 `Padding` / `Gap` / `Radius` / `BorderWidth` / `FontSize` / `FontSizeSmall` / `FontSizeTitle` / `FontSizeHeading` / `RowHeight` / `HeaderHeight`，与明暗无关。
+颜色、字号、间距都写 token，不写死。`ColorToken`：**20 个**封闭枚举 —— 基础角色 `Pane` / `Surface` / `Chrome` / `Text` / `Muted` / `Border` / `Accent`，状态前景 `Danger` / `Success` / `Warning` / `Info`，配对容器底 `DangerSurface` / `SuccessSurface` / `WarningSurface` / `InfoSurface`，状态底 `Hover` / `Pressed`，强调实心底上的提亮叠加 `OverlayHover` / `OverlayPressed`，以及模态遮罩 `Scrim`，各有 `lightValue()` / `darkValue()`。
+
+`Hover` / `Pressed` 与 `Overlay*` 的区别要用对：前者是**换一层底色**，压到 `Accent` / `Danger` 这类饱和实心上会掺进灰调、发浑；那时该用 `Overlay*`——半透明叠加，只提亮不改色相。判据是"底本身是不是强调实心"。
+
+状态消息不要自己拼 `kind → 颜色`：用 `StatusTone` 把语义档位映射成前景/底一对（`Loading` 与 `Warning` 同为橙色系但语义分开）。`MetricToken`：**10 个** —— `Padding` / `Gap` / `Radius` / `BorderWidth` / `FontSize` / `FontSizeSmall` / `FontSizeTitle` / `FontSizeHeading` / `RowHeight` / `HeaderHeight`，与明暗无关。
 
 `BuildContext` 是唯一被允许碰主题的入口：控件在 `createRenderObject(BuildContext)` 里经 `context->color(ColorToken::Accent)` / `context->metric(MetricToken::Gap)` / `context->textSize(TextRole::Body)` 取值，`RenderObject` 只收到解析后的值对象（`ToggleBase::createRenderObject()` 是样板）。不要在 Render 层反查主题。
 
@@ -22,8 +26,9 @@
 - `withColor(ColorToken, Color)` / `withMetric(MetricToken, float)` 点覆盖，返回新实例、原主题不变，同一 token 后写覆盖先写；
 - `ThemeScope::make(ThemeData, Widget)` 给一整棵子树换表，嵌套时最内层赢；
 - `withHighContrast()` 用框架自带高对比配色，`withExtension(ThemeExtension)` 挂应用自定义 token，取用走 `BuildContext::extension(Foo::class)`（类名作键，编译期常量，拼错不会静默拿到 null）；应用侧包一个 `Foo::of($ctx)` 把转型收在一处，`ShowcaseBrand` 是样板。
+- 复合控件把**自己的配色决策**做成一个 `ThemeExtension`，而不是散在控件里逐个 `color()`：`TableTheme` 是样板 —— 字段全可空（`null` = 按全局主题推导），于是 `new TableTheme(selectedFill: $c)` 只改选中底、其余仍跟主题走。取用走 `ThemeData::tableTheme()`，它内部兜了"未挂扩展"这一支，控件不必自己判空。
 
-封闭枚举不能新增成员，要自定义语义值走扩展缝。换主题的入口是 `Element::applyContext()`：无状态节点立即重建，有状态节点只标脏、帧末刷新——推迟不是丢。
+封闭枚举对**应用**是封闭的：应用不能新增成员，要自定义语义值走扩展缝（框架自己长 token 是另一回事，那要连 `highContrastValue()` 一起给）。换主题的入口是 `Element::applyContext()`：无状态节点立即重建，有状态节点只标脏、帧末刷新——推迟不是丢。
 
 系统外观跟随走事件：`SystemAppearance` 是明暗、高对比度与系统色的一次快照，`Screen::appearance()` 现读不缓存；`ThemeChangedEvent` 带着快照进 `Application::dispatchInput()`，先用 `ThemeData::forAppearance()` 换主题再 `applyNewContext()` 全树下发。高对比度是独立轴，暗色加高对比度是合法组合；高对比分支用用户选的系统色覆盖 `Pane` / `Surface` / `Text` / `Muted` / `Border` / `Chrome` / `Accent`，硬编码配色只在系统色拿不到时兜底。初值由组合根 `AppScope::setTheme()` 灌进去，`Application` 自己不持平台。
 

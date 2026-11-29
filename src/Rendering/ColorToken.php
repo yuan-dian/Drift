@@ -73,6 +73,17 @@ enum ColorToken
     case Hover;
     /** 按下态底 */
     case Pressed;
+    /**
+     * 强调实心底上的悬停提亮。
+     *
+     * ★ 与 `Hover` 分工：`Hover` 是"换一层底色"，压到 Accent / Danger 这类实心上会发浑
+     *   （灰调掺进饱和色）。这一档是半透明叠加，只提亮不改色相。
+     */
+    case OverlayHover;
+    /** 强调实心底上的按下提亮（比 `OverlayHover` 更重，保证"按下去"看得出又深一档） */
+    case OverlayPressed;
+    /** 模态遮罩：压暗身下的整片背景 */
+    case Scrim;
 
     public function lightValue(): Color
     {
@@ -94,6 +105,10 @@ enum ColorToken
             self::InfoSurface => Color::fromRgb(0xE3, 0xF2, 0xFD),
             self::Hover   => Color::fromRgb(0xEC, 0xF0, 0xF5),
             self::Pressed => Color::fromRgb(0xDF, 0xE6, 0xEF),
+            // 叠加档两套主题同值：提亮量是"相对底色"的，底色本身已经跟着主题变了。
+            self::OverlayHover   => Color::fromRgba(255, 255, 255, 40),
+            self::OverlayPressed => Color::fromRgba(255, 255, 255, 70),
+            self::Scrim          => Color::fromRgba(0, 0, 0, 90),
         };
     }
 
@@ -117,6 +132,9 @@ enum ColorToken
             self::InfoSurface => Color::fromRgb(0x20, 0x32, 0x4A),
             self::Hover   => Color::fromRgb(0x33, 0x33, 0x33),
             self::Pressed => Color::fromRgb(0x3F, 0x3F, 0x3F),
+            self::OverlayHover   => Color::fromRgba(255, 255, 255, 40),
+            self::OverlayPressed => Color::fromRgba(255, 255, 255, 70),
+            self::Scrim          => Color::fromRgba(0, 0, 0, 90),
         };
     }
 
@@ -146,6 +164,10 @@ enum ColorToken
             self::Info    => Color::fromRgb(0x00, 0x00, 0xCC),
             self::InfoSurface => Color::white(),
             self::Hover, self::Pressed => null,
+            // 叠加档沿用原值：HC 的强调底本身已是纯色，白叠加仍提亮，换别的反而引入新决策。
+            self::OverlayHover, self::OverlayPressed => null,
+            // 遮罩有 HC 形态：HC 下背景是纯白/纯黑，90 压不住，要更重才拉得开焦点。
+            self::Scrim   => Color::fromRgba(0, 0, 0, 160),
         };
     }
 }
