@@ -210,12 +210,12 @@ final class NodeCard
     private static function properties(array $data): array
     {
         $view = Props::rows($data);
-        $rows = (array) ($view['rows'] ?? []);
+        $total = (int) ($view['total'] ?? 0);
         $out = [(string) ($view['title'] ?? '')];
-        if ($rows !== []) {
+        if ($total > 0) {
             $out[] = \sprintf(
                 '%d 行字段；%s（drift debug props --node=%d 看全部）',
-                \count($rows),
+                $total,
                 (string) ($view['notes'][0] ?? ''),
                 (int) ($data['node'] ?? 0),
             );

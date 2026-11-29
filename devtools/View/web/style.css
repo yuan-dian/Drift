@@ -425,18 +425,27 @@ h2 {
   white-space: nowrap;
   vertical-align: top;
 }
-/* 属性表左列是 `类::字段`，比几何表的短标签长得多：让它换行，别把值挤出去。
-   拆成两段——类名（.owner）可断，字段名（.fname）不可断：`contextMenu` 折断
-   就换了另一个词，而 `NullableChildRenderObjectWidget` 断在哪都还认得。 */
-/* 类名一列按内容自适应：固定布局在这个 320px 侧栏里会把类名压到溢出重叠。 */
-#card table.props th { width: 1%; }
-#card table.props th .owner {
-  display: block;
+/* 属性表按 owner 分组：类全名单独占一行（可折，只出现一次），组内只剩短字段名
+   与值。此前类名与字段名挤同一列，45 字符类名在 380px 侧栏里会把值列压到 80px
+   —— 加宽侧栏治不了根，调 table-layout 会溢出重叠。 */
+#card .powner {
+  margin: 7px 0 2px;
   font-size: 10px;
   color: var(--dim);
   overflow-wrap: anywhere;
 }
-#card table.props th .fname { white-space: nowrap; }
+#card table.props { width: 100%; margin: 0 0 4px; }
+/* 字段名不折（`contextMenu` 折断就换了词），过长才截断，全名在 title 里。 */
+#card table.props th { width: 1%; padding-right: 8px; vertical-align: top; }
+#card table.props th .fname {
+  display: block;
+  max-width: 190px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: ui-monospace, Consolas, monospace;
+  color: var(--dim);
+}
 #card table.props td { vertical-align: top; word-break: break-word; }
 #card td { font-family: ui-monospace, Consolas, monospace; padding: 2px 0; }
 #card td .detail {

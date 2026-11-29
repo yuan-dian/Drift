@@ -107,9 +107,14 @@ final class WebInfoTest extends SmokeTestCase
         check('不再发旧扁平键', $flat === [], \implode(',', $flat));
 
         // 页面读的是行模型，不是编码值：`{kind,value}` 这种查询层形态不该漏到前端。
+        // 行模型按 owner 分组 —— 类全名单独一行，组内只剩字段名（380px 侧栏里
+        // 类名与值抢同一列会把值压到 80px）。
         $view = $body['propsView'] ?? [];
-        check('属性面板带行模型', ($view['rows'][0]['name'] ?? '') === 'content', \json_encode($view));
-        check('行模型把值说成人话', ($view['rows'][0]['value'] ?? '') === '"hi"', \json_encode($view['rows'][0] ?? []));
+        $group = $view['groups'][0] ?? [];
+        check('属性面板带行模型', ($group['owner'] ?? '') === 'Text', \json_encode($view));
+        check('行模型按 owner 分组', ($group['fields'][0]['name'] ?? '') === 'content', \json_encode($group));
+        check('行模型把值说成人话', ($group['fields'][0]['value'] ?? '') === '"hi"', \json_encode($group['fields'][0] ?? []));
+        check('行模型自报字段总数', ($view['total'] ?? 0) === 1, \json_encode($view['total'] ?? null));
         check('行模型自报裁剪与脱敏', \count($view['notes'] ?? []) === 2, \json_encode($view['notes'] ?? []));
     }
 

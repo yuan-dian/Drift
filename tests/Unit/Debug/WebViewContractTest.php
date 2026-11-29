@@ -5,6 +5,7 @@ namespace Drift\Dev\Tests\Unit\Debug;
 
 use Drift\DevTools\Session\NodeContext;
 use Drift\DevTools\View\NodeCard;
+use Drift\DevTools\View\Props;
 use Drift\DevTools\View\Web;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
@@ -38,6 +39,7 @@ final class WebViewContractTest extends TestCase
             'js'      => $js,
             'web'     => (string) \file_get_contents((string) (new ReflectionClass(Web::class))->getFileName()),
             'context' => (string) \file_get_contents((string) (new ReflectionClass(NodeContext::class))->getFileName()),
+            'props'   => (string) \file_get_contents((string) (new ReflectionClass(Props::class))->getFileName()),
         ];
 
         return self::$cache;
@@ -106,6 +108,22 @@ final class WebViewContractTest extends TestCase
         );
         self::assertMatchesRegularExpression("~\\\$query\\['file'\\]~", $web, '服务端没读 file');
         self::assertMatchesRegularExpression("~\\\$query\\['line'\\]~", $web, '服务端没读 line');
+    }
+
+    /**
+     * 属性段的服务端结构与页面读的键必须一致。
+     *
+     * 属性视图从"每行带 owner 的平铺表"改成"按 owner 分组"后，页面若还读
+     * `propsView.rows` 不会报错，只会永远渲染成"反射读不到"—— 一个静默的空面板。
+     */
+    public function testPropsGroupsAreWhatThePageReads(): void
+    {
+        $js = self::sources()['js'];
+        $props = self::sources()['props'];
+
+        self::assertMatchesRegularExpression("~'groups'\\s*=>~", $props, 'Props::rows() 不再给 groups');
+        self::assertMatchesRegularExpression('~view\.groups~', $js, '页面没读 propsView.groups');
+        self::assertDoesNotMatchRegularExpression('~view\.rows~', $js, '页面还在读 propsView.rows（服务端已改成 groups）');
     }
 
     public function testEveryServerStateHasWordingOnThePage(): void

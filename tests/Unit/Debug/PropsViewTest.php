@@ -128,19 +128,91 @@ final class PropsViewTest extends TestCase
         ];
 
         $view = Props::rows($answer);
-        self::assertCount(2, $view['rows']);
+        self::assertSame(2, $view['total']);
+        self::assertCount(2, $view['groups'], '两个不同 owner 就是两组');
 
         $details = 0;
-        foreach ($view['rows'] as $row) {
-            $details += \count($row['detail']);
+        foreach ($view['groups'] as $group) {
+            foreach ($group['fields'] as $field) {
+                $details += \count($field['detail']);
+            }
         }
         $lines = Props::lines($answer);
-        self::assertCount(1 + \count($view['rows']) + $details + \count($view['notes']), $lines);
+        // 1 标题 + 每组一行 owner + 每字段一行 + 明细行 + 注脚行
+        self::assertCount(
+            1 + \count($view['groups']) + $view['total'] + $details + \count($view['notes']),
+            $lines,
+        );
 
         $text = \implode("\n", $lines);
-        foreach ($view['rows'] as $row) {
-            self::assertStringContainsString($row['owner'] . '::' . $row['name'], $text);
-            self::assertStringContainsString($row['value'], $text);
+        foreach ($view['groups'] as $group) {
+            self::assertStringContainsString($group['owner'], $text);
+            foreach ($group['fields'] as $field) {
+                self::assertStringContainsString($field['name'], $text);
+                self::assertStringContainsString($field['value'], $text);
+            }
         }
+    }
+
+    /**
+     * 分组只合并**相邻**的同名 owner，不重排。
+     *
+     * 字段顺序是反射读出来的声明顺序；为了"看起来整齐"把同一 owner 全局聚合，
+     * 就是用呈现方便换掉了一个事实。变异：改成按 owner 全局聚合 ⇒ 本判据红。
+     */
+    public function testGroupsDoNotReorderFields(): void
+    {
+        $field = static fn(string $owner, string $name, int $value): array => [
+            'owner' => $owner,
+            'name' => $name,
+            'value' => ['kind' => 'scalar', 'value' => $value],
+        ];
+        $answer = [
+            'found' => true,
+            'node' => 7,
+            'widget' => 'X',
+            'element' => 'Element',
+            'state' => null,
+            'liveFrame' => 1,
+            'fields' => [$field('A', 'a1', 1), $field('B', 'b1', 2), $field('A', 'a2', 3)],
+            'omitted' => 0,
+            'cut' => 0,
+            'cycles' => 0,
+            'costMs' => 0.0,
+        ];
+
+        $view = Props::rows($answer);
+        self::assertSame(['A', 'B', 'A'], \array_column($view['groups'], 'owner'), '非相邻的同名 owner 不许合并');
+        self::assertSame(3, $view['total']);
+        self::assertSame(['a1'], \array_column($view['groups'][0]['fields'], 'name'));
+        self::assertSame(['a2'], \array_column($view['groups'][2]['fields'], 'name'));
+    }
+
+    /** 相邻同名 owner 合成一组，两个字段同属一组时 owner 只出现一次。 */
+    public function testAdjacentSameOwnerMergesIntoOneGroup(): void
+    {
+        $answer = [
+            'found' => true,
+            'node' => 3,
+            'widget' => 'Y',
+            'element' => 'Element',
+            'state' => null,
+            'liveFrame' => 1,
+            'fields' => [
+                ['owner' => 'Long\Widget\Owner', 'name' => 'a', 'value' => ['kind' => 'scalar', 'value' => 1]],
+                ['owner' => 'Long\Widget\Owner', 'name' => 'b', 'value' => ['kind' => 'scalar', 'value' => 2]],
+            ],
+            'omitted' => 0,
+            'cut' => 0,
+            'cycles' => 0,
+            'costMs' => 0.0,
+        ];
+
+        $view = Props::rows($answer);
+        self::assertCount(1, $view['groups']);
+        self::assertSame(['a', 'b'], \array_column($view['groups'][0]['fields'], 'name'));
+
+        $lines = Props::lines($answer);
+        self::assertSame(1, \count(\array_filter($lines, static fn(string $l): bool => \trim($l) === 'Long\Widget\Owner')));
     }
 }

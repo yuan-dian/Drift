@@ -35,10 +35,16 @@ final class Props
     private const int DETAIL_LIMIT = 12;
 
     /**
+     * 按 owner 分组，**只合并相邻的同名 owner**，不重排。
+     *
+     * ★ 为什么不按 owner 全局聚合：字段顺序是反射读出来的声明顺序，重排就是用
+     *   呈现方便换掉了"原序"这个事实。同一 owner 非相邻出现时宁可出两个组。
+     *
      * @param array<string, mixed> $answer `props()` 的返回
      * @return array{
      *     title: string,
-     *     rows: list<array{owner: string, name: string, value: string, detail: list<string>}>,
+     *     groups: list<array{owner: string, fields: list<array{name: string, value: string, detail: list<string>}>}>,
+     *     total: int,
      *     notes: list<string>
      * }
      */
@@ -52,29 +58,37 @@ final class Props
                     $node,
                     (string) ($answer['reason'] ?? $answer['error'] ?? 'unknown'),
                 ),
-                'rows' => [],
+                'groups' => [],
+                'total' => 0,
                 'notes' => [],
             ];
         }
 
-        $rows = [];
+        $groups = [];
+        $total = 0;
+        $last = null;
         foreach ($answer['fields'] ?? [] as $field) {
+            $owner = (string) ($field['owner'] ?? '?');
             $value = $field['value'] ?? [];
-            $rows[] = [
-                'owner' => (string) ($field['owner'] ?? '?'),
+            if ($last === null || $groups[$last]['owner'] !== $owner) {
+                $groups[] = ['owner' => $owner, 'fields' => []];
+                $last = \count($groups) - 1;
+            }
+            $groups[$last]['fields'][] = [
                 'name' => (string) ($field['name'] ?? '?'),
                 'value' => self::value($value, 0),
                 'detail' => self::details($value, 1),
             ];
+            ++$total;
         }
 
         $notes = [];
-        if ($rows === []) {
+        if ($total === 0) {
             $notes[] = '没有可枚举的字段；这不等于控件没有配置';
         }
         $notes[] = \sprintf(
             '字段 %d 项，省略 %d；深度/预算截断 %d 处；循环引用 %d 处；读取 %.3fms',
-            \count($rows),
+            $total,
             (int) ($answer['omitted'] ?? 0),
             (int) ($answer['cut'] ?? 0),
             (int) ($answer['cycles'] ?? 0),
@@ -93,20 +107,24 @@ final class Props
                 ($answer['state'] ?? null) === null ? '' : ' / State=' . $answer['state'],
                 (int) ($answer['liveFrame'] ?? 0),
             ),
-            'rows' => $rows,
+            'groups' => $groups,
+            'total' => $total,
             'notes' => $notes,
         ];
     }
 
-    /** @param array<string, mixed> $answer `props()` 的返回 @return list<string> */
+    /** 组头一次 owner，组内只写字段名 —— 长类名不再与值抢同一列的宽度。 */
     public static function lines(array $answer): array
     {
         $view = self::rows($answer);
         $lines = [$view['title']];
-        foreach ($view['rows'] as $row) {
-            $lines[] = \sprintf('  %-24s %s', $row['owner'] . '::' . $row['name'], $row['value']);
-            foreach ($row['detail'] as $line) {
-                $lines[] = '      ' . $line;
+        foreach ($view['groups'] as $group) {
+            $lines[] = '  ' . $group['owner'];
+            foreach ($group['fields'] as $field) {
+                $lines[] = \sprintf('    %-18s %s', $field['name'], $field['value']);
+                foreach ($field['detail'] as $line) {
+                    $lines[] = '        ' . $line;
+                }
             }
         }
         foreach ($view['notes'] as $note) {

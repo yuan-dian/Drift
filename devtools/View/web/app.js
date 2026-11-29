@@ -1690,34 +1690,37 @@ async function loadSnippet(det, file, line) {
 function drawProps(host, card) {
   const view = card.propsView;
   host.appendChild(el('h3', '', '属性'));
-  if (!view || !view.rows || view.rows.length === 0) {
+  if (!view || !view.groups || view.groups.length === 0) {
     // 反射读不到 ≠ 没有属性：两者对一个 inspector 是不同的结论。
     host.appendChild(el('div', 'none', (view && view.title) || sectionWhy(card, 'properties')));
     return;
   }
   host.appendChild(el('div', 'dim small', view.title));
-  const t = el('table', 'props');
-  for (const row of view.rows) {
-    const tr = el('tr');
-    // 类名与字段名分两行：320px 的侧栏里 `NullableChildRenderObjectWidget::kid`
-    // 一行放不下，而 `white-space: nowrap`（上一轮为了不折断 `contextMenu`）
-    // 会把值挤到只剩几十像素。类名允许折（它是类名，断在哪都还认得），
-    // 字段名仍 nowrap（折断就换了个词）。
-    const th = el('th');
-    th.appendChild(el('span', 'owner', row.owner));
-    th.appendChild(el('span', 'fname', `::${row.name}`));
-    tr.appendChild(th);
-    const td = el('td');
-    td.appendChild(el('div', '', row.value));
-    if (row.detail && row.detail.length) {
-      const detail = el('div', 'detail');
-      detail.textContent = row.detail.join('\n');
-      td.appendChild(detail);
+  // 按 owner 分组：类全名占整行（可折，只出现一次），组内只剩短字段名与值。
+  // 挤在同一列时 45 字符类名会把 380px 侧栏的值列压到 80px。
+  for (const group of view.groups) {
+    host.appendChild(el('div', 'powner', group.owner));
+    const t = el('table', 'props');
+    for (const row of group.fields) {
+      const tr = el('tr');
+      const th = el('th');
+      // 字段名不折（折断就换了词），过长才截断，全名交给 title。
+      const fn = el('span', 'fname', row.name);
+      fn.title = row.name;
+      th.appendChild(fn);
+      tr.appendChild(th);
+      const td = el('td');
+      td.appendChild(el('div', '', row.value));
+      if (row.detail && row.detail.length) {
+        const detail = el('div', 'detail');
+        detail.textContent = row.detail.join('\n');
+        td.appendChild(detail);
+      }
+      tr.appendChild(td);
+      t.appendChild(tr);
     }
-    tr.appendChild(td);
-    t.appendChild(tr);
+    host.appendChild(t);
   }
-  host.appendChild(t);
   for (const note of view.notes || []) host.appendChild(el('div', 'note', note));
 }
 
