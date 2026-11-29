@@ -6,6 +6,7 @@ use Drift\Route\Route;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 use App\Showcase\Models\UserDirectory;
+use App\Showcase\Models\UserStatusText;
 use Drift\Core\Computed;
 use Drift\Geometry\EdgeInsets;
 use Drift\State\Cell;
@@ -390,9 +391,9 @@ final class TablePage extends ShowcasePage
             //   ★★ 它**照样能排** —— `sortable()` 与 `cell()` 互不约束；判据与排序
             //   共用 `UserDirectory::isDisabled()`，两处各写一遍迟早漂移。
             TableColumn::make('status', '状态')
-                ->cell(static fn(array $row): Widget => Text::make(UserDirectory::isDisabled((int) $row['id'])
-                    ? '停用'
-                    : '正常')->caption())
+                // 具名方法而不是内联闭包：可单测、IDE 能跳到判据出处。
+                // first-class callable（`::of(...)`）仍然交给 `cell(callable)`，不改 API。
+                ->cell(UserStatusText::of(...))
                 ->width(TableColumnWidth::fixed(88.0))
                 ->minWidth(64.0)
                 ->align(TextAlign::Center)
