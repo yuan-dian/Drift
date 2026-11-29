@@ -43,6 +43,9 @@ final class VerifyPlan
     public static function steps(string $root, string $app = 'hello'): array
     {
         $php = PHP_BINARY;
+        // 与 `bin/drift probe` 同一个开关：找不到 python 时设 DRIFT_PYTHON。
+        // 这里不探测可用性 —— 探针自己会以 2 收场（没测到），不在这里提前判死。
+        $python = (string) (\getenv('DRIFT_PYTHON') ?: 'python');
 
         return [
             'lint' => [
@@ -194,6 +197,20 @@ final class VerifyPlan
                 'class'   => 'aot',
                 'label'   => 'AOT 真机构建（需 MSVC + SDK；真机探针走 bin/drift probe）',
                 'command' => [$php, $root . '/tools/drift-build.php', $app, '--full'],
+            ],
+            // 真窗口五判据走 **dev 壳**（改 PHP 不用重编译）：这一档补的是
+            // "AOT 才暴露、解释器看不见"的那一层（DPI 感知 / shutdown 崩溃 / 首帧空白），
+            // 成本从 200s 构建降到启动一次。
+            // ★ 用 `--dev` 不用 `--dev-runner`：后者会重拼 PATH（把 typephp-windows-x64
+            //   的运行时排到系统 PHP 前面），本机实测壳加载到错版本 DLL 后秒退。
+            // 无 dev.exe / 无桌面 ⇒ 判据返回 2（没测到），不是红。
+            'window' => [
+                'id'      => 'window',
+                'layer'   => 'device',
+                'tier'    => 'manual',
+                'class'   => 'aot',
+                'label'   => '真机窗口五判据（dev 壳，改 PHP 不用重编译）',
+                'command' => [$python, $root . '/tools/probe-window.py', $app, '--dev'],
             ],
             // ── S4：需 MSVC / WIC 或较贵的判据挂 device/manual，绝不进日常闸门 ──
             'sym' => [

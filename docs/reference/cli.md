@@ -29,6 +29,8 @@
 
 验证分三层：`static`、`behavior`、`device`。步骤按档位分 `fast`（日常）、`full`（`--full` 才跑）、`manual`（`--device` 手动跑）。题库 `corpus` 是独立量具，不算在三层里。更细的分层与 CI 用法见[协作流程](../contributing/workflow.md)。
 
+退出码三态：`0` 全过 / `1` 有步骤红 / `2` **没测到**（依赖缺失、进程起不来、判据自己报"这次没量成"）。`2` 不能当验收，也不等于产品坏了——单步的 `SKIP` 就是这个码，理由在步骤输出里。`device` 层的 `window` 档走 dev 壳跑真窗口五判据（标题 / 客户区尺寸 / 有内容 / DPI 感知 / shutdown 退出码），改 PHP 不用重编译；无 dev.exe 或无桌面会话时它如实报 `SKIP`。
+
 ## 静态检查
 
 `php bin/drift lint` 跑全量 lint 规则，覆盖 AOT 纪律里能静态判定的部分，例如 `callback-arity`、`attribute-unqualified`、`str-concat-loop`、`internal-leak`。composer 别名是 `composer lint`。lint 规则的适用边界与已知盲区见[AOT 约束与代码纪律](./aot-constraints.md)。

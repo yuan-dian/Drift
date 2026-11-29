@@ -23,6 +23,7 @@ use Drift\Dev\Lint\Rules\DeadSubscription;
 use Drift\Dev\Lint\Rules\DependencyDirection;
 use Drift\Dev\Lint\Rules\InternalLeak;
 use Drift\Dev\Lint\Rules\InstanceofMissingUse;
+use Drift\Dev\Lint\Rules\IntLiteralDivision;
 use Drift\Dev\Lint\Rules\NamespaceMismatch;
 use Drift\Dev\Lint\Rules\NestedSubscribe;
 use Drift\Dev\Lint\Rules\NanoHygiene;
@@ -145,6 +146,9 @@ final class Linter
             new AppWorkerRole(),
             // tpc 转换方法不许带参：解释器与 php -l 全绿，只有翻译层 Fatal
             new ConversionMethod(),
+            // 常量整数除法（2026-11-29）：`16 / 9` 在 AOT 下截断成 1，解释器是 1.7778
+            //   ★ 真事故：`AspectRatio::make(16 / 9)` 真机画成近正方形，smoke 全绿
+            new IntLiteralDivision(),
         ]);
     }
 

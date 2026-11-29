@@ -26,9 +26,11 @@ declare(strict_types=1);
  *   `cmd.exe` 二次解释（与 `bin/drift` 同法）。
  */
 
+use Drift\Dev\Tests\Verify\Triage;
 use Drift\Dev\Tests\Verify\VerifyPlan;
 
 require __DIR__ . '/VerifyPlan.php';
+require __DIR__ . '/Triage.php';
 
 $root = \dirname(__DIR__, 2);
 $args = \array_slice($argv, 1);
@@ -281,9 +283,11 @@ if ($mode === 'step' || $mode === 'corpus') {
     exit($r['exitCode'] === 127 ? 2 : $r['exitCode']);
 }
 
-$failed      = \array_values(\array_filter($results, static fn(array $r): bool => $r['exitCode'] !== 0));
-$notMeasured = \array_values(\array_filter($results, static fn(array $r): bool => $r['exitCode'] === 127));
-$code = $notMeasured !== [] ? 2 : ($failed !== [] ? 1 : 0);
+// 三态：0 过 / 2 与 127 没测到 / 其余（1、3…）红。口径与理由见 Triage。
+$triage      = Triage::of($results);
+$failed      = $triage['failed'];
+$notMeasured = $triage['notMeasured'];
+$code        = $triage['code'];
 
 if ($json) {
     echo \json_encode([
@@ -292,7 +296,8 @@ if ($json) {
         'full'     => $full,
         'partial'  => $mode === 'shard',
         'items'    => \array_map(static fn(array $r): array => [
-            'id' => $r['id'], 'status' => $r['exitCode'] === 0 ? 'ok' : 'fail',
+            'id' => $r['id'],
+            'status' => $r['exitCode'] === 0 ? 'ok' : (Triage::unmeasured($r['exitCode']) ? 'skip' : 'fail'),
             'exitCode' => $r['exitCode'], 'durationMs' => $r['durationMs'],
             'stdout' => $r['stdout'], 'stderr' => $r['stderr'],
         ], $results),
@@ -302,7 +307,7 @@ if ($json) {
 }
 
 foreach ($results as $r) {
-    echo '  ' . ($r['exitCode'] === 0 ? 'ok  ' : 'FAIL') . '  '
+    echo '  ' . ($r['exitCode'] === 0 ? 'ok  ' : (Triage::unmeasured($r['exitCode']) ? 'SKIP' : 'FAIL')) . '  '
         . \str_pad($r['id'], 14) . $r['label'] . '（' . $r['durationMs'] . "ms）\n";
     if ($r['exitCode'] !== 0) {
         foreach (['stdout' => $r['stdout'], 'stderr' => $r['stderr']] as $k => $v) {
@@ -312,9 +317,12 @@ foreach ($results as $r) {
         }
     }
 }
-echo $failed === []
-    ? '  ---  ' . \count($results) . " 项全过 ---\n"
-    : '  ---  ' . \count($failed) . ' / ' . \count($results) . " 项红 ---\n";
+$total = \count($results);
+if ($failed === [] && $notMeasured === []) {
+    echo '  ---  ' . $total . " 项全过 ---\n";
+} else {
+    echo '  ---  红 ' . \count($failed) . ' / 没测到 ' . \count($notMeasured) . ' / 共 ' . $total . " 项 ---\n";
+}
 if ($mode === 'shard') {
     echo '  ⚠ 分片结果只是增量反馈，不能当验收报告（覆盖率看 --full + corpus）。' . "\n";
 }
