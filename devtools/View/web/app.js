@@ -17,6 +17,9 @@ const state = {
   // 选中的真相在宿主 `query('highlight')`：页面里的 selected 只是它的镜像。
   // 点击画布写宿主、真窗口拾取由轮询读回，两个方向都只认那一份状态。
   controllable: false,
+  // 地址带 `?snippet=1` 时源码段直接展开：与 `?node=&frame=` 同一族 —— 贴给别人
+  // "看这个节点的这段代码"，收的人点开就是展开的那一段，不用再点一次。
+  openSnippet: false,
   writePending: false,
   selectionNote: '',
   picking: false,
@@ -227,6 +230,7 @@ async function boot() {
   await pollSelection();
   // `?zoom=1` 直接开 1:1：贴给别人"看这个像素"时，比让他自己滚轮找更靠谱。
   state.applyActual = params.get('zoom') === '1';
+  state.openSnippet = params.get('snippet') === '1';
   const node = Number(params.get('node') || 0);
   if (node) await select(node);
 
@@ -1521,6 +1525,10 @@ const SECTION_WHY = {
   'file-not-loaded': '这个文件不在源码索引里',
   'no-method-covers-line': '这一行没有覆盖它的方法',
   'source-not-found': '查不到源码位置',
+  'outside-root': '这个文件不在仓库里，不展开',
+  'too-large': '这个文件太大，不在页面里展开',
+  'line-out-of-range': '行号超出文件长度',
+  'bad-request': '没给文件或行号',
   'not-found': '这一层没有它的记录',
   'section-missing': '这段没请求',
 };
@@ -1620,19 +1628,62 @@ function drawGeometry(host, card) {
 function drawSource(host, card) {
   const s = section(card, 'source');
   host.appendChild(el('h3', '', '源码'));
-  if (s.status === 'ok' && s.data) {
-    const d = s.data;
-    // via=type 是"没有调用点，退到类定义行"：不能印成方法名，那会假装有调用点。
-    const how = d.via === 'type' ? '类定义（无调用点）' : (d.method || d.site || '?');
-    const a = el('a', 'source', `${how} · ${d.file}:${d.line}`);
-    if (d.editorUri) {
-      a.href = d.editorUri;
-      a.target = '_blank';
-      a.rel = 'noreferrer';
-    }
-    host.appendChild(a);
-  } else {
+  if (!(s.status === 'ok' && s.data)) {
     host.appendChild(el('div', 'none', sectionWhy(card, 'source')));
+    return;
+  }
+
+  const d = s.data;
+  // via=type 是"没有调用点，退到类定义行"：不能印成方法名，那会假装有调用点。
+  const how = d.via === 'type' ? '类定义（无调用点）' : (d.method || d.site || '?');
+  const a = el('a', 'source', `${how} · ${d.file}:${d.line}`);
+  if (d.editorUri) {
+    a.href = d.editorUri;
+    a.target = '_blank';
+    a.rel = 'noreferrer';
+  }
+  host.appendChild(a);
+
+  // 代码上下文按需取：点开才拉。选中一个节点就附带几百行源码是拿"可能要看"
+  // 换"每次都要传"，而且大部分时候没人展开。
+  if (!d.file || !d.line) return;
+  const det = el('details', 'snippet');
+  const sum = el('summary', '', '展开这段代码');
+  det.appendChild(sum);
+  det.addEventListener('toggle', () => {
+    if (!det.open || det.dataset.loaded === '1') return;
+    det.dataset.loaded = '1';
+    loadSnippet(det, d.file, d.line);
+  });
+  host.appendChild(det);
+  // `open = true` 会触发 toggle，加载走同一条路径 —— 不给展开态写第二套入口。
+  if (state.openSnippet) det.open = true;
+}
+
+async function loadSnippet(det, file, line) {
+  const box = el('div', 'snippet-body none', '载入中…');
+  det.appendChild(box);
+  try {
+    const ans = await get(`/api/source?file=${encodeURIComponent(file)}&line=${line}&radius=12`);
+    box.className = 'snippet-body';
+    box.textContent = '';
+    if (!ans.found) {
+      box.className = 'snippet-body none';
+      box.textContent = SECTION_WHY[ans.reason] || '读不到这段源码';
+      return;
+    }
+    const pre = el('pre', 'code');
+    for (const row of ans.lines) {
+      const ln = el('div', row.hit ? 'cl hit' : 'cl');
+      ln.appendChild(el('span', 'no', String(row.n)));
+      ln.appendChild(el('span', 'tx', row.text));
+      pre.appendChild(ln);
+    }
+    box.appendChild(pre);
+  } catch (err) {
+    // 读不到就说读不到：不许留一个空框让人以为"这段没有代码"。
+    box.className = 'snippet-body none';
+    box.textContent = `读不到这段源码（${err.message}）`;
   }
 }
 

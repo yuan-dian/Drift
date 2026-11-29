@@ -337,6 +337,9 @@ final class DebugSession implements Session
             'drawnFrame' => $drawn === null ? null : $drawn['frame'],
             // 与屏幕同一份：HUD 画什么，这里就报什么。判据拿它与 stats 逐值比。
             'hud' => $inspector->hudValues(),
+            // 同上：这一帧真标出来的尺寸/间距标签。拖动窗口期间是空的（几何不稳，
+            // 见 `Inspector::$stable`），停下来的那一帧立刻有 —— 判据拿它钉这两条。
+            'labels' => $inspector->labels(),
         ];
     }
 

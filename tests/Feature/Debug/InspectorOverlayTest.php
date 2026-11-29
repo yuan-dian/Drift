@@ -10,11 +10,15 @@ use Drift\DevTools\App\DebugSession;
 use Drift\DevTools\Inspect\BoxLayers;
 use Drift\Debug\Session\FrameRecord;
 use Drift\DevTools\Inspect\Hud;
+use Drift\DevTools\Inspect\Label;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\EdgeInsets;
+use Drift\Geometry\Rect;
 use Drift\Geometry\Size;
 use Drift\Layout\RenderBox;
 use Drift\Rendering\Color;
+use Drift\Rendering\DisplayList;
+use Drift\Rendering\RecordingCanvas;
 use Drift\Widget\Button;
 use Drift\Widget\Column;
 use Drift\Widget\Element;
@@ -360,6 +364,114 @@ final class InspectorOverlayTest extends SmokeTestCase
         check('没有盒时不编尺寸', !\str_contains($text, '×'), $text);
     }
 
+    /**
+     * 尺寸读数：只标选中的那一个，且只在几何稳定的帧标。
+     *
+     * ★ 为什么"稳定帧"是一条判据：拖窗口时每帧尺寸都变，而标签文本是度量缓存的
+     *   键 —— 每帧标新尺寸等于每帧往一个无上限的缓存里灌条目。不钉这一条，
+     *   将来有人把 `$annotate` 写成恒真，功能看起来更好，代价要跑十分钟才看得见。
+     */
+    public function testLabelsOnlyOnSelectedBoxAndOnlyWhenStable(): void
+    {
+        [$app, $session] = $this->open();
+        try {
+            $node = $this->targetNode($app);
+            check('找得到 Column 节点', $node > 0, 'node=' . $node);
+            if ($node <= 0) {
+                return;
+            }
+
+            $session->inspect(['bounds']);
+            $session->highlight($node);
+
+            // 第一帧：没有历史签名，视为稳定 —— 静态页只有一帧，不许它永远标不出来。
+            $session->pump(16.0);
+            $first = $session->inspect(['bounds'])['labels'] ?? [];
+            check('第一帧就标上（静态页只有一帧）', \count($first) === 1, \json_encode($first));
+            check('标的是选中的那个节点', ($first[0]['node'] ?? -1) === $node, \json_encode($first));
+
+            $element = Element::findInRoots($app->treeRoots(), $node, fn(Element $e): bool => $e->debugId === $node);
+            $layers = $element?->effectiveBox() === null ? null : BoxLayers::of($element->effectiveBox());
+            check('活树里量得到这个盒', $layers !== null);
+            if ($layers === null) {
+                return;
+            }
+            // 与几何记录（不是查询回执）逐值比：回执取的是"最后一帧有记录的帧"，
+            // 而标签标的是此刻的盒 —— 拿回执比会撞上"这一帧没记录"的 0×0。
+            $expect = Label::size((float) $layers['border']['w'], (float) $layers['border']['h']);
+            check('文案与几何逐值相同', ($first[0]['text'] ?? '') === $expect, \json_encode([$first[0]['text'] ?? null, $expect]));
+
+            // 尺寸不变的下一帧：仍然标，且只有一条（没有"每个框都标"）。
+            $session->pump(16.0);
+            $again = $session->inspect(['bounds'])['labels'] ?? [];
+            check('静止帧继续标', \count($again) === 1, \json_encode($again));
+            check('不重复标祖先', ($again[0]['node'] ?? -1) === $node, \json_encode($again));
+        } finally {
+            $session->close();
+        }
+    }
+
+    /**
+     * 只标选中的那一个，不标它的祖先。
+     *
+     * 夹具里 Column 是根（链长 1），拿它测"只标一个"与"标整条链"结果相同 ——
+     * 那是一条恒绿的判据。所以这里选 Button（它在 Column 里，链长 2）。
+     */
+    public function testLabelsSkipAncestors(): void
+    {
+        [$app, $session] = $this->open();
+        try {
+            $node = $this->nestedNode($app);
+            check('找得到 Button 节点', $node > 0, 'node=' . $node);
+            if ($node <= 0) {
+                return;
+            }
+
+            $session->inspect(['bounds']);
+            $session->highlight($node);
+            $session->pump(16.0);
+
+            $labels = $session->inspect(['bounds'])['labels'] ?? [];
+            check('只标一个（链上祖先不标）', \count($labels) === 1, \json_encode($labels));
+            check('标的是选中的那个', ($labels[0]['node'] ?? -1) === $node, \json_encode($labels));
+            // 链长 ≥ 2 才算真的验过：否则"只标一个"是链短的结果，不是判断的结果。
+            $element = Element::findInRoots($app->treeRoots(), $node, fn(Element $e): bool => $e->debugId === $node);
+            $depth = 0;
+            for ($cursor = $element?->parent(); $cursor !== null; $cursor = $cursor->parent()) {
+                ++$depth;
+            }
+            check('这个节点确实有祖先（夹具有效）', $depth >= 1, 'depth=' . $depth);
+        } finally {
+            $session->close();
+        }
+    }
+
+    /**
+     * 标签缓存的定界：文本种类再多，缓存也不许超过上限。     *
+     * 这是"用了没定界"那条纪律的落点。度量器自己的缓存没有上限、也不在接口上
+     * 可清，所以叠加层标文字这条路径必须有闸 —— 一条永真的判据抓不住这个，
+     * 只有"灌满再看条目数"能抓住。
+     */
+    public function testLabelCacheIsBounded(): void
+    {
+        [$app, $session] = $this->open();
+        try {
+            $label = new Label();
+            $canvas = new RecordingCanvas(new DisplayList());
+            $theme = $app->theme();
+            $metrics = $app->metrics();
+
+            for ($i = 0; $i < 400; ++$i) {
+                $label->paint($canvas, new Rect(10.0, 40.0, 100.0, 30.0), 'v' . $i, $theme, $metrics);
+            }
+
+            check('缓存条目有上限', $label->cachedCount() <= 128, 'cachedCount=' . $label->cachedCount());
+            check('没有退化成"永不缓存"', $label->cachedCount() > 0);
+        } finally {
+            $session->close();
+        }
+    }
+
     public function testAllLayersOffDrawsNothing(): void
     {
         [$app, $session, $probe] = $this->open();
@@ -433,6 +545,29 @@ final class InspectorOverlayTest extends SmokeTestCase
                 return;
             }
             if ($element->widget() instanceof Column) {
+                $found = $element->debugId;
+                return;
+            }
+            $element->visitChildren($walk);
+        };
+
+        $root = $app->root();
+        if ($root !== null) {
+            $walk($root);
+        }
+
+        return $found;
+    }
+
+    /** 有祖先的那个节点（Button 在 Column 里）：链长 ≥ 2，"只标选中"才区分得出来。 */
+    private function nestedNode(Application $app): int
+    {
+        $found = 0;
+        $walk = function (Element $element) use (&$walk, &$found): void {
+            if ($found > 0) {
+                return;
+            }
+            if ($element->widget() instanceof Button) {
                 $found = $element->debugId;
                 return;
             }

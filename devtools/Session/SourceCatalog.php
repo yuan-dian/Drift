@@ -236,4 +236,74 @@ final class SourceCatalog
 
         return $file;
     }
+
+    /** 单行最多回这么多字符：一行几 MB 的 base64 不该把响应撑爆 */
+    private const int LINE_MAX = 400;
+
+    /** 只读这么大的文件：超了就是"不该整读进来"，不是"读得慢" */
+    private const int BYTES_MAX = 1_048_576;
+
+    /**
+     * 读某文件某行附近的一段源码。
+     *
+     * ## 为什么这里要自己判路径
+     *
+     * 调用方传进来的 `file` 来自**节点卡的 source 段**，而那个位置是
+     * `ReflectionMethod::getFileName()` 的回声 —— 它可能指到仓库外（`vendor/`、
+     * 系统级 PHP 扩展、用户临时脚本）。所以：只接受仓库内相对路径，`..` 一律拒，
+     * 解析后的真实路径必须仍在 root 之内（挡符号链接），文件必须是普通文件。
+     * 少了任何一条，这个接口就等于"读服务器任意文件"。
+     *
+     * @return array{found: bool, reason?: string, file?: string, line?: int,
+     *     from?: int, to?: int, lines?: list<array{n: int, text: string, hit: bool}>}
+     */
+    public function snippet(string $file, int $line, int $radius = 12): array
+    {
+        $file = \str_replace('\\', '/', \trim($file));
+        if ($file === '' || $line < 1) {
+            return ['found' => false, 'reason' => 'bad-request'];
+        }
+        // 绝对路径与 `..` 都拒：`getFileName()` 给的是绝对路径，调用方该先用
+        // `relative()` 转相对；还带着 `..` 就说明这个文件不在仓库里。
+        if ($file[0] === '/' || \str_contains($file, '..') || \preg_match('#^[A-Za-z]:#', $file) === 1) {
+            return ['found' => false, 'reason' => 'outside-root'];
+        }
+
+        $base = \realpath($this->root);
+        $real = \realpath($this->root . '/' . $file);
+        if ($base === false || $real === false || !\is_file($real)) {
+            return ['found' => false, 'reason' => 'not-found'];
+        }
+        if (!\str_starts_with(\str_replace('\\', '/', $real), \str_replace('\\', '/', $base) . '/')) {
+            return ['found' => false, 'reason' => 'outside-root'];
+        }
+        $size = @\filesize($real);
+        if ($size === false || $size > self::BYTES_MAX) {
+            return ['found' => false, 'reason' => 'too-large'];
+        }
+
+        $all = @\file($real, \FILE_IGNORE_NEW_LINES);
+        if ($all === false) {
+            return ['found' => false, 'reason' => 'not-found'];
+        }
+        $total = \count($all);
+        if ($line > $total) {
+            return ['found' => false, 'reason' => 'line-out-of-range', 'line' => $total];
+        }
+
+        $radius = \max(0, \min($radius, 200));
+        $from = \max(1, $line - $radius);
+        $to = \min($total, $line + $radius);
+
+        $rows = [];
+        for ($n = $from; $n <= $to; ++$n) {
+            $text = $all[$n - 1];
+            if (\strlen($text) > self::LINE_MAX) {
+                $text = \substr($text, 0, self::LINE_MAX) . ' …';
+            }
+            $rows[] = ['n' => $n, 'text' => $text, 'hit' => $n === $line];
+        }
+
+        return ['found' => true, 'file' => $file, 'line' => $line, 'from' => $from, 'to' => $to, 'lines' => $rows];
+    }
 }

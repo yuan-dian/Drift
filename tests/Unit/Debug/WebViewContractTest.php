@@ -87,9 +87,29 @@ final class WebViewContractTest extends TestCase
         self::assertSame([], $missing, '页面调用了宿主没挂的接口：改名只改了一边，面板会一直空着');
     }
 
-    public function testEveryServerStateHasWordingOnThePage(): void
+    /**
+     * 源码面板：页面拼的查询串与服务端读的参数名必须一致。
+     *
+     * 路径闭合管不到参数名 —— `/api/source` 两边都在，但页面发 `?path=`、服务端读
+     * `file` 时，返回的是 400「需要 file 与非零 line」，而页面会把它渲染成
+     * "读不到这段源码"，看起来像源码索引坏了。
+     */
+    public function testSourceSnippetSendsTheParamsTheRouteReads(): void
     {
         $js = self::sources()['js'];
+        $web = self::sources()['web'];
+
+        self::assertMatchesRegularExpression(
+            '~/api/source\?file=[^`"\']*&line=~',
+            $js,
+            '页面调 /api/source 时没同时带 file 与 line',
+        );
+        self::assertMatchesRegularExpression("~\\\$query\\['file'\\]~", $web, '服务端没读 file');
+        self::assertMatchesRegularExpression("~\\\$query\\['line'\\]~", $web, '服务端没读 line');
+    }
+
+    public function testEveryServerStateHasWordingOnThePage(): void
+    {        $js = self::sources()['js'];
         $context = self::sources()['context'];
 
         \preg_match_all("~'status'\\s*=>\\s*'([a-z]+)'~", $context, $m);

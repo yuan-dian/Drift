@@ -491,6 +491,52 @@ h2 {
   font-size: 12px;
   word-break: break-all;
 }
+#card details.snippet { margin-top: 6px; }
+#card details.snippet summary {
+  cursor: pointer;
+  color: var(--dim);
+  font-size: 12px;
+  padding: 2px 0;
+}
+/* 代码块横向滚动而不是折行：源码的行结构就是信息，折了就认不出缩进了 */
+#card .snippet-body {
+  margin-top: 4px;
+  background: #141416;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  overflow-x: auto;
+  /* 默认滚动条在深色面板上是一条白杠，比代码本身还抢眼 */
+  scrollbar-width: thin;
+  scrollbar-color: #4a4a52 transparent;
+}
+#card .snippet-body.none {
+  padding: 6px 8px;
+  color: var(--dim);
+  font-size: 12px;
+}
+#card .snippet-body pre.code {
+  margin: 0;
+  padding: 6px 0;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text);
+  /* 行间换行由 `.cl` 自己承担：`pre` 若保留空白，行与行之间会多出空行。
+     缩进由 `.cl` 的 `white-space: pre` 保住。 */
+  white-space: normal;
+}
+#card .snippet-body .cl { display: flex; white-space: pre; }
+#card .snippet-body .cl .no {
+  flex: 0 0 44px;
+  text-align: right;
+  padding-right: 8px;
+  color: #5a5a62;
+  user-select: none;
+}
+#card .snippet-body .cl .tx { flex: 1 1 auto; }
+/* 命中行：整行底色 + 左侧竖条，竖条在横向滚动时跟着走 */
+#card .snippet-body .cl.hit { background: #2b2a24; }
+#card .snippet-body .cl.hit .no { color: var(--warn); }
 #card .cardhead {
   font-family: ui-monospace, Consolas, monospace;
   font-size: 12px;

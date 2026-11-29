@@ -9,7 +9,9 @@ use Drift\DevTools\Session\History;
 use Drift\Geometry\Rect;
 use Drift\Layout\RenderBox;
 use Drift\Rendering\Canvas;
+use Drift\Rendering\ColorToken;
 use Drift\Rendering\Paint;
+use Drift\Text\TextMetricsProvider;
 use Drift\Theme\ThemeData;
 use Drift\Widget\Element;
 
@@ -44,6 +46,25 @@ final class Inspector
 
     /** @var array<string, bool> */
     private array $layers = ['bounds' => false, 'box-model' => false, 'hud' => false];
+
+    private readonly Label $labels;
+
+    /**
+     * 上一帧的几何签名（视口 + 选中盒尺寸）。
+     *
+     * 文字只在"这一帧与上一帧同尺寸"时标：拖动窗口 / 动画期间每帧尺寸都变，
+     * 每帧都标就等于每帧往度量缓存里灌新键 —— 那是无界增长。静止之后的第一帧
+     * 立刻补上，静态页（只有一帧）也不会漏（`null` 视为稳定）。
+     */
+    private ?string $stable = null;
+
+    /** 这一帧实际标了哪些标签（判据读它，与像素同源） @var list<array{node: int, text: string}> */
+    private array $labelFacts = [];
+
+    public function __construct()
+    {
+        $this->labels = new Label();
+    }
 
     private ?Application $app = null;
 
@@ -140,13 +161,20 @@ final class Inspector
         $selected = $this->selected($roots, $recorder);
         $chain = $this->chainIds($selected);
 
+        // 稳定帧才标文字：几何签名 = 视口尺寸 + 选中盒尺寸。拖窗口时它每帧都变，
+        // 于是拖动期间只有框、没有数字（本来也来不及看），停下来立刻补。
+        $signature = self::signature($viewport, $selected);
+        $annotate = $this->stable === null || $this->stable === $signature;
+        $this->stable = $signature;
+        $this->labelFacts = [];
+
         $drew = false;
         if ($this->layers['bounds']) {
-            $drew = $this->paintBounds($canvas, $roots, $viewport, $theme, $chain) || $drew;
+            $drew = $this->paintBounds($canvas, $roots, $viewport, $theme, $chain, $selected, $annotate) || $drew;
         }
         if ($this->layers['box-model'] && $selected !== null) {
             $box = $selected->effectiveBox();
-            $drew = ($box !== null && $this->paintBoxModel($canvas, $box, $theme)) || $drew;
+            $drew = ($box !== null && $this->paintBoxModel($canvas, $box, $theme, $viewport, $annotate)) || $drew;
         }
         if ($this->layers['hud'] && $selected !== null) {
             $drew = Hud::paint(
@@ -208,11 +236,21 @@ final class Inspector
      * 成本是遍历整棵树（每节点一次 `effectiveBox()` + 一遍子节点判容器），只在
      * 这一层真打开时才跑。别把它接进任何"每帧都要"的路径。
      *
+     * 尺寸文字只标**选中的那一个**：链上祖先的尺寸 HUD 里有，而"每个框都标字"
+     * 在密集界面上会糊成一片、还会把度量缓存灌满（见 {@see Label} 类注释）。
+     *
      * @param list<Element> $roots
      * @param array<int, true> $chain
      */
-    private function paintBounds(Canvas $canvas, array $roots, Rect $viewport, ThemeData $theme, array $chain): bool
-    {
+    private function paintBounds(
+        Canvas $canvas,
+        array $roots,
+        Rect $viewport,
+        ThemeData $theme,
+        array $chain,
+        ?Element $selected,
+        bool $annotate,
+    ): bool {
         // 一个 Element 的 `effectiveBox()` 会下沉到子盒（Stateless 自己没有盒）⇒
         // 同一个盒会被好几个 Element 报到。不去重就是同一个位置叠画三四遍，
         // 看起来"这一块特别浓"，而原因和节点结构毫无关系。
@@ -253,6 +291,18 @@ final class Inspector
                 }
 
                 $canvas->drawRect($rect, $paint);
+
+                // 选中的那一个：外圈底色 + 尺寸读数。外圈是为了在浅色内容上也跳出来
+                // （单靠 Warning 描边会糊），读数是为了不用回头去看 HUD。
+                if ($element === $selected) {
+                    $canvas->drawRect(Label::halo($rect), Paint::stroke($theme->color(ColorToken::Surface)->withAlpha(200), 1.0), 1.0);
+                    if ($annotate) {
+                        $text = Label::size($rect->width, $rect->height);
+                        if ($this->labels->paint($canvas, $rect, $text, $theme, $this->metrics(), $viewport) !== null) {
+                            $this->labelFacts[] = ['node' => (int) $element->debugId, 'text' => $text];
+                        }
+                    }
+                }
                 $drew = true;
             }
         }
@@ -260,7 +310,7 @@ final class Inspector
         return $drew;
     }
 
-    private function paintBoxModel(Canvas $canvas, RenderBox $box, ThemeData $theme): bool
+    private function paintBoxModel(Canvas $canvas, RenderBox $box, ThemeData $theme, Rect $viewport, bool $annotate): bool
     {
         $layers = BoxLayers::of($box);
         if ($layers === null) {
@@ -305,7 +355,55 @@ final class Inspector
             $drew = true;
         }
 
+        if ($annotate) {
+            $this->annotateLayers($canvas, $border, $content, $layers, $theme, $viewport);
+        }
+
         return $drew;
+    }
+
+    /**
+     * 在四层环上标数值：padding 四边与 border 宽。
+     *
+     * 只标**非零**的那些 —— `padding: 0` 写成 `0` 与不写是同一件事，还多四块小牌子
+     * 压在内容上。margin 不标：它常是单边值（贴边对齐），标出来会跑到兄弟节点身上。
+     *
+     * @param array<string, mixed> $layers {@see BoxLayers::of()}
+     */
+    private function annotateLayers(
+        Canvas $canvas,
+        Rect $border,
+        Rect $content,
+        array $layers,
+        ThemeData $theme,
+        Rect $viewport,
+    ): void {
+        /** @var array{l: float, t: float, r: float, b: float} $pad */
+        $pad = $layers['padding'];
+        $metrics = $this->metrics();
+        $midX = $border->left + $border->width / 2.0;
+        $midY = $border->top + $border->height / 2.0;
+
+        // 上 / 下：贴 content 的上（下）边，横向居中于 border 框
+        $slots = [
+            ['t', new Rect($midX - 1.0, $content->top - 2.0, 2.0, 2.0)],
+            ['b', new Rect($midX - 1.0, $content->bottom() + 1.0, 2.0, 2.0)],
+            ['l', new Rect($content->left - 2.0, $midY - 1.0, 2.0, 2.0)],
+            ['r', new Rect($content->right() + 1.0, $midY - 1.0, 2.0, 2.0)],
+        ];
+        foreach ($slots as [$side, $anchor]) {
+            $value = (float) $pad[$side];
+            if ($value <= 0.0) {
+                continue;
+            }
+            $this->labels->paint($canvas, $anchor, Label::value($value), $theme, $metrics, $viewport);
+        }
+
+        $bw = (float) $layers['borderWidth'];
+        if ($bw > 0.0) {
+            $anchor = new Rect($border->left + 1.0, $border->top + 1.0, 2.0, 2.0);
+            $this->labels->paint($canvas, $anchor, 'b ' . Label::value($bw), $theme, $metrics, $viewport);
+        }
     }
 
     /** 外框减内框的四条边；厚度非正的边不出矩形（否则会画出零宽的高亮线） */
@@ -338,6 +436,32 @@ final class Inspector
         }
 
         return new Rect(0.0, 0.0, $size->width, $size->height);
+    }
+
+    /** 这一帧的几何签名：视口 + 选中盒的尺寸。同签名 = 静止，可以标文字。 */
+    private static function signature(Rect $viewport, ?Element $selected): string
+    {
+        $sig = \sprintf('%.2f,%.2f', $viewport->width, $viewport->height);
+        $size = $selected?->effectiveBox()?->size();
+
+        return $size === null ? $sig . '|-' : \sprintf('%s|%.2f,%.2f', $sig, $size->width, $size->height);
+    }
+
+    private function metrics(): TextMetricsProvider
+    {
+        return $this->app?->metrics() ?? throw new \LogicException('叠加层没有应用：metrics 取不到');
+    }
+
+    /**
+     * 这一帧实际标出的标签（节点号 + 文案）。
+     *
+     * 与像素同源：`paint()` 用它往画布上写，判据读它 —— 不另算一份"该标哪些"。
+     *
+     * @return list<array{node: int, text: string}>
+     */
+    public function labels(): array
+    {
+        return $this->labelFacts;
     }
 
     /**

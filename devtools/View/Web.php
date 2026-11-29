@@ -7,6 +7,7 @@ use Drift\DevTools\Json;
 use Drift\DevTools\Protocol\ProtocolError;
 use Drift\DevTools\Protocol\RemoteSession;
 use Drift\DevTools\Session\SessionQueries;
+use Drift\DevTools\Session\SourceCatalog;
 use Drift\Debug\Session\Thresholds;
 use Drift\DevTools\View\Rules\RuleSelection;
 use Drift\DevTools\View\Rules\Severity;
@@ -36,6 +37,9 @@ final class Web
 {
     /** 启动时定下的规则选择；查询串可以再覆盖（见 {@see selectionWith()}）。 */
     private readonly RuleSelection $selection;
+
+    /** 源码上下文按需建：不点开源码段的会话，一次扫描都不做。 */
+    private ?SourceCatalog $catalog = null;
 
     /**
      * @param null|\Closure(string, array<string, mixed>): array<string, mixed> $control
@@ -165,6 +169,10 @@ final class Web
             // 报文是骨架的可选附件，默认不抓；空表与"没抓"必须分开，所以单开一个出口。
             '/api/body' => $this->body($query),
             '/api/node' => $this->node($query),
+            // 源码上下文：节点卡只给 `file:line` 一行链接，点开才取这段代码。
+            // 单独一条而不是塞进 `/api/node`：每次选中都拉几百行与选中无关的源码，
+            // 是拿"可能要看"换"每次都要传"。
+            '/api/source' => $this->source($query),
             // 搜索命中 request:N 后的落地页。请求详情走同一个查询面，不另存一份。
             '/api/request' => $this->request($query),
             // 画面与证据是两条通道：`/api/shot?serial=N` 吐的是宿主拍的真机像素（PNG），
@@ -263,9 +271,46 @@ final class Web
      * @param array<string, mixed> $query
      * @return array{status: int, type: string, body: string}
      */
-    private function node(array $query): array
+    /**
+     * 节点卡源码段的展开：给 `file` 与 `line`，回这一行上下的一段。
+     *
+     * 路径判据全在 {@see SourceCatalog::snippet()} —— 这一层只做参数校验与错误码映射，
+     * 不重复判一遍路径（两处各判一套，迟早一处放松）。
+     */
+    private function source(array $query): array
     {
-        $node = (int) ($query['node'] ?? 0);
+        $file = (string) ($query['file'] ?? '');
+        $line = (int) ($query['line'] ?? 0);
+        $radius = (int) ($query['radius'] ?? 12);
+
+        $answer = $this->catalog()->snippet($file, $line, $radius);
+        if (($answer['found'] ?? false) === true) {
+            return $this->json($answer);
+        }
+
+        return match ($answer['reason'] ?? 'not-found') {
+            'bad-request' => $this->error(400, 'bad_request', '需要 file 与非零 line'),
+            'outside-root' => $this->error(400, 'outside_root', '只能读仓库内的文件'),
+            'too-large' => $this->error(413, 'too_large', '这个文件太大，不在页面里展开'),
+            'line-out-of-range' => $this->error(404, 'line_out_of_range', '行号超出文件长度'),
+            default => $this->error(404, 'not_found', '找不到这个文件'),
+        };
+    }
+
+    /**
+     * 源码索引用 `getcwd()` 而不是 `$this->root`。
+     *
+     * `$this->root` 是**静态资源目录**（`devtools/View/web`），拿它当仓库根去找
+     * `src/Widget/Column.php` 必然 404。而节点卡里那个 `file` 是 {@see SourceLocator}
+     * 给的，它用的就是 `getcwd()` —— 两边不同根，页面点开源码就永远读不到。
+     */
+    private function catalog(): SourceCatalog
+    {
+        return $this->catalog ??= new SourceCatalog((string) \getcwd());
+    }
+
+    private function node(array $query): array
+    {        $node = (int) ($query['node'] ?? 0);
         if ($node <= 0) {
             return $this->error(400, 'bad_request', '缺少 node 参数（节点 id 从 /api/boxes 的 node 字段取）');
         }
