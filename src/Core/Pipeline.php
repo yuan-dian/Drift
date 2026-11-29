@@ -30,6 +30,18 @@ final class Pipeline
     }
 
     /**
+     * 已进入过应用入口的管线；**不惰性建**。
+     *
+     * `current()` 是给树里节点记账用的，没有帧跑过时会造一条默认管线；错误出口
+     * 不能这么做，否则一条无归属的后台告警会凭空造出一个窗口的黑匣子文件。
+     * 没有活跃应用就返回 null，通用日志仍是兜底出口。
+     */
+    public static function active(): ?Pipeline
+    {
+        return self::$current;
+    }
+
+    /**
      * 把"当前管线"切到 `$pipeline`（帧入口调）。
      * 不恢复上一个：帧内测试/探针要读的是刚跑完那一帧的计数；恢复会
      * 把读打回默认管线（读回 0）。多应用交错只发生在测试里，用
@@ -185,11 +197,33 @@ final class Pipeline
         $this->frameConsumed = $this->frameRequests - $this->frameServed;
         $this->frameServed = $this->frameRequests;
         $this->inFrame = true;
+
+        // 帧开始取一次时钟，帧末算总耗时。不再到 AppShell 里加第二个写入点：
+        // 零视口早退等所有出口都经过这里，漏写会被读成"那段时间没发生"。
+        $this->blackBoxStartNs = \hrtime(true);
+        $this->blackBoxOpen = true;
+        ++$this->blackBoxFrame;
+        $this->settleSkipAtStart = $this->settleSkipCount;
+        $this->paintSkipAtStart = $this->paintSkipCount;
     }
 
     public function endFrame(): void
     {
         $this->inFrame = false;
+
+        if ($this->blackBoxOpen) {
+            $this->blackBoxOpen = false;
+            $elapsed = \hrtime(true) - $this->blackBoxStartNs;
+            $this->blackBox()->record(
+                $this->blackBoxFrame,
+                (float) $elapsed / 1_000_000.0,
+                0,
+                0,
+                0,
+                $this->settleSkipCount === $this->settleSkipAtStart
+                    && $this->paintSkipCount === $this->paintSkipAtStart,
+            );
+        }
     }
 
     public function inFrame(): bool
@@ -480,10 +514,88 @@ final class Pipeline
         return $this->layoutCount;
     }
 
-    /** @internal 量具：层缓存**真画**次数 */
-    public function bumpPaint(): void
+    // S2 常驻黑匣子：每应用一份，帧内唯一写入点在下面的 begin/endFrame。
+    private ?BlackBox $blackBox = null;
+
+    /** 帧开始的 hrtime 刻度；$blackBoxOpen 才是"这一帧 begin 过"的真相 */
+    private int $blackBoxStartNs = 0;
+
+    private bool $blackBoxOpen = false;
+
+    /** 黑匣子单调帧号：不用 frameServed（一帧可 +N，会跳号） */
+    private int $blackBoxFrame = 0;
+
+    /** 帧开始时的跳过计数：本帧整段跳过就靠这两个差值判 */
+    private int $settleSkipAtStart = 0;
+
+    private int $paintSkipAtStart = 0;
+
+    /**
+     * 常驻黑匣子。懒建：没有帧跑过的纯单测不必付落盘路径的代价。
+     * 文件名带管线对象号 —— 多窗口各写各的，不串（A53）。
+     */
+    public function blackBox(): BlackBox
+    {
+        if ($this->blackBox === null) {
+            $this->blackBox = new BlackBox(
+                BlackBox::DEFAULT_CAPACITY,
+                \getcwd() . '/.drift/blackbox-' . \spl_object_id($this) . '.json',
+            );
+        }
+
+        return $this->blackBox;
+    }
+
+    /**
+     * 替换黑匣子写点，只给测试与内嵌宿主；`null` = 恢复懒建。
+     * 测试用它避开 `getcwd()` 的落盘路径，不改被测的写入时机。
+     *
+     * @internal
+     */
+    public function setBlackBox(?BlackBox $box): void
+    {
+        $this->blackBox = $box;
+    }
+
+    /**
+     * 绘制事实的观察者；未安装调试器时恒 `null`。
+     *
+     * 放在管线而不是让 `Layout` 直接 import `Debug`：绘制层只报事实，谁消费由
+     * 组合根决定。每帧由壳按"当前录制器是否开了绘制域"设置一次。
+     */
+    private ?PaintObserver $paintObserver = null;
+
+    /** @internal 组合根/壳每帧设置一次；`null` = 不采集。 */
+    public function setPaintObserver(?PaintObserver $observer): void
+    {
+        $this->paintObserver = $observer;
+    }
+
+    /** @internal 量具：层缓存**真画**次数；`$reason` 是层缓存重录原因 */
+    public function bumpPaint(object $box, string $reason): void
     {
         ++$this->paintCount;
+
+        $observer = $this->paintObserver;
+        if ($observer !== null) {
+            $observer->notePaint($box, false, $reason);
+        }
+    }
+
+    /**
+     * 没有层缓存的盒直接画。
+     *
+     * 不计入 `paintCount`：那个数一直是"层缓存未命中次数"，命中率靠它算；
+     * 把每个叶子盒都算进去会让命中率失去意义。
+     *
+     * @internal
+     */
+    public function notePaintNode(object $box): void
+    {
+        $observer = $this->paintObserver;
+        if ($observer !== null) {
+            $observer->notePaint($box, false, 'direct');
+        }
     }
 
     public function paintCount(): int
@@ -492,9 +604,14 @@ final class Pipeline
     }
 
     /** @internal 量具：层缓存**重放**次数（命中率 = replay / (paint + replay)） */
-    public function bumpReplay(): void
+    public function bumpReplay(object $box): void
     {
         ++$this->replayCount;
+
+        $observer = $this->paintObserver;
+        if ($observer !== null) {
+            $observer->notePaint($box, true, 'hit');
+        }
     }
 
     public function replayCount(): int

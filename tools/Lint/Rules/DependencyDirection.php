@@ -34,6 +34,12 @@ final class DependencyDirection implements Rule
      */
     private const UNLAYERED = [
         'Dev',                 // 工具链 / smoke / 探针 / 测试：跑在 php.exe，永不参与 AOT
+        // 审查面（A72）：协议 / 查询 / 会话审查 / 调试壳，物理在 `devtools/`，不进任何
+        // 应用的 sources ⇒ 与 `Dev` 同侧。它是**消费者**：允许依赖任意框架层，而框架层
+        // 不得反向依赖它（`DebugTicker` 那类扩展点是框架定义接口、由工具实现）。
+        // 不写进 ALLOWED 的理由：那要列 18 个目标层，其中 15 条是零流量/以后可能 ——
+        // 正是本表注释要避免的"没人审的宽表"。层内方向改由目录表达：Protocol ← Session ← App。
+        'DevTools',
         'Bench',               // apps/bench 与 tools/Bench 的基准夹具
         'ConformanceSelfTest', // M2 conformance 自检夹具
     ];
@@ -61,7 +67,7 @@ final class DependencyDirection implements Rule
         'Text'      => ['Text', 'Geometry'],
         'Rendering' => ['Rendering', 'Geometry', 'Text', 'Core'],
         'Input'     => ['Input', 'Geometry', 'Text'],
-        'Widget'    => ['Widget', 'Layout', 'State', 'Async', 'Rendering', 'Text', 'Geometry', 'Input', 'Core'],
+        'Widget'    => ['Widget', 'Layout', 'State', 'Async', 'Rendering', 'Text', 'Geometry', 'Input', 'Core', 'Debug'],
         'Layout'    => ['Widget', 'Layout', 'Rendering', 'Text', 'Geometry', 'Input', 'Core'],
         // `State`：纯反应式内核（`Subject` / `Cell` / `Machine` / `AsyncCommand`）。
         // 2026-11-24 `SubjectBuilder` 退役后它**不再引用 `Widget`** —— 原先那条
@@ -85,7 +91,18 @@ final class DependencyDirection implements Rule
         // 互不依赖 —— 命名解耦（A14）的分层守卫：任一侧 import 另一侧都红。
         'Reducer'   => ['Reducer', 'Widget'],
         'Async'     => ['Async'],
-        'App'       => ['App', 'Async', 'Geometry', 'Platform', 'Text', 'Rendering', 'Input', 'Widget', 'Layout', 'Commands', 'Theme', 'Core'],
+        'App'       => ['App', 'Async', 'Geometry', 'Platform', 'Text', 'Rendering', 'Input', 'Widget', 'Layout', 'Commands', 'Theme', 'Core', 'Debug'],
+        // `Debug`：诊断层，只读控件对象模型（`Element` / `State`）并记录帧因果。
+        // 它**不参与渲染**，也不被渲染依赖；安装与否只影响一个静态空判断。
+        // 与 `Widget` 的环见 DOCUMENTED_CYCLES。
+        // 录制器读 `Rendering\SurfaceProfile` 的分段计时账（唯一计时入口）；
+        // 脚本要把输入事件编成标量（`InputScript`），滚轮的轴用 `Geometry\Axis`。
+        //
+        // ★ `Core`（2026-11-25，S3d）：`Recorder` 实现 `Core\PaintObserver` ——
+        //   绘制事实的总线 `Pipeline` 住在 `Core`，而 `Layout` 不能反向依赖 `Debug`，
+        //   所以观察者契约只能放在总线所在层。这是**真实流量**（不是预留），
+        //   也是本表允许"事后加行"的那种情况：先有边，再登记，写清理由。
+        'Debug'     => ['Debug', 'Widget', 'Rendering', 'Input', 'Geometry', 'Core'],
         'Logging'   => ['Logging'],
     ];
 
@@ -105,6 +122,13 @@ final class DependencyDirection implements Rule
     private const DOCUMENTED_CYCLES = [
         'Layout|Widget',
         'Theme|Widget',
+        // ★ `Debug|Widget`（2026-11-24，D0）：诊断层要读 `Element` / `State` 的类型
+        //   （记录谁重建、谁写了状态），控件层要在两个**唯一漏斗**里通知它：
+        //   `State::markDirty()` 与 `Element::settlePass()`。这两处的调用是诊断能力的地基，
+        //   挪走就只能靠弱类型（`object`）或 Core 里的静态钩子偷偷传，环消失但真相也消失。
+        //   移除条件：控件层改为向 `Core` 的事件总线发结构化事实、诊断层只订阅总线时，
+        //   两侧不再互认 ⇒ 降成单向。在那之前把它写在表里，不假装没有环。
+        'Debug|Widget',
     ];
 
     /**

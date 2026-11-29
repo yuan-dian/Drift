@@ -206,6 +206,24 @@ $http->request('POST', $url, [
 
 **两条支路都有 showcase 真机消费者**：`DRIFT_SHOWCASE_HTTP=1` 时「异步表格」页取数走小 JSON（帧内 curl_multi）、「上传示例」按钮走 multipart（进程池 + 进度回贴），由 `probe-async.py` 在 AOT 产物上各验一遍。零消费者的分支会退化成潜伏假实现——P12 的 `curl_close()` 崩溃正是只有真消费者才暴露得出来。
 
+### 中间件：请求 / 响应拦截
+
+`AsyncHttp::useMiddleware()`（或组合根 `AppScope::setHttpMiddleware()`）装配洋葱模型，请求侧可加头 / 改 URL，响应侧可解包 / 重试：
+
+```php
+$http->useMiddleware(new class implements HttpMiddleware {
+    public function handle(HttpRequest $req, callable $next): Future
+    {
+        return $next($req->withHeader('Authorization', 'Bearer ' . $this->token))
+            ->then(fn (HttpResponse $r) => $r->withBody($r->json()['data']));
+    }
+});
+```
+
+不调 `$next` 就是短路（mock / 离线响应）：`return Future::resolved(new HttpResponse(200, [], '{}', $req->url, 0.0));`。短路会被记成 `mock=true`，不会伪装成一次真实往返（回放是重新执行，假的 200 会让结论失真）。
+
+★ **边界**：中间件只挂在异步门面。Job 里直接调 `Http::get()` 的路径**不经过它** —— worker 进程只跑 `jobs()`、不执行 `start()`，UI 侧注册的中间件在 worker 里不存在。要拦截请走 `AsyncHttp`（见裁决 A94）。
+
 **传输后端可换**：`AppScope::setHttpTransport()` 接受 `HttpTransport` 接口（`submit` / `pump` / `inFlight`）。当前只有 curl_multi 实现；**Swoole 后端刻意不实现**——`Co\Http\Client` 单用无 hook、帧循环协程化也跑通了，但把 reactor 关进 `Swoole\Thread` 在 AOT 产物里会重入主入口（线程要重新加载 `.php`，与"源码全编进 exe"冲突），见[裁决](../decisions/README.md)。没有 AOT 线程入口支持之前，不埋一个在真机上跑不通的后端。
 
 ## 常见静默坑

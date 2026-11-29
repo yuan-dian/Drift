@@ -153,7 +153,8 @@ final class RenderBoxContractTest extends SmokeTestCase
 
         // 真机上 `users.exe` 是独立进程，`Errors` 的环形缓冲外面一条都读不到
         //   ⇒ "mismatches === 0" 会退化成"只能选择相信"。落盘出口必须真的落。
-        $report = \getcwd() . '/build/layout.check.out';
+        LayoutSelfCheck::flush();
+        $report = LayoutSelfCheck::$report;
         $reportMismatches = -1;
         if (\is_file($report)) {
             $text = (string) \file_get_contents($report);

@@ -1,0 +1,592 @@
+/* 调试面板的配色：中性深色，与行业惯例一致（看图，不读品牌）。 */
+:root {
+  --bg: #1b1b1d;
+  --panel: #232326;
+  --line: #34343a;
+  --text: #d6d6d8;
+  --dim: #8a8a92;
+  --accent: #4ec9b0;
+  --warn: #e2b341;
+  --bad: #e06c75;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.5 ui-sans-serif, system-ui, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+body { display: flex; flex-direction: column; }
+
+#bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  flex: 0 0 auto;
+}
+
+.spacer { flex: 1; }
+.dim { color: var(--dim); }
+.small { font-size: 12px; }
+.mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+
+.chip {
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--accent);
+}
+
+/* 拾取中要一眼看见：这是"下一次点击不会进应用"的唯一提示。 */
+.chip.picking {
+  border-color: var(--warn, #e0a030);
+  color: var(--warn, #e0a030);
+}
+
+button {
+  background: #2c2c31;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 10px;
+  cursor: pointer;
+  font: inherit;
+}
+
+button:hover { border-color: var(--accent); color: var(--accent); }
+button[disabled] { opacity: .4; cursor: default; }
+
+/* 按下态（目前只有「跟随」）：告诉用户"画面会自己换"是开着的。 */
+button.on {
+  background: #1d3b36;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+main {
+  flex: 1;
+  display: grid;
+  /* 右栏放的是节点卡 —— 唯一"要看全文"的组件。320 太挤：长类名与
+     属性值两边互相挤，值被折成每行两三个词。让出一部分给画布。 */
+  grid-template-columns: 280px minmax(0, 1fr) 380px;
+  /* flex 子项默认 min-height:auto，会让内容把整页撑得比窗口高，画布跟着溢出。 */
+  min-height: 0;
+  overflow: hidden;
+}
+
+section {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px;
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+}
+
+section:last-child { border-right: 0; }
+
+h2 {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  color: var(--dim);
+  margin: 0 0 8px;
+  text-transform: uppercase;
+}
+
+/* 发现：标题/数值/判据/复算都要一眼看得见，tooltip 不算呈现。 */
+#findingList { margin: 0; padding-left: 0; list-style: none; }
+#findingList li {
+  margin-bottom: 12px;
+  cursor: pointer;
+  padding-left: 8px;
+  border-left: 2px solid var(--line);
+}
+#findingList li:hover .title { color: var(--accent); }
+#findingList sev, #findingList .sev {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 4px;
+  border-radius: 2px;
+  font-size: 11px;
+  color: var(--dim);
+  border: 1px solid var(--line);
+}
+#findingList .sev-warning .sev { color: var(--warn); border-color: var(--warn); }
+#findingList .sev-error .sev { color: var(--bad); border-color: var(--bad); }
+#findingList .sev-warning { border-left-color: var(--warn); }
+#findingList .sev-error { border-left-color: var(--bad); }
+#findingList .title { display: inline; }
+#findingList .metric { color: var(--text); margin-top: 2px; }
+#findingList .detail { color: var(--dim); }
+#findingList .addr {
+  display: block;
+  color: var(--dim);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  margin-top: 2px;
+}
+
+/* 复算口径：默认收起，避免指纹和阈值占掉首屏的注意力。 */
+#evidence { margin: 10px 0; color: var(--dim); font-size: 12px; }
+#evidence summary { cursor: pointer; }
+#evidence .meta { display: flex; gap: 6px; margin-top: 4px; }
+#evidence .meta > span:first-child { flex: 0 0 34px; color: var(--dim); }
+#evidence .meta > span:last-child { flex: 1; word-break: break-all; }
+
+/* 搜索：结果一律是地址，点一条就用 `/api/node` 取它的事实。
+   这里不出"匹配度"，排序与截断都由查询层给（页面不重算，见 app.js 顶部的纪律）。 */
+#q {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 4px 0 8px;
+  padding: 4px 6px;
+  background: #1f1f22;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: inherit;
+  font: inherit;
+}
+#q:focus { outline: none; border-color: var(--accent); }
+.hits { margin: 0; padding-left: 0; list-style: none; }
+.hits li {
+  padding: 2px 0;
+  cursor: pointer;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hits li:hover { color: var(--accent); }
+.hits .addr {
+  color: var(--dim);
+  font-family: ui-monospace, Consolas, monospace;
+  margin-right: 6px;
+}
+.hits .none { color: var(--dim); cursor: default; }
+
+/* 画布 */
+#stage {
+  padding: 0;
+  position: relative;
+  border-right: 1px solid var(--line);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* 视口：底图与几何共用同一个矩形。两者都绝对定位，位置尺寸由 app.js 每帧写死，
+   所以"框压在图上的哪一块"不需要再算第二遍。 */
+#viewport {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+#shot {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  display: none;
+  background: #fff;
+  box-shadow: 0 2px 18px rgba(0, 0, 0, .5);
+}
+
+#canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: default;
+}
+
+/* 没有底图时的占位：棋盘格是"这里没有真机像素"的通行符号，比一片纯黑诚实。
+   ★ 放在 canvas 之下：canvas 只在视口外填暗底，视口内是 clear 掉的；
+     占位垫在下面时，几何线框仍然能画在棋盘格上，成为无图时的主视图。 */
+#noshot {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 2px;
+  padding: 8px;
+  color: var(--dim);
+  font-size: 12px;
+  text-align: left;
+  background-color: #101012;
+  background-image:
+    linear-gradient(45deg, #17171a 25%, transparent 25%, transparent 75%, #17171a 75%),
+    linear-gradient(45deg, #17171a 25%, transparent 25%, transparent 75%, #17171a 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 8px 8px;
+}
+
+/* `display:flex` 会盖掉 `[hidden]` 的 UA 规则 —— 作者样式优先。
+   不补这一条，`hidden=true` 也照样显示，"没有画面"的占位永远压在图上。 */
+#noshot[hidden] { display: none; }
+/* 提示从 canvas 的透明区透出来；给文字自己兜底，别让它和线框抢对比度。 */
+#noshot span {
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: rgba(16, 16, 18, .78);
+}
+
+#toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 10px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  min-height: 28px;
+  overflow: hidden;
+}
+
+#toolbar button { padding: 1px 8px; font-size: 12px; }
+#toolbar .sep { width: 1px; height: 14px; background: var(--line); }
+#toolbar #hint {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#zoom { min-width: 40px; }
+
+/* 帧时间轴：用现成 /api/frames，点一帧就落到那一帧，不用先看发现才知道去哪。 */
+#framestrip {
+  flex: 0 0 auto;
+  max-height: 186px;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  padding: 4px 8px 6px;
+  color: var(--dim);
+  font-size: 12px;
+}
+#framestrip summary { cursor: pointer; margin-bottom: 4px; }
+#axis { overflow-x: auto; padding-bottom: 4px; }
+#frameList { display: flex; gap: 5px; width: max-content; }
+.frame {
+  flex: 0 0 auto;
+  min-width: 66px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  cursor: pointer;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+}
+.frame:hover { border-color: var(--accent); color: var(--accent); }
+.frame.current { border-color: var(--accent); background: #1d3b36; color: var(--accent); }
+.frame.slow { border-left: 2px solid var(--warn); }
+.frame .cost { color: var(--dim); }
+.frame.current .cost { color: inherit; }
+.frame.settled { border-bottom: 2px solid var(--accent); }
+
+/* 网络泳道：与帧条同处一个横向滚动容器，位置按帧条实际几何落，不猜格宽。 */
+#netlane {
+  position: relative;
+  width: max-content;
+  min-width: 100%;
+  height: 22px;
+  border-top: 1px solid var(--line);
+}
+#netlane .req {
+  position: absolute;
+  top: 3px;
+  height: 14px;
+  min-width: 3px;
+  padding: 0 3px;
+  border: 1px solid #4b7f93;
+  border-radius: 2px;
+  background: #264452;
+  color: var(--text);
+  font-size: 10px;
+  line-height: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+#netlane .req:hover { border-color: var(--accent); color: var(--accent); }
+#netlane .req.active { border-color: var(--accent); background: #1d3b36; color: var(--accent); }
+#netlane .req.failed { border-color: var(--bad); background: #4b2e33; }
+#netlane .req.outside { border-style: dashed; }
+#netlane .req.mock { border-style: dotted; opacity: 0.85; }
+#netlane .empty { padding-top: 3px; }
+#netscope { margin: 4px 0 0; }
+
+/* 请求列表：泳道按时间、列表按行找 —— 同一份 /api/network，过滤在前端。 */
+#netlist { margin-top: 10px; }
+#netfilter { display: flex; gap: 6px; margin: 4px 0 6px; }
+#netfilter button { font-size: 12px; padding: 2px 8px; }
+#netfilter button.on { border-color: var(--accent); color: var(--accent); }
+#netrows { max-height: 260px; overflow: auto; }
+#netrows table { width: 100%; border-collapse: collapse; font-size: 12px; }
+#netrows th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--dim);
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+}
+#netrows td { padding: 3px 6px; border-bottom: 1px solid var(--line); }
+#netrows tr { cursor: pointer; }
+#netrows tr:hover td { color: var(--accent); }
+#netrows tr.failed td { color: var(--bad); }
+#netrows tr.mock td { font-style: italic; }
+#netrows td.url { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#netrows td.flag { color: var(--dim); }
+
+/* 异步泳道：与网络泳道共用帧轴，颜色更冷；终态失败的任务用红色边框。 */
+#joblane {
+  position: relative;
+  width: max-content;
+  min-width: 100%;
+  height: 22px;
+  border-top: 1px dashed var(--line);
+}
+#joblane .job {
+  position: absolute;
+  top: 3px;
+  height: 14px;
+  min-width: 3px;
+  padding: 0 3px;
+  border: 1px solid #6d6a9c;
+  border-radius: 2px;
+  background: #333154;
+  color: var(--text);
+  font-size: 10px;
+  line-height: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+#joblane .job:hover { border-color: var(--accent); color: var(--accent); }
+#joblane .job.failed { border-color: var(--bad); background: #4b2e33; }
+#joblane .job.queued { border-style: dashed; }
+#joblane .job.outside { opacity: 0.62; }
+#joblane .empty { padding-top: 3px; }
+#asyncscope { margin: 2px 0 0; }
+
+/* 请求详情的四段链：落地节点与帧都能点回主时间轴，不是一行死文本。 */
+#card .step {
+  margin: 8px 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--line);
+}
+#card .step > b {
+  display: block;
+  color: var(--dim);
+  font-size: 11px;
+  font-weight: 500;
+}
+#card .jump { color: var(--accent); cursor: pointer; }
+#card .jump:hover { text-decoration: underline; }
+
+/* 节点面板 */
+#crumbs { color: var(--dim); margin-bottom: 8px; word-break: break-all; }
+#crumbs b { color: var(--text); cursor: pointer; font-weight: 500; }
+#crumbs b:hover { color: var(--accent); }
+
+/* 结构树：节点注册表的导航，不是第二份几何画布。 */
+#treePanel { margin-bottom: 10px; }
+#treePanel summary { cursor: pointer; color: var(--dim); }
+#treePanel summary:hover { color: var(--text); }
+#tree {
+  max-height: 220px;
+  overflow-y: auto;
+  margin: 6px 0 2px;
+  padding-left: 4px;
+  border-left: 1px solid var(--line);
+}
+.treenode {
+  cursor: pointer;
+  padding: 1px 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-radius: 3px;
+}
+.treenode:hover { color: var(--accent); background: #272c2b; }
+/* 悬停联动：与画布上的蓝色悬停框同色同义 —— 两边读的是同一个 state.hover。
+   与 .on（青绿 = 选中）必须一眼分开：选中是"钉住了"，悬停是"正在指"。
+   放在 .on 之前：一行同时被选中和悬停时，选中态赢（它是更强的意图）。 */
+.treenode.hover { background: #20293b; color: #7aa7ff; }
+.treenode.on { background: #1d3b36; color: var(--accent); }
+#children { margin-bottom: 12px; }
+#children .child {
+  display: block;
+  cursor: pointer;
+  padding: 1px 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#children .child:hover { color: var(--accent); }
+#card { border-top: 1px solid var(--line); padding-top: 10px; }
+#card table { border-collapse: collapse; width: 100%; }
+#card th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--dim);
+  padding: 2px 8px 2px 0;
+  white-space: nowrap;
+  vertical-align: top;
+}
+/* 属性表按 owner 分组：类全名单独占一行（可折，只出现一次），组内只剩短字段名
+   与值。此前类名与字段名挤同一列，45 字符类名在 380px 侧栏里会把值列压到 80px
+   —— 加宽侧栏治不了根，调 table-layout 会溢出重叠。 */
+#card .powner {
+  margin: 7px 0 2px;
+  font-size: 10px;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+#card table.props { width: 100%; margin: 0 0 4px; }
+/* 字段名不折（`contextMenu` 折断就换了词），过长才截断，全名在 title 里。 */
+#card table.props th { width: 1%; padding-right: 8px; vertical-align: top; }
+#card table.props th .fname {
+  display: block;
+  max-width: 190px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: ui-monospace, Consolas, monospace;
+  color: var(--dim);
+}
+#card table.props td { vertical-align: top; word-break: break-word; }
+#card td { font-family: ui-monospace, Consolas, monospace; padding: 2px 0; }
+#card td .detail {
+  margin-top: 2px;
+  color: var(--dim);
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+#card .note { margin-top: 4px; color: var(--dim); font-size: 12px; }
+#card .box {
+  margin: 6px 0 10px;
+  padding: 6px 8px;
+  background: #1f1f22;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+#card details.step { margin: 6px 0; }
+#card details.step > summary { cursor: pointer; color: var(--dim); font-size: 12px; }
+#card details.step > summary:hover { color: var(--text); }
+#card .bodytext {
+  margin: 6px 0;
+  padding: 6px 8px;
+  max-height: 220px;
+  overflow: auto;
+  background: #1f1f22;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+#card h3 {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dim);
+  margin: 12px 0 4px;
+}
+#card .hop, #card .cause {
+  padding: 2px 0;
+  font-size: 12px;
+  word-break: break-word;
+}
+#card a.source {
+  display: block;
+  padding: 2px 0;
+  color: var(--accent);
+  font-size: 12px;
+  word-break: break-all;
+}
+#card details.snippet { margin-top: 6px; }
+#card details.snippet summary {
+  cursor: pointer;
+  color: var(--dim);
+  font-size: 12px;
+  padding: 2px 0;
+}
+/* 代码块横向滚动而不是折行：源码的行结构就是信息，折了就认不出缩进了 */
+#card .snippet-body {
+  margin-top: 4px;
+  background: #141416;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  overflow-x: auto;
+  /* 默认滚动条在深色面板上是一条白杠，比代码本身还抢眼 */
+  scrollbar-width: thin;
+  scrollbar-color: #4a4a52 transparent;
+}
+#card .snippet-body.none {
+  padding: 6px 8px;
+  color: var(--dim);
+  font-size: 12px;
+}
+#card .snippet-body pre.code {
+  margin: 0;
+  padding: 6px 0;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text);
+  /* 行间换行由 `.cl` 自己承担：`pre` 若保留空白，行与行之间会多出空行。
+     缩进由 `.cl` 的 `white-space: pre` 保住。 */
+  white-space: normal;
+}
+#card .snippet-body .cl { display: flex; white-space: pre; }
+#card .snippet-body .cl .no {
+  flex: 0 0 44px;
+  text-align: right;
+  padding-right: 8px;
+  color: #5a5a62;
+  user-select: none;
+}
+#card .snippet-body .cl .tx { flex: 1 1 auto; }
+/* 命中行：整行底色 + 左侧竖条，竖条在横向滚动时跟着走 */
+#card .snippet-body .cl.hit { background: #2b2a24; }
+#card .snippet-body .cl.hit .no { color: var(--warn); }
+#card .cardhead {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+#card a.reqlink {
+  display: block;
+  padding: 2px 0;
+  color: var(--accent);
+  font-size: 12px;
+  cursor: pointer;
+  word-break: break-all;
+}
+#card a.reqlink:hover { text-decoration: underline; }
+#card a.reqlink.failed { color: var(--bad); }
+#card .hop .bad { color: var(--bad); }
+#card .none { color: var(--dim); font-size: 12px; }

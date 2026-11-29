@@ -11,10 +11,12 @@ use Drift\Commands\CommandGate;
 use Drift\Commands\CommandHandler;
 use Drift\Commands\CommandRouter;
 use Drift\Core\Pipeline;
+use Drift\Debug\Session\Recorder;
 use Drift\Geometry\BoxConstraints;
 use Drift\Input\AcceleratorTable;
 use Drift\Input\CursorShape;
 use Drift\Input\InputEvent;
+use Drift\Input\SemanticsTree;
 use Drift\Layout\RenderBox;
 use Drift\Platform\Clipboard;
 use Drift\Rendering\RenderSurface;
@@ -251,6 +253,35 @@ abstract class Application
         return $this->shell->root();
     }
 
+    /**
+     * 全部渲染树根：主树在前，浮层在后。
+     *
+     * ★ 门面转发 `AppShell::treeRoots()`，**不在这里再写一遍遍历** ——
+     *   浮层遍历只允许一个出口（`SecondTreeTest` 咬红），漏一处就是下一次
+     *   "菜单里的节点查不到"这种不报错的缺口。
+     *
+     * @internal 查询面按节点找活树元素时用
+     * @return list<Element>
+     */
+    public function treeRoots(): array
+    {
+        return $this->shell->treeRoots();
+    }
+
+    /**
+     * 全部渲染树根及其视口原点：主树在前，浮层在后。
+     *
+     * 与 {@see self::treeRoots()} 共用 `AppShell` 的同一个收集点；点选反查要按
+     * `InputRouter` 的口径把视口坐标减掉浮层原点，所以不能只拿 Element 列表。
+     *
+     * @internal 点选查询用
+     * @return list<array{element: Element, x: float, y: float}>
+     */
+    public function treeRootOrigins(): array
+    {
+        return $this->shell->treeRootOrigins();
+    }
+
     /** UI 线程 id（`0` = 未挂载）。 */
     public function uiThreadId(): int
     {
@@ -269,16 +300,165 @@ abstract class Application
         return $this->shell->imeCaretRect();
     }
 
-    /** 跑一帧：平台每帧调一次。 */
+    /**
+     * 跑一帧：平台每帧调一次。
+     *
+     * ★ 帧内"当前录制器"= 本窗口那一份（`null` 也压，见 {@see Recorder::enter()}）。
+     *   不压的话，这个窗口的帧会从栈里拿不到东西、落到进程默认值上 —— 也就是
+     *   **另一个窗口**的录制器：它的节点表会混进这一页的节点、帧号被推走、指纹
+     *   跟着变，而两份报告各自看起来都正常。
+     *
+     * 录制边界必须成对，故收在这里而不是壳里（壳有零视口提前返回，散在壳里会漏掉
+     * 那一帧）。
+     *
+     * ★ `try/finally`：帧内抛异常时也必须 `endFrame`，否则 recorder 停在
+     *   `open` 状态，**下一帧**的 `openCauses` 会把这一帧的残余一起吞进去 ——
+     *   一条"看起来合理、实际跨越了两帧"的因果边。异常帧本身标 `aborted`：
+     *   半截的 `rebuilt` / `costMs` 不能当正常帧读。
+     */
     public function frame(float $timestampMs, BoxConstraints $constraints): void
     {
-        $this->shell->frame($timestampMs, $constraints);
+        Recorder::enter($this->shell->frameRecorder());
+
+        try {
+            // ★ 不把上面那个值另存一份交给下面：帧内"用谁的账本"只由栈回答。
+            //   另存一份就有两个可以分别写错的地方（"栈说什么"与"这一帧用谁"），
+            //   而它们分叉时的表现正是这一层要堵的那种静默串证据。
+            $recorder = Recorder::current();
+            if ($recorder === null) {
+                $this->shell->frame($timestampMs, $constraints);
+
+                return;
+            }
+
+            $t0 = \hrtime(true);
+            $recorder->beginFrame($timestampMs);
+            $aborted = true;
+            try {
+                $this->shell->frame($timestampMs, $constraints);
+                $aborted = false;
+            } finally {
+                $recorder->endFrame(
+                    $this->shell->frameFacts(),
+                    (\hrtime(true) - $t0) / 1e6,
+                    $this->root(),
+                    $aborted,
+                );
+            }
+        } finally {
+            Recorder::leave();
+        }
     }
 
     /** 拖动 resize 专用的轻量重绘。 */
     public function repaintForResize(BoxConstraints $constraints): void
     {
         $this->shell->repaintForResize($constraints);
+    }
+
+    /**
+     * 把这个窗口的录制器交给壳（`null` = 解绑）。
+     *
+     * ★ 为什么参数是 `?Recorder` 而不是 `bool $recording`：录制器是有状态的实例，
+     *   同进程可以有第二个（另一个窗口）。壳只要"记账时用哪一份"，不需要知道
+     *   有几份、谁是当前 —— 那两件事归 {@see Recorder::current()}。
+     *
+     * @internal 调试会话专用（`DebugSession::open()` / `close()`）
+     */
+    public function setDebugRecorder(?Recorder $recorder): void
+    {
+        $this->shell->setDebugRecorder($recorder);
+    }
+
+    /**
+     * 挂/摘帧出口观察者（`null` = 摘）—— 每帧画完之后拿到画布与帧号。
+     *
+     * ★ 与 {@see self::setDebugRecorder()} 是两件事：录制器记**事实**（几何、重画、因果），
+     *   观察者拿**画面**。事实是证据，画面只能看 —— 所以它不参与任何判据，
+     *   也不进包（见 `docs/concepts/evidence-model.md`）。
+     *
+     * @param null|\Closure(\Drift\Rendering\Canvas, int): void $observer
+     * @internal 调试会话专用（live 宿主取帧给 web）
+     */
+    public function setFrameObserver(?\Closure $observer): void
+    {
+        $this->shell->setFrameObserver($observer);
+    }
+
+    /**
+     * 装/摘检查器叠加层（`null` = 摘）—— 画在快照之后、`endFrame()` 之前。
+     *
+     * ★ 闭包返回"这一帧画了东西吗"。壳只记这个布尔，不解释"为什么没画"：
+     *   那是策略层能答的事（选中已卸载 / 盒在视口外 / 所有层都关）。
+     *
+     * @param null|\Closure(\Drift\Rendering\Canvas): bool $painter
+     * @internal 调试会话专用
+     */
+    public function setDebugOverlay(?\Closure $painter): void
+    {
+        $this->shell->setDebugOverlay($painter);
+    }
+
+    /**
+     * 叠加层输入变了（开关 / 选中），请求重画一帧。
+     *
+     * @internal 调试会话专用
+     */
+    public function requestOverlayRepaint(): void
+    {
+        $this->shell->requestOverlayRepaint();
+    }
+
+    /**
+     * 请求画一帧（一次性）—— 画面通道用它给静止的应用补上第一张图。
+     *
+     * @internal 调试会话专用
+     */
+    public function requestPaint(): void
+    {
+        $this->shell->requestPaint();
+    }
+
+    /**
+     * 这个窗口**绑定**的录制器（`null` = 没在录）。
+     *
+     * 与 {@see self::frame()} 实际用的那一份不同：帧里还可能借用无主的录制器
+     * （测试 / bench），而"这个窗口有没有自己的会话"只看绑定的这一份。
+     */
+    public function debugRecorder(): ?Recorder
+    {
+        return $this->shell->boundRecorder();
+    }
+
+    /**
+     * 让调试叠加层描边这个元素（`null` = 清除）。
+     *
+     * ★ 为什么参数是 `?Element` 而不是节点号：号是调试层的词汇（`Recorder` 发、
+     *   每会话重发、只在发它的会话里有效）。应用层不必懂它，调试会话把号解析成
+     *   活元素再交过来 —— 解析只此一份（{@see Element::findInRoots()}）。
+     * ★ 它**不改结构**：只影响下一帧多画一层描边。见 `AppShell::setDebugHighlight()`。
+     *
+     * @internal 调试会话专用（`debug highlight` 出口 / 协议 `highlight` 方法）
+     */
+    public function setDebugHighlight(?Element $element): void
+    {
+        $this->shell->setDebugHighlight($element);
+    }
+
+    /**
+     * 拾取模式：由宿主（`LiveTicker`）写，HUD 读。应用自己永不调用。
+     *
+     * @internal 调试会话专用
+     */
+    public function setDebugPickArmed(bool $armed): void
+    {
+        $this->shell->setDebugPickArmed($armed);
+    }
+
+    /** @internal 调试会话专用 */
+    public function debugPickArmed(): bool
+    {
+        return $this->shell->debugPickArmed();
     }
 
     /** 排一个一次性延时回调。 */
@@ -357,6 +537,12 @@ abstract class Application
     public function setSemanticsSink(callable $sink): void
     {
         $this->shell->setSemanticsSink($sink);
+    }
+
+    /** 现建语义树给 dev 内省（A77）；与 UIA 推送同口径，不进每帧、不进证据。 */
+    public function semanticsTree(): SemanticsTree
+    {
+        return $this->shell->semanticsTree();
     }
 
     /** 按语义节点索引激活一次。 */

@@ -15,7 +15,7 @@ use Drift\Rendering\FrameStage;
  * 文件开关：build/frame.trace 存在即开，关时开销可忽略。
  *
  * ★ 违规靠刷报告文件可见：Errors::report(DIAGNOSTIC) 只进进程内环形缓冲，
- *   真机独立进程读不到，"0 条违规"只能相信；每帧刷 build/frame.trace.out。
+ *   真机独立进程读不到，"0 条违规"只能相信。
  *
  * @api dev 量具入口
  */
@@ -25,9 +25,14 @@ final class FramePhase
     public static bool $on = false;
 
     /**
-     * 报告文件（getcwd() 相对）。
+     * 报告落点（getcwd() 相对）。测试重定向到临时根，别往仓库里写。
      */
-    private const string REPORT = 'build/frame.trace.out';
+    public static string $report = 'build/frame.trace.out';
+
+    /** 两次落盘的最小间隔（秒）：报告是量具不是账本，丢最后不到一秒的计数可接受 */
+    private const float WRITE_GAP = 1.0;
+
+    private static float $lastWrite = -1.0e9;
 
     /** 已断言帧数 */
     private static int $frames = 0;
@@ -61,7 +66,13 @@ final class FramePhase
         self::writeReport();
     }
 
-    /** 清零（测试用） */
+    /** 立刻落盘一次（测试断言 / 退出前用，绕过节流） */
+    public static function flush(): void
+    {
+        self::writeReport(true);
+    }
+
+    /** 清零（测试用）。落点是注入的配置，不清 —— 同 Errors::logPath */
     public static function reset(): void
     {
         self::$on = false;
@@ -69,6 +80,7 @@ final class FramePhase
         self::$frames = 0;
         self::$violations = 0;
         self::$recent = [];
+        self::$lastWrite = -1.0e9;
     }
 
     /**
@@ -164,9 +176,18 @@ final class FramePhase
      *
      * 开关与报告同在 build/ 下 ⇒ 开关被 is_file() 找到时 build/ 一定存在，
      * 写不会因目录缺失而静默失败。
+     *
+     * ★ 按时间节流而非按帧：60 fps 下每帧一次写盘是纯浪费，而报告要的是
+     *   "现在多少帧、有没有违规"，一秒的粒度已经够。
      */
-    private static function writeReport(): void
+    private static function writeReport(bool $force = false): void
     {
+        $now = \microtime(true);
+        if (!$force && $now - self::$lastWrite < self::WRITE_GAP) {
+            return;
+        }
+        self::$lastWrite = $now;
+
         $lines = [
             'switch     build/frame.trace',
             'frames     ' . self::$frames,
@@ -175,7 +196,7 @@ final class FramePhase
         foreach (self::$recent as $line) {
             $lines[] = '  · ' . $line;
         }
-        \file_put_contents(self::REPORT, implode("\n", $lines) . "\n");
+        \file_put_contents(self::$report, implode("\n", $lines) . "\n");
     }
 
     private static function boot(): void
@@ -188,7 +209,7 @@ final class FramePhase
         if (self::$on) {
             // ★ 立刻落一份 frames 0：否则"没有报告文件"与"跑过 300 帧且干净"
             //   两种完全不同的情况在外面看起来一模一样 —— 那正是这个文件要消除的歧义。
-            self::writeReport();
+            self::writeReport(true);
         }
     }
 }

@@ -155,6 +155,24 @@ link-libs:
 # sources 里用 `if: PHP_OS_FAMILY == ...` 选本平台的桥接目录。
 ignore:
   - build
+  - tests
+  - mock-server.php
+
+  # ── 调试层的「审查面」曾经在这里（A54 L3 → **A72 整段删除**）──
+  # 这里曾有 24 条 `../../src/Debug/...` 与 `../../src/App/{DebugSession,Replay}.php`：
+  # tpc 全量编译 sources、没有死码消除，类可达即整类进产物，所以那些"永不执行的
+  # 查询 / 证据 / 协议 / 驱动"只能逐条点名排掉，占 showcase 产物 9.3%。
+  #
+  # 现在不需要了：审查面**物理上搬到了 `devtools/`**，而各应用的 sources 只有
+  # `../../src` ⇒ 它根本不在编译范围里。于是这张表从 24 条回到 3 条，
+  # 边界从「人工清单」变成「目录 + sources」——新增一个审查面类不再需要改配置。
+  #
+  # ★ 剩下三条与调试无关：`build` 是应用自己的产物目录（`sources: .` 会扫到它）、
+  #   `tests` 与 `mock-server.php` 在仓库根（当前没有任何应用以仓库根为 source）。
+  # ★ 守门器不再对账这张表：`php tools/check-debug-scope.php` 判的是结构 ——
+  #   `src/Debug` 只许写面、`src/` 不得引用 `Drift\DevTools\`、`devtools/` 不得被 sources 收进去。
+  # ★ 历史坑仍成立：`ignore` 是 list，合并时**整体替换** —— 某个工程自己写 `ignore`
+  #   就会丢掉本文件的全部条目。tpc 对不存在的条目静默跳过，拼错路径不报错。
 
 build-dir: build
 

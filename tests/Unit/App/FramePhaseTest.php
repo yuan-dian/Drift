@@ -62,7 +62,8 @@ final class FramePhaseTest extends SmokeTestCase
         $lastText = $ring === [] ? '(空)' : (string) $ring[count($ring) - 1];
 
         // 报告文件：真机上独立进程读不到环形缓冲 ⇒ 违规必须落盘才算"看得见"
-        $frameReport = getcwd() . '/build/frame.trace.out';
+        FramePhase::flush();
+        $frameReport = FramePhase::$report;
         $frameReportViolations = -1;
         if (is_file($frameReport)) {
             $text = (string) file_get_contents($frameReport);
@@ -86,5 +87,49 @@ final class FramePhaseTest extends SmokeTestCase
         );
 
         $this->flushChecks();
+    }
+
+    /**
+     * 节流不能把"报告落后"变成"报告不动"：连续帧之间跳写，`flush()` 必须立刻补齐。
+     */
+    public function testReportIsThrottledButFlushIsNot(): void
+    {
+        $before = FramePhase::$report;
+        $path = \sys_get_temp_dir() . '/frame-throttle-' . \getmypid() . '.out';
+        FramePhase::$report = $path;
+
+        try {
+            FramePhase::reset();
+            FramePhase::end(FrameStage::all());
+            $first = (string) @\file_get_contents($path);
+            FramePhase::end(FrameStage::all());
+            $second = (string) @\file_get_contents($path);
+            FramePhase::flush();
+            $third = (string) @\file_get_contents($path);
+        } finally {
+            FramePhase::$report = $before;
+            @\unlink($path);
+            FramePhase::reset();
+        }
+
+        check(
+            '帧阶段 · 报告按秒节流（第二帧不落盘）且 flush 立刻补齐',
+            \str_contains($first, 'frames     1')
+                && $second === $first
+                && \str_contains($third, 'frames     2'),
+            \sprintf(
+                '首帧=%s 次帧=%s flush 后=%s',
+                self::framesLine($first),
+                self::framesLine($second),
+                self::framesLine($third),
+            ),
+        );
+
+        $this->flushChecks();
+    }
+
+    private static function framesLine(string $text): string
+    {
+        return \preg_match('/^frames .*$/m', $text, $m) === 1 ? $m[0] : '(无)';
     }
 }

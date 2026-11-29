@@ -135,7 +135,7 @@ trait WidgetModifiers
     {
         if ($ratio <= 0.0 || \is_nan($ratio) || \is_infinite($ratio)) {
             Errors::report(\sprintf(
-                '宽高比必须是有限正数，实际传入 %s。' . "\n" . '修法：写成 `->aspect(16 / 9)` 这样的正数；'
+                '宽高比必须是有限正数，实际传入 %s。' . "\n" . '修法：写成 `->aspect(16.0 / 9.0)` 这样的有限正数（浮点字面量，别写 `16 / 9`）；'
                     . '不需要比例就别调这个方法。',
                 (string) $ratio
             ));
