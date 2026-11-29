@@ -439,6 +439,7 @@ async function showRequest(id) {
       ['耗时', `${r.elapsedMs ?? '?'} ms`],
       ['字节', r.bytes ?? '?'],
       ['帧', `#${r.startedAtFrame ?? '?'} → #${r.settledAtFrame ?? '?'}${r.pendingFrames ? `（等 ${r.pendingFrames} 帧）` : ''}`],
+      ['触发', r.mock ? '中间件短路（未发网络）' : (r.path === 'worker' ? '进程池' : (r.path === 'inline' ? '帧内 curl_multi' : (r.path || '—')))],
       ['来源', r.initiator || '—'],
     ]) {
       const tr = el('tr');
@@ -645,12 +646,13 @@ function renderNetwork() {
 
   for (const r of state.network) {
     const failed = r.ok === false || Number(r.status || 0) >= 400;
-    const bar = el('div', `req${failed ? ' failed' : ''}`);
+    const bar = el('div', `req${failed ? ' failed' : ''}${r.mock ? ' mock' : ''}`);
     bar.dataset.request = String(r.request);
-    bar.textContent = `${r.method || '?'} ${r.path || r.url || '?'}`;
+    bar.textContent = `${r.mock ? '[mock] ' : ''}${r.method || '?'} ${r.path || r.url || '?'}`;
     bar.title = `#${r.request} ${r.method || ''} ${r.url || ''} · ${r.status ?? '?'} · ${r.elapsedMs ?? '?'}ms`
       + ` · 帧 #${r.startedAtFrame ?? '?'}→#${r.settledAtFrame || '在飞'}`
-      + (r.pendingFrames ? ` · 等 ${r.pendingFrames} 帧` : '');
+      + (r.pendingFrames ? ` · 等 ${r.pendingFrames} 帧` : '')
+      + (r.mock ? ' · 中间件短路（未发网络）' : '');
     bar.onclick = () => showRequest(Number(r.request));
     host.appendChild(bar);
   }

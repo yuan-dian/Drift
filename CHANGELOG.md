@@ -87,6 +87,15 @@
 
 ### 已实现
 
+- **网络中间件：请求 / 响应拦截有了业务入口，短路自报 mock**：`AsyncHttp::useMiddleware()`
+  （或组合根 `AppScope::setHttpMiddleware()`）装配 `HttpMiddleware`，洋葱模型 ——
+  `handle(HttpRequest, $next)` 里可加鉴权头、改 URL、`then` 解包响应、失败重试；
+  不调 `next` 就是短路（mock / 离线响应）。`HttpRequest` 是 readonly 值对象，
+  `HttpResponse` 补了 `withBody` / `withStatus` / `withHeader` / `withUrl` /
+  `withElapsedMs`（值替换，不原地改）。短路必须自报：记 `path=middleware` /
+  `mock=true`，不伪装成一次真实往返；Web 网络泳道与请求详情都显示标记。
+  边界：Job 里直接调 `Http::get()` 不经过中间件（worker 不执行 `start()`），见裁决 A94。
+
 - **`drift clean`：清理构建与调试产物，默认只列不删**：看过清单再加 `--yes`。默认档清
   `_build/`、`_codegen/`、`.drift/`、`build/*.out`，`--all` 才把 `apps/<name>/build` 与
   仓库根的 exe / lib / exp / map / obj 一并计入。清单是写死的白名单，`build/base.yml`、

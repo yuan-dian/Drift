@@ -955,6 +955,7 @@ final class Recorder implements PaintObserver
         string $method,
         string $url,
         string $path,
+        bool $mock = false,
     ): int {
         $id = ++$this->networkSeq;
         $this->network[$id] = new NetworkRecord(
@@ -971,6 +972,9 @@ final class Recorder implements PaintObserver
             // 发起者取业务代码行，跳过门面自身（否则 initiator 永远是 AsyncHttp.php）。
             self::callSite(['Drift\\App\\Io\\']),
             false,
+            [],
+            '',
+            $mock,
         );
 
         return $id;
@@ -1010,6 +1014,7 @@ final class Recorder implements PaintObserver
             $ok,
             $record->landed,
             $record->progress,
+            $record->mock,
         );
         // 一个 pump 循环里可能连续结算多条：后者覆盖前者是刻意的。归因贴着"此刻
         // 正在处理哪个响应"，一条 state 写入只属于一条请求；前一条的写入已在它
@@ -1032,6 +1037,7 @@ final class Recorder implements PaintObserver
             $record->startedAtFrame, $record->settledAtFrame, $record->status, $record->bytes,
             $record->elapsedMs, $record->initiator, $record->ok, $record->landed,
             \sprintf('%.0f%%', \max(0.0, \min(1.0, $fraction)) * 100.0),
+            $record->mock,
         );
     }
 
@@ -1419,13 +1425,14 @@ final class Recorder implements PaintObserver
         string $method,
         string $url,
         string $path,
+        bool $mock = false,
     ): int {
         $recorder = self::$current;
         if ($recorder === null || !$recorder->options->network()) {
             return 0;
         }
 
-        return $recorder->noteNetworkStart($method, $url, $path);
+        return $recorder->noteNetworkStart($method, $url, $path, $mock);
     }
 
     public static function tapNetworkSettle(

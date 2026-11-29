@@ -20,6 +20,9 @@ namespace Drift\Debug\Session;
  * `landed` 是落地后**同帧**被状态写入的节点 id（归因边在 `noteStateWrite`
  * 里当场写进去）：这是抓包、Network 面板、火焰图都给不了的那一层。
  *
+ * `mock` 标出"这条请求被中间件短路、没有真的发出去"。它必须与真实往返分开：
+ * 回放是重新执行，一条假的 200 会让重放结论失真。
+ *
  * @api
  */
 final readonly class NetworkRecord
@@ -42,6 +45,7 @@ final readonly class NetworkRecord
         public bool $ok,
         public array $landed = [],
         public string $progress = '',
+        public bool $mock = false,
     ) {
     }
 
@@ -59,6 +63,7 @@ final readonly class NetworkRecord
             $this->requestId, $this->method, $this->url, $this->host, $this->path,
             $this->startedAtFrame, $this->settledAtFrame, $this->status, $this->bytes,
             $this->elapsedMs, $this->initiator, $this->ok, $landed, $this->progress,
+            $this->mock,
         );
     }
 
@@ -91,6 +96,7 @@ final readonly class NetworkRecord
             'ok' => $this->ok,
             'landed' => $this->landed,
             'progress' => $this->progress,
+            'mock' => $this->mock,
         ];
     }
 
@@ -119,6 +125,7 @@ final readonly class NetworkRecord
             'ok' => $this->ok,
             'landed' => $this->landed,
             'progress' => $this->progress,
+            'mock' => $this->mock,
         ];
     }
 
@@ -140,6 +147,7 @@ final readonly class NetworkRecord
             (bool) ($raw['ok'] ?? false),
             \array_map('\intval', \array_values((array) ($raw['landed'] ?? []))),
             (string) ($raw['progress'] ?? ''),
+            (bool) ($raw['mock'] ?? false),
         );
     }
 }

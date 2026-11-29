@@ -114,6 +114,42 @@ final class HttpResponse
     }
 
     /**
+     * 换 body，返回新值对象 —— 本类 readonly，中间件只能值替换，不能原地改。
+     * @api
+     */
+    public function withBody(string $body): self
+    {
+        return new self($this->status, $this->headers, $body, $this->url, $this->elapsedMs);
+    }
+
+    /** @api */
+    public function withStatus(int $status): self
+    {
+        return new self($status, $this->headers, $this->body, $this->url, $this->elapsedMs);
+    }
+
+    /** 设一个响应头；同名（大小写不敏感）覆盖。@api */
+    public function withHeader(string $name, string $value): self
+    {
+        $headers = $this->headers;
+        $headers[\strtolower(\trim($name))] = \trim($value);
+
+        return new self($this->status, $headers, $this->body, $this->url, $this->elapsedMs);
+    }
+
+    /** @api */
+    public function withUrl(string $url): self
+    {
+        return new self($this->status, $this->headers, $this->body, $url, $this->elapsedMs);
+    }
+
+    /** @api */
+    public function withElapsedMs(float $elapsedMs): self
+    {
+        return new self($this->status, $this->headers, $this->body, $this->url, $elapsedMs);
+    }
+
+    /**
      * 解析 JSON（关联数组）—— **失败当场抛**，不返回 `null` 让你去猜。
      * ★ 合法的 `null`（body 就是 `null`）**不报错**：那是合法 JSON，只是没有内容。
      * @return mixed 解析结果（数组 / 标量 / null）

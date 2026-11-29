@@ -326,6 +326,7 @@ h2 {
 #netlane .req.active { border-color: var(--accent); background: #1d3b36; color: var(--accent); }
 #netlane .req.failed { border-color: var(--bad); background: #4b2e33; }
 #netlane .req.outside { border-style: dashed; }
+#netlane .req.mock { border-style: dotted; opacity: 0.85; }
 #netlane .empty { padding-top: 3px; }
 #netscope { margin: 4px 0 0; }
 

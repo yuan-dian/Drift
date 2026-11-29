@@ -35,6 +35,9 @@ final class AsyncHttp
 
     private TaskDispatch $dispatch;
 
+    /** @var list<HttpMiddleware> */
+    private array $middleware = [];
+
     /**
      * @param TaskDispatch $dispatch 大请求分流的提交策略（同步 / 拒绝 / 后台）
      * @param null|HttpTransport $transport 默认 `CurlMultiTransport`；可注入以便单测
@@ -79,6 +82,62 @@ final class AsyncHttp
             throw new \InvalidArgumentException('AsyncHttp：onProgress 只在 multipart（fields / files）时可用 —— 普通 body 没有中途进度');
         }
 
+        $spec = new HttpRequest($method, $url, $opts);
+        if ($this->middleware === []) {
+            return $this->send($spec);
+        }
+
+        // 短路探针：中间件不调 next ⇒ send 不被调用 ⇒ 记一条 mock，不假装真的发了。
+        $sent = false;
+        $future = $this->runChain($spec, 0, function (HttpRequest $request) use (&$sent): Future {
+            $sent = true;
+
+            return $this->send($request);
+        });
+        if (!$sent) {
+            $this->noteMock($spec, $future);
+        }
+
+        return $future;
+    }
+
+    /**
+     * 追加中间件（同一实例；在途请求不受影响，只对之后提交的生效）。
+     *
+     * 不做"返回新实例"：PumpHost 在 attach 时缓存本实例，换实例会让 submit 与
+     * pump 分属两个门面（请求永不结算）——与 setTransport 同一条约束。
+     *
+     * @api
+     */
+    public function useMiddleware(HttpMiddleware ...$middleware): self
+    {
+        foreach ($middleware as $one) {
+            $this->middleware[] = $one;
+        }
+
+        return $this;
+    }
+
+    /** 洋葱模型：index 越界才真正发送；中间件不调 next 就是短路。 */
+    private function runChain(HttpRequest $spec, int $index, callable $inner): Future
+    {
+        if ($index >= \count($this->middleware)) {
+            return $inner($spec);
+        }
+        $next = function (HttpRequest $request) use ($index, $inner): Future {
+            return $this->runChain($request, $index + 1, $inner);
+        };
+
+        return $this->middleware[$index]->handle($spec, $next);
+    }
+
+    /** 真正发送：录制、分流、结算观测 —— 原 request() 的其余部分。 */
+    private function send(HttpRequest $request): Future
+    {
+        $method = $request->method;
+        $url = $request->url;
+        $opts = $request->opts;
+
         // 录制器未装时 tap 返回 0 —— 一次静态判断，热路径与三个 tap 同款。
         // ★ 挂在门面唯一入口而不是 HttpTransport 装饰器：worker 路径（multipart /
         //   body > 64KB）根本不走 transport，装饰器会漏掉最常出问题的一类请求。
@@ -122,6 +181,28 @@ final class AsyncHttp
         }
 
         return $future;
+    }
+
+    /**
+     * 短路记录：`path` 标 `middleware`，`mock=true`。
+     *
+     * 不伪装成 inline / worker：回放会把 mock 当真实响应，重放结论就失真了。
+     */
+    private function noteMock(HttpRequest $request, Future $future): void
+    {
+        $requestId = Recorder::tapNetworkStart($request->method, $request->url, 'middleware', true);
+        if ($requestId <= 0) {
+            return;
+        }
+        // 短路可能同步结算（Future::resolved），onSettle 会立刻补发。
+        $future->onSettle(static function (bool $ok, mixed $payload) use ($requestId): void {
+            if ($payload instanceof HttpResponse) {
+                Recorder::tapNetworkSettle($requestId, $payload->status(), \strlen($payload->body()), 0.0, $ok);
+
+                return;
+            }
+            Recorder::tapNetworkSettle($requestId, 0, 0, 0.0, false);
+        });
     }
 
     /**
