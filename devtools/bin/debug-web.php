@@ -50,6 +50,7 @@ $attach = $args->bool('attach');
 $sessionId = $args->str('session');
 $port = $args->int('port');
 $host = $args->str('host') ?? '127.0.0.1';
+$open = $args->bool('open');
 $thresholds = Thresholds::default()
     ->with(['slowMs' => $args->float('slow')])
     ->with(['fanoutNodes' => $args->int('fanout')])
@@ -151,6 +152,15 @@ try {
         \fwrite(\STDERR, "⚠ 绑在 0.0.0.0：同网段任何人都能读到这个进程的结构，且没有密码\n");
     }
 
+    if ($open) {
+        // 地址已经打在上一行了：打不开浏览器不该让面板起不来。
+        openInBrowser(\sprintf(
+            'http://%s:%d/',
+            $host === '0.0.0.0' ? '127.0.0.1' : $host,
+            $server->port(),
+        ));
+    }
+
     $server->serve(static fn(string $m, string $p, array $q, array $b): array => $web->route($m, $p, $q, $b));
 } catch (\Throwable $e) {
     \fwrite(\STDERR, $e->getMessage() . "\n");
@@ -158,4 +168,23 @@ try {
 } finally {
     $server?->close();
     $source?->close();
+}
+
+/**
+ * 用系统默认浏览器打开一个本地地址。
+ *
+ * 只发不等待、失败静默：浏览器是给用户看的，不是给脚本用的；地址已经写进
+ * stderr，没弹出来也能自己点。
+ */
+function openInBrowser(string $url): void
+{
+    $command = match (PHP_OS_FAMILY) {
+        'Windows' => 'start "" ' . \escapeshellarg($url),
+        'Darwin' => 'open ' . \escapeshellarg($url),
+        default => 'xdg-open ' . \escapeshellarg($url),
+    };
+    $handle = @\popen($command, 'r');
+    if (\is_resource($handle)) {
+        @\pclose($handle);
+    }
 }

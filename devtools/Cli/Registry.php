@@ -17,6 +17,27 @@ final class Registry
      */
     private static ?array $entries = null;
 
+    /**
+     * 帮助分组：只影响**展示顺序**，不影响分发。
+     *
+     * 动词平铺时，`host` / `ctl` 这类基础设施与 `brief` 并列，读者分不出主次。
+     * 分组是"给人看的分类"，不是第二份动词表 —— 判据要求三组并集恰好等于注册表，
+     * 新增动词漏进组会当场报红，而不是从帮助里悄悄消失。
+     *
+     * @var array<string, list<string>>
+     */
+    private const array GROUPS = [
+        // 第一次用就会碰到的。
+        '常用' => ['brief', 'node', 'tree', 'network', 'web', 'inspect', 'find'],
+        // 定位到问题之后才用。
+        '深入' => [
+            'report', 'async', 'props', 'probe', 'a11y',
+            'tree-diff', 'pick', 'pick-live', 'highlight', 'panel',
+        ],
+        // 编排与协议自身，普通开发者几乎不该手敲。
+        '底层' => ['serve', 'host', 'ctl', 'targets', 'capabilities', 'loop', 'eval'],
+    ];
+
     /** @return array<string, Entry> */
     public static function all(): array
     {
@@ -86,6 +107,42 @@ final class Registry
         }
 
         return $lines;
+    }
+
+    /**
+     * 按组输出帮助行：组标题 + 缩进后的动词行。
+     *
+     * 动词行的宽度与 {@see self::lines()} 同一公式 —— 两份帮助断言逐行包含时，
+     * 不能因为换了个函数就少两个空格。
+     *
+     * @return list<string>
+     */
+    public static function groupedLines(int $indent): array
+    {
+        $width = 0;
+        foreach (\array_keys(self::all()) as $verb) {
+            $width = \max($width, \strlen($verb));
+        }
+
+        $lines = [];
+        foreach (self::GROUPS as $group => $verbs) {
+            $lines[] = \str_repeat(' ', \max(0, $indent - 2)) . '· ' . $group;
+            foreach ($verbs as $verb) {
+                $entry = self::all()[$verb] ?? null;
+                if ($entry === null) {
+                    continue; // 分组表过期时只少一行，不抛；判据会咬住过期
+                }
+                $lines[] = \str_repeat(' ', $indent) . \sprintf('%-' . $width . 's  %s', $verb, $entry->about);
+            }
+        }
+
+        return $lines;
+    }
+
+    /** @return array<string, list<string>> 分组表（判据用，勿在展示层直接消费） */
+    public static function groups(): array
+    {
+        return self::GROUPS;
     }
 
     /**

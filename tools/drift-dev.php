@@ -34,13 +34,14 @@ function usage(): never
     fwrite(STDOUT, <<<TXT
     drift-dev —— 开发态运行器（改 PHP 即重启，壳不重编）
 
-      用法： php tools/drift-dev.php [应用名] [--rebuild] [--no-watch] [--hard-restart]
+      用法： php tools/drift-dev.php [应用名] [--web] [--rebuild] [--no-watch] [--hard-restart]
                                     [--project=<目录>] [--entry=<路径>] [--prebuilt]
                                     [--print-runtime]
 
       应用名    默认 hello；须在 composer.json 有 App\<名字>\ PSR-4 前缀
       --project=目录  宿主项目根（Drift 作为 composer 包引入时指向你的项目；默认 Drift 包根）
       --entry=路径  动态入口（默认 apps/dev/dev-entry.php）；相对路径按 --project 解析
+      --web         起应用后自动开 live 调试 + 面板，浏览器自动打开（一条命令到"看见"）
       --prebuilt    用现成 dev.exe，跳过壳指纹检查与编译（发布包场景）
       --print-runtime  只打印壳 / 运行时 / ini 指向，不启动窗口
       --write-fingerprint  只写 _build/dev-shell.sha 后退出（发版打包用）
@@ -751,6 +752,8 @@ $rebuild = in_array('--rebuild', $rest, true);
 $noWatch = in_array('--no-watch', $rest, true);
 $hardRestart = in_array('--hard-restart', $rest, true);
 $prebuilt = in_array('--prebuilt', $rest, true);
+// 一条命令到"看见"：起壳时开 live 调试，并伴生一个 debug-web（A96）。
+$web = in_array('--web', $rest, true);
 $entryOption = '';
 $projectOption = '';
 foreach ($rest as $argument) {
@@ -814,6 +817,10 @@ $env['PATH'] = dirname($exe) . ';' . dirname(PHP_BINARY) . ';' . (string) ($env[
 $env['PHPRC'] = $iniDir;
 $env['DRIFT_DEV_ENTRY'] = $entry;
 $env['DRIFT_DEV_APP'] = $app;
+if ($web) {
+    // 调试桥由这个开关装；`--web` 是唯一会替你开的入口，其余情况显式给。
+    $env['DRIFT_DEBUG_LIVE'] = '1';
+}
 
 // ★ 只报环境、不启动 —— 起不来的第一件事就是看这三样指向哪里。
 //   必须在编译分支**之前**：它只要路径与 ini（`runtimeIni()` 不依赖编译结果），
@@ -859,7 +866,14 @@ if ($prebuilt) {
 $process = null;
 $pipes = [];
 $devPid = null;
-register_shutdown_function(static function () use (&$process, &$pipes, &$devPid, $hardRestart): void {
+$webProcess = null;
+$webPipes = [];
+register_shutdown_function(static function () use (&$process, &$pipes, &$devPid, &$webProcess, $hardRestart): void {
+    if ($webProcess !== null) {
+        @proc_terminate($webProcess);
+        @proc_close($webProcess);
+        $webProcess = null;
+    }
     if ($process !== null) {
         stop($process, $pipes, !$hardRestart, $devPid);
     }
@@ -881,13 +895,69 @@ $stopProcess = static function () use (&$process, &$pipes, &$devPid, $hardRestar
     $devPid = null;
 };
 
+/**
+ * 伴生 debug-web：等发现文件出现再起，早了没有端口可连。
+ *
+ * 只做进程生命周期，不解析它的 URL —— `--open` 归 debug-web 自己，
+ * 两边各管一件，不靠读对方的标准错误来猜地址。
+ */
+$startWeb = static function () use (&$webProcess, &$webPipes, $root): void {
+    $session = $root . '/.drift/session.json';
+    $deadline = microtime(true) + 5.0;
+    while (!is_file($session) && microtime(true) < $deadline) {
+        usleep(100000);
+    }
+    if (!is_file($session)) {
+        out('! --web：等不到 .drift/session.json（壳没进 live 调试？）');
+
+        return;
+    }
+
+    $webPipes = [];
+    $webProcess = proc_open(
+        [PHP_BINARY, $root . '/devtools/bin/debug-web.php', '--attach', '--open'],
+        [0 => ['file', 'nul', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $webPipes,
+        $root,
+        null,
+        ['bypass_shell' => true],
+    );
+    if (!is_resource($webProcess)) {
+        out('! --web：启动 debug-web 失败');
+        $webProcess = null;
+
+        return;
+    }
+    out('已起 debug-web（面板地址见下一行日志）');
+};
+
+$stopWeb = static function () use (&$webProcess, &$webPipes): void {
+    if ($webProcess === null) {
+        return;
+    }
+    @proc_terminate($webProcess);
+    foreach ($webPipes as $pipe) {
+        if (is_resource($pipe)) {
+            @fclose($pipe);
+        }
+    }
+    @proc_close($webProcess);
+    $webProcess = null;
+    $webPipes = [];
+};
+
 $start();
+if ($web) {
+    out('--web：等应用进入 live 调试后打开面板…');
+    $startWeb();
+}
 out("应用 {$app} ｜ 监听 src/、apps/{$appDir}/、apps/dev/dev-entry.php（Ctrl+C 退出）");
 
 $last = businessSnapshot($root, $appDir, $entry, $project);
 $restarts = 0;
 while (true) {
     drain($pipes);
+    drain($webPipes);
     $alive = $process !== null && running($process, $pipes);
 
     // ★ 用户关窗后 watcher 继续等改动，下次改动仍能拉起新窗口；
@@ -903,14 +973,20 @@ while (true) {
     $current = businessSnapshot($root, $appDir, $entry, $project);
     if ($current !== $last) {
         $last = $current;
+        // 面板连的是旧会话的端口；壳重启后必须跟着换，否则页面挂在一个死连接上。
+        $stopWeb();
         $stopProcess();
         $start();
+        if ($web) {
+            $startWeb();
+        }
         $restarts++;
         out("检测到改动 ⇒ 已重启（第 {$restarts} 次，壳未重编）");
     }
     usleep(400000);
 }
 
+$stopWeb();
 $stopProcess();
 out('进程结束');
 exit(0);

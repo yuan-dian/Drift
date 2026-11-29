@@ -249,7 +249,23 @@ final class CliTest extends SmokeTestCase
             check('动词表含注册表行', \str_contains($verbs, $line . "\n"), \trim($line));
         }
         \preg_match_all('/^  (\S+)\s{2,}/m', $verbs, $m);
-        check('动词表没多出未注册动词', $m[1] === \array_keys(Registry::all()), \implode(' ', $m[1]));
+        // 分组决定帮助里的顺序，所以比集合而不是比顺序；仍能咬"多出 / 漏掉"。
+        $got = $m[1];
+        $want = \array_keys(Registry::all());
+        \sort($got);
+        \sort($want);
+        check('动词表列出的恰好是注册表里那些', $got === $want, \implode(' ', $m[1]));
+
+        // 新增动词漏进分组会从帮助里消失 —— 这条守住分组表的完整性。
+        $grouped = [];
+        foreach (Registry::groups() as $verbsOfGroup) {
+            foreach ($verbsOfGroup as $verb) {
+                $grouped[] = $verb;
+            }
+        }
+        \sort($grouped);
+        check('分组并集恰好等于注册表（不漏不多）', $grouped === $want, \implode(' ', $grouped));
+
         $this->flushChecks();
     }
 

@@ -86,6 +86,7 @@ final class Commands
                 Opt::flag('allow-eval', '允许 debug eval 在这个宿主上执行表达式（默认关）'),
             ],
             'web' => [
+                Opt::flag('open', '启动后用默认浏览器打开面板'),
                 Opt::str('from', null, '读证据包'),
                 Opt::flag('attach', '接常驻宿主'),
                 Opt::str('session', null, '点名一个常驻会话'),

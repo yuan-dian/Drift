@@ -65,7 +65,13 @@ final class SessionScope
                 // `--session` 只负责"多个里挑一个"，没有 `--attach` 就不知道要连谁。
                 \fwrite(\STDERR, "debug-{$verb} 的 --session 只用来在多个活会话里挑一个，要配合 --attach\n");
             } else {
-                \fwrite(\STDERR, "debug-{$verb} 要一个页面：给位置参数、--page=…，或 --from / --attach\n");
+                // 只报"缺参数"对第一次用的人没有下一步。三行起步方式覆盖了
+                // "有应用 / 没应用 / 只有离线包"三种真实处境（A96）。
+                \fwrite(\STDERR, "debug-{$verb} 要一个页面：给位置参数、--page=…，或 --from / --attach\n\n"
+                    . "起步方式：\n"
+                    . "  drift dev <app> --web           起应用并打开面板\n"
+                    . "  drift debug web --page=<路由>    造示例场景（不用真实应用）\n"
+                    . "  drift debug brief --from=<包>    读一份离线证据\n");
             }
             $examples = Commands::examples($verb);
             if ($examples !== null) {
