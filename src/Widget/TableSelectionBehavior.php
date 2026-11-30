@@ -6,14 +6,8 @@ namespace Drift\Widget;
 /**
  * 选择的**单位**：整行还是单个格子。
  *
- * 与 `TableSelectionMode`（单选 / 多选）是**两个正交的轴** —— 这是成熟控件的共同
- * 形状，不是本仓发明的：
+ * 与 `TableSelectionMode`（单选 / 多选）是两个正交的轴。
  *
- * | 框架 | 单位 | 数量 |
- * |---|---|---|
- * | Qt `QAbstractItemView` | `SelectionBehavior`（Rows / Items / Columns） | `SelectionMode` |
- * | WPF `DataGrid` | `SelectionUnit`（FullRow / Cell） | `SelectionMode` |
- * | ag-Grid | `rowSelection` | `rangeSelection` |
  *
  * ★ **为什么不塞进 `TableSelectionMode`**：`Single`/`Multiple` 与 `Rows`/`Cells`
  *   能组合出四种真实用法（单选整行 / 多选整行 / 单选单格 / 多选单格矩形），

@@ -106,9 +106,8 @@ final class ColumnWindowTest extends SmokeTestCase
             'x0=' . (string) $x0 . ' x2=' . (string) $x2,
         );
 
-        // ★ 表头与行区**各写了一遍**前缀偏移（`headerRow()` / 行构造）。阶段 1 闸门第 3 条
-        //   的原话是"两处各算一次必然漂"—— 这里正好是那个易漂点：只给行补、忘了表头，
-        //   两边就差一个 `$colLeading`。表头第 2 列的标题必须与数据格同一 x。
+        // ★ 表头与行区各写了一遍前缀偏移（`headerRow()` / 行构造），这是易漂点：
+        //   只给行补、忘了表头，两边就差一个 `$colLeading`；表头第 2 列标题须与数据格同一 x。
         $headX2 = $textXOf($el, 'C2');
         check(
             '阶段 6 · 表头与数据行对齐（表头 C2 的 x == 数据格 v0-2 的 x）',

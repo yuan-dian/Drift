@@ -118,11 +118,9 @@ final class ScrollTest extends SmokeTestCase
             $layouts === 0,
             'layouts=' . $layouts,
         );
-        // ★★ **滚动帧必须真画**（2026-10-30，N1）：滚动走的是"不重建不重排"的
-        //   快捷通道 ⇒ settle / layout 两条判据都拦不住它。以前靠"paint 无条件跑"
-        //   兜底，现在 paint 有门控 ⇒ 全靠 `setOffset()` 标脏。这条断言是那条
-        //   依赖的**唯一守卫**：删掉 `setOffset()` 里的 `markNeedsPaint()`，
-        //   上面"0 重排"照绿、画面却停在旧位置 —— 就是这个测试存在的理由。
+        // ★★ 滚动帧必须真画：滚动走"不重建不重排"快捷通道 ⇒ settle / layout 都拦不住。
+        //   这条断言是唯一守卫：删掉 `setOffset()` 里的 `markNeedsPaint()`，
+        //   上面"0 重排"照绿、画面却停在旧位置。
         check(
             'Table · 滚动帧必须真画（N1 门控下，滚动是"变了"的一帧）',
             $deltaPaints === 1,

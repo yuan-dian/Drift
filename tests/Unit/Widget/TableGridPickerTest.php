@@ -42,7 +42,7 @@ final class TableGridPickerTest extends TestCase
         $single = TableSelectionMode::Single;
 
         return [
-            // 无修饰 = 替换（WPF DataGrid / ag-Grid 的默认），锚点跟过去
+            // 无修饰 = 替换，锚点跟过去
             '无修饰 ⇒ 替换为该行，锚点跟过去' => [['c', 'a'], 2, $multi, null, false, false, ['c'], 'c'],
             // Ctrl 反选，锚点**不动**（否则下一次 Shift 起点会跳到刚点的行）
             'Ctrl ⇒ 反选该行（锚点不动）' => [['c', 'a'], 2, $multi, 'a', true, false, ['a'], 'a'],

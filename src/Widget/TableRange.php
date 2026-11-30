@@ -13,16 +13,15 @@ namespace Drift\Widget;
  *
  * ## 为什么行 / 列都存**key**，而不是下标
  *
- * 排序 / 过滤之后行下标会整体漂移，而"选中的是哪几条数据"不该跟着漂 ——
- * 这是 `TableRowPicker` 早就定下的纪律（锚点存 key）。列同理：列可以重排、
- * 可以按 `visible` 隐藏，`TableColumn` 的 `colKey` 才是稳定身份。
+ * 排序 / 过滤之后行下标会整体漂移，而"选中的是哪几条数据"不该跟着漂。
+ * 列同理：可重排、可按 `visible` 隐藏，`TableColumn` 的 `colKey` 才是稳定身份。
  *
  * ## 为什么行是**摊平的 key 列表**而不是"起止两个 key"
  *
  * 起止两点要靠**当前行序**才能展开成"中间有哪些行"，而 `TableSelection` 是
  * 交给应用的值对象（应用手里未必有当时的行序，而且行序可能已经变了）。
  * 摊平之后：`keys()` 不需要任何外部信息，`===` 比较也是纯值比较。
- * 代价是内存 —— 与既有 `TableSelection::withAll()` 同量级（它本来就摊平）。
+ * 代价是内存（与 `withAll()` 同量级）。
  *
  * @api
  */
@@ -57,10 +56,8 @@ final readonly class TableRange
     /**
      * 这一行在不在选区里。
      *
-     * ★ 用 `===` 逐项比而不是 `in_array(..., true)`：后者对 `7` 与 `'7'` 是
-     *   类型严格的，语义上正确，但这里要遍历的通常是 1~3 个元素，手写循环
-     *   顺便把"key 类型混用"这条在 `TableSelection::norm()` 里已经处理过的
-     *   问题再挡一次。
+     * ★ 逐项 `===`：`in_array(..., true)` 语义也对，但元素通常 1~3 个，
+     *   手写循环顺手再挡一次 key 类型混用。
      */
     public function coversRow(string|int $rowKey): bool
     {

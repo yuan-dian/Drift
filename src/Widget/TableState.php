@@ -29,14 +29,12 @@ use Drift\Text\TextMetricsProvider;
 use Drift\Text\TextStyle;
 
 /**
- * `Table` 的 State：持滚动偏移 + 算这一帧造哪些行/列 + 分配列宽。
+ * `Table` 的 State：滚动偏移 + 本帧行/列窗口 + 列宽。
  *
- * 视口宽高取**本帧布局要拿到的约束**（`RenderBox::constraints()`）：build 期布局还没
- * 发生，首帧读到 `null` ⇒ 退回 `ctx` 当上界，再由 `ConstraintObserver` 在同一帧内
- * 拿到真值重造（不会"先画错一帧再跳"）。列宽必须在造行之前算出来。
- * 编辑态住这里而不是行里：行会被虚拟化回收，本类不随滚动消失。单元格编辑由本类
- * 实现 `EditableText`（不往格里塞 `TextField`）：焦点只一个节点，IME 与剪贴板环
- * 认 `focusedState() instanceof EditableText`。
+ * 视口宽取本帧布局约束（`RenderBox::constraints()`），首帧 null ⇒ 退回 ctx
+ * 当上界，由 `ConstraintObserver` 同帧重造成真值。列宽须在造行前算出。
+ * 编辑态住这里不住行（行会被回收）；本类实现 `EditableText` 而非塞 `TextField`
+ * ⇒ 焦点只有一个节点，IME / 剪贴板认得出。
  *
  * @internal 应用只认 `Table`
  */
@@ -53,13 +51,10 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     private int $focusedCol = 0;
 
     /**
-     * 光标停到表头时的列下标（`null` = 光标在数据行）。
+     * 光标停表头时的列下标（`null` = 在数据行）。
      *
-     * ★ 不把表头编码成 `focusedRow = -1`：那个字段被十几处按"行下标"消费
-     *   （`cellRect()` 负 y、`anchorAt()` 不存在的行 key、行数夹取），哨兵值渗下去
-     *   只会静默算错。两个字段互斥，判据就这一句：非 null ⇒ 光标在表头。
-     * ★ 进表头不动 `focusedRow`：出表头要按原路回到同一行（排序换过行序也一样，
-     *   位置连续比"跟住某条数据"要紧）。
+     * 不编码成 `focusedRow = -1`：该字段被十几处按行下标消费，哨兵值会静默算错；
+     * 两字段互斥，非 null 即在表头。进表头不动 `focusedRow`，出表头回同一行。
      */
     private ?int $headerCol = null;
 
@@ -387,10 +382,8 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     // ── 焦点与键盘（光标三元组只由 `placeCursor()` 写）────────────────────
 
     /**
-     * 当前光标格（行 / 列**下标**；空格子表 ⇒ `null`）。
-     *
-     * 光标停在表头时也返回 `null`：表头不是格子，硬给个 `row: -1` 会让每个消费者
-     * 各自去猜哨兵值。要知道"在不在表头"用 `headerFocusedColumn()`。
+     * 当前光标格（行 / 列下标；空格子表或在表头 ⇒ `null`）。
+     * 表头另问 `headerFocusedColumn()`，不用 `row: -1` 让消费者猜哨兵。
      *
      * @return array{row: int, col: int}|null
      */
@@ -529,11 +522,9 @@ final class TableState extends State implements Scrollable, EditableText, Constr
         $row = self::clampIndex($row, $rows);
         $col = self::clampIndex($col, $cols);
 
-        // `↑` 在**首行**再按一次 ⇒ 光标进表头（ag-Grid 同款，ARIA grid 也把表头
-        // 当作 grid 里的一行）。判 `focusedRow === 0` 而不是 `$row === 0`：从第 2 行
-        // 按上去停在首行是"移动"，不是"越过"。
-        // ★ `Shift+↑` 是扩选到边界，不进表头 —— 扩选与换行区是两件事。
-        // ★ 没有可排序列 ⇒ 进不去：表头里按不动就不给站。
+        // `↑` 在首行再按一次 ⇒ 进表头；判 `focusedRow === 0` 而非 `$row === 0`，
+        // 从第 2 行按上去停在首行是"移动"不是"越过"。
+        // `Shift+↑` 是扩选到边界，不进表头。没有可排序列 ⇒ 进不去（表头里按不动）。
         if ($nav->is(KeyChord::up()) && $this->focusedRow === 0 && !$chord->shift) {
             $header = $this->headerEntryCol($col);
             if ($header !== null) {
@@ -561,18 +552,14 @@ final class TableState extends State implements Scrollable, EditableText, Constr
         return true;
     }
 
-    // ── 表头的键盘入口 ─────────────────────────────────────────────────
     //
-    // 光标能停表头，才有"键盘排序"这条路。形状照 ag-Grid：↑ 从首行进表头、
-    // ←→ 在表头列间移动、Enter 三态循环、↓ 回行区。
+    // ↑ 从首行进表头、←→ 列间移动、Enter 三态循环、↓ 回行区。
 
     /**
      * 表头里的按键（光标在表头时整个键盘归这里）。
      *
-     * ★ `←→` / `Enter` 必须吃掉（`true`）：让位给框架会去滚容器 / 派发激活，
-     *   而光标原地不动 —— 用户看到的是"按了没反应，画面却动了"。
-     * ★ `↑` / `PageUp` / `PageDown` 吃掉但不动：单行表头没有"上一行"、没有"翻页"，
-     *   这正是 ag-Grid 记的"表头里这些键不生效"。
+     * `←→` / `Enter` 必须吃掉（返回 true）：让位给框架会滚容器 / 派发激活，
+     * 光标却不动，用户看到"按了没反应、画面却动了"。`↑` / 翻页键吃掉但不动。
      */
     private function headerKey(KeyEvent $event): bool
     {
@@ -651,9 +638,7 @@ final class TableState extends State implements Scrollable, EditableText, Constr
 
     /**
      * 可排序的列下标 —— 表头焦点能到的格子。
-     *
-     * ★ 能停 = 按得动。不可排的列在表头里一无所有，让光标停上去就是"按了没反应"。
-     *   ARIA APG 同一条：不提供功能的表头格不必可聚焦。
+     * 不可排的列让光标停上去就是"按了没反应"。
      *
      * @return list<int>
      */
@@ -874,8 +859,7 @@ final class TableState extends State implements Scrollable, EditableText, Constr
 
     // ── 单元格编辑 ────────────────────────────────────────────────────
     //
-    // 控件只算"改成了什么"并交出去，写库由应用做。会话（编辑哪一格 / 草稿 / 插入符）
-    // 住 State：它没有外部读者，也没有外部写者。
+    // 控件只算"改成了什么"并交出去，写库由应用做。会话住 State（无外部读写者）。
 
     /**
      * 正在编辑的格（**下标**；没在编辑 / 那一格已不存在 ⇒ `null`）。对外报下标、内部存 key。
@@ -1087,13 +1071,11 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     }
 
     /**
-     * 光标三元组的**唯一写者**：`(focusedRow, focusedCol, headerCol)`。
+     * 光标三元组 `(focusedRow, focusedCol, headerCol)` 的唯一写者。
      *
-     * ★ 不变式：`headerCol !== null ⇒ focusedCol === headerCol`（出表头要回同一列）。
-     *   三元组只在这里写，漏一处就是"出表头跳回别的列"。
-     * ★ 三个字段都夹到现存行列：列被删光后 `headerCol` 停在虚空时，焦点框会**消失**
-     *   （`headerRect()` 给 null）而光标仍算"在表头"。
-     * ★ 本方法**不标脏**：build 期（`settleGeometry()`）也要用同一份夹取。
+     * 不变式：`headerCol !== null ⇒ focusedCol === headerCol`；只在这里写，
+     * 漏一处就"出表头跳回别的列"。三字段都夹到现存行列，否则列删光后
+     * 焦点框消失而光标仍算在表头。不标脏：build 期也要用同一份夹取。
      */
     private function placeCursor(int $row, int $col, ?int $headerCol): void
     {
@@ -1159,19 +1141,13 @@ final class TableState extends State implements Scrollable, EditableText, Constr
 
     // ── `EditableText`（让 IME / 剪贴板环认识表格的编辑会话）──────────────
     //
-    // ★ 实现这个接口而不是在格子里放 `TextField`：
-    //   ① `TextField` 自带 `markFocusable()`，放进虚拟化的行里会随行回收一起消失，
-    //      且没有"程序化聚焦某个后代"的通道（`autoFocus()` 只在焦点空着时接管）；
-    //   ② IME / 剪贴板环靠 `focusedState() instanceof EditableText && isEditing()`
-    //      门控，表格自己实现就能用在单元格上（`caretRect()` 定位候选窗）；
-    //   ③ 文本状态机与 `TextField` 共用 `TextDraft`，不存在第二套字节数学。
+    // 不放 `TextField`：它随虚拟化行回收，且 IME 靠 `focusedState() instanceof
+    // EditableText && isEditing()` 门控（`caretRect()` 定位候选窗）。共用 `TextDraft`。
 
     /**
-     * 插入符矩形（**表盒内容坐标**；`null` = 不在编辑 / 还没出盒）。
-     *
-     * ★ 与 `TextFieldState::caretRect()` 的分工完全一致：只给几何，不假装知道
-     *   自己在屏幕上的位置。差别是这里要**跨一层**换算：插入符在编辑盒里，
-     *   而 `TextEditingBridge` 加的是表盒的原点 ⇒ 先把编辑盒的原点减掉。
+     * 插入符矩形（表盒内容坐标；`null` = 不在编辑 / 还没出盒）。
+     * 只给几何，不给屏幕位置。要跨一层：插入符在编辑盒里，而 `TextEditingBridge`
+     * 加的是表盒原点 ⇒ 先减掉编辑盒原点。
      */
     public function caretRect(): ?Rect
     {
@@ -1214,11 +1190,9 @@ final class TableState extends State implements Scrollable, EditableText, Constr
 
     /**
      * `EditableText` 的按键入口。
-     *
-     * ★ 实际上**走不到**：`Table` 声明了 `keyboard()`，而 `FocusManager::dispatchKey()`
-     *   先问 `keyboard()` 再问 `EditableText`（同一个对象，`handleFocusKey()` 已经
-     *   转给 `editKey()`）。实现它是接口要求，也让"将来某张表不声明 keyboard()"
-     *   时行为不变。
+     * 常规路径走不到：`Table` 声明了 `keyboard()`，`dispatchKey()` 先问它；
+     * `handleFocusKey()` 已转给 `editKey()`。实现它是接口要求，也是不声明
+     * `keyboard()` 时的兜底。
      */
     public function handleKey(KeyEvent $event): bool
     {
@@ -1243,11 +1217,8 @@ final class TableState extends State implements Scrollable, EditableText, Constr
 
     /**
      * 选中 `$offset` 所在的词（接口要求）。
-     *
-     * ★ 表格的**指针**多击走 `selectInEditingDraft()`（偏移要从格子几何换算），
-     *   不走这里 —— 那条路算完偏移之后调的正是本方法（同一个落点，一份实现）。
-     *   本方法留在公开面上，是因为 `TableState` 也是 `EditableText`，而 IME /
-     *   将来任何"按偏移选一个单位"的调用方都不该再学一份格子几何。
+     * 指针多击走 `selectInEditingDraft()`，算完偏移后调的正是本方法（一份实现）。
+     * 留在公开面供 IME 等按偏移选单位的调用方使用，不必再学格子几何。
      */
     public function selectWordAt(int $offset): void
     {
@@ -1337,14 +1308,9 @@ final class TableState extends State implements Scrollable, EditableText, Constr
 
     /**
      * 光标所在格的矩形（`null` = 还没布局过 / 空格子表）。
-     *
-     * 表头与行区**两套坐标系**（表头 y 从 0、行区 y 从 0 但叠在表头高之下），
-     * 所以两条分支各问各的，不硬凑同一个矩形。
-     *
-     * ★ 用上一帧的几何（`$geometry`）：列宽只在 build 里算得出来，而键盘移动必须
-     *   **当场**把格子滚进视口（等帧末 build 再滚会先闪一帧空白）。列宽刚被拖动时
-     *   也一样 —— 拖动与键盘不同时发生。
-     * ★ 这里只是"取快照 + 问它"，算术全在 `TableGeometry`。
+     * 表头与行区两套坐标系，两条分支各问各的，不硬凑同一个矩形。
+     * 读上一帧 `$geometry`：键盘移动必须当场把格子滚进视口，等 build 会闪一帧空白。
+     * 这里只取快照问它，算术全在 `TableGeometry`。
      */
     private function currentFocusRect(): ?Rect
     {
@@ -1373,13 +1339,10 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     }
 
     /**
-     * 客户区 x ⇒ **行区内容坐标** x（`null` = 还没布局过）。
-     *
-     * ★ 与 `caretRect()` 的换算**方向相反**，两条都要写清楚：
-     *   - 盒子 → 内容：`absoluteOrigin()` 已经含了滚动平移 ⇒ 直接减原点与内边距；
-     *   - 指针 → 内容：指针是**视口**坐标，不受滚动影响 ⇒ 减原点与内边距之后
-     *     还要**加回** `offsetX`。
-     *   抄错一条的现象是"滚过之后点的格子和落下的插入符差一个滚动量"。
+     * 客户区 x ⇒ 行区内容坐标 x（`null` = 还没布局过）。
+     * 与 `caretRect()` 方向相反：盒→内容直接减原点与内边距（原点已含滚动）；
+     * 指针→内容还要**加回** `offsetX`（指针是视口坐标，不随滚动）。
+     * 抄错的现象是"滚过后点的格子与落下的插入符差一个滚动量"。
      */
     private function pointerContentX(float $clientX): ?float
     {
@@ -1406,16 +1369,10 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     }
 
     /**
-     * 指针 x ⇒ 这一格文本里的插入点（字节偏移，恒字符边界）。
-     *
-     * 三步：① 内容坐标 x 减到**格内**；② 再减掉文字在这一格里的**起点**（对齐方式
-     * 决定它：左对齐 = 内边距、右对齐 = 宽 − 内边距 − 文字宽、居中 = 居中）；
-     * ③ 交给 `RenderTextField::offsetAtX()`（与输入框**同一个**换算）。
-     *
-     * ★ ② 漏了就会"右对齐的列点哪儿都落末尾"—— 而单元格编辑最常见的对齐恰恰是
-     *   右对齐（数字列）。
-     * ★ 没有度量（还没 build 过）⇒ 落末尾：宁可"点哪都到末尾"，也不猜一个可能
-     *   差半个字的偏移。
+     * 指针 x ⇒ 格内文本的插入点（字节偏移，恒字符边界）。
+     * 减到格内 → 减掉文字起点（由对齐决定）→ 交 `RenderTextField::offsetAtX()`。
+     * 漏了起点换算 ⇒ 右对齐列点哪儿都落末尾（数字列最常见）。
+     * 没度量（还没 build）⇒ 落末尾，不猜可能差半个字的偏移。
      */
     private function pointerCaretOffset(TableColumn $column, string $seed, int $col, float $contentX): int
     {
@@ -1496,14 +1453,9 @@ final class TableState extends State implements Scrollable, EditableText, Constr
 
     /**
      * 布局后自检：视口宽与 build 时用的不一样 ⇒ 本帧重算列宽并重造。
-     *
-     * ★★ 为什么必须比对：`BuildContext::$width` 是**窗口**宽（根 context 由
-     *   `Application::attach()` 按窗口约束造，整棵树共用），而表格的实际可用宽
-     *   还要减掉导航栏 / 卡片 padding / 兄弟节点。首帧没有盒 ⇒ `viewportEstimate()`
-     *   只能拿窗口宽当上界，而 flex 列按偏大的宽分完，行宽超出表盒 ⇒ 右边的列被
-     *   裁掉（真机现象：5 列只看见前 3 列）。本帧收敛之后这件事**当帧**就修正了，
-     *   不再有"滚动一下才对"。
-     * ★ 阈值 0.5：亚像素抖动（DPR 换算）不该引来重建。
+     * `BuildContext::$width` 是窗口宽，表格实际可用宽还要减侧栏 / padding / 兄弟节点；
+     * 首帧只能拿窗口宽当上界，flex 列按偏大宽分 ⇒ 右边列被裁（5 列只见 3 列）。
+     * 阈值 0.5：亚像素抖动不引来重建。
      */
     public function pollConstraintDrift(): ?string
     {
@@ -1532,12 +1484,9 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     }
 
     /**
-     * 行的底色：**选中 > 悬停 > 斑马**，都不适用才 `null`（透出表格底）。
-     *
-     * ★ 三态合成在一处决定：行容器只接收一个颜色，`cellBuilder` 完全不知道
-     *   自己被选中（这样加选择不用改每列 cell）。
-     * ★ 不做多层叠加（选中色 + 悬停色）——叠加出来的颜色在两套主题下都不可控，
-     *   而"选中"本来就该压过"悬停"。
+     * 行的底色：选中 > 悬停 > 斑马，都不适用才 `null`（透出表格底）。
+     * 三态合成在一处：行容器只收一个颜色，`cellBuilder` 不知道自己被选中。
+     * 不叠加（选中色 + 悬停色）：叠出的颜色在两套主题下都不可控。
      */
     private function rowBackground(int $index, string|int|null $key, BuildContext $ctx, bool $striped): ?Color
     {
@@ -1573,11 +1522,9 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     }
 
     /**
-     * 一格的选中底色（**只在格级行为下非 `null`**）。
-     *
-     * ★ 拖动中的矩形自己算（拖动刻意不逐帧上报，见 `endDrag()`），受控选区走
-     *   `TableSelection::covers()` —— 两者优先级与整行行为一致：拖动压过受控。
-     * ★ 列 key 由调用方递进来（build 期已经有），这里不再查一次列序。
+     * 一格的选中底色（只在格级行为下非 `null`）。
+     * 拖动矩形自己算、受控选区走 `TableSelection::covers()`，拖动压过受控。
+     * 列 key 由调用方递进来，不再查列序。
      */
     private function cellTint(
         int $index,
@@ -1643,12 +1590,10 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     }
 
     /**
-     * 行容器的指针入口：**点击**交给 `noteRowTap()`，**拖动框选**在这里收。
-     *
-     * ★★ 拖动不需要另挂一个节点：行容器 `ownsPress: true` 已经建立了捕获，
-     *   随后的 move / up 经 `dispatchToCapture()` 直达**同一个**回调（`InputRouter`），
-     *   而 `$event->x/$y` 始终保持**根坐标** —— 所以"拖到了第几行"可以自己反算，
-     *   不必要求指针底下正好是目标行的盒子（拖动时它是按下那一行）。
+     * 行容器的指针入口：点击交 `noteRowTap()`，拖动框选在这里收。
+     * 不另挂节点：`ownsPress: true` 已建立捕获，move / up 经 `dispatchToCapture()`
+     * 直达同一回调；`$event->x/$y` 是根坐标 ⇒ "拖到第几行"自己反算，
+     * 不必要求指针底下正是目标行（拖动时它是按下那一行）。
      */
     private function noteRowPointer(mixed $row, int $index, PointerEvent $event): void
     {
@@ -1681,11 +1626,9 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     }
 
     /**
-     * 拖动中：过了阈值才"算拖"，然后按根坐标反算行。
-     *
-     * ★ 拖出视口上下边界时顺手滚半行 —— **move 驱动**而不是定时器：拖动时指针
-     *   本来就在动。定时器版能做到"指针停在边缘不动也持续滚"，代价是多一条常驻
-     *   的每帧路径（`Frame` 的 ticker 收口），本阶段不换。
+     * 拖动中：过了阈值才算拖，按根坐标反算行。
+     * 拖出上下边界时滚半行，move 驱动而非定时器：拖动时指针本就在动，
+     * 定时器要多一条常驻每帧路径。
      */
     private function extendDrag(PointerEvent $event): void
     {
@@ -1726,11 +1669,8 @@ final class TableState extends State implements Scrollable, EditableText, Constr
 
     /**
      * 松手：把"锚点到终点"变成一次选择上报。
-     *
-     * ★ 复用 `TableGridPicker` 的 **Shift 语义**（锚点到目标替换为区间）—— 拖动就是
-     *   "连续的 Shift 点击"，所以这里不该有新的一份区间算法。
-     * ★ 拖动中**不**上报（选择是受控的，逐帧上报等于让应用每帧 setState 一次）；
-     *   高亮靠 `$dragTo` 自己画（见 `rowBackground()` / `cellTint()`），松手才通知一次。
+     * 复用 `TableGridPicker` 的 Shift 语义（拖动 = 连续的 Shift 点击），不另写区间算法。
+     * 拖动中不上报（受控，逐帧上报等于让应用每帧 setState），高亮靠 `$dragTo` 自画。
      */
     private function endDrag(): void
     {
@@ -1834,11 +1774,9 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     }
 
     /**
-     * 根坐标 y ⇒ 行下标（拖出上下边界时夹到首/末行）。
-     *
-     * ★ 用 `RenderTable::headerHeight()` 而不是 build 期的 `headerHeightPx()`：
-     *   表头可能被约束压过，量出来的才是真布局。
-     * ★ 夹到首/末行的语义在 `TableGeometry::rowAt()`（拖动要靠它才能选到看不见的行）。
+     * 根坐标 y ⇒ 行下标（拖出上下边界夹到首/末行）。
+     * 用 `RenderTable::headerHeight()` 而非声明值：表头可能被压过，量出的才是真布局。
+     * 夹取语义在 `TableGeometry::rowAt()`。
      */
     private function pointerRowAt(float $clientY): ?int
     {
@@ -1856,19 +1794,15 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     }
 
     /**
-     * 行被按下：先交 `onRowTap()`，再按模式算选择变化并交出去。
-     *
-     * ★ 两者**互不替代**（`Table::onRowTap()` 的 docblock）：启用选择的表也需要
-     *   "点行打开详情"。
-     * ★ 用 Down 而不是 Up 触发：列表/表格类控件的既有手感是"按下即选"
-     *   （`Explorer` / `DataGrid` 同款）。
+     * 行被按下：先交 `onRowTap()`，再按模式算选择变化交出去。
+     * 两者互不替代：启用选择的表也需要"点行打开详情"。
+     * 用 Down 而非 Up：列表/表格的既有手感是按下即选。
      */
     private function noteRowTap(mixed $row, int $index, PointerEvent $event): void
     {
-        // ★ 点到**别的行** ⇒ 提交编辑（各平台"点到别处就落库"）。
-        //   同一行**不**提交：行容器用 `ownsPress` 抢走了按下，拿不到"点在格内还是
-        //   格外"的可靠判据 —— 而误提交（用户只是想挪一下鼠标）比"再按一次 Esc"
-        //   更烦人。双击同一行的**另一格**由 `beginEdit()` 先收口（见那边）。
+        // 点到别的行才提交编辑；同一行不提交：`ownsPress` 抢走按下后拿不到
+        // "点在格内还是格外"的可靠判据，误提交比再按一次 Esc 更烦人。
+        // 同一行另一格由 `beginEdit()` 先收口。
         if ($this->editingRef !== null) {
             $editingRow = $this->keyIndex($this->editingRef['row']);
             if ($editingRow !== null && $editingRow !== $index) {
@@ -1888,11 +1822,9 @@ final class TableState extends State implements Scrollable, EditableText, Constr
             $this->moveCursor($index, $col);
         }
 
-        // ★ 双击 / 三击放在选择之前 —— 本方法尾部有三处早退（没配 `selection()` /
-        //   没有 `keyOf` 的结果），双击不该被它们吃掉。
-        //   用 `clickCount >= 2`：分流按"在不在这一格编辑"分，第 3、4 下也要进来；
-        //   已编辑时不重开由 `handleMultiClick()` 的 `isEditingCell()` 挡住。
-        // ★ 不可编辑的列 ⇒ `beginEdit()` 返回 false，这里什么都不做（单击只落光标格）。
+        // 双击 / 三击放在选择之前：本方法尾部有早退，双击不该被吃掉。
+        // `clickCount >= 2` 让第 3、4 下也进来；已编辑时不重开由 `handleMultiClick()` 挡。
+        // 不可编辑的列 ⇒ `beginEdit()` 返回 false，单击只落光标格。
         if ($contentX !== null && $event->clickCount >= 2) {
             $this->handleMultiClick($index, $col, $contentX, $event->clickCount);
         }
@@ -1939,11 +1871,9 @@ final class TableState extends State implements Scrollable, EditableText, Constr
 
     /**
      * 双击 / 三击的分流（选词 / 选段）。
-     *
-     * ★ 连击计数累加（`TapTracker` 不封顶），第 2、3、4 下都会到这里；真正要分的
-     *   是"当下在不在这一格编辑"，不是第几下。已在编辑时不重开 —— 重开会先提交
-     *   草稿，应用没写回就丢掉刚打的字；同一格直接走选区，不重建草稿。
-     * ★ 不可编辑的列 / 拿不到指针内容坐标 ⇒ 什么都不做（与单击同一条纪律）。
+     * 连击计数不封顶，第 2、3、4 下都到这里；要分的是"在不在这格编辑"，不是第几下。
+     * 已在编辑时不重开：重开会先提交草稿，应用没写回就丢字；同一格直接走选区。
+     * 不可编辑的列 / 拿不到指针内容坐标 ⇒ 什么都不做。
      */
     private function handleMultiClick(int $row, int $col, float $contentX, int $count): void
     {
@@ -1991,14 +1921,9 @@ final class TableState extends State implements Scrollable, EditableText, Constr
 
     /**
      * 按指针位置选中词（双击）或段（三击）。
-     *
-     * ★ 偏移必须**从指针重算**，不能用草稿当前的插入符：那一下双击发生在词的
-     *   中间，而插入符还停在上一次点击的位置 —— 用后者会"选到另一个词"，
-     *   且离得近时看不出错。
-     * ★ 换算走 `pointerCaretOffset()`（与双击进编辑同一个函数）：两份换算的表现是
-     *   "选中的词比指针所在的那个偏一个字符"。
-     * ★ 换算完就交给 `selectWordAt()` / `selectParagraphAt()`（接口上的同一族动作）
-     *   —— **"几击 ⇒ 哪个单位"这条映射在这里，落点只有一份**。
+     * 偏移必须从指针重算：双击发生在词中间，插入符还停在上次点击处 ⇒ 会选到别的词。
+     * 换算走 `pointerCaretOffset()`（与进编辑同一个函数），两份换算会差一个字符。
+     * "几击 ⇒ 哪个单位"的映射只在这里，落点交 `selectWordAt()` / `selectParagraphAt()`。
      */
     private function selectInEditingDraft(int $col, float $contentX, int $count): void
     {
@@ -2083,12 +2008,9 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     }
 
     /**
-     * 建盒之前的编辑前置：量宽（指针落插入符要用）＋ 会话存活检查。
-     *
-     * ★ 存活检查：行被删 / 列被删 / 换了数据源之后，`editingRef` 会指向
-     *   不存在的 key —— "编辑一个不存在的格子"必须当场结束，否则用户继续打字就是
-     *   对着空气改（提交时也找不到行）。
-     * ★ 这里是 build 期直接改字段（同偏移夹取）：不标脏、不多一帧。
+     * 建盒前的编辑前置：量宽（指针落插入符要用）＋ 会话存活检查。
+     * 行/列被删或换数据源后 `editingRef` 会指向不存在的 key ⇒ 当场结束编辑，
+     * 否则继续打字是对着空气改。build 期直接改字段，不标脏。
      */
     private function prepareEditor(BuildContext $ctx): void
     {
@@ -2111,20 +2033,11 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     }
 
     /**
-     * 这一帧的几何快照，并把夹取结果写回活字段。
-     *
-     * ★★ 一帧的几何**一次算完**（`TableGeometry`）：列宽和、内容宽高、行区高、
-     *   两轴夹取、行/列两个窗口 —— 全在里面。**这里不再有第二处算术**：
-     *   指针映射 / 键盘 reveal / 窗口判定 / 表头构建全部问这个快照。
-     *   `MEMORY.md` 的"坐标两族别抄错"就是从"各处各算一遍"长出来的。
-     *
-     * ★ 夹取结果**写回活字段**（不经 `setState` ⇒ 不标脏、不多一帧）。
-     *   理由不是洁癖：State 里存的是"用户增量累加值"，而内容会变短
-     *   （过滤 / 列宽被拖窄 / 窗口变宽）。旧值一旦长期大于新上限，之后每一笔
-     *   增量都先拿去消耗这段**死区** —— 真机表现是"拖着条，画面不动"，
-     *   而条本身贴在末端，看起来像"拖不动"。写回之后增量立刻生效。
-     *   ★ 走 `set()` 而不是 `move()`：这是"布局算出来的真值"，不是用户增量，
-     *     在 `move()` 里再夹一次下界 0 就是第二个真相（见 `ScrollLane::set()`）。
+     * 一帧的几何快照（`TableGeometry`），并把夹取结果写回活字段。
+     * 列宽 / 内容宽高 / 两轴夹取 / 行列窗口全在这里算一次，别处只读快照；
+     * 坐标有两族（内容 / 视口），见 `PITFALLS.md`「坐标两族」。
+     * 写回活字段但不标脏：内容会变短，旧值大于新上限时增量会消耗死区 ⇒
+     * "拖着条画面不动"。写回走 `set()` 而非 `move()`，避免二次夹取。
      *
      * @param list<TableColumn> $columns
      */
@@ -2153,10 +2066,8 @@ final class TableState extends State implements Scrollable, EditableText, Constr
         $this->createdRows = $g->createdRows();
         $this->createdColumns = $g->createdColumns();
 
-        // 光标格跟着行列数夹（行被删 / 列被删之后不能停在不存在的位置）。
-        // 与偏移写回同一条纪律：build 期直接写字段，不经 `setState`（不标脏）。
-        // ★ 走 `placeCursor()`：表头光标同样要夹 —— 否则它停在已被删掉的列上，
-        //   焦点框**静默消失**（`headerRect()` 给 null）而光标仍算"在表头"。
+        // 光标格跟着行列数夹（行/列被删后不能停在不存在的位置），build 期直接写字段。
+        // 走 `placeCursor()`：表头光标同样要夹，否则焦点框静默消失而光标仍算在表头。
         $this->placeCursor($this->focusedRow, $this->focusedCol, $this->headerCol);
 
         return $g;
@@ -2175,11 +2086,9 @@ final class TableState extends State implements Scrollable, EditableText, Constr
         $keyOf = $view->keyMapper();
         $selection = $view->selectionSet();
         $selectable = $selection !== null;
-        // ★ 交互行 = 可选中 或 有 tap 回调 或 **有可编辑列**。都没有 ⇒ 纯展示表：
-        //   不挂 hover（悬停高亮是"这里能点"的暗示，会误导）、不算 key（零成本）。
-        // ★ 可编辑列必须算进来：双击进编辑走的是行容器的 pointer
-        //   （`ownsPress`），行不可交互 ⇒ 声明了 `editable()` 却怎么点都进不去，
-        //   而且**不报错** —— 只有 Tab + Enter 能用。这是"声明了就得生效"的底线。
+        // 交互行 = 可选中 / 有 tap / 有可编辑列；都没有 ⇒ 纯展示表，不挂 hover、不算 key。
+        // 可编辑列必须算进来：双击进编辑走行容器 pointer，行不交互 ⇒ `editable()`
+        // 声明了却进不去（不报错，只有 Tab+Enter 能用）。
         $interactive = $selectable
             || $view->rowTapHandler() !== null
             || $this->hasEditableColumn($columns);
@@ -2189,10 +2098,8 @@ final class TableState extends State implements Scrollable, EditableText, Constr
             $row = $rows[$i];
             $rowKey = null;
 
-            // ★★ 行身份在**需要**时算：`keyOf` 是应用的回调，虚拟化表里逐行调它
-            //   是 O(可见行) 但不是零 —— 纯展示表没有理由付这笔钱。
-            //   ★ 编辑中的表也要算：编辑格的定位靠 row key（见 `$editingRef`），
-            //     而"纯展示 + 可编辑"的表 `$interactive` 是 false。
+            // 行身份按需算：`keyOf` 是应用回调，纯展示表不该付这笔钱；
+            // 编辑中的表也要算（定位靠 row key），即使 `$interactive` 为 false。
             if (($interactive || $this->editingRef !== null) && $keyOf !== null) {
                 $rowKey = $keyOf($row);
             }
@@ -2213,10 +2120,8 @@ final class TableState extends State implements Scrollable, EditableText, Constr
             //   ⇒ diff 只增删两端各一个 Element，中间全部复用（同 LazyListState）。
             $rowWidget = Row::make()->children($cells)->spacing($spacing)->cross(FlexAlign::Center);
 
-            // ★ 被裁掉的前缀列用左内边距撑住：只造窗口列会让行内内容整体左移，
-            //   必须补回 `colLeading`，否则横向越滚越偏。
-            //   ★ 用内边距而不是插 `SizedBox` 占位：`Row` 的 `spacing` 会在占位与
-            //     第一个格之间再加一个 gap ⇒ 每个窗口都多偏 `spacing`。
+            // 被裁掉的前缀列用左内边距撑住（`colLeading`）：否则横向越滚越偏。
+            // 用内边距而非 `SizedBox` 占位：`Row` 的 spacing 会在占位与首格间多添一个 gap。
             if ($g->colLeading > 0.0) {
                 $rowWidget = $rowWidget->padding(EdgeInsets::only(left: $g->colLeading));
             }
@@ -2232,20 +2137,12 @@ final class TableState extends State implements Scrollable, EditableText, Constr
             }
 
             if ($interactive) {
-                // ★ 行级输入声明挂在**行容器**上（不是每个 cell）：`hover()` / `pointer()`
-                //   沿父链找"最深的声明者" ⇒ cell 里的按钮自己声明时自然赢，行不抢。
+                // 行级输入声明挂在行容器（不是每个 cell）：`hover()` / `pointer()` 沿父链
+                // 找最深声明者 ⇒ cell 里的按钮自己声明时自然赢。
                 //
-                // ★★ 必须 `ownsPress: true`：`pointer()` 的**捕获期**只在"按下归我"之后
-                //   才建立（`InputRouter` 的按下路由：`ownsPress` ⇒ 捕获 + 派发；
-                //   否则走 `focusHit` + `activateFocusedWidget()`，回调根本收不到 down）。
-                //   行没有"激活"语义（它不是 `Activatable`、也不该占 Tab 位），
-                //   所以只能走这一条。
-                //   `InputRouter::pointerOwner()` 遇到更近的可聚焦 / `Activatable`
-                //   控件会让位 ⇒ "整行可点 + 格内放按钮"能共存。
-                // ★ 签名必须是**两参** `(PointerEvent, Element)`：捕获期派发固定给两个
-                //   （`InputRouter::dispatchToCapture()` 的 `$handler($event, $node)`）。
-                //   AOT 下只写一个参数会当场 Fatal（"expects exactly 1 argument, 2 given"），
-                //   而它被捕获期路径的 try/catch 接住 ⇒ 现象是整页变错误占位，不是崩溃。
+                // 必须 `ownsPress: true`：行没有激活语义，不抢按下则回调收不到 down；
+                // 捕获期派发固定给两参 `(PointerEvent, Element)`，少一个 AOT 下 Fatal
+                // （被捕获期 try/catch 接住 ⇒ 现象是整页错误占位）。
                 $line = $line->pointer(
                     function (PointerEvent $event, Element $self) use ($row, $i): ?CursorShape {
                         $this->noteRowPointer($row, $i, $event);
@@ -2262,14 +2159,10 @@ final class TableState extends State implements Scrollable, EditableText, Constr
                 }
             }
 
-            // ★ 语义声明必须放在链的末尾：`background()` / `pointer()` / `hover()`
-            //   会换掉 `$line` 指向的对象，早声明会留在旧实例上 —— 不报错，
-            //   只是读屏永远看不到行。
-            // ★ 只有"可选中 + 整行选择"的表才声明。两层理由：
-            //   ① 纯展示表传 `selected: false` 得到的是 1 不是 0 ⇒ 挂上
-            //      `SelectionItemPattern` = "能选中却点不动"的假承诺；
-            //   ② 格级行为下整行不该报"已选"（`rowBackground()` 同样不染整行），
-            //      报了就是读屏念"整行选中"而画面只亮了两格。
+            // 语义声明必须在链末尾：`background()` / `pointer()` / `hover()` 会换对象，
+            // 早声明留在旧实例上（不报错，只是读屏永远看不到）。
+            // 只有"可选中 + 整行选择"才声明：纯展示表挂 `SelectionItemPattern` 是假承诺；
+            // 格级行为下整行报"已选"与画面只亮两格矛盾。
             if ($selection !== null && $rowKey !== null) {
                 $line->semantics(SemanticsRole::Row, '行 ' . ($i + 1));
                 if ($view->selectionBehaviorValue() === TableSelectionBehavior::Rows) {
@@ -2290,10 +2183,8 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     }
 
     /**
-     * 表头一行：**与数据行同宽同内边距**（否则文字不齐，而"不齐"看起来像设计问题）。
-     *
-     * ★ 表头不加斑马、不参与选择 —— 它是 chrome，`RenderTable` 单独给它底色与
-     *   裁剪区（不随竖向滚动）。
+     * 表头一行：与数据行同宽同内边距（否则文字不齐）。
+     * 不加斑马、不参与选择：它是 chrome，`RenderTable` 单独给底色与裁剪区。
      *
      * @param list<TableColumn> $columns
      */
@@ -2320,12 +2211,9 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     }
 
     /**
-     * 一格表头：标题 +（参与排序时的）方向箭头 +（可排时的）点击。
-     *
-     * ★ 箭头**只画在当前参与排序的列**上（不是所有可排序列都画个灰箭头）：
-     *   "有箭头"就等于"这一列正在排序"，省掉一个"未激活态颜色"的决策，也让
-     *   画面上只有一个视觉焦点。可排但未排的列靠指针变手形提示。
-     * ★ 箭头在标题**右侧**、标题左对齐 ⇒ 箭头出现/消失时文字位置不动。
+     * 一格表头：标题 +（参与排序时）方向箭头 +（可排时）点击。
+     * 箭头只画在正在排序的列："有箭头"即"在排序"，画面只有一个焦点；
+     * 可排未排的列靠手形光标提示。箭头在标题右侧，出现/消失时文字不动。
      */
     private function headerCell(
         BuildContext $ctx,
@@ -2351,14 +2239,10 @@ final class TableState extends State implements Scrollable, EditableText, Constr
 
         $cell = $this->cellShell($content, $width, $column);
 
-        // 叠层顺序 = 从下到上：内容 → 右缘分割线 → 手柄。
-        //   ★ **每一列都叠**（原来只在 resizable 时叠）：分割线是"列边界"，每列都有；
-        //     只有手柄才是可调的列才有。两者位置重合但职责分层 —— 线看得见、手柄按得到。
-        //   ★ 分割线**必须是浮层**，不能当 `Row` 的兄弟节点：那 1px 会被列宽分配算进去
-        //     （行是 `Row[SizedBox(宽)…]`，表头多出 n-1 个 1px ⇒ 表头与数据行错位）。
-        //   ★ 手柄包在 `Stack` 里（子 vs 自己）：`InputRouter::pointerOwner()` 从命中点
-        //     往上遇到**第一个**声明 ownsPress 的节点就返回 ⇒ 命中手柄时是手柄赢，
-        //     命中格内其它地方是整格赢。**不需要改路由**。
+        // 叠层顺序 = 内容 → 右缘分割线 → 手柄。每列都叠：线是列边界、手柄只可调列有。
+        // 分割线必须是浮层：当 `Row` 兄弟节点会被列宽分配算进去 ⇒ 表头与数据行错位。
+        // 手柄包在 `Stack` 里：`pointerOwner()` 遇第一个 ownsPress 节点就返回 ⇒
+        // 命中手柄手柄赢、命中格内整格赢，不需改路由。
         $overlay = [$cell, $this->headerDivider($ctx, $column, $headerHeight)];
 
         if ($column->isResizable()) {
@@ -2373,7 +2257,7 @@ final class TableState extends State implements Scrollable, EditableText, Constr
 
         // ★ `ownsPress: true` 与行级点击同一条理由：表头既不可聚焦也不是
         //   `Activatable` ⇒ 默认路径走 `focusHit + activateFocusedWidget()`，
-        //   回调根本收不到 down（`PITFALLS.md`「pointer() 的三种静默不生效」）。
+        //   回调根本收不到 down（`PITFALLS.md`「pointer 回调的三种静默不生效」）。
         return $cell
             ->cursor(CursorShape::PointingHand)
             ->pointer(
@@ -2390,13 +2274,10 @@ final class TableState extends State implements Scrollable, EditableText, Constr
 
     /**
      * 表头列右缘的分割线（1px 发丝线，全表头高）。
-     *
-     * ★ **每列都画**，包括最后一列：最后一列的那条就是表格的右边框。内容宽铺不满
-     *   视口时（`contentW` 被撑到视口宽、右侧留白）它也是"表格到此为止"的界。
-     * ★ 平时 `Border` 色，鼠标停到该列右缘或正在拖该列时变 `Accent`：这就是"哪里
-     *   能拖"的**事前**提示 —— 光标变 `SizeWE` 只在已经命中之后才出现，来不及定位。
-     * ★ 高度取表头高而不是 `Stack` 的整体高：`Stack` 的尺寸取 `max(子)`，若内容
-     *   比表头矮，线会跟着变矮，上下留下缺口。
+     * 每列都画，含最后一列（它就是表格右边框，也是"表格到此为止"的界）。
+     * 平时 `Border`，悬停右缘或拖动时变 `Accent`：这是"哪里能拖"的事前提示，
+     * 光标变 `SizeWE` 要命中后才出现，来不及定位。
+     * 高度取表头高而非 `Stack` 整体高：后者取 max(子)，内容矮时线会留缺口。
      */
     private function headerDivider(BuildContext $ctx, TableColumn $column, float $headerHeight): Widget
     {
@@ -2457,13 +2338,10 @@ final class TableState extends State implements Scrollable, EditableText, Constr
 
     /**
      * 列宽手柄：表头右缘一条 5px 的透明命中区。
-     *
-     * ★ **自己不画任何东西**：可见的那条线是 `headerDivider()`（每列都有）。手柄只
-     *   负责命中区 + 光标 + 把 hover / 拖动上报给那条线取色。分开的理由：线要每列都
-     *   有（视觉统一），命中区只能可调的列才有（不该拖的列不该出现可拖的暗示）。
-     * ★ 用 `Stack(TopRight)` 做成**浮在格子上的一层**，不是格内第 N 个子节点：
-     *   后者会被列宽分配算进去（内容宽被手柄吃掉 5px，而且越拖越窄）。
-     * ★ 高度取表头高 ⇒ Stack 被撑满整条表头，命中区覆盖上下的完整高度。
+     * 自己不画：可见的线是 `headerDivider()`（每列都有），手柄只管命中区 / 光标 /
+     * 上报 hover 与拖动。线每列都有，命中区只可调列有（不给不可拖的列假暗示）。
+     * 用 `Stack(TopRight)` 浮在格上，不做格内子节点：后者会被列宽分配算进去
+     * （内容宽被吃掉 5px，越拖越窄）。高度取表头高覆盖整条表头。
      */
     private function resizeHandle(TableColumn $column, float $width, float $headerHeight): Widget
     {
@@ -2504,11 +2382,8 @@ final class TableState extends State implements Scrollable, EditableText, Constr
 
     /**
      * 拖动中：`起始宽 + 增量`，再过一遍 `clampWidth()`。
-     *
-     * ★ 增量用**事件坐标系**直接相减（不减 `absoluteOrigin`）：只有差值有意义，
-     *   平移不影响。Slider 之所以要减原点，是因为它拿的是绝对位置。
-     * ★ 夹在这里而不是交给应用：`minWidth` / `maxWidth` 是列自己的硬约束，应用拿到
-     *   超出范围的值再夹一次等于同一件事做两遍。
+     * 增量用事件坐标直接相减（不减 `absoluteOrigin`）：只有差值有意义，平移不影响。
+     * 在这里夹：min/max 是列的硬约束，交给应用再夹等于同一件事做两遍。
      */
     private function dragResize(TableColumn $column, float $pointerX): void
     {
@@ -2534,11 +2409,8 @@ final class TableState extends State implements Scrollable, EditableText, Constr
 
     /**
      * 抬起 / 拖出窗口：上报 `$finished = true`，清掉临时量。
-     *
-     * ★ 报**最后那个值**而不是按抬起位置重算：`leave`（拖出窗口）时指针已经在
-     *   窗口外，位置没有意义；而应用早就采纳了拖动中的值，回退会让列"跳回去"。
-     * ★ 纯点一下手柄（没 move）不上报：那不是"用户改了列宽"，报一次会把应用的
-     *   "有变化才存盘"逻辑打成"每次点表头都存盘"。
+     * 报最后那个值而非按抬起位置重算：`leave` 时指针已在窗外，且应用已采纳拖动值，
+     * 回退会让列跳回去。纯点一下手柄（没 move）不上报：那不是改了列宽。
      */
     private function endResize(TableColumn $column): void
     {
@@ -2562,15 +2434,10 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     }
 
     /**
-     * 表头被激活：算出"点完之后该是什么排序"并交出去（受控，不改自己的任何状态）。
-     *
-     * ★ 指针与键盘**共用这一处**：`$multi` 来自 `PointerEvent::shift` / `KeyChord::shift`。
-     *   三态转移全在 `TableSort` 里，两条入口不会各写一份而分叉。
-     * ★ 控件没有"当前排序"的私有副本 —— 箭头画的是 `$view->sortState()`，与
-     *   选择一样：应用不采纳，画面就停在旧值（所以不接上报是挂载期 Fatal）。
-     * ★ 上报带**列序号**（`int`）：应用若按"第几列"分派比较规则，直接拿它当数组
-     *   下标即可，不必把 key 再翻译一遍。`TableSort` 里的列 key 仍然给出（那是跨插列
-     *   稳定的身份）—— 两条通道用途不同，不是同一个东西的两种写法。
+     * 表头被激活：算出"点完后该是什么排序"交出去（受控，不改自己的状态）。
+     * 指针与键盘共用此处：`$multi` 来自 Pointer/Key 的 shift，三态转移全在 `TableSort`。
+     * 没有私有排序副本：箭头画 `$view->sortState()`，应用不采纳画面就停在旧值
+     * （不接上报是挂载期 Fatal）。上报同时带列序号（便于按列分派）和列 key（跨插列稳定）。
      */
     private function noteHeaderTap(TableColumn $column, int $columnIndex, bool $multi = false): void
     {
@@ -2586,12 +2453,9 @@ final class TableState extends State implements Scrollable, EditableText, Constr
 
 
     /**
-     * 一格的内容：**正在编辑的那一格换成原地编辑器**，其余照列定义造。
-     *
-     * ★ 换的是**内容**、不换容器：宽度 / 内边距 / 对齐仍由 `cellShell()` 给 ⇒
-     *   进入编辑时文字一个像素都不动（`InlineEditorBox` 零内边距就是为了这个）。
-     * ★ 判"是不是这一格"用 **row key + 列 key**，不用下标：排序换了行序之后
-     *   编辑器跟着**数据**走，而不是留在第 N 行。
+     * 一格的内容：编辑中的那格换成原地编辑器，其余照列定义造。
+     * 只换内容不换容器：宽度 / 内边距 / 对齐仍由 `cellShell()` 给，进编辑文字不动。
+     * 判格用 row key + 列 key 而非下标：排序换行序后编辑器跟着数据走。
      */
     private function cellContent(mixed $row, int $index, TableColumn $column, string|int|null $rowKey): Widget
     {
@@ -2654,11 +2518,8 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     }
 
     /**
-     * 把列声明摊平成 `Layout\ColumnWidths` 的入参 —— 三层列宽的 ①②③，
-     * 第 ④ 层 `widthOverrides` 最优先但仍夹 ③。
-     *
-     * ★ 只是搬字段，不含决策 —— 四层分配规则（override 最优先 / flex 吃剩余 /
-     *   逐列夹）全在纯函数里，那里能单测。
+     * 把列声明摊平成 `Layout\ColumnWidths` 的入参（列宽 ①②③，④ override 最优先）。
+     * 只搬字段，分配规则全在纯函数里（可单测）。
      *
      * @param list<TableColumn> $columns
      * @return array<int, float>
@@ -2687,11 +2548,8 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     }
 
     /**
-     * 视口主轴长度：取**本帧布局要拿到的约束**（`RenderBox::constraints()`）。
-     *
-     * ★ 以前读"上一帧盒的 size"：首帧没有盒 ⇒ 只能拿窗口尺寸当上界。约束是布局的
-     *   **入参**，与 `RenderTable` 自己算视口用的是同一份数（`max*` 有界时即视口）。
-     * ★ 无界 ⇒ 退回 `ctx`（浮层里主轴无界，`RenderTable` 那时跟随内容）。
+     * 视口主轴长度：取本帧布局约束（`RenderBox::constraints()`），与 `RenderTable`
+     * 自己算视口用的是同一份数。无界 ⇒ 退回 `ctx`（浮层里主轴无界）。
      */
     private function viewportEstimate(BuildContext $ctx, bool $vertical): float
     {
