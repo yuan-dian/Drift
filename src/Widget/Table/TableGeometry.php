@@ -3,8 +3,9 @@ declare(strict_types=1);
 
 namespace Drift\Widget\Table;
 
+use Drift\Errors;
 use Drift\Geometry\Rect;
-use Drift\Layout\ExtentWindow;
+use Drift\Layout\ExtentIndex;
 
 /**
  * 表格**一帧的几何快照**（不可变值对象）。一次 build 算一个快照，
@@ -31,6 +32,12 @@ final readonly class TableGeometry
 
     /** 列间距（`Row` 的 `spacing`，与格内 padding 不是一回事） */
     public float $spacing;
+
+    /**
+     * 这一帧的列几何索引（前缀起点 + 窗口 / 命中 / 起点三问共用）。
+     * @internal 快照内只读，不跨帧缓存
+     */
+    private ExtentIndex $columns;
 
     /** 行数（这一帧的数据行数，不含表头） */
     public int $rowCount;
@@ -103,6 +110,7 @@ final readonly class TableGeometry
         $this->rowCount = $rowCount;
         $this->headerHeight = $headerHeight;
         $this->spacing = $spacing;
+        $this->columns = ExtentIndex::of($widths, $spacing);
         $this->viewportW = $viewportW;
         $this->viewportH = $viewportH;
 
@@ -111,11 +119,7 @@ final readonly class TableGeometry
         $this->bodyH = \max(0.0, $viewportH - $headerHeight);
 
         // 内容宽至少铺满视口：固定列加起来不满时，右侧不能露出一条"没有底色"的缝
-        $sum = 0.0;
-        foreach ($widths as $w) {
-            $sum += $w;
-        }
-        $this->contentW = \max($viewportW, $sum + $spacing * \max(0, \count($widths) - 1));
+        $this->contentW = \max($viewportW, $this->columns->contentWidth());
 
         // ★ 两轴的夹取都写在这里，且**结果写回快照**：State 里存的是"用户增量累加值"，
         //   而内容会变短（过滤 / 列宽被拖窄 / 窗口变宽）。旧值一旦长期大于新上限，
@@ -123,9 +127,7 @@ final readonly class TableGeometry
         $this->offsetY = \min(\max(0.0, $offsetY), \max(0.0, $totalRows - $this->bodyH));
         $this->offsetX = \min(\max(0.0, $offsetX), \max(0.0, $this->contentW - $viewportW));
 
-        [$colFirst, $colEnd, $colLeading] = ExtentWindow::visible(
-            $widths,
-            $spacing,
+        [$colFirst, $colEnd, $colLeading] = $this->columns->visible(
             $this->offsetX,
             $viewportW,
             $cache,
@@ -134,7 +136,7 @@ final readonly class TableGeometry
         $this->colLast = $colEnd;
         $this->colLeading = $colLeading;
         $this->colWindowStart = $colLeading;
-        $this->colWindowEnd = $colLeading + ExtentWindow::extentOf($widths, $colFirst, $colEnd, $spacing);
+        $this->colWindowEnd = $colLeading + $this->columns->extentOf($colFirst, $colEnd);
 
         // 行窗口 = 可视行 ± **缓冲带**：没有缓冲带时 `first = floor(offsetY/rowH)`，
         //   偏移一动 `first` 就动 ⇒ 窗口每滚一行就变 ⇒ 退回"每帧重建"。
@@ -241,16 +243,7 @@ final readonly class TableGeometry
      */
     public function colAt(float $contentX): ?int
     {
-        $x = 0.0;
-        foreach ($this->widths as $index => $width) {
-            if ($contentX < $x + $width + $this->spacing) {
-                return $index;
-            }
-
-            $x += $width + $this->spacing;
-        }
-
-        return null;
+        return $this->columns->indexAt($contentX);
     }
 
     /**
@@ -299,9 +292,9 @@ final readonly class TableGeometry
     /** 第 `$col` 列左缘（内容坐标，两套坐标系共用同一个 x 轴） */
     private function colX(int $col): float
     {
-        $x = 0.0;
-        for ($j = 0; $j < $col; $j++) {
-            $x += $this->widths[$j] + $this->spacing;
+        $x = $this->columns->startAt($col);
+        if ($x === null) {
+            Errors::report(sprintf('TableGeometry 的列 %d 越界：索引里没有起点', $col));
         }
 
         return $x;
