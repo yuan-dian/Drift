@@ -13,7 +13,7 @@ namespace Drift\App;
  * ★ 不持有 Element 生命周期（unmount 由 `Application` 的 push/pop 调用方做）：
  *   本类只管"谁在栈里、顺序如何"，是纯粹的数据结构 —— 便于无头测试。
  */
-final class OverlayStack
+final class OverlayStack implements OverlayView
 {
     /** @var list<OverlayEntry> */
     private array $entries = [];

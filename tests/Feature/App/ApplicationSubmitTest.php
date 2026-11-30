@@ -132,11 +132,10 @@ final class ApplicationSubmitTest extends SmokeTestCase
     }
 
     /**
-     * 用例 ③：**提交口与 drain 口是同一个实例**，且结果真的经泵回来。
+     * 用例 ③：**提交口与 drain 口是同一个端口**，且结果真的经泵回来。
      *
-     * ★ 运行时把 `submit()` 写成 `$this->tasks()->submit()` 也"能跑" —— 只要没人
-     *   中途换后端。这条断言把"能跑"升级成"结构上不可能错"：`attach()` 挂到四个泵上
-     *   的那个端口，就是 `submit()` 用的那个。
+     * ★ 不再暴露 `tasks()` 让调用方绕过 `submit()`：端口只经 `taskHost()` 读。
+     *   身份判据改成行为判据 —— 结果必须等 `frame()` 的泵 drain，不能在提交栈上到。
      *
      * ★ **`submit()` 之后、`frame()` 之前值必须还没到** —— 这条反向断言同样重要：
      *   如果哪天 `SyncTaskHost::submit()` 被改成"就地算完"，这一条会立刻红，
@@ -149,11 +148,7 @@ final class ApplicationSubmitTest extends SmokeTestCase
         $app = self::app();
         self::attach($app);
 
-        check('submit · 默认有 SyncTaskHost（零装配可用）', $app->taskHost() !== null);
-        check(
-            'submit · 提交用的端口就是 attach() 挂到四个泵上的那个',
-            $app->taskHost() !== null && $app->taskHost() === $app->tasks()
-        );
+        check('submit · 默认有 SyncTaskHost（零装配可用）', $app->taskHost() instanceof \Drift\App\SyncTaskHost);
 
         $seen = 'unset';
         $app->submit(new SumJob(4))->then(static function (mixed $value) use (&$seen): void {

@@ -51,8 +51,8 @@ final class CommandTest extends SmokeTestCase
         $router = CommandRouter::make()->on('user.del', $echo);
         check('Commands · on() 返回同一个注册表（可链式，不每步 new）', $router->names() === ['user.del']);
         check(
-            'Commands · dispatch 把名字与参数原样递给 handler',
-            $router->dispatch('user.del', CommandArg::id(42)) && $echo->seen === [['user.del', 42, '']]
+            'Commands · dispatchRegistered 把名字与参数原样递给 handler',
+            $router->dispatchRegistered('user.del', CommandArg::id(42)) && $echo->seen === [['user.del', 42, '']]
         );
 
         $this->flushChecks();
@@ -73,13 +73,13 @@ final class CommandTest extends SmokeTestCase
         $pickyRouter = CommandRouter::make()->on('nav.users', $picky);
         check(
             'Commands · handler 返回 false ⇒ 视为没接（继续冒泡的语义）',
-            !$pickyRouter->dispatch('nav.signup', CommandArg::none())
+            !$pickyRouter->dispatchRegistered('nav.signup', CommandArg::none())
         );
 
         // 没人接 ⇒ Diagnostic 级上报，**不静默**（菜单项亮了但点了什么都没发生最难查）
         fresh($log);
         $ringBefore = count(Errors::recentDiagnostics());
-        check('Commands · 未注册的名字 ⇒ 返回 false 且不中止', !$pickyRouter->dispatch('ghost.cmd', CommandArg::none()));
+        check('Commands · 未注册的名字 ⇒ 返回 false 且不中止', !$pickyRouter->dispatchRegistered('ghost.cmd', CommandArg::none()));
         check(
             'Commands · 未注册 ⇒ 进了 Diagnostic 环形缓冲（不是静默）',
             count(Errors::recentDiagnostics()) === $ringBefore + 1

@@ -69,7 +69,7 @@ final class AppScopeTest extends SmokeTestCase
         // ② 后台端口：一个进程一个池
         check(
             'AppScope · 两窗共用同一个 TaskHost（不是两个池）',
-            $a->tasks() instanceof SyncTaskHost && $a->tasks() === $b->tasks(),
+            $a->taskHost() instanceof SyncTaskHost && $a->taskHost() === $b->taskHost(),
         );
 
         // ③ IO 轮询器：一张监听表（唯一"不共享就是错"的一项）
@@ -90,7 +90,7 @@ final class AppScopeTest extends SmokeTestCase
             '反证 · 不注入 scope ⇒ 各建各的（metrics / io / tasks 都不是同一个）',
             $x->metrics() !== $y->metrics()
                 && $x->io() !== $y->io()
-                && $x->tasks() !== $y->tasks(),
+                && $x->taskHost() !== $y->taskHost(),
         );
 
         check(
@@ -234,12 +234,12 @@ final class AppScopeTest extends SmokeTestCase
         $scope = AppScope::make()->setTaskHost(null);
         $app = self::app($scope);
         self::attach($app);
-        check('AppScope · `setTaskHost(null)` ⇒ 不装端口（三态表达得出来）', $app->tasks() === null);
+        check('AppScope · `setTaskHost(null)` ⇒ 不装端口（三态表达得出来）', $app->taskHost() === null);
 
         // 默认仍然给 SyncTaskHost（零配置也有正确的异步语义）
         $plain = self::app();
         self::attach($plain);
-        check('AppScope · 未表态 ⇒ 默认 SyncTaskHost', $plain->tasks() instanceof SyncTaskHost);
+        check('AppScope · 未表态 ⇒ 默认 SyncTaskHost', $plain->taskHost() instanceof SyncTaskHost);
 
         $this->flushChecks();
     }

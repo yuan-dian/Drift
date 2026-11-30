@@ -20,7 +20,7 @@
 
 1. 先判门控 `router->enabled($name, $arg)`。门控与 handler 同一写者，在 `dispatch()` 一处判定，所以按键、点击、UIA 走的是同一条判定。被拒要响亮上报，不能"按了没反应"。
 2. 树内冒泡优先于注册表：`bubble($root, ...)` 从根 Element 深度优先遍历，每个节点问 `States::of($element)?->handleCommand($name, $arg)`，谁先返回 `true` 谁赢。
-3. 冒泡没人接，再落到 `router->dispatch()`（第 ③ 环），沿父链找 handler。
+3. 冒泡没人接，再落到 `router->dispatchRegistered()`（第 ③ 环），沿父链找 handler。
 4. 整条链都没人接，报 Diagnostic 级诊断——菜单项亮了却点了没反应是最难查的一类 bug，绝不静默。
 
 `State::handleCommand()` 默认返回 `false`，页面要就近接管就覆写它。树内优先的理由是"页面自己最知道这条命令是不是它的"。注意冒泡是从根深度优先走完整棵树，不是从焦点沿父链上溯；`CommandRouter` 只负责第 ③ 环，链的组装在 `App` 层，因为依赖方向禁止 `Widget → Commands`。

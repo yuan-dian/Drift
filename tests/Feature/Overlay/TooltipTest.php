@@ -118,12 +118,12 @@ final class TooltipTest extends SmokeTestCase
         $this->showTooltipAt($app, 1, 2000.0);
         $buttons = $this->buttons($app);
 
-        // ★ 这条盯 S1 第 8 步「E 碰 D」的那条不变量：`closeMenu()` 全清会顺手收掉
+        // ★ 这条盯 S1 第 8 步「E 碰 D」的那条不变量：`closeAllOverlays()` 会收掉
         //   提示层，"已显示"状态位（`tooltipShown`）若不跟着复位，下一次悬停会
         //   **跳过 500ms 立即弹** —— 而正常路径必须重新等满。
-        $app->closeMenu();
+        $app->closeAllOverlays();
         check(
-            'Tooltip · closeMenu() 全清后栈空（提示层被顺手收掉）',
+            'Tooltip · closeAllOverlays() 后栈空（提示层被收掉）',
             $app->overlayCount() === 0,
             'count=' . $app->overlayCount(),
         );

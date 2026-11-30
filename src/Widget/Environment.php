@@ -60,6 +60,7 @@ interface Environment
         ?float $atY = null,
     ): void;
 
+    /** 关掉菜单 / 下拉；模态、通知与提示不受影响。 */
     public function closeMenu(): void;
 
     // ── 定时器（本窗帧泵；`frame()` 里到期才跑）────────────────────────

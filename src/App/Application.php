@@ -9,7 +9,7 @@ use Drift\Async\Future;
 use Drift\Commands\CommandArg;
 use Drift\Commands\CommandGate;
 use Drift\Commands\CommandHandler;
-use Drift\Commands\CommandRouter;
+use Drift\Commands\CommandRegistry;
 use Drift\Core\Pipeline;
 use Drift\Debug\Session\Recorder;
 use Drift\Geometry\BoxConstraints;
@@ -37,7 +37,7 @@ use Drift\Widget\Widget;
  *
  * @api
  */
-abstract class Application
+abstract class Application implements ApplicationHost
 {
     /** 一帧预算（毫秒，60fps）。用途是回答“超了先砍谁”，不是 CPU 分配表。 */
     public const float BUDGET_MS = 16.7;
@@ -193,12 +193,6 @@ abstract class Application
         return $dispatch->submit($job);
     }
 
-    /** 已挂载的后台端口（测试 / devtools）。 */
-    public function tasks(): ?TaskHost
-    {
-        return $this->shell->tasks();
-    }
-
     /** 上一帧的时间戳。 */
     public function lastTimestampMs(): float
     {
@@ -235,8 +229,13 @@ abstract class Application
         return $this->scope()->metrics();
     }
 
-    /** 本窗命令表。 */
-    public function router(): CommandRouter
+    /**
+     * 本窗命令表（注册 / 门控查询）。
+     *
+     * ★ 派发请走 {@see self::dispatch()}：它先门控、再树内冒泡；注册表本身
+     *   只有 `dispatchRegistered()`，不承担整条链。
+     */
+    public function router(): CommandRegistry
     {
         return $this->shell->router();
     }
@@ -675,10 +674,16 @@ abstract class Application
         $this->shell->showMenu($panel, $anchor, $atX, $atY);
     }
 
-    /** 关掉浮层。 */
+    /** 关掉菜单 / 下拉（模态、通知与提示不受影响）。 */
     public function closeMenu(): void
     {
         $this->shell->closeMenu();
+    }
+
+    /** 清空所有浮层（含模态 / 通知 / 提示）。 */
+    public function closeAllOverlays(): void
+    {
+        $this->shell->closeAllOverlays();
     }
 
     /** 弹一条底部通知。 */
@@ -711,8 +716,8 @@ abstract class Application
         return $this->shell->snackbarEntry();
     }
 
-    /** 浮层栈本体。 */
-    public function overlays(): OverlayStack
+    /** 浮层栈的只读视图（开 / 关走 `showMenu()` / `closeMenu()` 等入口）。 */
+    public function overlays(): OverlayView
     {
         return $this->shell->overlays();
     }

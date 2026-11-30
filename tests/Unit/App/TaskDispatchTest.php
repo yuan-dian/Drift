@@ -6,6 +6,7 @@ namespace Drift\Dev\Tests\Unit\App;
 use Drift\App\AppScope;
 use Drift\App\Job;
 use Drift\App\JobRunner;
+use Drift\App\SyncTaskHost;
 use Drift\App\TaskDispatch;
 use Drift\Dev\Tests\Support\RecordingTaskHost;
 use PHPUnit\Framework\Attributes\Test;
@@ -102,7 +103,13 @@ final class TaskDispatchTest extends TestCase
     public function 作用域把三态翻成显式策略(): void
     {
         $scope = AppScope::make();
-        self::assertTrue($scope->dispatch()->isSync());
+        $default = $scope->dispatch();
+        self::assertTrue($default->isBackground());
+        self::assertInstanceOf(SyncTaskHost::class, $default->host());
+
+        // ★ 读 getter 不得改变策略：同一个 host 在前后都是默认端口。
+        self::assertSame($default->host(), $scope->taskHost());
+        self::assertTrue($scope->dispatch()->isBackground());
 
         $scope->setTaskHost(null);
         self::assertTrue($scope->dispatch()->isReject());

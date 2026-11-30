@@ -241,7 +241,7 @@ if (str_starts_with($caseArg, '--case=')) {
         // 吞掉就是"界面永远转圈"，与三态的 Error 分支（§A.2.9）矛盾。
         $app = new TaskApplication();
         $app->attach(new SurfaceProbe(), BoxConstraints::loose(new Size(320.0, 240.0)));
-        $app->tasks()?->submit(new ThrowingJob('没人接的失败'))->then(function (int $v): void {
+        $app->taskHost()?->submit(new ThrowingJob('没人接的失败'))->then(function (int $v): void {
         });
         $app->frame(16.0, BoxConstraints::loose(new Size(320.0, 240.0)));
     }
@@ -4229,7 +4229,7 @@ $taskApp->attach(new SurfaceProbe(), BoxConstraints::loose(new Size(320.0, 240.0
 $taskState = $taskApp->watcherState();
 check(
     'P0 · 应用默认装上后台端口（`taskHost()` 默认 SyncTaskHost）',
-    $taskApp->tasks() instanceof TaskHost,
+    $taskApp->taskHost() instanceof TaskHost,
 );
 check(
     'P0 · 挂载时 watcher 只建一次',
@@ -4239,7 +4239,7 @@ check(
 
 // ① 帧驱动：submit 之后当帧不回调，frame() 才回调
 $hit = 0;
-$taskApp->tasks()?->submit(new SumJob(4))->then(function (int $sum) use (&$hit): void {
+$taskApp->taskHost()?->submit(new SumJob(4))->then(function (int $sum) use (&$hit): void {
     $hit = $sum;
 });
 check('P0 · submit() 之后回调未执行（帧还没来）', $hit === 0, (string) $hit);
@@ -4248,7 +4248,7 @@ check('P0 · frame() 的 drain 段执行了回调（1+2+3+4 = 10）', $hit === 1
 
 // ② 同帧重建：`onDone` 里改 Store ⇒ 本帧 settle 就重建（drain 在 settle **之前**）
 $buildsBefore = $taskState?->builds ?? -1;
-$taskApp->tasks()?->submit(new SumJob(3))->then(function (int $sum) use ($taskApp): void {
+$taskApp->taskHost()?->submit(new SumJob(3))->then(function (int $sum) use ($taskApp): void {
     $taskApp->store->setStatus($sum * 10); // 6 ⇒ 60
 });
 $taskApp->frame(32.0, BoxConstraints::loose(new Size(320.0, 240.0)));
@@ -4269,7 +4269,7 @@ check(
 
 // ④ 失败走 onError（应用层）：回调抛错不许拖垮帧循环
 $caught = null;
-$taskApp->tasks()?->submit(new ThrowingJob('服务不可达'))
+$taskApp->taskHost()?->submit(new ThrowingJob('服务不可达'))
     ->then(function (int $v): void {
     })
     ->catch(function (\Throwable $e) use (&$caught): void {
@@ -4286,7 +4286,7 @@ check(
 $noTaskApp = new TaskApplication();
 $noTaskApp->withoutTasks();
 $noTaskApp->attach(new SurfaceProbe(), BoxConstraints::loose(new Size(320.0, 240.0)));
-check('P0 · taskHost() 返回 null ⇒ 不装端口', $noTaskApp->tasks() === null);
+check('P0 · taskHost() 返回 null ⇒ 不装端口', $noTaskApp->taskHost() === null);
 $noTaskApp->frame(16.0, BoxConstraints::loose(new Size(320.0, 240.0)));
 check('P0 · 无端口时 frame() 行为不变（drain 段整段跳过）', $noTaskApp->root() !== null);
 

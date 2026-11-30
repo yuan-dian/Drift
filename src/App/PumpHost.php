@@ -112,12 +112,6 @@ final class PumpHost
         unset($this->timers[$id]);
     }
 
-    /** 已挂载的后台端口（`null` = 未挂载或应用声明不用）—— Application::tasks() 壳的落点 */
-    public function tasks(): ?TaskHost
-    {
-        return $this->tasks;
-    }
-
     /**
      * 最早的那个**到点时刻**（绝对毫秒，与帧时间戳同一时基）；`null` = 没有定时器。
      * 存在的理由：让等待层能回答"**等多久**"—— 否则 `after(400)` 也要按帧节奏
