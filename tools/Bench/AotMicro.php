@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Bench;
 
+use Drift\Dev\Bench\Micro\MicroAddOne;
+use Drift\Dev\Bench\Micro\MicroAdder;
 use Drift\Dev\Bench\Micro\MicroNode;
 use Drift\Dev\Bench\Micro\MicroOther;
 use Drift\Dev\Bench\Micro\MicroSize;
@@ -22,9 +24,26 @@ use Drift\Dev\Bench\Micro\MicroSize;
  * ★★ 只看**比值**，不看绝对值：绝对值随机器漂，比值才是"这两把尺子差多少"。
  *   唯一要求同进程同机器同一次跑完 —— 两侧跑的是同一份本类。
  *
- * ★ 13 级的形状全部取自 `RenderBox::layout()` 的真实形状（`src/Layout/RenderBox.php:266`）：
+ * ★ 15 级的形状全部取自 `RenderBox::layout()` 的真实形状（`src/Layout/RenderBox.php:266`）：
  *   属性读、`tighten()`/`deflate()`/`constrain()` 的**返回值对象分配**、`performLayout()`
  *   的虚调用、align 分支里 `visitChildren(closure)` 的**闭包分配**。
+ *
+ * ★★ L13 / L14 是 2026-11-30 补的一对，起因是 C4（闭包裁决）的失效条件被触发：
+ *   `LazyList` / `TableColumn` 的行构建器是**每帧 × 可见行**调用的闭包。
+ *   原来的 `L10 closure` 量的是"创建 + 立即调"，测不出"存好的可调用物反复调"，
+ *   于是「换不换具名接口」一直只能靠猜。实测（-O2 / Windows x64 / 同进程三次取最小）：
+ *
+ *   | 级 | 做什么 | AOT ns/op | CLI ns/op |
+ *   |---|---|---|---|
+ *   | L08 method | 具体类方法（静态直调） | ~15 | ~50 |
+ *   | L14 ifaceMono | 单态接口（跨文件单实现） | ~47 | ~41 |
+ *   | L13 invokeStored | 存好的闭包反复调 | ~54 | ~40 |
+ *   | L09 virt | 多态虚调用（两实现逐次交替） | ~119 | ~54 |
+ *
+ *   两条结论都反直觉：① **解释器下闭包与接口几乎相等**（40 vs 41）——任何拿
+ *   PHP CLI 基准论证"闭包不贵"的结论在 AOT 下都不成立；② 真正贵的是**动态分派本身**
+ *   （47–59 vs 静态直调 15），闭包只是其中一种，换接口只拿回那 15%。
+ *   ⇒ 热路径上要省，方向是"少一次动态分派"（缓存构建结果），不是"闭包换接口"。
  *
  * @internal 量具专用，不进公共 API
  */
@@ -53,6 +72,9 @@ final class AotMicro
             $keys[] = 'k' . (string) $i;
         }
 
+        // L14 的接收者：**预建**。每轮 new 一个的话量到的是分配不是调用。
+        $adder = new MicroAddOne();
+
         return [
             'L00 fold'        => [static fn (int $n): int => self::fold($n), $base * 4],
             'L01 arith'       => [static fn (int $n): int => self::arith($n), $base * 3],
@@ -69,6 +91,11 @@ final class AotMicro
             'L10 closure'     => [static fn (int $n): int => self::closure($n), \intdiv($base, 8)],
             'L11 treeWalk'    => [static fn (int $n): int => self::treeWalk($n, $nodes), \intdiv($base, 16)],
             'L12 mimicLayout' => [static fn (int $n): int => self::mimicLayout($n), \intdiv($base, 4)],
+            // ★★ L13 / L14 是**一对**，与 L10 的分工见 `invokeStored()` 的注释。
+            //   两级做同一件事（+1），唯一变量是"存好的可调用物以什么形态被调用"。
+            //   与 L09 配对读：L09 是多态虚调用，L14 是单态接口调用。
+            'L13 invokeStored' => [static fn (int $n): int => self::invokeStored($n), $base],
+            'L14 ifaceMono'    => [static fn (int $n): int => self::ifaceMono($n, $adder), $base],
         ];
     }
 
@@ -515,6 +542,44 @@ final class AotMicro
         return $s;
     }
 
+    /**
+     * L13 **调用一个已存在的闭包**：创建在外，循环里只调 —— 热路径的真实形状。
+     *
+     * ★ 与 `closure()` 分工：那一级每轮都新建（且 `use ($i)` 绑值），量的是
+     *   「创建 + 调用」；热路径上的 `itemBuilder` 是**装配期创建一次、之后每帧 ×
+     *   可见行调 N 次**。两者成本结构不同，混在一起量就看不出"换成接口能省多少"。
+     * ★ 为什么 AOT 下可能不便宜（技能 §4.3）：闭包调用在**编译期无法确定参数签名**，
+     *   编译器只能走通用 callable invoke。这是结构性的，不是"优化还没做"。
+     */
+    private static function invokeStored(int $n): int
+    {
+        $f = static fn (int $x): int => $x + 1;
+        $s = 0;
+        for ($i = 0; $i < $n; $i++) {
+            $s += $f($i);
+        }
+
+        return $s;
+    }
+
+    /**
+     * L14 与 L13 做**同一件事**（+1），但可调用物是单态接口方法。
+     *
+     * ★ 与 L09 的分工：L09 两个实现交替 ⇒ 调用点多态、内联缓存抖动；这一级只有一个
+     *   实现 ⇒ 单态。`LazyList` 一个实例只放一种 builder，正是单态。
+     * ★ 形参声明成**接口**而不是具体类：写 `MicroAddOne $adder` 会被编译期收窄成
+     *   静态直调，那测的就不是接口路径了（技能 §6 的精确类守卫快路径也一样）。
+     */
+    private static function ifaceMono(int $n, MicroAdder $adder): int
+    {
+        $s = 0;
+        for ($i = 0; $i < $n; $i++) {
+            $s += $adder->add($i);
+        }
+
+        return $s;
+    }
+
     /** L11 整树遍历：数组读 + 多态虚调用 + 属性读（≈ `tickAnimations` / `collect`）。 */
     private static function treeWalk(int $n, array $nodes): int
     {
@@ -539,7 +604,7 @@ final class AotMicro
      *
      * ★ 这是全表最关键的一级：如果它的比值 ≈ 宏观 `layout` 的 1.73×，
      *   那"慢"就完全由这条**调用+分配形状**解释掉了，与"树大""装箱"都无关。
-     *   如果它明显低于 1.73×，说明还有别的成分没被这 13 级覆盖 —— 那也是个结论。
+     *   如果它明显低于 1.73×，说明还有别的成分没被这 15 级覆盖 —— 那也是个结论。
      */
     private static function mimicLayout(int $n): int
     {
