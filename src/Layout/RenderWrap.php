@@ -9,59 +9,15 @@ use Drift\Geometry\Size;
 use Drift\Rendering\Canvas;
 
 /**
- * 流式换行盒（A4 第二件，2026-10-28）。
+ * 流式换行盒：放不下的子自动掉到下一行。
  *
- * ```php
- * Wrap::make()
- *     ->spacing(8.0)
- *     ->runSpacing(8.0)
- *     ->children([$tagA, $tagB, $tagC]);   // 放不下的自动掉到下一行
- * ```
- *
- * ## ★★ 为什么它**不需要**两遍布局（`04` §4.4 的否决前提已被证伪）
- *
- * `04` §4.4 当初判"`Wrap` 需要两遍布局"，原话是：先量所有子的自然尺寸 → 按可用宽
- * 分行 → **而分几行决定容器高度，容器高度又可能改变子的宽度（如果子依赖父宽）**
- * ⇒ 需要 `layout` 迭代。
- *
- * 那个循环在**本实现里不存在**，因为它被构造性地切断了：
- * 子拿到的约束是 `主轴 0..mainLimit、交叉轴 0..crossLimit`，两个数**都直接来自父**，
- * 与"最后分了几行"无关 ⇒ 子的尺寸不依赖容器高度 ⇒ 没有迭代。
- * （与 `RenderStack` 那次同类：册子说"`Expand` 需要第二遍"是给循环依赖打补丁，
- *   真正的解是"`Expand` 取父给的尺寸"。）
- *
- * ⇒ **每个子只 `layout()` 一次**。分行与定位是同一趟里的两个阶段。
- *
- * ## ★ 唯一真的需要第二遍的那件事：`Stretch`（**故意不做**）
- *
- * `alignment(FlexAlign::Stretch)` = "同一行里所有子项取该行的最高值"。
- * 行高来自子、子又要按行高排 ⇒ **正是 `04` §4.4 担心的那个环**。
- * 所以 `Wrap::alignment()` / `runAlignment()` 收到 `Stretch` 是**响亮失败**
- * （写清理由与修法），不是静默退化成 `Start`。
- * ⇒ 本盒只接受 `Start` / `Center` / `End`；这条边界有子进程判据守着。
- *
- * ## 四件事
- *
- * | # | 做什么 | 口径 |
- * |---|---|---|
- * | ① | 给子约束 | 主轴 `0..mainLimit`（**不**给 INF，否则不换行）、交叉轴 `0..crossLimit` |
- * | ② | 分行 | 贪心：装不下就断行；**单个子比一行还宽 ⇒ 独占一行**（被夹到 `mainLimit`）|
- * | ③ | 本盒尺寸 | 主轴 = 最宽的那一行；交叉轴 = 各行交叉尺寸之和 + `runSpacing` |
- * | ④ | 定位 | 行内按 `alignment`；整块按 `runAlignment` 在交叉轴上分布 |
- *
- * ★ **交叉轴溢出走 C6**（与 `RenderFlex` 的 `Overflow::Report` 同口径）：行数是内容
- *   决定的，父给的交叉上限被超过 ⇒ 响亮失败，不静默裁。要滚动就包 `ScrollView`
- *   （那时交叉轴无界 ⇒ 不触发）。
- *
- * ## 内禀值的已知边界（**没**解决 `04` §4.4 提到的那半个问题）
- *
- * `Wrap` 的"自然宽"有两个合法答案：**一行全排**（max-content = Σ子）与
- * **最宽子项**（min-content = max子）。Drift 每轴**只有一个**内禀 ⇒ 本盒按
- * **一行**给（与"无界主轴 ⇒ 排一行"的自洽口径一致，也满足
- * `intrinsicWidth(INF) === 实际排出来的宽`）。
- * ⇒ 在"父按内禀给宽"的场景（`RenderPopupPanel` 的 `minWidth`、`RenderDock` 的自然
- *   尺寸）会偏**宽**，但会被父 `constrain()` 夹回、不会 C6。真需要 min-content
- *   要引入第二套内禀 —— 那是 `04` §2 的 S3 仲裁，本轮不做（见文档 §14.2）。
+ * ★ 每个子只 `layout()` 一次：子拿到的约束直接来自父、与分几行无关 ⇒
+ *   子的尺寸不依赖容器高度 ⇒ 没有"分行 ↔ 容器高度"的迭代环。
+ * ★ `Stretch` 故意不支持（响亮失败，不静默退化成 `Start`）：行高来自子、
+ *   子又要按行高排，正是那个环。
+ * ★ 交叉轴超上界响亮失败（行数由内容决定），要滚动就包 `ScrollView`。
+ * ★ 主轴内禀取"一行全排"（max-content）；min-content 未支持，
+ *   父按内禀给宽时结果偏宽，但会被 `constrain()` 夹回。
  *
  * @api
  */
@@ -93,9 +49,7 @@ final class RenderWrap extends RenderBox implements ChildContainer
     {
         $horizontal = $this->direction === Axis::Horizontal;
 
-        // ★ 先落局部标量：AOT 下在分支里直接读属性会被推成 `php::Variant`，
-        //   与 `BoxConstraints` 的 `float` 形参不匹配 ⇒ `C2440`（`RenderStack`
-        //   / `RenderFlex::tightMain` 同型坑）。
+        // 先落局部标量：AOT 下分支里直接读属性会被推成 Variant，与 float 形参不匹配。
         $mainLimit = $horizontal ? $constraints->maxWidth : $constraints->maxHeight;
         $crossLimit = $horizontal ? $constraints->maxHeight : $constraints->maxWidth;
 
@@ -105,9 +59,8 @@ final class RenderWrap extends RenderBox implements ChildContainer
             : new BoxConstraints(0.0, $crossLimit, 0.0, $mainLimit);
 
         // ── ② 分行（每个子只在这里 layout 一次）─────────────────────
-        // ★ 三张**标量**平行数组（不是"每行一个数组"的混合结构）：AOT 下
-        //   `list<array{float,float,list<RenderBox>}>` 会被推成 `php::Var`，
-        //   而行是布局热路径。行 = `$this->kids[$from .. 下一行的 from)`。
+        // 三张标量平行数组（而非"每行一个数组"）：AOT 下混合结构会被推成
+        // `php::Var`，而行是热路径。行 = `$this->kids[$from .. 下一行的 from)`。
         /** @var list<float> $runMain 每行占的主轴长度 */
         $runMain = [];
         /** @var list<float> $runCross 每行的交叉轴尺寸（= 该行最高子项） */

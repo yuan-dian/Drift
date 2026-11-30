@@ -10,19 +10,11 @@ use Drift\Rendering\BoxStyle;
 use Drift\Rendering\ColorToken;
 
 /**
- * **浮层面板**（O-20 A 的必要子项，§5.1 裁决 1 / §4.2 点名）。
+ * 浮层面板。
  *
- * ```php
- * PopupPanel::make(Column::make()->children($items))
- * ```
- *
- * 它只管**形体**（底 / 边框 / 投影 / 内边距 / 统一宽）——**"浮在哪儿"归框架**
- * （`Application::showMenu()` + `Frame` 的浮层分支）。两者分工是 §5.1 裁决的原话：
- * "Application 管生命周期与落位，控件只管形体"。
- *
- * ★ **默认底与边框取主题 token**（`Pane` / `Border`）—— 菜单 / 模态共用一份形体，
- *   应用想改就 `->background()` / `->border()`（`Widget` 的通用修饰，写 `$mods`；
- *   本类在 `createRenderObject()` 里从 `$mods->boxStyle()` 派生，S1 / 2026-10-28）。
+ * 只管形体（底 / 边框 / 投影 / 内边距 / 统一宽），"浮在哪儿"归 `Application`：
+ * 它管生命周期与落位，控件只管形体。
+ * ★ 默认底与边框取主题 token，应用想改就用通用修饰 `->background()` / `->border()`。
  *
  * @api
  */
@@ -75,21 +67,13 @@ final class PopupPanel extends SingleChildRenderObjectWidget
     }
 
     /**
-     * 面板**内容**高度上限（逻辑像素；`0` = 不限）。
+     * 面板内容高度上限（逻辑像素；`0` = 不限）。
      *
-     * ★ **超长才滚、够短就贴着内容** —— 这个判断在 `RenderPopupPanel` 里用**实测**
-     *   做，不在这里猜：先无界排一遍量自然高，超过上限才按上限重排（内容变成可滚
-     *   视口），否则按自然高贴着。所以**少选项的面板不会凭空变成一截空白**。
-     *
-     * ★★ **为什么必须有**：不设上限时，一列 30 项的面板会被
-     *   `placeEntry()` 的"超大退化"夹成**整个客户区那么高**，超出部分被面板自己的
-     *   `Overflow::Clip` 裁掉 ⇒ **第 N 项之后点不到**。而 `placeEntry()` ⑤ 的夹紧
-     *   **只挪 x/y 不改高**，所以那条兜底救不了"点不到"。
-     *
-     * ★ **已有消费者**（都走同一条"超高才滚"）：`Select`（`PANEL_MAX_HEIGHT = 260`）、
-     *   `ComboBox`（260，2026-10-24）、`Menu` / `ContextMenu`（`PANEL_MAX_HEIGHT = 320`，
-     *   2026-10-24）。`Modal` / `SnackbarPanel` / `TooltipPanel` 仍不设 —— 它们的内容
-     *   由应用自己管（要滚应用自己套 `ScrollView`），面板不替它决定。
+     * ★ 超长才滚、够短贴着内容：判断在 `RenderPopupPanel` 里用实测做（先无界量自然高，
+     *   超上限才重排），少选项面板不会凭空变成空白。
+     * ★ 不设上限时，长列表被夹成整个客户区高、超出部分被 Clip ⇒ 第 N 项之后点不到，
+     *   而落位夹紧只挪 x/y 不改高，救不了。
+     * ★ `Modal` / `Snackbar` / `Tooltip` 不设 —— 内容由应用自己管。
      */
     public function maxHeight(float $value): static
     {
@@ -103,7 +87,7 @@ final class PopupPanel extends SingleChildRenderObjectWidget
     {
         $theme = $context->theme();
 
-        // §15.7 纪律 3：token → 值只在这里合并一次；用户显式声明则整体覆盖
+        // token → 值只在这里合并一次；用户显式声明则整体覆盖
         $style = $this->mods()->boxStyle() ?? BoxStyle::none()
             ->withBackground($theme->color(ColorToken::Surface))
             ->withBorder($theme->color(ColorToken::Border), 1.0);

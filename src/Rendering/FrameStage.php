@@ -4,33 +4,14 @@ declare(strict_types=1);
 namespace Drift\Rendering;
 
 /**
- * 一帧里各段的**唯一名字表**。
+ * 一帧里各段的唯一名字表。
  *
- * ## 为什么要有它
- *
- * 同一段的名字原先散在五处：`FramePhase` 的四张名单、`frame()` 里的
- * `$trace[] = '…'`、`SurfaceProfile::add('…')`、`Frame::run()` 的三处计时、
- * `apps/bench` 的 `$pumpKeys`。已经漂了两处，而且都不报错：
- *
- * · **三个段有两个名字** —— 顺序校验叫 `tickAnimations` / `focusCollect` /
- *   `pumpSemantics`，计时叫 `anim` / `focus` / `semantics`。于是
- *   `build/frame.trace.out` 与 `build/bench-m4.txt` 对不上，交叉分析靠人脑。
- * · `M4` 的 `$pumpKeys` 里写着 `placeMenu` —— **这个名字不存在**（真名
- *   `placeOverlays`）⇒ 浮层布局的耗时从未进过泵合计，一直被算进
- *   「未归属(帧头尾)」。量具把归因算错了，自己去不报错（同 §9.4 的
- *   `HttpTest` 页对齐阈值、`formatNs` 的 1000 倍，同一族）。
- *
- * ## 为什么是常量不是 enum
- *
- * enum 有穷尽性检查，但 20 个调用点都得写 `->value`；而 `SurfaceProfile::add()`
- * 还要收任意段名（测试用 `probe`）⇒ 签名一放宽，检查就没了。
- * 常量表的防护来自"拼错 = 未定义常量"（编译期 Error）；表自身的完整性
- * （常量集 == 表集、后果不缺、无重名）由 `FrameStageTest` 逐条钉住。
- *
- * ## 分层
- *
- * 住 `Rendering` 不住 `App`：表面三段在 `Platform/Win32` 计时，而 `Platform`
- * 不依赖 `App`（§4.3）。选址理由同 `SurfaceProfile`。
+ * ★ 名字集中一处：散在顺序名单、trace、计时、bench 名单里会漂移且不报错 ——
+ *   同一段两个名字让交叉分析对不上，写错的段名让耗时被算进「未归属」。
+ * ★ 用常量不用 enum：`SurfaceProfile::add()` 要收任意段名（测试用 probe），
+ *   签名一放宽枚举的检查就没了；常量的防护是"拼错 = 未定义常量"，
+ *   表自身完整性由 `FrameStageTest` 钉住。
+ * ★ 住 `Rendering` 不住 `App`：表面三段在 Platform 侧计时，Platform 不依赖 App。
  *
  * @api dev 量具入口（`apps/bench` 与各 probe 的段名从这里取）
  */
@@ -118,21 +99,14 @@ final class FrameStage
 
     /**
      * 这一段越界/缺失的后果；`null` = 表里没登记。
-     *
-     * ★ 返回 `?string` 而不是兜底一句话：兜底会让"表漏了一项"看起来和正常
-     *   一样（原先的 `?? '会慢一帧'` 就是这个形状）。调用方负责把 `null` 说出来。
+     * 不兜底一句话，否则"表漏了一项"看起来和正常一样；调用方负责把 null 说出来。
      */
     public static function consequence(string $stage): ?string
     {
         return self::ORDERED[$stage][1] ?? null;
     }
 
-    /**
-     * 帧泵段：九段里除 `settle`。`apps/bench` 的「未归属」归因用 —— 原先那里
-     * 手写了一份名单，还写错了名字（见类注释）。
-     *
-     * @return list<string>
-     */
+    /** 帧泵段：九段里除 `settle`。`apps/bench` 的「未归属」归因用。 */
     public static function pumpStages(): array
     {
         return \array_values(\array_filter(
