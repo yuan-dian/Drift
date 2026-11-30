@@ -187,11 +187,16 @@ final class FocusChannelTest extends SmokeTestCase
         $b = $this->button($app, 'B');
         $app->focus()?->focus($a);
 
-        // 帧外 / 纯单测：`Pipeline::current()` 落在一份没有宿主的账本上
+        // 帧外 / 纯单测：`Pipeline::current()` 落在一份没有宿主的账本上。
+        // ★ 已挂载的节点**自持**管线引用（不读帧入口的 `Pipeline::current()`），所以
+        //   "换掉当前账本"影响不到应用里的节点 —— 这条只能用一个**没挂到 shell** 的
+        //   节点来验：它的管线就是这份空账本。
         $saved = Pipeline::current();
         Pipeline::enter(new Pipeline());
+        $lonely = (new Button('C'))->createElement();
+        $lonely->mount(null, smokeContext());
 
-        $a->requestFocus($b);   // 不抛、不崩
+        $lonely->requestFocus($b);   // 不抛、不崩
 
         Pipeline::enter($saved);
 

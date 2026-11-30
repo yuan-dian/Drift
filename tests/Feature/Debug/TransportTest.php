@@ -372,8 +372,11 @@ final class TransportTest extends SmokeTestCase
      *
      * @return array<string, mixed>|null
      */
-    private function runCli(array $args): ?array    {
-        $command = [\PHP_BINARY, \dirname(__DIR__, 3) . '/bin/drift', 'debug', ...$args, '--json'];
+    private function runCli(array $args): ?array
+    {
+        // ★ 显式 `report` 动词：零参数的 `debug` 从 A96 起给的是**简报**，
+        //   而这一条比的是帧报告（`stats.nodes` / `frames[].wall` / `hostPid`）。
+        $command = [\PHP_BINARY, \dirname(__DIR__, 3) . '/bin/drift', 'debug', 'report', ...$args, '--json'];
         $pipes = [];
         $process = \proc_open(
             $command,
