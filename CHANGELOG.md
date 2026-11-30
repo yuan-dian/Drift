@@ -92,6 +92,13 @@
 
 ### 已实现
 
+- **`SizedBox` 职责澄清：定尺寸回 `Modifier`，它只做空盒**：`SizedBox::make($kid)->width()` 这种
+  「包一层给有孩子的组件定尺寸」在 10 处改为直接 `$kid->width()` / `->boxSize()`（结果一样，
+  少一层 Element）。`SizedBox` 保留三件事：无子空位与色块（`make()`）、条件渲染（`zero()`）、
+  以及**不产渲染盒控件**（`ScrollView` / `LazyRow`）的包装——后者不能用 mods，`lint
+  nonbox-decoration` 守着。删掉零调用的 `kid()`。类注释改写为「空盒」，开头写明「给有孩子的
+  组件定尺寸，不要用它」，并说明 `make($kid)` 保留的唯一理由是 `LayoutBuilder` 需要一个约束落点。
+
 - **AOT 微基准补两级，纠正"闭包不贵"的错判**：`tools/Bench/AotMicro.php` 新增
   `L13 invokeStored`（存好的闭包反复调）与 `L14 ifaceMono`（跨文件单实现接口），
   补上"创建闭包+立即调"测不出的那一面。`-O2` 实测：具体类静态直调 ~15ns、单态接口 ~47ns、

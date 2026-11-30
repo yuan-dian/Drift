@@ -2336,7 +2336,7 @@ final class TableState extends State implements Scrollable, EditableText, Constr
             $row = $row->padding(EdgeInsets::only(left: $g->colLeading));
         }
 
-        return SizedBox::make($row)
+        return $row
             ->width($g->contentW)
             ->height($g->headerHeight);
     }

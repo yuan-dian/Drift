@@ -42,9 +42,7 @@ final class HelloStage extends StatelessWidget
             Text::make('buildRoot() 返回这一个 Widget，窗口里就画这一个。')->caption(),
 
             Card::make(
-                SizedBox::make(
-                    Center::make(Text::make('你好，Drift')->title())
-                )->height(96.0)
+                Center::make(Text::make('你好，Drift')->title())->height(96.0)
             ),
         ]);
     }

@@ -19,12 +19,15 @@
 - `Row` / `Column` / `Each` 继承 `Flex`，用 `children(array)` 给子，`spacing(float)` 给间距，`paddingAll(float)` 给内边距，`cross(FlexAlign)` 定交叉轴对齐（`FlexAlign` 有 `Start` / `Center` / `End` / `Stretch`），`overflow()` 定策略。
 - `Padding::make($kid)->all()` / `symmetric()` / `only()`：只加内边距，尺寸由子决定。
 - `Center::make($kid, $alignment?)`：居中或按 `Alignment` 放。
-- `SizedBox::make($kid)->size($w, $h)`：定尺寸；`Expanded::make($kid)->flex($share)`：在主轴上吃弹性份额，`RenderFlex` 读 `flex()`。
+- **定尺寸直接设在控件上**：`$kid->width($w)` / `->height($h)` / `->boxSize($w, $h)`。它们写进 `Modifier`，任何产盒的控件都能用。**不要**再包一层 `SizedBox::make($kid)->width(…)` —— 多一层 Element，布局结果一样。
+- `Expanded::make($kid)->flex($share)`：在主轴上吃弹性份额，`RenderFlex` 读 `flex()`。
 - `Offstage`：跳过 layout，尺寸为 null，命中测试自然为 null——切页保活就是靠它，不靠销毁。
 
-修饰是盒的属性，`background` / `border` / `radius` / `padding` 一类方法写进 `Modifier`，`Element::syncBox()` 拿到盒后再 `setMods()`。不产盒的控件（`StatelessWidget`、没覆写 `createRenderObjectFromState()` 的 `StatefulWidget`、`ScrollView`、`ThemeScope`、`Offstage`）上直接套修饰不会生效，运行期撞守卫才 Fatal。要加边距就套 `Padding::make($x)`，别在组合控件上写 `->paddingAll(24)`。
+修饰是盒的属性，`background` / `border` / `radius` / `padding` 一类方法写进 `Modifier`，`Element::syncBox()` 拿到盒后再 `setMods()`。不产盒的控件（`StatelessWidget`、没覆写 `createRenderObjectFromState()` 的 `StatefulWidget`、`ScrollView`、`LazyRow`、`ThemeScope`、`Offstage`）上直接套修饰不会生效，运行期撞守卫才 Fatal。要加边距就套 `Padding::make($x)`；**要定尺寸就套 `SizedBox::make($x)`** —— 这两个是给不产盒控件用的包装器，不是因为 `SizedBox` 才能定尺寸。lint `nonbox-decoration` 守这条（只认内联链，变量形式不追）。
 
-`SizedBox` 只给宽度、让高度交给内容更稳：高度小于内容会触发 C6，把整帧拖垮。
+`SizedBox` 本身是"空盒"：`SizedBox::make()` 无子用作空位与色块，`SizedBox::zero()` 表示"这一帧不显示"。
+
+`->width()` 只给宽度、让高度交给内容更稳：高度小于内容会触发 C6，把整帧拖垮。
 
 ## 无界用 INF，不用 0 哨兵
 

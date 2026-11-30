@@ -171,6 +171,8 @@ final class TimeView extends StatelessWidget
         //   212 变成"吃掉整行"，`DateTimePicker` 的面板随即溢出（756 > 452）。
         //   钉死到固有宽后：宽容器里取 212（不撑满），窄容器里被
         //   `Modifier::tighten()` 夹到父上界（208）⇒ 内层横滚 4px。两个需求同解。
+        // ★ 必须是外层 `SizedBox`：`ScrollView` 不产渲染盒，`->width()` 挂不上去
+        //   （lint `nonbox-decoration` 守这条）。
         return SizedBox::make(ScrollView::make($body, false))
             ->width(self::widthOf($this->seconds));
     }
@@ -193,10 +195,9 @@ final class TimeView extends StatelessWidget
     private function headerCell(string $label): Widget
     {
         // ★ 宽按**列盒**算（与数字列起点对齐），文字在**内容区**里居中（与数字对齐）
-        return SizedBox::make(
-            Center::make(Text::make($label)->caption())
-                ->padding(EdgeInsets::only(0.0, 0.0, self::BAR_GUTTER, 0.0))
-        )->width(self::COLUMN_EXTENT);
+        return Center::make(Text::make($label)->caption())
+            ->padding(EdgeInsets::only(0.0, 0.0, self::BAR_GUTTER, 0.0))
+            ->width(self::COLUMN_EXTENT);
     }
 
     /**
