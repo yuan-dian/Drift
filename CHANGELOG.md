@@ -266,10 +266,12 @@
     只落盘也算进展、孙进程一起消失、pid 文件指向自己时绝不自杀。
   - 构建失败时旧产物**先改名备份、成功才删**：此前先 `unlink` 再 `proc_open`，启动失败就让用户
     既没有新 exe 也没有旧 exe。
-- **`drift-build` 参数解析按选项表走**：`--jobs 2 hello` 不再把 `2` 当应用名（此前只有
-  `--jobs=2` 能用，而空格写法才是人最自然的写法）；未知选项直接报错（`--increment` 静默失效
-  会让"又走了全量"变成无从解释）；`--jobs` 默认 **1**（本机 `cl.exe` 并发会偶发挂死，安全值
-  不该是手动开关）；`--full` 与 `--incremental` 同时给时明确提示前者优先。
+- **`drift-build` 的参数解析与编译参数收口**：未知选项直接报错（`--increment` 静默失效
+  会让"又走了全量"变成无从解释）；脚本不再收 `--jobs` / `DRIFT_BUILD_JOBS`，也不再往 tpc
+  命令行追加 `-O2` / `-m bin` / `-j` —— 模式与并发由工程 yml 及其 include 的
+  `build/base.yml` 决定（`mode: bin`、`job: 16`），此前命令行把并发钉成 1，让全量构建从
+  分钟级拖到十分钟级，且改 yml 不生效。`--full` 只透传 `--force`；
+  `DriftBuildCommandTest` 钉住命令装配块，变异回加 `-j` 即红。
 - **`--dry` 不要求工具链**：缺 MSVC / PHPX 时降级为警告并照常打印决策 —— 它存在的意义就是
   "环境坏了先看决策"，此前却在 `--dry` 分支之前就把缺失当致命。新增 `--print-command`
   打印真实 argv 与 `PHPRC` / `PHPX_HOME` / `INCLUDE` / `LIB`。

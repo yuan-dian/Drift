@@ -14,7 +14,7 @@ namespace Drift\Dev;
  * 编译决策全归 tpc：它按 `build-dir/cache` 做增量。`--full` 只透传 `--force`。
  * 这里没有输入指纹、没有 SKIP、没有清缓存 —— 那些是重复 tpc 已有的能力。
  *
- * ★ 为什么不能直接手敲 `php tpc.php --project ... -O2 -m bin`：四个实测坑，
+ * ★ 为什么不能直接手敲 `php tpc.php --project ...`：四个实测坑，
  *   每个都表现为"看不出根因的失败"：
  *   ① tpc **不加载同目录 php.ini** ⇒ 缺 mbstring 直接 Fatal（必须 PHPRC）；
  *   ② 发行版 ini 的 `extension_dir` 相对 cwd ⇒ 抄一份改成绝对路径；
@@ -72,20 +72,22 @@ function usage(): never
     fwrite(STDOUT, <<<TXT
     drift-build —— 真机构建一个应用，出 exe
 
-      用法： php tools/drift-build.php [应用名或工程路径] [--full] [--jobs N]
+      用法： php tools/drift-build.php [应用名或工程路径] [--full]
 
       应用名    ⇒ `apps/<名字>/project.yml`（默认 hello）
       工程路径  ⇒ 目录或 `.yml`（`probes/io_pool`；约定目录名 == `name:`）
 
       --full       给 tpc 传 `--force`，重新翻译全部源码（怀疑产物 stale 时用）
-      --jobs N     透传 tpc 的 `-j`。**默认 1**：本机 cl.exe 并发会偶发挂死
       --help       本帮助
 
-    ★ 默认走 tpc 的增量（不清缓存、不删 build）。改一行 PHP 约 1 分钟；
-      全量约 8 分钟。想彻底重建：`--full`，或手动删 `build/` 与 `apps/<app>/build/`。
+      ★ 模式 / 优化级别 / 并发数都在 project.yml（或它 include 的 base.yml）里声明，
+        本脚本不往 tpc 命令行追加 `-m` / `-O` / `-j`。
 
-    ★ 环境变量：DRIFT_BUILD_JOBS 同 --jobs；DRIFT_TPC_ENTRY / DRIFT_MSVC /
-      DRIFT_KITS / DRIFT_SDK_VERSION / DRIFT_PHPX_HOME 换机器时覆盖。
+    ★ 默认走 tpc 的增量（不清缓存、不删 build）。耗时按工程 yml 的并发配置与机器决定；
+      想彻底重建：`--full`，或手动删 `build/` 与 `apps/<app>/build/`。
+
+    ★ 环境变量：DRIFT_TPC_ENTRY / DRIFT_MSVC / DRIFT_KITS /
+      DRIFT_SDK_VERSION / DRIFT_PHPX_HOME 换机器时覆盖。
 
     TXT);
     exit(0);
@@ -99,21 +101,12 @@ if (in_array('--help', $argvRest, true) || in_array('-h', $argvRest, true)) {
 }
 
 $full = false;
-$jobsRaw = (string) (getenv('DRIFT_BUILD_JOBS') ?: '1');
 $target = null;
 
 for ($i = 0; $i < count($argvRest); $i++) {
     $arg = (string) $argvRest[$i];
     if ($arg === '--full') {
         $full = true;
-        continue;
-    }
-    if ($arg === '--jobs' && isset($argvRest[$i + 1])) {
-        $jobsRaw = (string) $argvRest[++$i];
-        continue;
-    }
-    if (str_starts_with($arg, '--jobs=')) {
-        $jobsRaw = substr($arg, 7);
         continue;
     }
     if ($arg !== '' && $arg[0] === '-') {
@@ -125,10 +118,6 @@ for ($i = 0; $i < count($argvRest); $i++) {
     $target = $arg;
 }
 
-if (!ctype_digit($jobsRaw) || (int) $jobsRaw < 1) {
-    fail("--jobs 只收正整数（收到 {$jobsRaw}）");
-}
-$jobs = (int) $jobsRaw;
 $target ??= 'hello';
 
 // ──────────────────────────────────────────────────────── 工程与产物 ──
@@ -195,12 +184,13 @@ if ($prepared->envPruned !== []) {
 
 // ───────────────────────────────────────────────────────────── 构建 ──
 
+// ★ `-m` / `-O` / `-j` 全部由 project.yml（或它 include 的 base.yml）决定：
+//   `mode: bin`、`job: 16` 等就在那里。命令行再追加一份不是"显式"，是覆盖 ——
+//   改 yml 不生效，且这里曾把并发钉成 1，让全量构建从分钟级拖到十分钟级。
 $command = [
     PHP_BINARY,
     $prepared->tpcEntry,
     '--project', $project,
-    '-O2', '-m', 'bin',
-    '-j', (string) $jobs,
 ];
 if ($full) {
     $command[] = '--force';

@@ -11,6 +11,8 @@ namespace Drift\Layout;
  *   形状不同，抽不成同一个概念，但"求可见窗口"这件事本身与 Table 无关。
  *
  * ★ 纯函数、不持有状态：同一组入参永远同一结果，可脱离 `Table` / `State` 单测。
+ *   语义实现已搬进 {@see ExtentIndex}：窗口一次建索引，后续 `TableGeometry` 的
+ *   colAt / colX 共用同一份前缀和。本类保留独立入口给既有的纯算术判据。
  *
  * ★ `$cache`（两端各预取多远）不是可选优化：没有它，偏移动一像素窗口就变 ⇒ 每滚一帧都重建。
  *
@@ -34,39 +36,7 @@ final class ExtentWindow
         float $viewport,
         float $cache,
     ): array {
-        $n = \count($extents);
-        if ($n === 0) {
-            return [0, 0, 0.0];
-        }
-
-        $from = \max(0.0, $offset - $cache);
-        $to = $offset + $viewport + $cache;
-
-        $pos = 0.0;
-        $first = -1;
-        $leading = 0.0;
-        $end = $n;
-
-        for ($i = 0; $i < $n; $i++) {
-            if ($pos >= $to) {
-                $end = $i;
-                break;
-            }
-            // 用 `>` 而不是 `>=`：长度为 0 的段不占可见区，别把它算进窗口。
-            if ($first < 0 && $pos + $extents[$i] > $from) {
-                $first = $i;
-                $leading = $pos;
-            }
-            $pos += $extents[$i] + $gap;
-        }
-
-        // 全落在 `from` 之前（只有"全零长 + 零 gap"这种退化输入，偏移已被夹过）
-        // ⇒ 退回**全造**：宁可少省，不露空段。
-        if ($first < 0) {
-            return [0, $n, 0.0];
-        }
-
-        return [$first, $end, $leading];
+        return ExtentIndex::of($extents, $gap)->visible($offset, $viewport, $cache);
     }
 
     /**
@@ -76,15 +46,6 @@ final class ExtentWindow
      */
     public static function extentOf(array $extents, int $first, int $end, float $gap): float
     {
-        $sum = 0.0;
-        for ($i = $first; $i < $end; $i++) {
-            $sum += $extents[$i];
-        }
-        $k = $end - $first;
-        if ($k > 1) {
-            $sum += $gap * ($k - 1);
-        }
-
-        return $sum;
+        return ExtentIndex::of($extents, $gap)->extentOf($first, $end);
     }
 }
