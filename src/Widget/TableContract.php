@@ -8,22 +8,16 @@ use Drift\Errors;
 /**
  * `Table` 的**声明契约**：哪些写法在挂载期就该响亮失败，以及失败时说哪句话。
  *
- * ## 为什么从 `TableState` 搬出来
+ * ## 为什么收口在一张表
  *
- * 这些检查原本散在 `TableState::assertInteractivityDeclared()` 和 `build()` 开头：
- * 「声明了能力却没接上报」一共四个实例（selection / sortable / resizable /
- * editable），**逐段手写四遍**。而 `ConfigFailureTest` 早就用一张表驱动这四个
- * case —— 同一个模式，测试侧收口了、生产侧没收。
- *
- * 后果不是"难看"，是**加第五种能力时要改五处，漏掉检查的那处不报错**：用户
- * 声明了能力、点下去没反应、界面完全正常。这是本仓最贵的一族（G2）。
+ * 「声明了能力却没接上报」原有四个实例（selection / sortable / resizable / editable）
+ * 逐段手写四遍；加第五种要改五处，漏掉的那处不报错：用户声明了能力、点下去没反应、界面正常。
  *
  * ## 这张表是唯一一份
  *
  * `capabilities()` 是能力名单，每条走 `read()` 的 `match` 取"声明 / 上报 / 修法"。
- * 加一种能力：`capabilities()` 加一项 ⇒ `match` 没有对应分支会当场
- * `UnhandledMatchError`（不是静默跳过），再往 `tests/Support/fatal_cases.php`
- * 加一个 case ⇒ `ConfigFailureTest` 断言两边一一对应。
+ * 加一种能力须同时补 `match` 分支与 `tests/Support/fatal_cases.php` 的 case：
+ * 前者漏了会 `UnhandledMatchError`，后者漏了 `ConfigFailureTest` 会失败。
  *
  * @internal 应用只认 `Table`
  */

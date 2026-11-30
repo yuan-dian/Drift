@@ -52,9 +52,8 @@ final class Table extends StatefulWidget
      *
      * `selection(值)` 包成 {@see Literal}，`selectionFrom(通道)` 收 {@see Readable}，
      * 内部统一从 `selectionSet()` 读。
-     * ★ 读点在 **`TableState`**：通道形态下选中变了只重建表格子树，页面 `build()`
-     *   不跑。这已经是通道形态的全部收益 —— 再往下的行级/格级读点没做（表格是自绘的，
-     *   一行没有独立 Element，收窄不到"只重建一行"）。
+     * ★ 读点在 `TableState`：通道形态下选中变了只重建表格子树，页面 `build()` 不跑
+     *   （表格自绘，一行没有独立 Element，收窄不到"只重建一行"）。
      */
     private ?Readable $selectionSource = null;
 

@@ -9,7 +9,7 @@ use Drift\Geometry\Size;
 use Drift\Widget\Element;
 
 /**
- * 首帧**视口宽漂移**的自查（真机踩到的坑，2026-10-26）。
+ * 首帧**视口宽漂移**的自查。
  *
  * ## 现象与根因
  *
@@ -23,8 +23,7 @@ use Drift\Widget\Element;
  * ★ 夹具必须让"窗口宽 ≠ 盒宽"：mount 时 context 宽 320（= 窗口），layout 用 200。
  *   两者相等时三条断言全都验不出东西（首帧就对了，没有漂移可查）。
  * ★ 数值是**推**出来的：200 − 60(fixed) = 140，按 flex 2:1 分 ⇒ 93.33 / 46.67。
- * ★ 驱动方式是 `ConstraintObserver::pollConstraintDrift()`（`Frame` 在 layout 之后
- *   调它）。以前那条 `tickFrame()` 自查补丁已删 —— 它要多等一帧，而约束反馈当帧收敛。
+ * ★ 驱动走 `ConstraintObserver::pollConstraintDrift()`（`Frame` 在 layout 之后调它）。
  */
 final class WidthDriftTest extends SmokeTestCase
 {

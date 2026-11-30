@@ -129,7 +129,7 @@ final class ConfigFailureTest extends SmokeTestCase
      * 缺 `keyOf` ⇒ Fatal。
      *
      * ★ 若退化成"按序号当身份"，数据一变选中行就指向另一行 —— 界面上完全正常，
-     *   这是 `Table` 阶段 2~4（列宽覆盖 / 选择集 / Shift 锚点）全部依赖它。
+     *   列宽覆盖 / 选择集 / Shift 锚点全部依赖它。
      */
     public function testMissingKeyOfIsRejected(): void
     {

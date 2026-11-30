@@ -19,7 +19,7 @@ use Drift\Errors;
  * |---|---|---|
  * | ① 策略初值 | **本类** | `TableColumn::width()` |
  * | ② 每列上下夹 | `TableColumn::minWidth()` / `maxWidth()` | `TableColumn::clampWidth()` |
- * | ③ 用户拖出来的实际值 | 阶段 4 的 `TableState::$widthOverrides` | `TableState` |
+ * | ③ 用户拖出来的实际值 | `TableState::$widthOverrides` | `TableState` |
  *
  * 顺序是 ①②③（③ 最优先，但仍被 ② 夹）。**分三层不是形式**：策略是"设计意图"，
  * 夹是"这列再挤也不能小于 80"，拖拽是"用户此刻的要求" —— 三者来源不同，
@@ -28,14 +28,10 @@ use Drift\Errors;
  * ## 为什么是值对象而不是 enum
  *
  * `enum` 装不下参数（`fixed(72)` 与 `fixed(120)` 是两个值），而 `FIXED+float`
- * 这种"枚举 + 参数"的写法每次取值都要再判一次。这里用私有构造 + 静态工厂，
- * 与 `WindowMaterial` 同一形态。
+ * 这种"枚举 + 参数"的写法每次取值都要再判一次。这里用私有构造 + 静态工厂。
  *
- * ★ **`intrinsic()` 阶段 1 不提供**（2026-10-26 裁决）：它要"先造 cell 再量
- *   max-content 再重造 cell"，是两遍构造；而虚拟化下只能量可见行 ⇒ 滚动时
- *   列宽会**漂**。它的价值（省配置）小于它引入的不确定性，且今天没有真实消费者
- *   （`UsersPage` 用 `fixed` + `flex` 已足够）。形态已定 ⇒ 将来加它只是多一个
- *   静态工厂 + `TableState::resolveWidths()` 里多一个分支，**不改任何结构**。
+ * ★ 不提供 `intrinsic()`：两遍构造 + 虚拟化只量可见行 ⇒ 滚动时列宽会漂；
+ *   将来加只是多一个静态工厂与 `resolveWidths()` 分支，不改结构。
  *
  * @api
  */
