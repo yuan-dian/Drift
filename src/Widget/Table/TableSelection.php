@@ -183,30 +183,6 @@ final readonly class TableSelection implements Equatable
     }
 
     /**
-     * 并入一批 key（Shift 连选的区间用它 —— 区间由 `TableGridPicker` 按行序算出来）。
-     *
-     * @param iterable<string|int> $keys
-     */
-    public function withAll(iterable $keys): self
-    {
-        $fresh = [];
-        foreach ($keys as $key) {
-            if (!$this->has($key)) {
-                $fresh[] = $key;
-            }
-        }
-
-        if ($fresh === []) {
-            return $this;
-        }
-
-        $ranges = $this->ranges;
-        $ranges[] = new TableRange($fresh);
-
-        return new self($ranges);
-    }
-
-    /**
      * 只剩这几个 key（单选 / "替换选择"用它）。
      *
      * @param iterable<string|int> $keys

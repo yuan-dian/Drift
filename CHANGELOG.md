@@ -90,6 +90,20 @@
   以前得到退出码 `1`（有红），现在得到 `2`（没测到）；按 `status !== 'ok'` 判严的断言不受
   影响，`skip` 仍不算通过。裁决 A89。
 
+- **表格复制 / 剪切的 TSV 改为选区包围盒，`TableSelection::withAll()` 删除**：`Ctrl+C` / `Ctrl+X`
+  以前把每行补齐到**全表宽**（未选中的列输出空串），于是"只选 `name` 一列"得到的 TSV 以 `\t`
+  开头；而粘贴按光标列偏移落点 ⇒ 复制再粘一次就把 `name` 写成空串。现在范围是最左被选中列
+  到最右被选中列（内部空列仍保留，多块选区靠它对齐），整行选区输出与以前逐字相同。
+  `withAll()` 零生产消费者（批量的"并入"用 `withRange(new TableRange($keys), false)`），
+  一并删除。裁决 A103。
+
+- **表格粘贴的落点改为光标格，`onPaste` 的 `$colKey` 不再恒 `null`**：此前左上角借
+  扩选的锚点算，于是纯键盘 `Shift+方向键` 扩选后再移光标会粘回旧格（鼠标点过就刷新锚点，
+  只有键盘路径中招），且整行行为（默认）下锚点的列恒 `null` ⇒ 应用永远不知道从哪一列
+  开始。现在落点是 `focusedRow/focusedCol`，整行行为也报列 key；光标停在表头时不再吃
+  `Ctrl+V`（表头不是数据格，键放行）。依赖 `$colKey === null` 判断"整行粘贴"的应用
+  需要改判据点。裁决 A102。
+
 ### 已实现
 
 - **语义 / 交互字段从 `Widget` 基类收进值对象**：12 个 `sem*` 私有字段 → `SemanticsSpec`、
@@ -399,6 +413,27 @@
   组合根注入 `Environment` 后声明 `onCopy`，把 `TableState` 算出的选区 TSV 交剪贴板；
   无头 / golden 默认构造不注入 ⇒ 不声明 `onCopy`、键交回应用，逐像素不变。`Ctrl+A` /
   `Ctrl+C` 键名大写（壳给 `A`–`Z` 大写），判据用真实键盘事件驱动而非直调回调。
+
+- **`Table` 族目录重组 + `TableState` 按能力面拆 trait（A100 / A101）**：15 个 Table 文件
+  搬进 `src/Widget/Table/`，命名空间改为 `Drift\Widget\Table`（应用只改 `use` 行）。
+  `TableState` 2603 → 2089 行：选区（7 方法）与编辑会话（18 方法）分别抽成
+  `TableStateSelection` / `TableStateEdit` trait —— 判据是**状态读写面是否封闭**而不是行数，
+  被键盘导航与 `build()` 共用的光标三元组留在宿主。语义字段映射收口到 `SemanticsSpec::fill()`；
+  新增 `spec-write` lint 守"共享 spec 实例只读、写必 clone"（A100）。
+
+- **剪贴板三键在非编辑态形成闭环（A102 / A103）**：过去编辑命令环只认 `editingText()`，
+  表格有选区但没在编辑单元格时 `Ctrl+V` / `Ctrl+X` 都静默无事发生。现在 V 由桥的
+  `PasteTarget` 转 `Table::onPaste()` 交 TSV 矩形（原样不裁剪，左上角落选区锚点）；
+  X 进 `TableState` 键表与 C 同源，`Table::onCut()` 交 TSV + 按行分组的待清格。
+  控件只算不写库；TSV 保持矩形列对齐、cells 只列真选中的格 —— 两者有意不对称。
+  没声明对应钩子就不吃键，编辑态三键仍归草稿。
+
+- **示例台表格页接上 C/X/V 全流程**：`TablePage` 从只挂 `onCopy` 扩到三钩子齐全 ——
+  X 写入剪贴板并只清唯一可编辑列 `name`（清掉 ID 就丢了行身份），V 由桥读文本、
+  控件交回矩形后按锚点行序写回同一列；一次变更只发一次数据版本信号，不按格重排一万行。
+  无头 / golden 默认构造仍不注入门面、三钩子都不挂，行为逐像素不变。
+  `ShowcaseTableClipboardTest` 用真实键盘事件验两条落点（不是直调回调），三处变异各自咬红；
+  showcase 开发态真机 5/5。
 
 ## v0.1.0（2026-11-20 · 首个无后缀的预览版）
 

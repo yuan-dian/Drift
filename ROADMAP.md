@@ -50,6 +50,8 @@ preview 阶段允许破坏性变更，但要守两条：
 3. **平台收口**：第二平台 Linux x64（X11）已过公开 CI 的 T2 端到端门；当前收窄能力差——Wayland / AT-SPI / 完整 IME 组合输入 / per-monitor DPI（X11 为每屏一值）未接；X11 系统色无统一 API（HC 用框架兜底配色）、材质空实现。已接 XSettings/环境外观跟随 + `ThemeChangedEvent`、zenity/yad 对话框、yad 托盘、XIM 插入符定位、xclip UTF-8 纯文本 `TARGETS` 探测，以及高 DPI（`X11Dpr` 全仓唯一换算入口）、标准 cursor font 光标、Motif hints 无边框 + EWMH 拖拽、主题变化推事件。第三平台等真实交付目标，不提前抽象。
 4. **工具链**：调试出口以 `php bin/drift debug --help` 为清单（不在此写死数量，A78 的纪律），常驻宿主 / 控制面 / Web 视图 / 重开与命令手册都接进同一份声明，判据进日常验证；采集预算、绘制归因、规则注册表、基线回归与证据搜索已收口；协议升到 2，事件与响应同管并用 SSE 唤醒 Web 视图（A80），不设订阅动词的前提是 `MIN_VERSION = VERSION = 2`，出现仓库外消费者就要重开订阅设计。余项按[调试器成熟度路线](docs/concepts/debugger-roadmap.md)推进（live attach / 常驻黑匣子 / 内存·异步·无障碍）。`create` 脚手架仍不做：没有真实用例的机制不上。真机检查器三层叠加（`bounds` / `box-model` / `hud`）、持续拾取与 `↑/↓` 换层、Web 盒模型四层已落地（A81）；选中盒尺寸与盒模型数值在几何稳定帧上屏（A91），源码上下文可从节点卡按需展开（A92），属性面板按 owner 分组并与终端同源（A93）。请求 / 响应拦截已挂异步门面（A94，`AsyncHttp` 洋葱模型，短路自报 `mock`），网络面板补请求列表与响应头整值脱敏（A95），调试入口收敛到 `drift dev --web` 与分组帮助（A96）；对照 Chrome / Flutter / Android 的 26 项能力加权评分按 11-28 口径重算约 **7.5–7.6**（初评 7.2，成熟基线 8.75）：证据链持平，源码落点与只读属性面板已补；**评分只是能力对照，不是合并条件** —— 公开 CI 的 AOT 门（`Build + probe`，windows-2022）已随 PR 跑通，属性实时回写与真机 hover 跟随按架构冲突不做。逐项分见[对照评审](_legacy-docs/REVIEW-DevTools对照成熟检查器-2026-11-28.md)，余项按[调试器成熟度路线](docs/concepts/debugger-roadmap.md)的 P10 收敛。
 
+5. **核心控件能力**：`Table` 族已按目录重组（`src/Widget/Table/`），`TableState` 按状态读写面拆出选区 / 编辑两个 trait；剪贴板 `Ctrl+C` / `Ctrl+V` / `Ctrl+X` 在非编辑态形成闭环（A100–A103，控件只算、应用写库）。下一轮候选：`Paint` 的渐变描边（类注承诺 paint source 正交，但 `gradient + stroke` 仍 FATAL，两个后端已有填充基础设施）、`Wrap::alignment(Stretch)`（需先裁决是否给"每个子只 layout 一次"守卫开例外）。本机 AOT 构建仍被工具链签名卡住，修好才能跑 T2 真机看图。
+
 ## 明确不做（除非有失效条件触发）
 
 - 把本项目当生产依赖前的"稳定承诺"：见上面 1.0 门槛，没过就不承诺。

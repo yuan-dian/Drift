@@ -508,6 +508,10 @@ final class TableState extends State implements Scrollable, EditableText, PasteT
             return $this->copySelection();
         }
 
+        if ($chord->is(KeyChord::ctrl('X'))) {
+            return $this->cutSelection();
+        }
+
         // 进入编辑：`Enter` / `F2`，**只在当前列可编辑时才吃**（否则堵死应用语义）。
         // 双击进编辑属手势族，前置是时钟（`PointerEvent` 没有时间戳）。
         if ($chord->is(KeyChord::enter()) || $chord->is(KeyChord::f(2))) {

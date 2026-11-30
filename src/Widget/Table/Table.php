@@ -72,6 +72,9 @@ final class Table extends StatefulWidget
     /** 复制上报（`fn(string $text): void`）—— `Ctrl+C` 交 TSV */
     private ?\Closure $onCopy = null;
 
+    /** 剪切上报（`fn(string $tsv, array $cells): void`）—— `Ctrl+X` 交 TSV 与待清格 */
+    private ?\Closure $onCut = null;
+
     /** 粘贴上报（`fn(list<list<string>> $block, string|int $rowKey, ?string $colKey): void`）—— `Ctrl+V` 交矩形 */
     private ?\Closure $onPaste = null;
 
@@ -321,10 +324,24 @@ final class Table extends StatefulWidget
     }
 
     /**
+     * 剪切上报（`fn(string $tsv, array $cells): void`）—— `Ctrl+X` 交 TSV 与待清格。
+     * `$cells` 按行分组（`rowKey => list<colKey>`）：控件不写库，应用写剪贴板并清格。
+     * 不声明 ⇒ 不吃 `Ctrl+X`（让给应用自己的快捷键）。
+     */
+    public function onCut(callable $handler): static
+    {
+        $this->mutate();
+        $this->onCut = \Closure::fromCallable($handler);
+
+        return $this;
+    }
+
+    /**
      * 粘贴上报（`fn(array $block, string|int $rowKey, ?string $colKey): void`）——
      * `Ctrl+V` 把剪贴板里的 TSV 拆成**矩形**交出来（`list<list<string>>`，原样不裁剪）。
      *
-     * ★ 左上角落在**选区锚点**（没有锚点 ⇒ 光标格）；行没有身份（没声明 `keyOf()`）⇒ 不粘。
+     * ★ 左上角落在**光标格**（行 key + 列 key），与 Shift 扩选的锚点无关；整行行为下
+     *   也报列 key。行没有身份（没声明 `keyOf()`）或光标在表头 ⇒ 不粘（键放行）。
      * ★ 控件不写数据，也不做越界裁剪：块比列多怎么办是应用侧知识（Excel 的裁剪语义
      *   由应用实现），控件只负责把"粘了什么、往哪粘"说清楚。
      * ★ 不声明 ⇒ 不吃 `Ctrl+V`（键让给应用自己的快捷键）。
@@ -513,6 +530,12 @@ final class Table extends StatefulWidget
     public function copyHandler(): ?\Closure
     {
         return $this->onCopy;
+    }
+
+    /** @internal `Ctrl+X` 往这里交 TSV 与待清格（`null` = 应用没接 ⇒ 不吃这个键） */
+    public function cutHandler(): ?\Closure
+    {
+        return $this->onCut;
     }
 
     /** @internal `Ctrl+V` 往这里交矩形（`null` = 应用没接 ⇒ 不吃这个键） */

@@ -26,7 +26,7 @@ use Drift\Widget\Table\TableSelectionBehavior;
  * ★ 反例自检（每条都试过红）：
  *   - 只把 `covers()` 实现成 `has(row)` ⇒ "只有那一格"红（会覆盖整行）；
  *   - 拖动只记行不记列 ⇒ "拖成矩形"红（列区间恒为 1）；
- *   - `Ctrl+A` 走 `withAll` 逐行加 ⇒ `ranges()` 条数红；
+ *   - `Ctrl+A` 逐行拼 range ⇒ `ranges()` 条数红；
  *   - `copyTextOf()` 不读 `field()` ⇒ TSV 全空红。
  */
 final class CellSelectTest extends SmokeTestCase
@@ -237,6 +237,42 @@ final class CellSelectTest extends SmokeTestCase
             'Table · 格选区：Ctrl+C ⇒ 全表 TSV（`\t` 分格、`\n` 分行）',
             $host->copied === $expected,
             \json_encode($host->copied),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * ⑨ 只选 `name` 列 ⇒ TSV 从**最左被选中的列**起，不带前导 `\t`。
+     *
+     * ★ 这条是回粘安全的底线：补齐到表宽会让 `name` 处在块的第 2 格，粘回同一列时
+     *   第 1 格（空串）先写进 `name` —— 复制再粘一次就把数据清空了，且没有任何东西变红。
+     */
+    public function testCopiedTsvStartsAtLeftmostSelectedColumn(): void
+    {
+        [$app, $host] = self::app();
+
+        $app->dispatchInput(PointerEvent::down(190.0, self::y(0)), 1000.0);
+        $this->tick($app);
+        $app->focus()?->dispatchKey(KeyEvent::down(KeyChord::ctrl('C')));
+        $this->tick($app);
+
+        check(
+            'Table · 格选区：只选 name 一格 ⇒ TSV = 那一格（无前导 \\t）',
+            $host->copied === '用户 1',
+            \json_encode($host->copied, \JSON_UNESCAPED_UNICODE),
+        );
+
+        // Shift+↓ 扩到两行：仍然只有那一列，行间用 \n
+        $app->focus()?->dispatchKey(KeyEvent::down(KeyChord::shift('Down')));
+        $this->tick($app);
+        $app->focus()?->dispatchKey(KeyEvent::down(KeyChord::ctrl('C')));
+        $this->tick($app);
+
+        check(
+            'Table · 格选区：两行一格 ⇒ TSV 两行、每行一格',
+            $host->copied === "用户 1\n用户 2",
+            \json_encode($host->copied, \JSON_UNESCAPED_UNICODE),
         );
 
         $this->flushChecks();
