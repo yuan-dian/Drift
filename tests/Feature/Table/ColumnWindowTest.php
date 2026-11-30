@@ -7,9 +7,9 @@ use Drift\Core\Pipeline;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\Axis;
 use Drift\Widget\State;
-use Drift\Widget\Table;
-use Drift\Widget\TableColumn;
-use Drift\Widget\TableColumnWidth;
+use Drift\Widget\Table\Table;
+use Drift\Widget\Table\TableColumn;
+use Drift\Widget\Table\TableColumnWidth;
 
 /**
  * 列虚拟化（阶段 6）：宽表只造看得见的列。

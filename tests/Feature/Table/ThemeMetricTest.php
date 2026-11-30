@@ -8,9 +8,9 @@ use Drift\Rendering\MetricToken;
 use Drift\Theme\ThemeData;
 use Drift\Theme\ThemeScope;
 use Drift\Widget\Element;
-use Drift\Widget\Table;
-use Drift\Widget\TableColumn;
-use Drift\Widget\TableColumnWidth;
+use Drift\Widget\Table\Table;
+use Drift\Widget\Table\TableColumn;
+use Drift\Widget\Table\TableColumnWidth;
 use PHPUnit\Framework\TestCase;
 
 /**

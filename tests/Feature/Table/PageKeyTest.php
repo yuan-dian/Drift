@@ -13,7 +13,7 @@ use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
-use Drift\Widget\TableState;
+use Drift\Widget\Table\TableState;
 
 /**
  * `PageUp` / `PageDown`：一屏一跳，步长来自**行区可见高**。

@@ -6,10 +6,10 @@ namespace Drift\Dev\Tests\Feature\Table;
 use Drift\State\Cell;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Page;
-use Drift\Widget\Table;
-use Drift\Widget\TableColumn;
-use Drift\Widget\TableColumnWidth;
-use Drift\Widget\TableSelection;
+use Drift\Widget\Table\Table;
+use Drift\Widget\Table\TableColumn;
+use Drift\Widget\Table\TableColumnWidth;
+use Drift\Widget\Table\TableSelection;
 use Drift\Widget\Widget;
 
 /**

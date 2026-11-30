@@ -1,12 +1,16 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Table;
 
 use Drift\Geometry\Rect;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderTable;
 use Drift\Rendering\ColorToken;
+use Drift\Widget\BuildContext;
+use Drift\Widget\Element;
+use Drift\Widget\RenderBoxWidget;
+use Drift\Widget\Widget;
 
 /**
  * `Table` 的盒（§13.2 的 Widget → RenderBox 构造契约）。

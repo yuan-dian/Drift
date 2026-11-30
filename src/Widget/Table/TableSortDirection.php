@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Table;
 
 /**
  * 排序方向（`TableSort` 的一维）。

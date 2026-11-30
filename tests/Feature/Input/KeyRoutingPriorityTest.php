@@ -13,9 +13,9 @@ use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
 use Drift\Widget\Element;
 use Drift\Widget\StatefulElement;
-use Drift\Widget\Table;
-use Drift\Widget\TableColumn;
-use Drift\Widget\TableSelection;
+use Drift\Widget\Table\Table;
+use Drift\Widget\Table\TableColumn;
+use Drift\Widget\Table\TableSelection;
 use Drift\Widget\TextField;
 use Drift\Widget\TextFieldState;
 

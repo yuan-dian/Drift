@@ -1,11 +1,13 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Table;
 
 use Drift\Errors;
 use Drift\Layout\ColumnWidths;
 use Drift\Text\TextAlign;
+use Drift\Widget\Text;
+use Drift\Widget\Widget;
 
 /**
  * 一列的定义（`Table` 的列身份 + 取值 + 宽度 + 对齐），链式配置。
@@ -66,8 +68,8 @@ final class TableColumn
     }
 
     /**
-     * @param string $key    列身份（唯一，且跨插列/隐藏列稳定）
-     * @param string $title  表头文案
+     * @param string $key 列身份（唯一，且跨插列/隐藏列稳定）
+     * @param string $title 表头文案
      */
     public static function make(string $key, string $title): self
     {
@@ -117,7 +119,7 @@ final class TableColumn
     public function copyTextOf(mixed $row, int $index): string
     {
         if ($this->copy !== null) {
-            return (string) ($this->copy)($row);
+            return (string)($this->copy)($row);
         }
 
         if ($this->field === null) {
@@ -138,7 +140,7 @@ final class TableColumn
     public function minWidth(float $px): static
     {
         if ($px < 0.0) {
-            Errors::report(sprintf('TableColumn 的 minWidth 不能为负，收到 %s', (string) $px));
+            Errors::report(sprintf('TableColumn 的 minWidth 不能为负，收到 %s', (string)$px));
         }
 
         $this->minPx = $px;
@@ -150,7 +152,7 @@ final class TableColumn
     public function maxWidth(float $px): static
     {
         if ($px <= 0.0) {
-            Errors::report(sprintf('TableColumn 的 maxWidth 必须 > 0，收到 %s', (string) $px));
+            Errors::report(sprintf('TableColumn 的 maxWidth 必须 > 0，收到 %s', (string)$px));
         }
 
         $this->maxPx = $px;
@@ -176,7 +178,7 @@ final class TableColumn
     public function cellPaddingX(float $px): static
     {
         if ($px < 0.0) {
-            Errors::report(sprintf('TableColumn 的 cellPaddingX 不能为负，收到 %s', (string) $px));
+            Errors::report(sprintf('TableColumn 的 cellPaddingX 不能为负，收到 %s', (string)$px));
         }
 
         $this->paddingX = $px;
@@ -283,20 +285,24 @@ final class TableColumn
     public function editableText(mixed $row, int $index): string
     {
         if ($this->cell !== null) {
-            Errors::report(sprintf(
-                'Table 的列 "%s" 声明了 editable()，但它用的是 cell() —— 单元格编辑需要'
+            Errors::report(
+                sprintf(
+                    'Table 的列 "%s" 声明了 editable()，但它用的是 cell() —— 单元格编辑需要'
                     . "\n" . '"起始文本 + 提交到哪个字段"，而 cell() 只给一个任意 Widget。'
                     . "\n" . '修法：该列改用 field("%s")（或 field(字段名)），或去掉 ->editable()。',
-                $this->colKey,
-                $this->field ?? '字段名',
-            ));
+                    $this->colKey,
+                    $this->field ?? '字段名',
+                )
+            );
         }
 
         if ($this->field === null) {
-            Errors::report(sprintf(
-                'Table 的列 "%s" 既没有 field() 也没有 cell() —— 它不知道要画什么。',
-                $this->colKey,
-            ));
+            Errors::report(
+                sprintf(
+                    'Table 的列 "%s" 既没有 field() 也没有 cell() —— 它不知道要画什么。',
+                    $this->colKey,
+                )
+            );
         }
 
         return $this->textOf($row, $index);
@@ -322,17 +328,19 @@ final class TableColumn
 
     /**
      * 造一格的**内容**（不含宽度与内边距 —— 那是 `TableState` 的事）。
-     * @param mixed $row   一行原始数据（原样，不转换）
-     * @param int   $index 行序号（**只为报错**：定位到第几行）
+     * @param mixed $row 一行原始数据（原样，不转换）
+     * @param int $index 行序号（**只为报错**：定位到第几行）
      */
     public function buildCell(mixed $row, int $index): Widget
     {
         if ($this->cell !== null && $this->field !== null) {
-            Errors::report(sprintf(
-                'Table 的列 "%s" 同时声明了 field() 与 cell() —— 二选一。'
+            Errors::report(
+                sprintf(
+                    'Table 的列 "%s" 同时声明了 field() 与 cell() —— 二选一。'
                     . "\n" . '修法：关联数组行用 field()，对象行 / 派生值用 cell()。',
-                $this->colKey,
-            ));
+                    $this->colKey,
+                )
+            );
         }
 
         if ($this->cell !== null) {
@@ -340,10 +348,12 @@ final class TableColumn
         }
 
         if ($this->field === null) {
-            Errors::report(sprintf(
-                'Table 的列 "%s" 既没有 field() 也没有 cell() —— 它不知道要画什么。',
-                $this->colKey,
-            ));
+            Errors::report(
+                sprintf(
+                    'Table 的列 "%s" 既没有 field() 也没有 cell() —— 它不知道要画什么。',
+                    $this->colKey,
+                )
+            );
         }
 
         return Text::make($this->textOf($row, $index));
@@ -359,24 +369,28 @@ final class TableColumn
         $field = $this->field ?? '';
 
         if (!\is_array($row)) {
-            Errors::report(sprintf(
-                'Table 的列 "%s" 用了 field("%s")，但第 %d 行不是关联数组（%s）。'
+            Errors::report(
+                sprintf(
+                    'Table 的列 "%s" 用了 field("%s")，但第 %d 行不是关联数组（%s）。'
                     . "\n" . '修法：对象行 / 派生值改用 cell(fn($row): Widget => ...)。',
-                $this->colKey,
-                $field,
-                $index,
-                \get_debug_type($row),
-            ));
+                    $this->colKey,
+                    $field,
+                    $index,
+                    \get_debug_type($row),
+                )
+            );
         }
 
         if (!\array_key_exists($field, $row)) {
-            Errors::report(sprintf(
-                'Table 的列 "%s" 取不到字段 "%s"（第 %d 行）。现有字段：%s',
-                $this->colKey,
-                $field,
-                $index,
-                \implode(', ', \array_map(static fn(int|string $k): string => (string) $k, \array_keys($row))),
-            ));
+            Errors::report(
+                sprintf(
+                    'Table 的列 "%s" 取不到字段 "%s"（第 %d 行）。现有字段：%s',
+                    $this->colKey,
+                    $field,
+                    $index,
+                    \implode(', ', \array_map(static fn(int|string $k): string => (string)$k, \array_keys($row))),
+                )
+            );
         }
 
         $value = $row[$field];
@@ -385,7 +399,7 @@ final class TableColumn
         }
 
         if (\is_int($value) || \is_float($value)) {
-            return (string) $value;
+            return (string)$value;
         }
 
         if (\is_bool($value)) {
@@ -396,14 +410,16 @@ final class TableColumn
             return '';
         }
 
-        Errors::report(sprintf(
-            'Table 的列 "%s" 的字段 "%s"（第 %d 行）类型是 %s，不能直接当文本。'
+        Errors::report(
+            sprintf(
+                'Table 的列 "%s" 的字段 "%s"（第 %d 行）类型是 %s，不能直接当文本。'
                 . "\n" . '修法：改用 cell(fn($row): Widget => Text::make(...)) 自己格式化。',
-            $this->colKey,
-            $field,
-            $index,
-            \get_debug_type($value),
-        ));
+                $this->colKey,
+                $field,
+                $index,
+                \get_debug_type($value),
+            )
+        );
 
         return '';
     }

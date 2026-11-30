@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Feature\Table;
 
 use Drift\Dev\Tests\Support\SmokeTestCase;
-use Drift\Widget\TableContract;
+use Drift\Widget\Table\TableContract;
 
 /**
  * `Table` 的**配置面响亮失败** —— 11 个"界面看着正常、某条交互永不发生"的入口。

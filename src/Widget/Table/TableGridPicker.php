@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Table;
 
 /**
  * 选择的**点法语义**：一次"指到第 i 行第 j 列 + 修饰键"应当得到什么选中集与锚点。

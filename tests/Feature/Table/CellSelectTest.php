@@ -11,7 +11,7 @@ use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
 use Drift\Input\PointerEvent;
-use Drift\Widget\TableSelectionBehavior;
+use Drift\Widget\Table\TableSelectionBehavior;
 
 /**
  * **格级矩形选区**（2026-10-31）：点一格 / Shift 扩成矩形 / 拖动框选 / 方向键扩选 /

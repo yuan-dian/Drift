@@ -10,9 +10,9 @@ use Drift\Layout\Overflow;
 use Drift\Widget\Column;
 use Drift\Widget\Row;
 use Drift\Widget\ScrollView;
-use Drift\Widget\Table;
-use Drift\Widget\TableColumn;
-use Drift\Widget\TableColumnWidth;
+use Drift\Widget\Table\Table;
+use Drift\Widget\Table\TableColumn;
+use Drift\Widget\Table\TableColumnWidth;
 use Drift\Widget\Text;
 use Drift\Widget\Widget;
 

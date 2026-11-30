@@ -21,9 +21,9 @@ use Drift\Widget\Expanded;
 use Drift\Widget\Row;
 use Drift\Widget\Spinner;
 use Drift\Widget\State;
-use Drift\Widget\Table;
-use Drift\Widget\TableColumn;
-use Drift\Widget\TableColumnWidth;
+use Drift\Widget\Table\Table;
+use Drift\Widget\Table\TableColumn;
+use Drift\Widget\Table\TableColumnWidth;
 use Drift\Widget\Text;
 use Drift\Widget\Widget;
 

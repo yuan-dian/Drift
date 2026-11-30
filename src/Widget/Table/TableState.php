@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Table;
 
 use Drift\Errors;
 use Drift\Geometry\Alignment;
@@ -14,7 +14,6 @@ use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
 use Drift\Input\PointerEvent;
 use Drift\Input\SemanticsRole;
-use Drift\Input\TextKeymap;
 use Drift\Layout\ColumnWidths;
 use Drift\Layout\FlexAlign;
 use Drift\Layout\RenderBox;
@@ -23,10 +22,28 @@ use Drift\Layout\RenderTextField;
 use Drift\Rendering\Color;
 use Drift\Rendering\MetricToken;
 use Drift\Text\TextAlign;
-use Drift\Text\TextChange;
 use Drift\Text\TextDraft;
 use Drift\Text\TextMetricsProvider;
 use Drift\Text\TextStyle;
+use Drift\Widget\BuildContext;
+use Drift\Widget\Column;
+use Drift\Widget\ConstraintObserver;
+use Drift\Widget\EditableText;
+use Drift\Widget\Element;
+use Drift\Widget\Icon;
+use Drift\Widget\IconName;
+use Drift\Widget\InlineEditorBox;
+use Drift\Widget\Padding;
+use Drift\Widget\Row;
+use Drift\Widget\Scrollable;
+use Drift\Widget\ScrollBarFade;
+use Drift\Widget\ScrollLane;
+use Drift\Widget\SizedBox;
+use Drift\Widget\Spacer;
+use Drift\Widget\Stack;
+use Drift\Widget\State;
+use Drift\Widget\Text;
+use Drift\Widget\Widget;
 
 /**
  * `Table` 的 State：滚动偏移 + 本帧行/列窗口 + 列宽。
@@ -40,6 +57,12 @@ use Drift\Text\TextStyle;
  */
 final class TableState extends State implements Scrollable, EditableText, ConstraintObserver
 {
+    // ── 能力面（选区 / 剪贴板 / 编辑会话，由 trait 合入）──────────────────
+
+    use TableStateSelection;
+
+    use TableStateEdit;
+
     /** 纵向滚动状态机（偏移 + 动画 + 淡出）；横向是 `$laneX`。两者各一份偏移，但共用同一份淡出节律 */
     private ?ScrollLane $laneY = null;
 
@@ -676,400 +699,6 @@ final class TableState extends State implements Scrollable, EditableText, Constr
         return $best;
     }
 
-    // ── 选区：Shift+方向键 / Ctrl+A / Ctrl+C（格级矩形）────────────────────
-    //
-    // 三条入口（点击 / 拖动 / 键盘）都过 `TableGridPicker`，这里只递行序列并交出结果。
-
-    /** `Shift+方向键`：从锚点扩到目标格并上报。首次进来先把锚点落成**移动之前**的光标格 */
-    private function extendSelectionByKeyboard(int $row, int $col): void
-    {
-        $view = $this->view();
-        $selection = $view->selectionSet();
-        if ($selection === null) {
-            return;
-        }
-
-        if ($this->anchor === null) {
-            $this->anchor = $this->anchorAt($this->focusedRow, $this->focusedCol);
-            if ($this->anchor === null) {
-                return;
-            }
-        }
-
-        $picked = TableGridPicker::pick(
-            $selection,
-            $this->rowKeysSnapshot(),
-            $this->colKeysSnapshot(),
-            $row,
-            $col,
-            $view->selectionModeValue(),
-            $view->selectionBehaviorValue(),
-            $this->anchor,
-            false,
-            true,
-        );
-
-        // Shift 不挪锚点（picker 返回的就是旧锚点；这里写回是为了"首次落锚"那条）
-        $this->anchor = $picked[1];
-
-        $view->selectionChangeHandler()?->__invoke($picked[0]);
-    }
-
-    /** `Ctrl+A`：整表全选。结果与当前都是空 ⇒ 不通知（空表连按十次不该产生十次 `setState`） */
-    private function selectAll(): void
-    {
-        $view = $this->view();
-        $selection = $view->selectionSet();
-        if ($selection === null) {
-            return;
-        }
-
-        $next = TableGridPicker::selectAll(
-            $this->rowKeysSnapshot(),
-            $this->colKeysSnapshot(),
-            $view->selectionBehaviorValue(),
-        );
-
-        if ($next->isEmpty() && $selection->isEmpty()) {
-            return;
-        }
-
-        // 全选之后没有"起点"：下一次 Shift+点 应该重新落锚，而不是从某个角落扩
-        $this->anchor = null;
-
-        $view->selectionChangeHandler()?->__invoke($next);
-    }
-
-    /**
-     * `Ctrl+C`：把选区拼成 TSV 交给应用。返回 `true` = 吃掉了这个键。
-     *
-     * 没声明 `onCopy()` 或选区为空 ⇒ `false`（键放行给应用；"没反应"正是用户预期）。
-     */
-    private function copySelection(): bool
-    {
-        $view = $this->view();
-        $copy = $view->copyHandler();
-        if ($copy === null) {
-            return false;
-        }
-
-        $selection = $view->selectionSet();
-        if ($selection === null || $selection->isEmpty()) {
-            return false;
-        }
-
-        $copy($this->selectionAsTsv($selection));
-
-        return true;
-    }
-
-    /**
-     * 选区 ⇒ TSV（行 `\n`、格 `\t`）。只输出选区覆盖到的格，整行都不在选区的行跳过 ——
-     * 否则复制一块 2×2 会带出一堆空行，粘到 Excel 里就是一片空白。
-     */
-    private function selectionAsTsv(TableSelection $selection): string
-    {
-        $view = $this->view();
-        $columns = $view->columnList();
-        $keyOf = $view->keyMapper();
-        if ($keyOf === null || $columns === []) {
-            return '';
-        }
-
-        $colKeys = [];
-        foreach ($columns as $column) {
-            $colKeys[] = $column->keyName();
-        }
-
-        $lines = [];
-        foreach ($view->rowList() as $index => $row) {
-            $rowKey = $keyOf($row);
-            if (!$selection->has($rowKey)) {
-                continue;
-            }
-
-            $cells = [];
-            foreach ($columns as $j => $column) {
-                $cells[] = $selection->covers($rowKey, $colKeys[$j])
-                    ? $column->copyTextOf($row, $index)
-                    : '';
-            }
-
-            $lines[] = \implode("\t", $cells);
-        }
-
-        return \implode("\n", $lines);
-    }
-
-    /**
-     * 当前行序的 key 序列（`null` = 该行没有身份，不压缩）。不缓存：行序会随排序 /
-     * 过滤变，缓存就要在每处变更点失效，那是"两个字段互相矛盾"的温床。
-     *
-     * @return list<string|int|null>
-     */
-    private function rowKeysSnapshot(): array
-    {
-        $keyOf = $this->view()->keyMapper();
-        if ($keyOf === null) {
-            return [];
-        }
-
-        $keys = [];
-        foreach ($this->view()->rowList() as $row) {
-            $keys[] = $keyOf($row);
-        }
-
-        return $keys;
-    }
-
-    /** @return list<string> */
-    private function colKeysSnapshot(): array
-    {
-        $keys = [];
-        foreach ($this->view()->columnList() as $column) {
-            $keys[] = $column->keyName();
-        }
-
-        return $keys;
-    }
-
-    /**
-     * 某一格的锚点（行 key + 列 key；整行行为下 `col` 恒 `null`）。
-     *
-     * @return array{row: string|int, col: ?string}|null
-     */
-    private function anchorAt(int $row, int $col): ?array
-    {
-        $rowKey = $this->rowKeysSnapshot()[$row] ?? null;
-        if ($rowKey === null) {
-            return null;
-        }
-
-        if ($this->view()->selectionBehaviorValue() === TableSelectionBehavior::Rows) {
-            return ['row' => $rowKey, 'col' => null];
-        }
-
-        $colKey = $this->colKeysSnapshot()[$col] ?? null;
-        if ($colKey === null) {
-            return null;
-        }
-
-        return ['row' => $rowKey, 'col' => $colKey];
-    }
-
-    // ── 单元格编辑 ────────────────────────────────────────────────────
-    //
-    // 控件只算"改成了什么"并交出去，写库由应用做。会话住 State（无外部读写者）。
-
-    /**
-     * 正在编辑的格（**下标**；没在编辑 / 那一格已不存在 ⇒ `null`）。对外报下标、内部存 key。
-     *
-     * @return array{row: int, col: int}|null
-     */
-    public function editingCell(): ?array
-    {
-        if ($this->editingRef === null) {
-            return null;
-        }
-
-        $row = $this->keyIndex($this->editingRef['row']);
-        $col = $this->columnIndexOf($this->editingRef['col']);
-        if ($row === null || $col === null) {
-            return null;
-        }
-
-        return ['row' => $row, 'col' => $col];
-    }
-
-    /** 在编辑中（`EditableText` 的门控；`Application` 的剪贴板环靠它） */
-    public function isEditing(): bool
-    {
-        return $this->editingRef !== null;
-    }
-
-    /**
-     * 进入编辑（键盘：`Enter` / `F2`；指针：双击）。返回 `false` = 这一格不能编辑 ⇒ **键不吃**。
-     *
-     * @param float|null $caretX 指针的内容坐标 x（`null` = 键盘进入 ⇒ 插入符落末尾）。
-     *                           指针进编辑必须"点在哪字之间就落哪儿"。
-     */
-    private function beginEdit(int $row, int $col, ?float $caretX = null): bool
-    {
-        // 已有会话 ⇒ 先收口：同一行的另一格被双击时，旧草稿不能悄悄丢掉。
-        if ($this->editingRef !== null) {
-            $this->commitEditing();
-        }
-
-        $view = $this->view();
-        $rows = $view->rowList();
-        $columns = $view->columnList();
-
-        if (!isset($rows[$row], $columns[$col])) {
-            return false;
-        }
-
-        $column = $columns[$col];
-        if (!$column->isEditable()) {
-            return false;
-        }
-
-        $keyOf = $view->keyMapper();
-        if ($keyOf === null) {
-            // `build()` 已经为"没配 keyOf"响亮失败过，这里只是不崩
-            return false;
-        }
-
-        // 起始文本与静态渲染同源（同一个 `textOf()`）⇒ 进入编辑的瞬间文字不跳。
-        $seed = $column->editableText($rows[$row], $row);
-        $rowKey = $keyOf($rows[$row]);
-        $columnKey = $column->keyName();
-        $caret = $caretX === null ? null : $this->pointerCaretOffset($column, $seed, $col, $caretX);
-
-        $this->setState(function () use ($seed, $rowKey, $columnKey, $caret): void {
-            $this->draft = new TextDraft($seed);
-            $this->draftOrigin = $seed;
-
-            if ($caret !== null) {
-                $this->draft->moveCaret($caret);
-            }
-
-            $this->editingRef = ['row' => $rowKey, 'col' => $columnKey];
-        });
-
-        // 编辑格可能在视口外（键盘把光标移到这里之后又滚走了）
-        $this->revealFocus();
-
-        return true;
-    }
-
-    /**
-     * 提交：**值真的变了才回调**，然后无条件结束会话。
-     *
-     * 先清会话再回调（应用在回调里重建表看到的是干净状态）；不夹取不校验（应用侧知识）。
-     */
-    private function commitEditing(): void
-    {
-        $ref = $this->editingRef;
-        $draft = $this->draft;
-
-        if ($ref === null || $draft === null) {
-            return;
-        }
-
-        $value = $draft->text();
-        $changed = $value !== $this->draftOrigin;
-
-        $this->editingRef = null;
-        $this->draft = null;
-        $this->draftOrigin = '';
-
-        $this->markDirty();
-
-        if (!$changed) {
-            return;   // 没改 ⇒ 不回调（G2：宁可少报，不可错报）
-        }
-
-        $handler = $this->view()->cellEditHandler();
-        if ($handler !== null) {
-            $handler($ref['row'], $ref['col'], $value);
-        }
-    }
-
-    /** 取消：丢弃草稿，不回调（`Esc`） */
-    private function cancelEditing(): void
-    {
-        if ($this->editingRef === null) {
-            return;
-        }
-
-        $this->editingRef = null;
-        $this->draft = null;
-        $this->draftOrigin = '';
-
-        $this->markDirty();
-    }
-
-    /** 草稿变了 ⇒ 只重画（草稿不是应用数据，提交时才通知） */
-    private function settleDraft(TextChange $change): void
-    {
-        if ($change === TextChange::None) {
-            return;
-        }
-
-        $this->markDirty();
-    }
-
-    /** 用户滚动 ⇒ 提交编辑（框架自己的 `ensureVisible()` 不算，见字段注释） */
-    private function commitIfUserScrolled(): void
-    {
-        if ($this->revealScrollInFlight || $this->editingRef === null) {
-            return;
-        }
-
-        $this->commitEditing();
-    }
-
-    /**
-     * 编辑中的键位（**只在这一格可编辑时才有机会跑到**）。
-     *
-     * 字符 / 退格 / 方向 / Home / End / Shift+方向 / Ctrl+A 走 `TextKeymap`（与 `TextField`
-     * 同一张表）；表格特有的收口只剩：Enter / ↑ / ↓ / F2 **提交**，Esc **取消**。
-     */
-    private function editKey(KeyEvent $event): bool
-    {
-        $draft = $this->draft;
-        if ($draft === null) {
-            return false;
-        }
-
-        $chord = $event->chord;
-
-        if ($chord->is(KeyChord::escape())) {
-            $this->cancelEditing();
-
-            return true;
-        }
-
-        // ★ 提交 + 下移（Excel 的"回车往下走"）：连打几十行时手不用回键盘上半区。
-        //   `F2` 只提交不移动 —— 它本来就是"进出编辑"的开关键。
-        if ($chord->is(KeyChord::enter())) {
-            $this->commitEditing();
-            $this->moveFocusTo($this->focusedRow + 1, $this->focusedCol);
-
-            return true;
-        }
-
-        if ($chord->is(KeyChord::f(2))) {
-            $this->commitEditing();
-
-            return true;
-        }
-
-        if ($chord->is(KeyChord::up())) {
-            $this->commitEditing();
-            $this->moveFocusTo($this->focusedRow - 1, $this->focusedCol);
-
-            return true;
-        }
-
-        if ($chord->is(KeyChord::down())) {
-            $this->commitEditing();
-            $this->moveFocusTo($this->focusedRow + 1, $this->focusedCol);
-
-            return true;
-        }
-
-        $change = TextKeymap::apply($draft, $event);
-
-        if ($change !== null) {
-            $this->settleDraft($change);
-
-            return true;
-        }
-
-        return false;   // 其余（含加速键）放行 —— 编辑中也要能按 Ctrl+S
-    }
-
     /**
      * 光标三元组 `(focusedRow, focusedCol, headerCol)` 的唯一写者。
      *
@@ -1137,130 +766,6 @@ final class TableState extends State implements Scrollable, EditableText, Constr
         }
 
         return null;
-    }
-
-    // ── `EditableText`（让 IME / 剪贴板环认识表格的编辑会话）──────────────
-    //
-    // 不放 `TextField`：它随虚拟化行回收，且 IME 靠 `focusedState() instanceof
-    // EditableText && isEditing()` 门控（`caretRect()` 定位候选窗）。共用 `TextDraft`。
-
-    /**
-     * 插入符矩形（表盒内容坐标；`null` = 不在编辑 / 还没出盒）。
-     * 只给几何，不给屏幕位置。要跨一层：插入符在编辑盒里，而 `TextEditingBridge`
-     * 加的是表盒原点 ⇒ 先减掉编辑盒原点。
-     */
-    public function caretRect(): ?Rect
-    {
-        if ($this->draft === null) {
-            return null;
-        }
-
-        $element = $this->element();
-        if ($element === null) {
-            return null;
-        }
-
-        /** @var RenderTable|null $tableBox */
-        $tableBox = $element->effectiveBoxOf(RenderTable::class);
-        if ($tableBox === null) {
-            return null;
-        }
-
-        // ★ 取的是**编辑盒**（`InlineEditorBox` 产出的 `RenderTextField`）：
-        //   编辑中表内至多一个这样的盒（编辑格唯一），所以"第一个"就是它。
-        /** @var RenderTextField|null $editorBox */
-        $editorBox = $element->findBox(
-            static fn(RenderBox $candidate): bool => $candidate instanceof RenderTextField,
-        );
-        if ($editorBox === null) {
-            return null;   // 编辑行被滚出窗口 / 还没 build 出盒
-        }
-
-        $local = $editorBox->caretRect();
-        [$tableX, $tableY] = RenderBox::absoluteOrigin($tableBox);
-        [$editorX, $editorY] = RenderBox::absoluteOrigin($editorBox);
-
-        return new Rect(
-            $editorX - $tableX - $tableBox->contentOriginX() + $local->left,
-            $editorY - $tableY - $tableBox->contentOriginY() + $local->top,
-            $local->width,
-            $local->height,
-        );
-    }
-
-    /**
-     * `EditableText` 的按键入口。
-     * 常规路径走不到：`Table` 声明了 `keyboard()`，`dispatchKey()` 先问它；
-     * `handleFocusKey()` 已转给 `editKey()`。实现它是接口要求，也是不声明
-     * `keyboard()` 时的兜底。
-     */
-    public function handleKey(KeyEvent $event): bool
-    {
-        return $this->editKey($event);
-    }
-
-    public function moveCaret(int $offset): void
-    {
-        $draft = $this->draft;
-        if ($draft !== null) {
-            $this->settleDraft($draft->moveCaret($offset));
-        }
-    }
-
-    public function extendSelectionTo(int $offset): void
-    {
-        $draft = $this->draft;
-        if ($draft !== null) {
-            $this->settleDraft($draft->extendSelectionTo($offset));
-        }
-    }
-
-    /**
-     * 选中 `$offset` 所在的词（接口要求）。
-     * 指针多击走 `selectInEditingDraft()`，算完偏移后调的正是本方法（一份实现）。
-     * 留在公开面供 IME 等按偏移选单位的调用方使用，不必再学格子几何。
-     */
-    public function selectWordAt(int $offset): void
-    {
-        $draft = $this->draft;
-        if ($draft !== null) {
-            $this->settleDraft($draft->selectWordAt($offset));
-        }
-    }
-
-    /** 选中 `$offset` 所在的段（接口要求；表格里的"段"是单元格文本按 `\n` 切的一段） */
-    public function selectParagraphAt(int $offset): void
-    {
-        $draft = $this->draft;
-        if ($draft !== null) {
-            $this->settleDraft($draft->selectParagraphAt($offset));
-        }
-    }
-
-    public function hasSelection(): bool
-    {
-        return $this->draft?->hasSelection() ?? false;
-    }
-
-    public function selectedText(): string
-    {
-        return $this->draft?->selectedText() ?? '';
-    }
-
-    public function replaceSelection(string $text): void
-    {
-        $draft = $this->draft;
-        if ($draft !== null) {
-            $this->settleDraft($draft->replaceSelection($text));
-        }
-    }
-
-    public function deleteSelection(): void
-    {
-        $draft = $this->draft;
-        if ($draft !== null) {
-            $this->settleDraft($draft->deleteSelection());
-        }
     }
 
     /** 把光标格滚进视口（用上一帧列宽算位置；还没布局过 ⇒ 什么也不做） */
@@ -2159,10 +1664,10 @@ final class TableState extends State implements Scrollable, EditableText, Constr
                 }
             }
 
-            // 语义声明必须在链末尾：`background()` / `pointer()` / `hover()` 会换对象，
-            // 早声明留在旧实例上（不报错，只是读屏永远看不到）。
-            // 只有"可选中 + 整行选择"才声明：纯展示表挂 `SelectionItemPattern` 是假承诺；
-            // 格级行为下整行报"已选"与画面只亮两格矛盾。
+            // 语义声明放在链末尾只是阅读顺序 —— `background()` / `pointer()` / `hover()`
+            // 都 `return $this`（实测三处同一实例），先声明也读得到。
+            // 真正的约束是**只有"可选中 + 整行选择"才声明**：纯展示表挂
+            // `SelectionItemPattern` 是假承诺；格级行为下整行报"已选"与画面只亮两格矛盾。
             if ($selection !== null && $rowKey !== null) {
                 $line->semantics(SemanticsRole::Row, '行 ' . ($i + 1));
                 if ($view->selectionBehaviorValue() === TableSelectionBehavior::Rows) {
@@ -2222,8 +1727,7 @@ final class TableState extends State implements Scrollable, EditableText, Constr
         TableSort $sort,
         int $columnIndex,
         float $headerHeight,
-    ): Widget
-    {
+    ): Widget {
         $title = Text::make($column->titleText())->bold();
         $dir = $sort->directionOf($column->keyName());
 
@@ -2487,7 +1991,12 @@ final class TableState extends State implements Scrollable, EditableText, Constr
         $align = $column->alignMode();
 
         if ($align === TextAlign::End) {
-            return $this->paddedCell(Row::make()->children([Spacer::make(), $content])->cross(FlexAlign::Center), $width, $column, $tint);
+            return $this->paddedCell(
+                Row::make()->children([Spacer::make(), $content])->cross(FlexAlign::Center),
+                $width,
+                $column,
+                $tint
+            );
         }
 
         if ($align === TextAlign::Center) {
@@ -2530,12 +2039,12 @@ final class TableState extends State implements Scrollable, EditableText, Constr
         foreach ($columns as $column) {
             $spec = $column->widthSpec();
             $specs[] = [
-                'key' => $column->keyName(),
-                'flex' => $spec->isFlex(),
+                'key'    => $column->keyName(),
+                'flex'   => $spec->isFlex(),
                 'weight' => $spec->isFlex() ? $spec->weight() : 0.0,
-                'px' => $spec->isFlex() ? 0.0 : $spec->px(),
-                'min' => $column->minWidthPx(),
-                'max' => $column->maxWidthPx(),
+                'px'     => $spec->isFlex() ? 0.0 : $spec->px(),
+                'min'    => $column->minWidthPx(),
+                'max'    => $column->maxWidthPx(),
             ];
         }
 

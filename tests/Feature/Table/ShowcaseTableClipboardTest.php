@@ -11,7 +11,7 @@ use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
-use Drift\Widget\TableState;
+use Drift\Widget\Table\TableState;
 use Drift\Widget\Widget;
 use PHPUnit\Framework\Attributes\Test;
 

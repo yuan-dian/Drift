@@ -8,11 +8,11 @@ use Drift\Input\CursorShape;
 use Drift\Widget\Element;
 use Drift\Widget\Icon;
 use Drift\Widget\IconName;
-use Drift\Widget\Table;
-use Drift\Widget\TableColumn;
-use Drift\Widget\TableSelection;
-use Drift\Widget\TableSort;
-use Drift\Widget\TableSortDirection;
+use Drift\Widget\Table\Table;
+use Drift\Widget\Table\TableColumn;
+use Drift\Widget\Table\TableSelection;
+use Drift\Widget\Table\TableSort;
+use Drift\Widget\Table\TableSortDirection;
 
 /**
  * 表头排序（受控三态 + 箭头）。

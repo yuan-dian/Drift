@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Table;
 
-use Drift\Widget\TableSelection;
+use Drift\Widget\Table\TableSelection;
 
 /**
  * 承接"控件上报的选中集"—— 受控表的应用侧就是 `use (&$next)` 那个引用。

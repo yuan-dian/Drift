@@ -8,12 +8,12 @@ use Drift\Widget\BuildContext;
 use Drift\Widget\State;
 use Drift\Widget\StatefulElement;
 use Drift\Widget\StatefulWidget;
-use Drift\Widget\Table;
-use Drift\Widget\TableColumn;
-use Drift\Widget\TableColumnWidth;
-use Drift\Widget\TableSelection;
-use Drift\Widget\TableSelectionBehavior;
-use Drift\Widget\TableSelectionMode;
+use Drift\Widget\Table\Table;
+use Drift\Widget\Table\TableColumn;
+use Drift\Widget\Table\TableColumnWidth;
+use Drift\Widget\Table\TableSelection;
+use Drift\Widget\Table\TableSelectionBehavior;
+use Drift\Widget\Table\TableSelectionMode;
 use Drift\Widget\Widget;
 
 /**

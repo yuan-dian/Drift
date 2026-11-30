@@ -325,7 +325,7 @@ final class DefectCorpus
                 'note'  => '行高不再读主题，写死成旧 baseline',
                 'op'    => [
                     'kind' => 'replace',
-                    'path' => 'src/Widget/TableState.php',
+                    'path' => 'src/Widget/Table/TableState.php',
                     'from' => '$view->rowHeightPx() ?? $ctx->metric(MetricToken::RowHeight),',
                     'to'   => '$view->rowHeightPx() ?? 44.0,',
                 ],

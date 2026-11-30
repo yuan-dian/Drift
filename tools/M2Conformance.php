@@ -886,9 +886,13 @@ info("· 静态扫描 src/Widget\n");
 
 // ★ 特征必须一起进索引：`Widget.php` 的 22 个字段全部由 `use` 进来的特征消费，
 //   只扫 `src/Widget/*.php` 的话它们是"没人读"。
-$widgetFiles = glob(__DIR__ . '/../src/Widget/*.php') ?: [];
-$traitFiles = glob(__DIR__ . '/../src/Widget/Traits/*.php') ?: [];
-$widgetIndex = classIndex(array_merge($widgetFiles, $traitFiles));
+// ★ 扫两层：控件族已经分家（`Traits` / `Drag` / `Menu` / `Table`），只扫顶层时
+//   整个 Table 族 15 个文件从 W1/W2/W3 里静默消失 —— 覆盖面缩小不会有任何东西变红。
+$widgetFiles = array_merge(
+    glob(__DIR__ . '/../src/Widget/*.php') ?: [],
+    glob(__DIR__ . '/../src/Widget/*/*.php') ?: [],
+);
+$widgetIndex = classIndex($widgetFiles);
 $widgetDir = (string) realpath(__DIR__ . '/../src/Widget');
 
 check(

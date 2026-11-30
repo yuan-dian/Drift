@@ -243,7 +243,8 @@ final class ScrollLaneTest extends SmokeTestCase
     }
 
     /**
-     * 扫 `src/Widget/*.php`，返回"声明了 `implements ... Scrollable`"的文件 => 源码。
+     * 扫 `src/Widget`（含一层子目录：控件族已分家，`Table` / `Drag` / `Menu` / `Traits`），
+     * 返回"声明了 `implements ... Scrollable`"的文件 => 源码。
      *
      * ★ 只看**类声明行**（`class X ... implements ... Scrollable`），不看
      *   docblock 里提到接口名的文字 —— 否则每个讲接口的注释都会被算成实现者。
@@ -254,7 +255,12 @@ final class ScrollLaneTest extends SmokeTestCase
     {
         $out = [];
 
-        foreach (\glob(repoRoot() . '/src/Widget/*.php') ?: [] as $file) {
+        $files = array_merge(
+            \glob(repoRoot() . '/src/Widget/*.php') ?: [],
+            \glob(repoRoot() . '/src/Widget/*/*.php') ?: [],
+        );
+
+        foreach ($files as $file) {
             $src = (string) \file_get_contents($file);
             if (\preg_match('/^\s*(?:final\s+)?class\s+\w+[^\n{]*\bimplements\b[^\n{]*\bScrollable\b/m', $src) !== 1) {
                 continue;

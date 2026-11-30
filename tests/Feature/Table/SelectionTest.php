@@ -7,8 +7,8 @@ use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Input\PointerEvent;
 use Drift\Rendering\ColorToken;
 use Drift\Theme\ThemeData;
-use Drift\Widget\TableSelection;
-use Drift\Widget\TableSelectionMode;
+use Drift\Widget\Table\TableSelection;
+use Drift\Widget\Table\TableSelectionMode;
 
 /**
  * 选择（受控）+ 行态（悬停 / 选中）。

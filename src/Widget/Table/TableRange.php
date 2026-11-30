@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Table;
 
 /**
  * 一块**选区**：行 key 列表 + 可选的列 key 列表（`null` = 整行）。

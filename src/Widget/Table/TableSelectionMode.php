@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Table;
 
 /**
  * 表格的选择模式（§A.2 表单词汇的表格版）。

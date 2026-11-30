@@ -3,11 +3,11 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Unit\Widget;
 
-use Drift\Widget\TableGridPicker;
-use Drift\Widget\TableRange;
-use Drift\Widget\TableSelection;
-use Drift\Widget\TableSelectionBehavior;
-use Drift\Widget\TableSelectionMode;
+use Drift\Widget\Table\TableGridPicker;
+use Drift\Widget\Table\TableRange;
+use Drift\Widget\Table\TableSelection;
+use Drift\Widget\Table\TableSelectionBehavior;
+use Drift\Widget\Table\TableSelectionMode;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
