@@ -25,7 +25,7 @@ use Drift\Layout\RenderBox;
  *   `RenderBox::absoluteOrigin()`（与绘制 / 命中测试同源 —— **别**沿 Element 链
  *   自己累加，Element 不持 offset，盒才持）。
  *
- * ★ **只收有声明的控件**：`semanticsRole() === null` 的节点既不建对象也不算几何
+ * ★ **只收有声明的控件**：`semanticsSpec() === null` 的节点既不建对象也不算几何
  *   ⇒ "没接语义的应用"建一棵空树是 O(n) 次空判断。
  *
  * @api
@@ -69,7 +69,7 @@ final class SemanticsBuilder
         bool $disabled,
         ?array $focusable
     ): void {
-        $role = $el->widget()->semanticsRole();
+        $spec = $el->widget()->semanticsSpec();
 
         // ★ `disabled()` 是**子树级**（与 `hitTest()` / `FocusManager::walk()` 同一条）：
         //   禁用容器里的按钮，语义上也是不可用的 —— 读屏必须念出来。
@@ -77,31 +77,16 @@ final class SemanticsBuilder
         $cur = $parentIdx;
         $nextDepth = $depth;
 
-        if ($role !== null) {
+        if ($spec !== null) {
             $w = $el->widget();
             $n = new SemanticsNode();
-            $n->role = $role->value;
+            // 12 个声明字段的映射只在 `SemanticsSpec::fill()` 一处。
+            $spec->fill($n, $off);
             $n->type = self::shortClass($w);
             $n->key = self::keyText($w->identity());
-            $n->name = $w->semanticsName();
-            $n->value = $w->semanticsValue();
-            $n->rangeMin = $w->semanticsRangeMin();
-            $n->rangeMax = $w->semanticsRangeMax();
-            // ★ 声明与实际状态取**与**：`semantics(..., enabled: false)` 是控件自己
-            //   声明的静态事实（"我这个角色天生不可用"），`disabled()` 是运行期状态。
-            //   两者任一为假都该报 `IsEnabled=false`，否则"禁用了但读屏说可用"，
-            //   客户端会在 Invoke 前放行、然后 provider 收不到（`drift_win32.cc`
-            //   里 `UIA_IsEnabledPropertyId` 那段注释说的正是这个坑）。
-            $n->enabled = $w->semanticsEnabled() && !$off;
             $n->focused = $focused !== null && $el === $focused;
             // 禁用的控件在 UIA 里也不可聚焦（否则读屏会让用户 Tab 到一个死控件上）。
             $n->focusable = !$off && $focusable !== null && isset($focusable[spl_object_id($el)]);
-            $n->selectState = $w->semanticsSelectState();
-            $n->expandState = $w->semanticsExpandState();
-            $n->level = $w->semanticsLevel();
-            $n->hint = $w->semanticsHint();
-            $n->automationId = $w->semanticsAutomationId();
-            $n->acceleratorKey = $w->semanticsAcceleratorKey();
             $n->parent = $parentIdx;
             $n->depth = $depth;
 

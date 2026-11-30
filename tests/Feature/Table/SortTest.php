@@ -23,7 +23,7 @@ use Drift\Widget\TableSortDirection;
  *
  * ★ 反例自检（两条都实测为红）：三态循环改成两态（升 ⇄ 降，不取消）⇒ 第三条红；
  *   箭头改成"可排的列都画" ⇒ "没排序时表头不画箭头"红。
- * ⚠️ 本块验不出 `ownsPress`：直接调 `pointerHandlerValue()` 绕过了按下路由
+ * ⚠️ 本块验不出 `ownsPress`：直接调 `interaction()->pointerHandler` 绕过了按下路由
  *   —— 行点击那次就是这样漏的（只有真机点得出"没反应"）。
  *
  * ★ 三条子进程断言（`sortable()` 没接 `onSortChange` / `sort()` 指向不存在的列 /
@@ -58,9 +58,9 @@ final class SortTest extends SmokeTestCase
         check(
             'Table · 可排列的表头挂 pointer + PointingHand，不可排列不挂（3 列 ⇒ 2 个可点）',
             \count($cells) === 3
-                && $cells[0]->widget()->pointerHandlerValue() !== null
-                && $cells[1]->widget()->pointerHandlerValue() !== null
-                && $cells[2]->widget()->pointerHandlerValue() === null
+                && $cells[0]->widget()->interaction()->pointerHandler !== null
+                && $cells[1]->widget()->interaction()->pointerHandler !== null
+                && $cells[2]->widget()->interaction()->pointerHandler === null
                 && $cells[0]->widget()->cursorShape() === CursorShape::PointingHand,
             \sprintf('cell=%d', \count($cells)),
         );

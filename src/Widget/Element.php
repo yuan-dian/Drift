@@ -471,6 +471,23 @@ abstract class Element
     }
 
     /**
+     * `findElement()` 的类型化特化：子树里第一个承载指定 `State` 类的节点。
+     * 给"包了一层、要够到被包控件的 State"用（`ComboBox` 把面板行上的按键转发给
+     * 自己那棵树里的 `TextFieldState`）。不缓存：子树可能刚被替换。
+     *
+     * @param class-string<State> $stateClass
+     * @internal 框架内部查找
+     */
+    public function findStateOf(string $stateClass): ?State
+    {
+        $hit = $this->findElement(
+            static fn(Element $e): bool => $e instanceof StatefulElement && $e->state() instanceof $stateClass
+        );
+
+        return $hit instanceof StatefulElement ? $hit->state() : null;
+    }
+
+    /**
      * 子树建完后把子节点的盒收进自己的盒（父管挂接，子不自定位）。
      * 基类空操作：叶子没有子盒要收，容器覆写它。
      *

@@ -22,8 +22,8 @@ final readonly class TextSpan
         /**
          * 链接触发标识（空串 = 不是链接）。
          *
-         * ★ 用 `''` 而不是 `?string`：可空标量在 AOT 下退化（`tooltipTextValue()`
-         *   的同一条判据）。
+         * ★ 用 `''` 而不是 `?string`：可空标量在 AOT 下退化（与 `InteractionSpec::$tooltipText`
+         *   空串当哨兵同一条判据）。
          */
         public string $tag = '',
         public bool $underline = false,

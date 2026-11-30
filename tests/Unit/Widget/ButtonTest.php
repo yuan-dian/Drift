@@ -292,7 +292,7 @@ final class ButtonTest extends SmokeTestCase
         );
         check(
             'IconButton · 可访问名来自 label（纯图标没有可读文本，名必须有）',
-            IconButton::of(IconName::Close, '关闭')->semanticsName() === '关闭',
+            IconButton::of(IconName::Close, '关闭')->semanticsSpec()?->name === '关闭',
         );
 
         $this->flushChecks();

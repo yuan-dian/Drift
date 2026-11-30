@@ -129,7 +129,7 @@ final class MenuTest extends SmokeTestCase
     {
         [$app] = self::boot();
         $menu = Menu::make('无动作');
-        $handler = $menu->keyHandlerValue();
+        $handler = $menu->interaction()->keyHandler;
         check('菜单栏 · 无 onOpen 的 Menu 也声明了 keyboard（要能明确拒绝）', $handler !== null);
 
         $result = $handler === null ? null : $handler(KeyEvent::down(KeyChord::down()), $app->root());

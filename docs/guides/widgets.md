@@ -73,7 +73,7 @@ Toggle::make('启用通知')->checked($this->notify)->onChanged(fn(bool $v) => $
 有些交互不需要你注册命令、也不需要你写回调，控件上声明一句，框架在命中链或焦点链上替你消费：
 
 - `tooltip(string)`：沿父链找最近的提示声明者，悬停由 `OverlayManager` 延时弹出，超时与显隐都在框架里。
-- `overlayPanel(\Closure $factory, ?float $maxWidth = null)`：声明"激活我时开这块面板"。`InputRouter::activateFocusedWidget()` 先按能力读 `overlayPanelValue()`，有就直接开/关面板并 return，不走 `onPressed`、也不走命令。`overlaySignature()` 让面板在锚点数据变化时换内容。
+- `overlayPanel(\Closure $factory, ?float $maxWidth = null)`：声明"激活我时开这块面板"。`InputRouter::activateFocusedWidget()` 先按能力读 `interaction()->overlayPanelFactory`，有就直接开/关面板并 return，不走 `onPressed`、也不走命令。`overlaySignature()` 让面板在锚点数据变化时换内容。
 - `contextMenu(ContextMenu)`、`hover(\Closure)`、`cursor(CursorShape)`、`draggable()` / `dragTarget()`：都是字段声明，命中链取最深者解析；右键与 `Shift+F10` 在 `InputRouter::openContextMenu()` 合流。
 - `focusOrder(int)` / `skipFocus()` / `autoFocus()` / `markFocusable()`：焦点链每帧重建，复合控件用这些声明控制哪些格子占 Tab 站。
 

@@ -7,12 +7,8 @@ use Drift\Errors;
 use Drift\Geometry\EdgeInsets;
 use Drift\Input\CursorShape;
 use Drift\Input\FocusNode;
-use Drift\Input\SemanticsRole;
 use Drift\Rendering\Color;
 use Drift\Rendering\Modifier;
-use Drift\Widget\Drag\Draggable;
-use Drift\Widget\Drag\DragTarget;
-use Drift\Widget\Menu\ContextMenu;
 use Drift\Widget\Traits\WidgetFocus;
 use Drift\Widget\Traits\WidgetInteraction;
 use Drift\Widget\Traits\WidgetModifiers;
@@ -58,123 +54,17 @@ abstract class Widget
     /** @internal 本控件是否**天然可聚焦**（输入控件在构造器里声明） */
     private bool $focusable = false;
 
-    /** @internal null = 本控件不可拖动 */
-    private ?Draggable $draggable = null;
-
-    /** @internal null = 本控件不接受放置 */
-    private ?DragTarget $dragTarget = null;
-
-    /** @internal null = 本控件没有右键菜单 */
-    private ?ContextMenu $contextMenu = null;
-
-    /** @internal null = 本控件不参与悬停派发 */
-    private ?\Closure $hoverHandler = null;
+    /**
+     * 交互声明（拖动 / 悬停 / 捕获 / 键盘 / 提示 / 浮层）。
+     * **永远非空**（构造器里取共享空实例）：输入路由与浮层管理无条件读它，不必判空。
+     */
+    private InteractionSpec $interaction;
 
     /**
-     * @internal null = 本控件不接受**捕获期**的指针事件
-     * 与 `hoverHandler` 的分工：hover 是"指针路过我"（每帧谁最上面就是谁），
-     *   捕获是"指针被钉在我身上"（按下后到抬起不再命中测试），语义互不覆盖。
+     * 语义声明（角色 / 名字 / 值 / 状态）。
+     * `null` = 没声明任何语义 —— 没声明就不建语义节点，所以也不必先付 12 个字段。
      */
-    private ?\Closure $pointerHandler = null;
-
-    /**
-     * @internal 按下是否**归本控件**（Slider 立的口子）。
-     * `down` 相位交过去，**跳过** `activateFocusedWidget()`；焦点仍落上去
-     *   （键盘可达），只是"激活"的含义由控件自己定义（Slider：按下的 x 换算成值）。
-     * 默认 `false`；需要接管的控件显式声明。
-     */
-    private bool $pointerOwnsPress = false;
-
-    /**
-     * @internal null = 本控件不声明"窗口拖动"
-     * `\Closure(): void` —— 按在本控件**自身**（不是它的子控件）上时调一次。
-     * 拖窗是平台动作：框架核心不认识 `WindowHost`，由组合根递闭包进来。
-     */
-    private ?\Closure $windowDragHandler = null;
-
-    /**
-     * @internal null = 本控件不接收系统拖放进来的文件
-     * `\Closure(FilesDroppedEvent): void` —— 命中点沿父链冒泡找到本控件时调一次。
-     * 与 `windowDragHandler` 同族：控件自己处理某类输入的声明，框架只做路由；
-     *   闭包由页面 State 在构建期递入，异常由路由层兜住。
-     */
-    private ?\Closure $filesDropHandler = null;
-
-    /**
-     * @internal null = 本控件不处理键盘（按键落给焦点链的默认路径）
-     * `\Closure(KeyEvent): bool`，返回 `true` = 吃掉这个键。
-     * 与 `pointer()` 同族：控件自己处理某类输入的声明，框架只做路由。
-     */
-    private ?\Closure $keyHandler = null;
-
-    /**
-     * @internal 空串 = 本控件无悬停提示
-     * 存**文本**不存 Widget：Tooltip 形体归框架（`TooltipPanel` 工厂），应用只声明"说什么"。
-     * ★ **用空串当哨兵，不用 `?string`**：可选标量在 AOT 侧退化 `php::Var`
-     *   （与 `?float` 用 `NAN` 是同一条纪律）。
-     */
-    private string $tooltipText = '';
-
-    /**
-     * @internal 激活时浮出的面板工厂；`null` = 激活时不浮面板
-     * 存**工厂**不存 Widget：面板"点了选项就收掉这层"靠 `Application` 注入的
-     *   dismiss 闭包，而面板**必须在开的那一刻**才建得出来。
-     */
-    private ?\Closure $overlayPanelFactory = null;
-
-    /** 面板宽上限（`null` = 框架默认，见 `overlayPanel()` 的 `$maxWidth`） */
-    private ?float $overlayPanelMaxWidth = null;
-
-    /**
-     * 面板内容的**签名**（`\Closure(): string`；`null` = 不声明）。
-     * 与 `overlayPanelFactory` 一样是"声明式字段、不是虚方法"。
-     * @internal 只有 `Application` 读它（`overlaySignatureValue()`）
-     */
-    private ?\Closure $overlaySignature = null;
-
-    /** @internal null = 本控件不在语义树里（无角色 = 不建节点） */
-    private ?SemanticsRole $semRole = null;
-
-    /** @internal 人读的名字（按钮 label / 对话框标题）；无角色时无意义 */
-    private string $semName = '';
-
-    /** @internal 扁平的取值 / 状态（如文本框当前文本）；无角色时无意义 */
-    private string $semValue = '';
-
-    /** @internal 可用性声明；默认 true。只是**数据**，没有消费者时不起任何作用 */
-    private bool $semEnabled = true;
-
-    /**
-     * @internal 取值区间的下界/上界（只对 `range` 族角色有意义：`Slider` / `Progress`）。
-     * 与 `semValue` **正交**：前者是"这个值能在哪个区间里"，后者是"人读的当前值"。
-     * `UIA IRangeValueProvider` 必须有 `Minimum`/`Maximum` ⇒ 没有这两个值，
-     *   滑块的 `RangeValuePattern` 给不出合法应答。
-     */
-    private float $semRangeMin = 0.0;
-
-    private float $semRangeMax = 0.0;
-
-    /**
-     * @internal 选中态三态（0 无此概念 / 1 未选 / 2 已选）。
-     * ★ 用 int 而不是 `?bool`：这条值要跨"数组 → C++ Variant"边界，`null` 的
-     *   处置归 AOT 编译器管、仓内没法取证；`int` 与 `parent`/`depth` 同一条路。
-     */
-    private int $semSelect = 0;
-
-    /** @internal 展开态三态（0 无此概念 / 1 折叠 / 2 展开） */
-    private int $semExpand = 0;
-
-    /** @internal 层级（1-based）；0 = 未声明 */
-    private int $semLevel = 0;
-
-    /** @internal 读屏补充提示（UIA HelpText）；空 = 不答 */
-    private string $semHint = '';
-
-    /** @internal 自动化稳定标识（UIA AutomationId）；空 = 不答 */
-    private string $semAutomationId = '';
-
-    /** @internal 快捷键串（UIA AcceleratorKey）；空 = 不答 */
-    private string $semAcceleratorKey = '';
+    private ?SemanticsSpec $sem = null;
 
     /**
      * ★ 子类必须调 `parent::__construct()`。
@@ -185,6 +75,8 @@ abstract class Widget
         // 共享的空实例（不是每次 new）：没碰过修饰的控件在相邻两帧拿到**同一个对象**
         // ⇒ `RenderBox::setMods()` 能整段 O(1) 跳过。见 `Modifier::empty()`。
         $this->mods = Modifier::empty();
+        // 同一条纪律：没接过交互的控件共用一份空声明（写侧 clone 后改副本）。
+        $this->interaction = InteractionSpec::none();
     }
 
     /**

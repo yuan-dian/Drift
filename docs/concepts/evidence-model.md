@@ -163,7 +163,7 @@ Chrome Elements 的盒模型（content / padding / border / margin 四层可视�
 
 ### 事件监听是声明制，反而更可枚举
 
-Chrome 能列出"元素上挂了哪些监听器"，因为 DOM 有 `addEventListener` 这个注册动作；注册是运行时的，所以 Chrome 靠枚举事件属性反推。我们的输入是声明制的：`pointerOwner` / `draggableOwner` / `windowDragOwner` 沿父链查 Widget 的**构造参数**（`pointerOwnsPressValue()`、`draggableValue()`、`pointerHandlerValue()`），还带让位规则（`isFocusable()` / `Activatable` 让位给更近的声明者）。这意味着"这个点的事件被谁处理、有哪些候选、谁让位了"**全部可以静态枚举**——不需要任何注册面改造。Chrome 的注册制回答不了"如果没有命中，**本来会**轮到谁"；声明制沿父链一列就出来。
+Chrome 能列出"元素上挂了哪些监听器"，因为 DOM 有 `addEventListener` 这个注册动作；注册是运行时的，所以 Chrome 靠枚举事件属性反推。我们的输入是声明制的：`pointerOwner` / `draggableOwner` / `windowDragOwner` 沿父链查 Widget 的**构造参数**（`interaction()->pointerOwnsPress`、`interaction()->draggable`、`interaction()->pointerHandler`），还带让位规则（`isFocusable()` / `Activatable` 让位给更近的声明者）。这意味着"这个点的事件被谁处理、有哪些候选、谁让位了"**全部可以静态枚举**——不需要任何注册面改造。Chrome 的注册制回答不了"如果没有命中，**本来会**轮到谁"；声明制沿父链一列就出来。
 
 ### 源码跳转按构建态分开
 

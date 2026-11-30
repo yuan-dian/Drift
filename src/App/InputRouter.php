@@ -230,7 +230,7 @@ final class InputRouter
     private function deliverFilesDropped(?Element $element, FilesDroppedEvent $event): void
     {
         for ($node = $element; $node !== null; $node = $node->parent()) {
-            $handler = $node->widget()->filesDropHandlerValue();
+            $handler = $node->widget()->interaction()->filesDropHandler;
             if ($handler === null) {
                 continue;
             }
@@ -553,7 +553,7 @@ final class InputRouter
      */
     private function beginGestureArena(Element $owner, ?RenderBox $hit, Element $root, FocusManager $focus, float $x, float $y): void
     {
-        $draggable = $owner->widget()->draggableValue();
+        $draggable = $owner->widget()->interaction()->draggable;
 
         if ($draggable === null) {
             return;
@@ -584,7 +584,7 @@ final class InputRouter
     private function draggableOwner(?Element $element): ?Element
     {
         for ($node = $element; $node !== null; $node = $node->parent()) {
-            if ($node->widget()->draggableValue() !== null) {
+            if ($node->widget()->interaction()->draggable !== null) {
                 return $node;
             }
         }
@@ -602,7 +602,7 @@ final class InputRouter
         for ($node = $element; $node !== null; $node = $node->parent()) {
             $widget = $node->widget();
 
-            if ($widget->pointerOwnsPressValue()) {
+            if ($widget->interaction()->pointerOwnsPress) {
                 return $node;
             }
 
@@ -628,11 +628,11 @@ final class InputRouter
 
             if ($widget->isFocusable()
                 || $widget instanceof Activatable
-                || $widget->pointerHandlerValue() !== null) {
+                || $widget->interaction()->pointerHandler !== null) {
                 return null;
             }
 
-            if ($widget->windowDragHandlerValue() !== null) {
+            if ($widget->interaction()->windowDragHandler !== null) {
                 return $node;
             }
         }
@@ -648,7 +648,7 @@ final class InputRouter
      */
     private function beginWindowDrag(Element $owner): void
     {
-        $handler = $owner->widget()->windowDragHandlerValue();
+        $handler = $owner->widget()->interaction()->windowDragHandler;
 
         if ($handler === null) {
             return;
@@ -673,7 +673,7 @@ final class InputRouter
     private function openContextMenu(?Element $hit, ?float $atX = null, ?float $atY = null): void
     {
         for ($element = $hit; $element !== null; $element = $element->parent()) {
-            $menu = $element->widget()->contextMenuValue();
+            $menu = $element->widget()->interaction()->contextMenu;
 
             if ($menu !== null) {
                 $this->overlayHost->showMenu($menu->panel(), $element, $atX, $atY);
@@ -705,7 +705,7 @@ final class InputRouter
 
         // 声明式浮层（`overlayPanel()`）优先：激活它 = 开/关那个面板，不走 `onPressed` / 命令。
         // 按"能力"而非"类型"判 —— 唯一没有 `instanceof` 的分支。
-        $factory = $widget?->overlayPanelValue();
+        $factory = $widget?->interaction()->overlayPanelFactory;
         if ($factory !== null && $element !== null) {
             $this->overlayHost->toggleWidgetPanel($element, $factory);
 
@@ -750,7 +750,7 @@ final class InputRouter
     {
         $handler = null;
         for ($n = $node; $n !== null; $n = $n->parent()) {
-            $candidate = $n->widget()->pointerHandlerValue();
+            $candidate = $n->widget()->interaction()->pointerHandler;
             if ($candidate !== null) {
                 $handler = $candidate;
 

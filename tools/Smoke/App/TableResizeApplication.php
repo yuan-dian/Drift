@@ -16,7 +16,7 @@ use Drift\Widget\Widget;
  * ## 为什么需要它
  *
  * 阶段 4 的整个可行性押在一句话上：**手柄比表头整格在父链上更近 ⇒ 手柄赢下按下**。
- * 而 `TableState` 的常规 smoke 断言直接调 `pointerHandlerValue()`，**绕过了
+ * 而 `TableState` 的常规 smoke 断言直接调 `interaction()->pointerHandler`，**绕过了
  * `InputRouter::pointerOwner()` 的父链遍历** —— 验不出这件事。
  *
  * 上一轮（阶段 3 排序）就是这么掉进死胡同的：唯一手段是真机点像素，而探针的

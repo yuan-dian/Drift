@@ -76,7 +76,7 @@ final class FocusManager
     private ?Element $lastHit = null;
 
     /**
-     * 当前悬停目标（`hoverHandlerValue()` 声明者链上最近的 Element）。
+     * 当前悬停目标（`hover()` 声明者链上最近的 Element）。
      * 与 `DragController::$hover` 同模式但独立：普通悬停常驻，拖放悬停只在拖动期活跃。
      */
     private ?Element $hovered = null;
@@ -315,7 +315,7 @@ final class FocusManager
         // `$declared` 同时回答"这条链上到底有没有人认领这个键"——方向键 / 翻页键的归属靠它判。
         $declared = false;
         for ($node = $this->focused; $node !== null; $node = $node->parent()) {
-            $handler = $node->widget()->keyHandlerValue();
+            $handler = $node->widget()->interaction()->keyHandler;
             if ($handler === null) {
                 continue;
             }
@@ -957,7 +957,7 @@ final class FocusManager
     private static function hoverOwner(?Element $element): ?Element
     {
         for ($node = $element; $node !== null; $node = $node->parent()) {
-            if ($node->widget()->hoverHandlerValue() !== null) {
+            if ($node->widget()->interaction()->hoverHandler !== null) {
                 return $node;
             }
         }
@@ -968,7 +968,7 @@ final class FocusManager
     /** 派发悬停进出（无声明者 / 无处理器 ⇒ 无事发生） */
     private static function fireHover(?Element $element, bool $entered): void
     {
-        $handler = $element?->widget()->hoverHandlerValue();
+        $handler = $element?->widget()->interaction()->hoverHandler;
 
         if ($handler !== null) {
             $handler($entered);

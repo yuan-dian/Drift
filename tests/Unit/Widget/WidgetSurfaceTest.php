@@ -20,11 +20,17 @@ use Drift\Widget\Widget;
  * ★ 第三、四条是**量具自证**：如果 `getTraits()` 因为改名/装载问题返回空，
  *   "基类方法数 ≤ 12" 会恒真（0 个 trait 也能过）⇒ 必须同时断言
  *   "trait 提供了 ≥ 50 个方法"。
+ * ★ 第五条管**字段**：语义 12 个槽与交互 13 个槽曾经直接躺在基类上（31 个私有字段），
+ *   每个 `Text` / `Row` 都替它们付内存；收进 `SemanticsSpec` / `InteractionSpec` 后
+ *   是 8 个。方法数闸拦不住"再加七个字段"这种回退，所以字段也要一条。
  */
 final class WidgetSurfaceTest extends SmokeTestCase
 {
     /** 基类自己声明的 public 方法上限（现状 10：身份/生命周期/帧钩子） */
     private const BASE_PUBLIC_LIMIT = 12;
+
+    /** 基类自己声明的字段上限（现状 8：sealed / mods / key / focus / cursor / focusable / interaction / sem） */
+    private const BASE_FIELD_LIMIT = 10;
 
     /** 四个能力面（顺序无关） */
     private const FACES = ['WidgetModifiers', 'WidgetFocus', 'WidgetInteraction', 'WidgetSemantics'];
@@ -79,8 +85,7 @@ final class WidgetSurfaceTest extends SmokeTestCase
      *
      * ★ 加控件时**不该**往基类加 fluent setter：要么进对应能力面，要么做成独立控件。
      */
-    public function testBaseClassStaysSmall(): void
-    {
+    public function testBaseClassStaysSmall(): void    {
         $rc = new \ReflectionClass(Widget::class);
 
         $traitMethods = [];
@@ -124,6 +129,33 @@ final class WidgetSurfaceTest extends SmokeTestCase
             'Widget · `mods()` 声明在基类上（`Element::syncBox()` 的唯一入口）',
             $declaring === Widget::class,
             '声明在 ' . $declaring
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 基类自有的**字段**上限 —— 方法数闸拦不住"再加七个 private 字段"。
+     *
+     * ★ 一个控件实例的字段数是**每个** `Text` / `Row` 都要付的成本（实测 31 → 8 字段，
+     *   `Text` 每实例 674 → 352 字节）。成组的字段进值对象（`Modifier` 已是先例），
+     *   别摊在基类上。
+     */
+    public function testBaseClassCarriesFewFields(): void
+    {
+        $rc = new \ReflectionClass(Widget::class);
+
+        $own = [];
+        foreach ($rc->getProperties() as $property) {
+            if ($property->getDeclaringClass()->getName() === Widget::class) {
+                $own[] = $property->getName();
+            }
+        }
+
+        check(
+            'Widget · 基类自有字段 ≤ ' . self::BASE_FIELD_LIMIT . '（成组的槽进值对象，别摊在基类）',
+            \count($own) <= self::BASE_FIELD_LIMIT,
+            \count($own) . ' 个：' . \implode(',', $own)
         );
 
         $this->flushChecks();

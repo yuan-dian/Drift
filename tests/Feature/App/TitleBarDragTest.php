@@ -80,7 +80,7 @@ final class TitleBarDragTest extends SmokeTestCase
     {
         return findElement(
             $app->root(),
-            static fn(Element $e): bool => $e->widget()->pointerOwnsPressValue()
+            static fn(Element $e): bool => $e->widget()->interaction()->pointerOwnsPress
         );
     }
 
@@ -185,7 +185,7 @@ final class TitleBarDragTest extends SmokeTestCase
      * ★ 这条是**边界**判据，不是"再验一遍不拖"：它挡的是 `windowDragOwner()`
      *   用错起点（忽略命中链、从根**全局找**声明者）。
      * ★★ 它的可证伪性有个前提必须写清：`windowDragOwner()` 找到节点之后，
-     *   `beginWindowDrag()` 还会**再查一次** `windowDragHandlerValue()`（拿不到就
+     *   `beginWindowDrag()` 还会**再查一次** `interaction()->windowDragHandler`（拿不到就
      *   `return`）—— 两层防御叠着，所以"沿父链一路找"这类变异**打不红它**
      *   （内容区往上到根也没有声明者，本来就返回 `null`）。实测能打红它的只有
      *   "全局找第一个声明者"那一类变异（第 29 批 M8）。

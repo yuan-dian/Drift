@@ -144,7 +144,7 @@ final class DragController
     private static function targetOwner(?Element $element): ?Element
     {
         for ($node = $element; $node !== null; $node = $node->parent()) {
-            if ($node->widget()->dragTargetValue() !== null) {
+            if ($node->widget()->interaction()->dragTarget !== null) {
                 return $node;
             }
         }
@@ -154,6 +154,6 @@ final class DragController
 
     private static function targetOf(?Element $owner): ?DragTarget
     {
-        return $owner?->widget()->dragTargetValue();
+        return $owner?->widget()->interaction()->dragTarget;
     }
 }

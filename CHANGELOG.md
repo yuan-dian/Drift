@@ -92,6 +92,24 @@
 
 ### 已实现
 
+- **语义 / 交互字段从 `Widget` 基类收进值对象**：12 个 `sem*` 私有字段 → `SemanticsSpec`、
+  13 个交互槽 → `InteractionSpec`，基类字段 31 → 8；`Text` 单实例实测 674 → 352 字节。
+  fluent 写侧一个都没删、签名不变，只把读侧 25 个 `@internal` getter（`semanticsRole()` /
+  `draggableValue()` / `keyHandlerValue()` …）换成 `semanticsSpec()` / `interaction()` 两处
+  字段直读 —— 内部 API，应用侧零改动，误用是编译期报错而非静默取到默认值。语义侧仍是
+  "没声明就不建节点"（`semanticsSpec()` 见 `null`），交互侧仍是"永远非空、写侧 clone 后改"。
+  `WidgetSurfaceTest` 补一条基类字段数上限，性质与方法数上限那条相同：防回退。裁决 A99。
+
+- **`Element::findStateOf()`：子树里按 `State` 类查节点**：`ComboBox` 自己写了 20 行递归找
+  `TextFieldState`（要在面板行上把按键转发给它），框架侧只有"找盒"没有"找 State"，于是
+  各控件各写一份。收到基类后与 `findBoxOf()` / `effectiveBoxOf()` 同族；找不到给 `null`
+  不抛 —— "包了一层但里面没有目标"是合法布局，不是错误。
+
+- **选项面板内容抽成 `OptionList::content()`**：`Select` 与 `ComboBox` 的 `panelContent()`
+  约 300 行逐行同构（三态行 / 选项行 / 空态兜底 / 整行可点 / 按键转发），差异只有"高亮
+  下标"与"空态文案"。抽成一处后两个控件仍各自独立（交互模型不同：按钮触发展开 vs 输入框
+  过滤），共享的只是渲染。`OptionPanel` 壳体与两个 State 结构都没动。
+
 - **`SizedBox` 职责澄清：定尺寸回 `Modifier`，它只做空盒**：`SizedBox::make($kid)->width()` 这种
   「包一层给有孩子的组件定尺寸」在 10 处改为直接 `$kid->width()` / `->boxSize()`（结果一样，
   少一层 Element）。`SizedBox` 保留三件事：无子空位与色块（`make()`）、条件渲染（`zero()`）、

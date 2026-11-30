@@ -5,7 +5,6 @@ namespace Drift\Widget;
 
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
-use Drift\Layout\FlexAlign;
 use Drift\State\Subject;
 
 /**
@@ -273,35 +272,16 @@ final class ComboBoxState extends State
      */
     public function panelContent(): Widget
     {
-        $rows = [];
-        $status = $this->combo()->statusValue();
-        $statusRow = $status->row();
-
-        // 三态与选项行互斥：状态不 ready ⇒ 只画那一行；ready ⇒ 画选项（空表画内置兜底）。
-        if ($statusRow !== null) {
-            $rows[] = $statusRow;
-        } else {
-            foreach ($this->matches() as $option) {
-                $rows[] = Button::make($option->label)
-                    ->variant(ButtonVariant::Flat)
-                    ->onPressed(function () use ($option): void {
-                        $this->commit($option);
-                    });
-            }
-
-            if ($rows === []) {
-                $rows[] = Text::make('无匹配项')->caption();
-            }
-        }
-
-        // `cross(Stretch)`：面板给内容有界宽 ⇒ 整行可点、高亮横贯。
-        return Column::make()
-            ->cross(FlexAlign::Stretch)
-            ->children($rows)
-            // 焦点在行上时的按键转发（见 forwardKey()）：只有焦点在这一支时命中。
-            ->keyboard(function (KeyEvent $event, Element $self): bool {
-                return $this->forwardKey($event);
-            });
+        return OptionList::content(
+            $this->matches(),
+            $this->combo()->statusValue(),
+            '无匹配项',
+            null,
+            function (Option $option): void {
+                $this->commit($option);
+            },
+            fn (KeyEvent $event): bool => $this->forwardKey($event),
+        );
     }
 
     /**
@@ -562,35 +542,14 @@ final class ComboBoxState extends State
      */
     private function fieldState(): ?TextFieldState
     {
-        return self::findFieldState($this->element());
-    }
-
-    private static function findFieldState(?Element $element): ?TextFieldState
-    {
+        $element = $this->element();
         if ($element === null) {
             return null;
         }
 
-        for ($i = 0, $n = $element->childCount(); $i < $n; $i++) {
-            $child = $element->childAt($i);
-            if ($child === null) {
-                continue;
-            }
+        $state = $element->findStateOf(TextFieldState::class);
 
-            if ($child instanceof StatefulElement) {
-                $state = $child->state();
-                if ($state instanceof TextFieldState) {
-                    return $state;
-                }
-            }
-
-            $hit = self::findFieldState($child);
-            if ($hit !== null) {
-                return $hit;
-            }
-        }
-
-        return null;
+        return $state instanceof TextFieldState ? $state : null;
     }
 
     private function combo(): ComboBox

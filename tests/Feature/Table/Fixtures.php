@@ -264,7 +264,7 @@ final class Fixtures
             return;
         }
 
-        $handler = $rowEl->widget()->pointerHandlerValue();
+        $handler = $rowEl->widget()->interaction()->pointerHandler;
         $handler?->__invoke($event, $rowEl);
     }
 
@@ -327,7 +327,7 @@ final class Fixtures
      */
     public static function tapHeader(Element $cellEl, bool $shift = false): void
     {
-        $cellEl->widget()->pointerHandlerValue()?->__invoke(
+        $cellEl->widget()->interaction()->pointerHandler?->__invoke(
             PointerEvent::down(30.0, 10.0, shift: $shift),
             $cellEl,
         );
@@ -435,7 +435,7 @@ final class Fixtures
     /** 往手柄上打一个指针事件（走手柄声明的 pointer） */
     public static function fireOnHandle(?Element $handleEl, PointerEvent $event): void
     {
-        $handleEl?->widget()->pointerHandlerValue()?->__invoke($event, $handleEl);
+        $handleEl?->widget()->interaction()->pointerHandler?->__invoke($event, $handleEl);
     }
 
     /** 光栅画面上某个像素的 `rgb(r,g,b,a)` 文本（断言 detail 用） */

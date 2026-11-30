@@ -63,7 +63,7 @@ final class GestureArenaTest extends SmokeTestCase
         return findElement(
             $app->root(),
             static fn(Element $e): bool => $e->widget() instanceof Button
-                && ($e->widget()->draggableValue() !== null) === $draggable
+                && ($e->widget()->interaction()->draggable !== null) === $draggable
         );
     }
 

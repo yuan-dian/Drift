@@ -54,8 +54,8 @@ final class TextInputConfigTest extends SmokeTestCase
             );
             check(
                 "$name · value() 顺带更新语义值（读屏读到同一份）",
-                $widget->semanticsValue() === '你好',
-                'sem=' . $widget->semanticsValue(),
+                $widget->semanticsSpec()?->value === '你好',
+                'sem=' . (string) $widget->semanticsSpec()?->value,
             );
 
             check(

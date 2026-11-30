@@ -94,7 +94,7 @@ final class PressClaimTest extends SmokeTestCase
     /** 声明了 `ownsPress: true` 的按钮（「接管」） */
     private static function ownButton(PressLabApplication $app): ?Element
     {
-        return self::buttonWith($app, static fn($w): bool => $w->pointerOwnsPressValue());
+        return self::buttonWith($app, static fn($w): bool => $w->interaction()->pointerOwnsPress);
     }
 
     /** 声明了 `pointer()` 但 `ownsPress` 为默认 false 的按钮（「旁观」） */
@@ -102,7 +102,7 @@ final class PressClaimTest extends SmokeTestCase
     {
         return self::buttonWith(
             $app,
-            static fn($w): bool => $w->pointerHandlerValue() !== null && !$w->pointerOwnsPressValue()
+            static fn($w): bool => $w->interaction()->pointerHandler !== null && !$w->interaction()->pointerOwnsPress
         );
     }
 
@@ -112,8 +112,8 @@ final class PressClaimTest extends SmokeTestCase
         return self::buttonWith(
             $app,
             static fn($w): bool => $w->pressedHandler() !== null
-                && $w->pointerHandlerValue() === null
-                && $w->keyHandlerValue() === null
+                && $w->interaction()->pointerHandler === null
+                && $w->interaction()->keyHandler === null
         );
     }
 
