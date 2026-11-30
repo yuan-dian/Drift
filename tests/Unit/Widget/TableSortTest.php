@@ -3,8 +3,8 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Unit\Widget;
 
-use Drift\Widget\TableSort;
-use Drift\Widget\TableSortDirection;
+use Drift\Widget\Table\TableSort;
+use Drift\Widget\Table\TableSortDirection;
 use PHPUnit\Framework\TestCase;
 
 /**

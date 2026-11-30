@@ -12,7 +12,7 @@ use Drift\Input\PointerEvent;
 use Drift\Rendering\Color;
 use Drift\Widget\Element;
 use Drift\Widget\SizedBox;
-use Drift\Widget\TableSelectionMode;
+use Drift\Widget\Table\TableSelectionMode;
 
 /**
  * 行级拖动框选：按住拖过多行 ⇒ **松手一次**上报区间。

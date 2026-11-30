@@ -10,9 +10,9 @@ use Drift\Input\KeyEvent;
 use Drift\Widget\Element;
 use Drift\Widget\Icon;
 use Drift\Widget\IconName;
-use Drift\Widget\TableSort;
-use Drift\Widget\TableSortDirection;
-use Drift\Widget\TableState;
+use Drift\Widget\Table\TableSort;
+use Drift\Widget\Table\TableSortDirection;
+use Drift\Widget\Table\TableState;
 
 /**
  * 多键排序（§62）：`Shift+点表头` / `Shift+Enter` 追加次键，两条入口共用一份三态。

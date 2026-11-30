@@ -9,7 +9,7 @@ use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
-use Drift\Widget\TableSelection;
+use Drift\Widget\Table\TableSelection;
 use Drift\Widget\Widget;
 
 /**

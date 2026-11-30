@@ -22,12 +22,12 @@ use Drift\Widget\Expanded;
 use Drift\Widget\Menu\ContextMenu;
 use Drift\Widget\Menu\MenuItem;
 use Drift\Widget\Row;
-use Drift\Widget\Table;
-use Drift\Widget\TableColumn;
-use Drift\Widget\TableColumnWidth;
-use Drift\Widget\TableSelection;
-use Drift\Widget\TableSort;
-use Drift\Widget\TableSortDirection;
+use Drift\Widget\Table\Table;
+use Drift\Widget\Table\TableColumn;
+use Drift\Widget\Table\TableColumnWidth;
+use Drift\Widget\Table\TableSelection;
+use Drift\Widget\Table\TableSort;
+use Drift\Widget\Table\TableSortDirection;
 use Drift\Widget\Text;
 use Drift\Widget\Widget;
 

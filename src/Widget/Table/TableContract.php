@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Table;
 
 use Drift\Errors;
 
@@ -52,16 +52,18 @@ final class TableContract
                 continue;
             }
 
-            Errors::report(sprintf(
-                'Table %s声明了 %s() 却没有 %s() —— 该能力是受控的：控件只算"操作完该是什么"'
+            Errors::report(
+                sprintf(
+                    'Table %s声明了 %s() 却没有 %s() —— 该能力是受控的：控件只算"操作完该是什么"'
                     . "\n" . '并交出去，应用不接就等于操作了没反应（界面看着完全正常，只有用户点了才发现）。'
                     . "\n" . '修法：加上 ->%s，或去掉 ->%s()。',
-                $owner === null ? '' : sprintf('的列 "%s" ', $owner),
-                $capability,
-                $handler,
-                $fix,
-                $capability,
-            ));
+                    $owner === null ? '' : sprintf('的列 "%s" ', $owner),
+                    $capability,
+                    $handler,
+                    $fix,
+                    $capability,
+                )
+            );
         }
 
         self::assertSortTargetsExist($view, $columns);
@@ -84,21 +86,27 @@ final class TableContract
                 'onSelectionChange',
                 'onSelectionChange(fn(TableSelection $next) => ...)',
             ],
-            'sortable' => self::columnCapability($columns,
+            'sortable' => self::columnCapability(
+                $columns,
                 static fn(TableColumn $c): bool => $c->isSortable(),
                 $view->sortChangeHandler() !== null,
                 'onSortChange',
-                'onSortChange(fn(TableSort $next) => ...)'),
-            'resizable' => self::columnCapability($columns,
+                'onSortChange(fn(TableSort $next) => ...)'
+            ),
+            'resizable' => self::columnCapability(
+                $columns,
                 static fn(TableColumn $c): bool => $c->isResizable(),
                 $view->columnResizeHandler() !== null,
                 'onColumnResize',
-                'onColumnResize(fn(string $key, float $w, bool $done) => ...)'),
-            'editable' => self::columnCapability($columns,
+                'onColumnResize(fn(string $key, float $w, bool $done) => ...)'
+            ),
+            'editable' => self::columnCapability(
+                $columns,
                 static fn(TableColumn $c): bool => $c->isEditable(),
                 $view->cellEditHandler() !== null,
                 'onCellEdit',
-                'onCellEdit(fn($rowKey, string $col, string $value) => ...)'),
+                'onCellEdit(fn($rowKey, string $col, string $value) => ...)'
+            ),
         };
     }
 
@@ -139,7 +147,7 @@ final class TableContract
 
         Errors::report(
             'Table 没有 keyOf —— 必须调 keyOf(fn(mixed $row): string|int => ...)。'
-                . "\n" . '理由：它是列宽覆盖、选择集、Shift 锚点的唯一身份（阶段 2~4 全靠它）。'
+            . "\n" . '理由：它是列宽覆盖、选择集、Shift 锚点的唯一身份（阶段 2~4 全靠它）。'
         );
     }
 
@@ -158,12 +166,14 @@ final class TableContract
                 continue;
             }
 
-            Errors::report(sprintf(
-                'Table 的列 "%s" 声明了 editable()，但它没有 field() —— 单元格编辑要'
+            Errors::report(
+                sprintf(
+                    'Table 的列 "%s" 声明了 editable()，但它没有 field() —— 单元格编辑要'
                     . "\n" . '"起始文本 + 提交到哪个字段"，而 cell() 只给一个任意 Widget。'
                     . "\n" . '修法：该列改用 field("字段名")，或去掉 ->editable()。',
-                $column->keyName(),
-            ));
+                    $column->keyName(),
+                )
+            );
         }
     }
 
@@ -188,11 +198,13 @@ final class TableContract
                 continue;
             }
 
-            Errors::report(sprintf(
-                'Table 的排序指向了不存在的列 "%s"。现有列：%s',
-                $key,
-                \implode(', ', \array_keys($known)),
-            ));
+            Errors::report(
+                sprintf(
+                    'Table 的排序指向了不存在的列 "%s"。现有列：%s',
+                    $key,
+                    \implode(', ', \array_keys($known)),
+                )
+            );
         }
     }
 }

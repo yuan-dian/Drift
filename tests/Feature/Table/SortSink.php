@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Table;
 
-use Drift\Widget\TableSort;
+use Drift\Widget\Table\TableSort;
 
 /**
  * 承接"表头上报的排序状态"—— 受控表的应用侧。

@@ -3,8 +3,8 @@ declare(strict_types=1);
 
 namespace App\Showcase\Models;
 
-use Drift\Widget\TableSort;
-use Drift\Widget\TableSortDirection;
+use Drift\Widget\Table\TableSort;
+use Drift\Widget\Table\TableSortDirection;
 
 /**
  * 用户目录的数据与排序规则 —— **不挂树、不碰 Widget 的纯逻辑**。

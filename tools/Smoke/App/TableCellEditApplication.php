@@ -6,9 +6,9 @@ namespace Drift\Dev\Smoke\App;
 use Drift\App\Application;
 use Drift\Widget\Bind;
 use Drift\Widget\BuildContext;
-use Drift\Widget\Table;
-use Drift\Widget\TableColumn;
-use Drift\Widget\TableColumnWidth;
+use Drift\Widget\Table\Table;
+use Drift\Widget\Table\TableColumn;
+use Drift\Widget\Table\TableColumnWidth;
 use Drift\Widget\Widget;
 
 /**

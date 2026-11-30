@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Table;
 
 use Drift\Errors;
 
@@ -50,7 +50,7 @@ final class TableColumnWidth
     public static function fixed(float $px): self
     {
         if ($px <= 0.0) {
-            Errors::report(sprintf('TableColumnWidth::fixed() 必须是正数，收到 %s', (string) $px));
+            Errors::report(sprintf('TableColumnWidth::fixed() 必须是正数，收到 %s', (string)$px));
         }
 
         return new self(self::FIXED, $px);
@@ -65,7 +65,7 @@ final class TableColumnWidth
     public static function flex(float $weight = 1.0): self
     {
         if ($weight <= 0.0) {
-            Errors::report(sprintf('TableColumnWidth::flex() 的权重必须 > 0，收到 %s', (string) $weight));
+            Errors::report(sprintf('TableColumnWidth::flex() 的权重必须 > 0，收到 %s', (string)$weight));
         }
 
         return new self(self::FLEX, $weight);

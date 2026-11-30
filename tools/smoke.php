@@ -169,7 +169,7 @@ use Drift\Widget\Text;
 use Drift\Widget\TextField;
 use Drift\Widget\TextFieldState;
 use Drift\Widget\Widget;
-use Drift\Widget\Table;
+use Drift\Widget\Table\Table;
 use Drift\Dev\TestApp;
 
 require __DIR__ . '/autoload.php';

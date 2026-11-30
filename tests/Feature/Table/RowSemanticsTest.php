@@ -7,9 +7,9 @@ use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Input\SemanticsTree;
 use Drift\Widget\Element;
 use Drift\Widget\SemanticsBuilder;
-use Drift\Widget\Table;
-use Drift\Widget\TableSelection;
-use Drift\Widget\TableSelectionBehavior;
+use Drift\Widget\Table\Table;
+use Drift\Widget\Table\TableSelection;
+use Drift\Widget\Table\TableSelectionBehavior;
 
 /**
  * 表格行的语义（§66）—— 读屏能逐行问「这行选中了吗」。

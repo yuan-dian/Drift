@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Table;
 
 use Drift\Geometry\Rect;
 use Drift\Layout\ExtentWindow;
@@ -139,8 +139,8 @@ final readonly class TableGeometry
         // 行窗口 = 可视行 ± **缓冲带**：没有缓冲带时 `first = floor(offsetY/rowH)`，
         //   偏移一动 `first` 就动 ⇒ 窗口每滚一行就变 ⇒ 退回"每帧重建"。
         //   缓冲带让"滚一小段不重建"成立，代价是窗口变大、每次 layout 更贵。
-        $first = (int) \floor(\max(0.0, $this->offsetY - $cache) / $rowHeight);
-        $last = (int) \ceil(($this->offsetY + $this->bodyH + $cache) / $rowHeight);
+        $first = (int)\floor(\max(0.0, $this->offsetY - $cache) / $rowHeight);
+        $last = (int)\ceil(($this->offsetY + $this->bodyH + $cache) / $rowHeight);
         $this->rowFirst = \max(0, \min($first, $rowCount));
         $this->rowLast = \max($this->rowFirst, \min($last, $rowCount));
         $this->rowWindowStart = $this->rowFirst * $rowHeight;
@@ -193,7 +193,7 @@ final readonly class TableGeometry
             return 1;
         }
 
-        return max(1, (int) floor($this->bodyH / $this->rowHeight));
+        return max(1, (int)floor($this->bodyH / $this->rowHeight));
     }
 
     /** 这一帧造了几行（虚拟化的验收判据） */
@@ -263,7 +263,7 @@ final readonly class TableGeometry
             return null;
         }
 
-        return \max(0, \min($this->rowCount - 1, (int) \floor($contentY / $this->rowHeight)));
+        return \max(0, \min($this->rowCount - 1, (int)\floor($contentY / $this->rowHeight)));
     }
 
     /**

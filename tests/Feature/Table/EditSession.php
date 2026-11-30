@@ -13,7 +13,7 @@ use Drift\Layout\RenderBox;
 use Drift\Layout\RenderTextField;
 use Drift\Widget\Element;
 use Drift\Widget\InlineEditorBox;
-use Drift\Widget\TableState;
+use Drift\Widget\Table\TableState;
 use Drift\Widget\Text;
 
 /**

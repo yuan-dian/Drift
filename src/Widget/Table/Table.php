@@ -1,13 +1,17 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Table;
 
 use Drift\Core\Literal;
 use Drift\Core\Readable;
 use Drift\Errors;
 use Drift\Input\KeyEvent;
 use Drift\Input\SemanticsRole;
+use Drift\Widget\Element;
+use Drift\Widget\State;
+use Drift\Widget\StatefulWidget;
+use Drift\Widget\States;
 
 /**
  * 表格布局核心：列宽计算 + 单元格定位 + 虚拟行窗口。
@@ -87,7 +91,7 @@ final class Table extends StatefulWidget
 
     /**
      * @param list<TableColumn> $columns
-     * @param list<mixed>       $rows
+     * @param list<mixed> $rows
      */
     private function __construct(array $columns, array $rows)
     {
@@ -126,11 +130,13 @@ final class Table extends StatefulWidget
         $snapshot = [];
         foreach ($columns as $index => $column) {
             if (!$column instanceof TableColumn) {
-                Errors::report(sprintf(
-                    'Table 的第 %d 个列定义不是 TableColumn（是 %s）',
-                    $index,
-                    \get_debug_type($column),
-                ));
+                Errors::report(
+                    sprintf(
+                        'Table 的第 %d 个列定义不是 TableColumn（是 %s）',
+                        $index,
+                        \get_debug_type($column),
+                    )
+                );
 
                 continue;
             }
@@ -142,10 +148,12 @@ final class Table extends StatefulWidget
         foreach ($snapshot as $column) {
             $key = $column->keyName();
             if (isset($keys[$key])) {
-                Errors::report(sprintf(
-                    'Table 的列 key "%s" 重复 —— 它是选择/排序/列宽的唯一身份，必须唯一',
-                    $key,
-                ));
+                Errors::report(
+                    sprintf(
+                        'Table 的列 key "%s" 重复 —— 它是选择/排序/列宽的唯一身份，必须唯一',
+                        $key,
+                    )
+                );
             }
             $keys[$key] = true;
         }
@@ -162,7 +170,7 @@ final class Table extends StatefulWidget
     public function rowHeight(float $px): static
     {
         if ($px <= 0.0) {
-            Errors::report(sprintf('Table 的 rowHeight 必须 > 0，收到 %s', (string) $px));
+            Errors::report(sprintf('Table 的 rowHeight 必须 > 0，收到 %s', (string)$px));
         }
 
         $this->mutate();
@@ -175,7 +183,7 @@ final class Table extends StatefulWidget
     public function headerHeight(float $px): static
     {
         if ($px <= 0.0) {
-            Errors::report(sprintf('Table 的 headerHeight 必须 > 0，收到 %s', (string) $px));
+            Errors::report(sprintf('Table 的 headerHeight 必须 > 0，收到 %s', (string)$px));
         }
 
         $this->mutate();
@@ -191,7 +199,7 @@ final class Table extends StatefulWidget
     public function cacheExtent(float $px): static
     {
         if ($px < 0.0) {
-            Errors::report(sprintf('Table 的 cacheExtent 不能为负，收到 %s', (string) $px));
+            Errors::report(sprintf('Table 的 cacheExtent 不能为负，收到 %s', (string)$px));
         }
 
         $this->mutate();
@@ -217,7 +225,7 @@ final class Table extends StatefulWidget
     public function columnSpacing(float $px): static
     {
         if ($px < 0.0) {
-            Errors::report(sprintf('Table 的 columnSpacing 不能为负，收到 %s', (string) $px));
+            Errors::report(sprintf('Table 的 columnSpacing 不能为负，收到 %s', (string)$px));
         }
 
         $this->mutate();

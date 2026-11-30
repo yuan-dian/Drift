@@ -7,13 +7,13 @@ use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
 use Drift\Input\PointerEvent;
-use Drift\Widget\Table;
-use Drift\Widget\TableColumn;
-use Drift\Widget\TableColumnWidth;
-use Drift\Widget\TableSelection;
-use Drift\Widget\TableSort;
-use Drift\Widget\TableSortDirection;
-use Drift\Widget\TableState;
+use Drift\Widget\Table\Table;
+use Drift\Widget\Table\TableColumn;
+use Drift\Widget\Table\TableColumnWidth;
+use Drift\Widget\Table\TableSelection;
+use Drift\Widget\Table\TableSort;
+use Drift\Widget\Table\TableSortDirection;
+use Drift\Widget\Table\TableState;
 
 /**
  * 表头的键盘入口（§61）：`↑` 从首行进表头、`←→` 在可排列间移动、`Enter` 三态循环、`↓` 回行区。

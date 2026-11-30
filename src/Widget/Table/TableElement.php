@@ -1,9 +1,10 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Table;
 
 use Drift\Layout\RenderTable;
+use Drift\Widget\StatelessElement;
 
 /**
  * `TableBox` 的 Element：结构节点的"多子"扩展点（子层在**声明里**，不在 `build()`）。
