@@ -207,7 +207,7 @@ final class ToggleTest extends SmokeTestCase
         $tglVisited = [];
         for ($step = 0; $step < 5; $step++) {
             $tglApp2->dispatchInput(KeyEvent::down(KeyChord::tab()));
-            $tglVisited[] = $tglFm?->focused()?->widget()->semanticsName() ?? '';
+            $tglVisited[] = $tglFm?->focused()?->widget()->semanticsSpec()?->name ?? '';
         }
         check(
             'Toggle · 禁用项不在 Tab 序：五次 Tab = 同意→小→中→通知→通知（末尾停住）',

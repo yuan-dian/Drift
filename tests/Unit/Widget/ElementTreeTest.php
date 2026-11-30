@@ -5,8 +5,11 @@ namespace Drift\Dev\Tests\Unit\Widget;
 
 use Drift\Dev\Smoke\BuildProbe;
 use Drift\Dev\Smoke\Tree\BranchWidget;
+use Drift\Dev\Smoke\Tree\CounterState;
+use Drift\Dev\Smoke\Tree\CounterWidget;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Widget\Element;
+use Drift\Widget\TextFieldState;
 
 /**
  * Element 三树：挂载 / diff / 卸载（§3.2 / §12.3，与 `tools/smoke.php` ⑯ 段一致）。
@@ -121,6 +124,28 @@ final class ElementTreeTest extends SmokeTestCase
         $nextWidget = new BuildProbe();
         $rebuilt->update(new BranchWidget([$nextWidget]));
         check('Element · update 换整体新描述并封存', $rebuilt->childAt(0)?->widget() === $nextWidget && $nextWidget->isSealed());
+
+        $this->flushChecks();
+    }
+
+    /**
+     * `findStateOf()` 三条：真的往下走（不是只看直接子）、给的是树上活的那个实例、
+     * 找不到给 `null` 而不是抛 —— 最后一条最容易被写成 `Errors::report()`，
+     * 那样"包了层但里面没有目标"会变成一次崩溃。
+     */
+    public function testFindStateOfWalksTheSubtree(): void
+    {
+        $context = smokeContext();
+        $root = (new BranchWidget([new BranchWidget([new BuildProbe(), new CounterWidget()])]))->createElement();
+        $root->mount(null, $context);
+
+        $hit = $root->findStateOf(CounterState::class);
+        check('Element · findStateOf 穿过多层拿到 State', $hit instanceof CounterState);
+        check(
+            'Element · findStateOf 每次现取同一个活实例（不是缓存副本）',
+            $hit !== null && $root->findStateOf(CounterState::class) === $hit
+        );
+        check('Element · findStateOf 找不到给 null（不抛）', $root->findStateOf(TextFieldState::class) === null);
 
         $this->flushChecks();
     }

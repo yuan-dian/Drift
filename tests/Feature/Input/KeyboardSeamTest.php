@@ -74,7 +74,7 @@ final class KeyboardSeamTest extends SmokeTestCase
     /** 声明了 `keyboard()` 的按钮（「键盘」） */
     private static function keyButton(PressLabApplication $app): ?Element
     {
-        return self::buttonWith($app, static fn($w): bool => $w->keyHandlerValue() !== null);
+        return self::buttonWith($app, static fn($w): bool => $w->interaction()->keyHandler !== null);
     }
 
     /** 声明了 `ownsPress` 但**没有** `keyboard()` 的按钮（「接管」） */
@@ -82,7 +82,7 @@ final class KeyboardSeamTest extends SmokeTestCase
     {
         return self::buttonWith(
             $app,
-            static fn($w): bool => $w->pointerOwnsPressValue() && $w->keyHandlerValue() === null
+            static fn($w): bool => $w->interaction()->pointerOwnsPress && $w->interaction()->keyHandler === null
         );
     }
 

@@ -5,7 +5,6 @@ namespace Drift\Widget;
 
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
-use Drift\Layout\FlexAlign;
 use Drift\State\Subject;
 
 /**
@@ -285,45 +284,22 @@ final class SelectState extends State
 
     /**
      * 面板内容 —— `OptionPanel` **每次重建都会调**它，所以读的全是当前值。
-     * 三态与选项行互斥（`OptionStatus::showsOptions()`），没有优先级判断链：
-     *   状态不 ready ⇒ 画那一行；ready ⇒ 画选项（空表时画内置兜底文案）。
+     * 形状与两家共用的部分见 {@see OptionList::content()}；这里只给差异：高亮下标。
      */
     private function panelContent(): Widget
     {
         $select = $this->select();
-        $rows = [];
-        $status = $select->statusValue();
-        $statusRow = $status->row();
 
-        if ($statusRow !== null) {
-            $rows[] = $statusRow;
-        } else {
-            $options = $select->optionsValue();
-
-            if ($options === []) {
-                // 选项表空但应用没声明空态 ⇒ 画内置兜底文案（与 `OptionStatus::empty()` 区分）。
-                $rows[] = Text::make('没有可选项')->caption();
-            } else {
-                foreach ($options as $index => $option) {
-                    // 选中项用 Primary 底，方向键光标也用它 —— 键盘与鼠标用户看到的高亮一致。
-                    // 不用 "✓" 前缀：内置字模子集里没有 U+2713。
-                    $rows[] = Button::make($option->label)
-                        ->variant($index === $this->highlight ? ButtonVariant::Primary : ButtonVariant::Flat)
-                        ->onPressed(function () use ($option): void {
-                            $this->commit($option);
-                        });
-                }
-            }
-        }
-
-        // `cross(Stretch)`：面板给内容有界宽，整行可点、高亮横贯。
-        return Column::make()
-            ->cross(FlexAlign::Stretch)
-            ->children($rows)
-            // 焦点在行上（Tab 进来）时按键转发到同一套导航
-            ->keyboard(function (KeyEvent $event, Element $self): bool {
-                return $this->handleNav($event);
-            });
+        return OptionList::content(
+            $select->optionsValue(),
+            $select->statusValue(),
+            '没有可选项',
+            $this->highlight,
+            function (Option $option): void {
+                $this->commit($option);
+            },
+            fn (KeyEvent $event): bool => $this->handleNav($event),
+        );
     }
 
     /**

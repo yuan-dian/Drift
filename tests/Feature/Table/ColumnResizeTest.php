@@ -29,7 +29,7 @@ use Drift\Widget\Widget;
  *   所以必须验两层：结构（每格都有线、1px、全表头高、不占列宽）+ 像素
  *   （线真的画出来了，取色随悬停/拖动变）。只验结构会漏掉"线被盖住 / 取色没接上"。
  *
- * ⚠️ 除 `testRealRoute*` 外，全部直接调 `pointerHandlerValue()`，**验不出
+ * ⚠️ 除 `testRealRoute*` 外，全部直接调 `interaction()->pointerHandler`，**验不出
  *   `ownsPress`**（绕过了 `InputRouter::pointerOwner()` 的父链遍历）。
  *   那条由"手柄是 Stack 的子、比整格更近"保证，真机拖动是它的最终验收。
  *
@@ -269,7 +269,7 @@ final class ColumnResizeTest extends SmokeTestCase
 
         // 悬停第 2 列的手柄 ⇒ 第 2 列那条线（x=189）变 Accent，第 1 列（x=59）保持 Border
         $handle = $handleOf($cells[1] ?? null);
-        $handle?->widget()->hoverHandlerValue()?->__invoke(true);
+        $handle?->widget()->interaction()->hoverHandler?->__invoke(true);
         Fixtures::pump($el);
         $shot = $tableRasterOf($tableBoxOf($el), 320, 240);
         check(
@@ -289,7 +289,7 @@ final class ColumnResizeTest extends SmokeTestCase
         $dragEl = $tableMount(Fixtures::resizable([], $sink));
         $dragHandle = $handleOf($headerCellsOf($dragEl)[1] ?? null);
         Fixtures::fireOnHandle($dragHandle, PointerEvent::down(100.0, 16.0));
-        $dragHandle?->widget()->hoverHandlerValue()?->__invoke(false);
+        $dragHandle?->widget()->interaction()->hoverHandler?->__invoke(false);
         Fixtures::fireOnHandle($dragHandle, PointerEvent::move(100.0, 16.0));
         Fixtures::pump($dragEl);
         $shot = $tableRasterOf($tableBoxOf($dragEl), 320, 240);
@@ -315,7 +315,7 @@ final class ColumnResizeTest extends SmokeTestCase
      * ⑨ **真实路由**：手柄赢下按下，表头整格收不到。
      *
      * ★ 这是本主题唯一"常规断言验不到"的点：上面全部直接调
-     *   `pointerHandlerValue()`，绕过了 `InputRouter::pointerOwner()` 的父链遍历。
+     *   `interaction()->pointerHandler`，绕过了 `InputRouter::pointerOwner()` 的父链遍历。
      *   判据：同一格上，按右缘（手柄）⇒ 只有 resizeLog；按标题 ⇒ 只有 sortLog。
      */
     public function testRealRouteHandleBeatsHeaderCell(): void
@@ -345,7 +345,7 @@ final class ColumnResizeTest extends SmokeTestCase
         // 对照：按同一格的标题区（远离右缘）⇒ 只有排序，没有列宽
         $title = findElement(
             $app->root(),
-            static fn(Element $e): bool => $e->widget() instanceof Widget && $e->widget()->pointerOwnsPressValue()
+            static fn(Element $e): bool => $e->widget() instanceof Widget && $e->widget()->interaction()->pointerOwnsPress
                 && $e->widget()->cursorShape() === CursorShape::PointingHand,
         );
         [$tx, $ty] = Fixtures::centerOf($title);

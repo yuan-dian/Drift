@@ -98,9 +98,9 @@ final class DragDropTest extends SmokeTestCase
     {
         check(
             '声明 · draggable / contextMenu / dragTarget 落在 widget 上（可被宿主读回）',
-            FlatBox::make(10.0, 10.0)->draggable(Draggable::make(1))->draggableValue()?->payload() === 1
-                && FlatBox::make(10.0, 10.0)->dragTarget(DragTarget::make())->dragTargetValue() instanceof DragTarget
-                && FlatBox::make(10.0, 10.0)->contextMenu(ContextMenu::make())->contextMenuValue() instanceof ContextMenu,
+            FlatBox::make(10.0, 10.0)->draggable(Draggable::make(1))->interaction()->draggable?->payload() === 1
+                && FlatBox::make(10.0, 10.0)->dragTarget(DragTarget::make())->interaction()->dragTarget instanceof DragTarget
+                && FlatBox::make(10.0, 10.0)->contextMenu(ContextMenu::make())->interaction()->contextMenu instanceof ContextMenu,
         );
     }
 }

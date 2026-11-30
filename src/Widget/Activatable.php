@@ -9,7 +9,7 @@ namespace Drift\Widget;
  * `InputRouter::activateFocusedWidget()` 是两条路径的唯一激活入口，靠本接口
  * 多态分发，不认具体控件（避免 instanceof 塔与子类顺序陷阱）。
  * 激活是行为、不传给第三方持有 ⇒ 用接口方法而非闭包；与返回数据的
- * `overlayPanelValue()` 性质不同。边界：只管激活，不开 `longPressable()` 等。
+ * `overlayPanel()` 性质不同。边界：只管激活，不开 `longPressable()` 等。
  *
  * @api
  */

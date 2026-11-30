@@ -3,16 +3,16 @@ declare(strict_types=1);
 
 namespace Drift\Widget\Traits;
 
-use Drift\Input\KeyResult;
 use Drift\Widget\Drag\Draggable;
 use Drift\Widget\Drag\DragTarget;
+use Drift\Widget\InteractionSpec;
 use Drift\Widget\Menu\ContextMenu;
 
 /**
- * `Widget` 的**交互面**：回调槽与一一对应的读侧。
+ * `Widget` 的**交互面**：回调槽的写侧 + 一个读侧 `interaction()`。
  *
- * 每个槽都是 `xxx(Closure)` + 一个 `xxxValue()`：写侧只在构建期调用，读侧给
- * 命中链 / 帧管线问"声明了什么"。读侧标 `@internal`：应用不该读自己的槽。
+ * 字段全住在 {@see InteractionSpec}（没接过交互的控件不为 13 个槽付内存）。
+ * 写侧只在构建期调用；读侧给命中链 / 帧管线问"声明了什么"，应用不该读自己的槽。
  *
  * @internal 与 `Widget` 同生共死
  */
@@ -26,15 +26,9 @@ trait WidgetInteraction
     public function draggable(Draggable $value): static
     {
         $this->mutate();
-        $this->draggable = $value;
+        $this->writeInteraction()->draggable = $value;
 
         return $this;
-    }
-
-    /** @internal 拖动状态机读它；`null` = 不可拖 */
-    public function draggableValue(): ?Draggable
-    {
-        return $this->draggable;
     }
 
     /**
@@ -44,15 +38,9 @@ trait WidgetInteraction
     public function dragTarget(DragTarget $value): static
     {
         $this->mutate();
-        $this->dragTarget = $value;
+        $this->writeInteraction()->dragTarget = $value;
 
         return $this;
-    }
-
-    /** @internal 拖动状态机读它；`null` = 不接受放置 */
-    public function dragTargetValue(): ?DragTarget
-    {
-        return $this->dragTarget;
     }
 
     /**
@@ -62,15 +50,9 @@ trait WidgetInteraction
     public function contextMenu(ContextMenu $value): static
     {
         $this->mutate();
-        $this->contextMenu = $value;
+        $this->writeInteraction()->contextMenu = $value;
 
         return $this;
-    }
-
-    /** @internal 右键入口读它（`Application::dispatchInput()` 的指针分支） */
-    public function contextMenuValue(): ?ContextMenu
-    {
-        return $this->contextMenu;
     }
 
     /**
@@ -81,15 +63,9 @@ trait WidgetInteraction
     public function hover(\Closure $handler): static
     {
         $this->mutate();
-        $this->hoverHandler = $handler;
+        $this->writeInteraction()->hoverHandler = $handler;
 
         return $this;
-    }
-
-    /** @internal 悬停派发读它；`null` = 不参与悬停（交给命中链上更近的祖先） */
-    public function hoverHandlerValue(): ?\Closure
-    {
-        return $this->hoverHandler;
     }
 
     /**
@@ -104,22 +80,11 @@ trait WidgetInteraction
     public function pointer(\Closure $handler, bool $ownsPress = false): static
     {
         $this->mutate();
-        $this->pointerHandler = $handler;
-        $this->pointerOwnsPress = $ownsPress;
+        $spec = $this->writeInteraction();
+        $spec->pointerHandler = $handler;
+        $spec->pointerOwnsPress = $ownsPress;
 
         return $this;
-    }
-
-    /** @internal 捕获派发读它；`null` = 本控件不接受捕获期事件 */
-    public function pointerHandlerValue(): ?\Closure
-    {
-        return $this->pointerHandler;
-    }
-
-    /** @internal 按下路由读它；`true` = 本次按下由本控件接管（不激活） */
-    public function pointerOwnsPressValue(): bool
-    {
-        return $this->pointerOwnsPress;
     }
 
     /**
@@ -132,15 +97,9 @@ trait WidgetInteraction
     public function windowDrag(\Closure $handler): static
     {
         $this->mutate();
-        $this->windowDragHandler = $handler;
+        $this->writeInteraction()->windowDragHandler = $handler;
 
         return $this;
-    }
-
-    /** @internal 按下路由读它；`null` = 本控件不声明窗口拖动 */
-    public function windowDragHandlerValue(): ?\Closure
-    {
-        return $this->windowDragHandler;
     }
 
     /**
@@ -153,15 +112,9 @@ trait WidgetInteraction
     public function onFilesDropped(\Closure $handler): static
     {
         $this->mutate();
-        $this->filesDropHandler = $handler;
+        $this->writeInteraction()->filesDropHandler = $handler;
 
         return $this;
-    }
-
-    /** @internal 拖放路由读它；`null` = 本控件不接收文件拖放 */
-    public function filesDropHandlerValue(): ?\Closure
-    {
-        return $this->filesDropHandler;
     }
 
     /**
@@ -185,15 +138,9 @@ trait WidgetInteraction
     public function keyboard(\Closure $handler): static
     {
         $this->mutate();
-        $this->keyHandler = $handler;
+        $this->writeInteraction()->keyHandler = $handler;
 
         return $this;
-    }
-
-    /** @internal 键盘派发读它；`null` = 本控件不处理按键 */
-    public function keyHandlerValue(): ?\Closure
-    {
-        return $this->keyHandler;
     }
 
     /**
@@ -205,17 +152,9 @@ trait WidgetInteraction
     public function tooltip(string $text): static
     {
         $this->mutate();
-        $this->tooltipText = $text;
+        $this->writeInteraction()->tooltipText = $text;
 
         return $this;
-    }
-
-    /**
-     * @internal Tooltip 浮层读它；空串 = 本控件无提示（不用 `?string`）
-     */
-    public function tooltipTextValue(): string
-    {
-        return $this->tooltipText;
     }
 
     /**
@@ -231,22 +170,11 @@ trait WidgetInteraction
     public function overlayPanel(\Closure $factory, ?float $maxWidth = null): static
     {
         $this->mutate();
-        $this->overlayPanelFactory = $factory;
-        $this->overlayPanelMaxWidth = $maxWidth;
+        $spec = $this->writeInteraction();
+        $spec->overlayPanelFactory = $factory;
+        $spec->overlayPanelMaxWidth = $maxWidth;
 
         return $this;
-    }
-
-    /** @internal 激活时浮出的面板工厂；`null` = 本控件激活时不开面板 */
-    public function overlayPanelValue(): ?\Closure
-    {
-        return $this->overlayPanelFactory;
-    }
-
-    /** @internal 面板宽上限（`null` = 用框架默认） */
-    public function overlayPanelMaxWidthValue(): ?float
-    {
-        return $this->overlayPanelMaxWidth;
     }
 
     /**
@@ -260,14 +188,30 @@ trait WidgetInteraction
     public function overlaySignature(\Closure $signature): static
     {
         $this->mutate();
-        $this->overlaySignature = $signature;
+        $this->writeInteraction()->overlaySignature = $signature;
 
         return $this;
     }
 
-    /** @internal 面板内容签名；`null` = 本控件不声明（框架不传播受控值变化） */
-    public function overlaySignatureValue(): ?\Closure
+    /**
+     * 交互声明的读侧。**永远非空**（没声明过就是共享的空实例）⇒ 调用方不必判空。
+     *
+     * @internal 输入路由 / 浮层管理读它
+     */
+    public function interaction(): InteractionSpec
     {
-        return $this->overlaySignature;
+        return $this->interaction;
+    }
+
+    /**
+     * 写侧拿一份**可改的副本**：`clone` 而不是原地改 —— `Widget` 会被 `clone`
+     * （包装器贴自己的东西时），共享一份声明就漏给另一处了。
+     */
+    private function writeInteraction(): InteractionSpec
+    {
+        $copy = clone $this->interaction;
+        $this->interaction = $copy;
+
+        return $copy;
     }
 }

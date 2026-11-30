@@ -80,8 +80,8 @@ final class SelectionTest extends SmokeTestCase
         $plainRows = $tableRowElsOf($plain);
         check(
             'Table · 未声明 selection / onRowTap ⇒ 行不挂 pointer（纯展示表零开销）',
-            $plainRows !== [] && $plainRows[0]->widget()->pointerHandlerValue() === null,
-            $plainRows === [] ? '没有行' : ($plainRows[0]->widget()->pointerHandlerValue() === null ? '没挂' : '挂了'),
+            $plainRows !== [] && $plainRows[0]->widget()->interaction()->pointerHandler === null,
+            $plainRows === [] ? '没有行' : ($plainRows[0]->widget()->interaction()->pointerHandler === null ? '没挂' : '挂了'),
         );
 
         $this->flushChecks();
@@ -115,7 +115,7 @@ final class SelectionTest extends SmokeTestCase
         $sink = new SelectionSink();
         $hoverEl = $tableMount(Fixtures::selectable(TableSelection::none(), null, $sink));
         $hoverRows = $tableRowElsOf($hoverEl);
-        $handler = $hoverRows[1]->widget()->hoverHandlerValue();
+        $handler = $hoverRows[1]->widget()->interaction()->hoverHandler;
         $handler?->__invoke(true);
         Fixtures::pump($hoverEl);
         $hoverPx = $tableRasterOf($tableBoxOf($hoverEl), 320, 240)->pixelAt(305, 92);

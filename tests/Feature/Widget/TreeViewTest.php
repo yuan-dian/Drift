@@ -418,10 +418,14 @@ final class TreeViewTest extends SmokeTestCase
     public function testSemanticsRoleAndName(): void
     {
         $view = $this->view([]);
-        check('TreeView · 容器角色 = tree（集合族）', $view->semanticsRole() === SemanticsRole::Tree);
+        check('TreeView · 容器角色 = tree（集合族）', $view->semanticsSpec()?->role === SemanticsRole::Tree);
 
         $named = $this->view([])->name('项目文件');
-        check('TreeView · `name()` 设进语义名', $named->semanticsName() === '项目文件', 'name=' . $named->semanticsName());
+        check(
+            'TreeView · `name()` 设进语义名',
+            $named->semanticsSpec()?->name === '项目文件',
+            'name=' . (string) $named->semanticsSpec()?->name
+        );
     }
 
     public function testEmptyTreeDoesNothing(): void

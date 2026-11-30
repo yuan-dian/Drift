@@ -422,7 +422,7 @@ final class SegmentedControlTest extends SmokeTestCase
         $visited = [];
         for ($step = 0; $step < 8; $step++) {
             $seqApp->dispatchInput(KeyEvent::down(KeyChord::tab()));
-            $visited[] = $seqFm?->focused()?->widget()->semanticsName() ?? '';
+            $visited[] = $seqFm?->focused()?->widget()->semanticsSpec()?->name ?? '';
         }
         check(
             'Seg · 禁用组不在 Tab 序：八次 Tab = 日→周→月→小→中→大→大→大',
@@ -480,7 +480,7 @@ final class SegmentedControlTest extends SmokeTestCase
         $off = findElement($app->rootElement(), static function (Element $e): bool {
             $w = $e->widget();
 
-            return $w instanceof Segment && $w->semanticsName() === '开';
+            return $w instanceof Segment && $w->semanticsSpec()?->name === '开';
         });
         $offBox = $off?->effectiveBox();
         [$ox, $oy] = $offBox === null ? [0.0, 0.0] : boxOrigin($offBox);

@@ -84,7 +84,7 @@ final class OverlayLayout
             $e->seenAnchor = $current;
 
             // 没声明签名 ⇒ 不传播（Menu / Tooltip / Modal / 静态面板逐字节不变）
-            $signature = $current->overlaySignatureValue();
+            $signature = $current->interaction()->overlaySignature;
             if ($signature === null) {
                 continue;
             }

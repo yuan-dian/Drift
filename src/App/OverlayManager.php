@@ -192,7 +192,7 @@ final class OverlayManager
     }
 
     /**
-     * 沿父链找最近的**带提示**声明者（`Widget::tooltipTextValue() !== null`）。
+     * 沿父链找最近的**带提示**声明者（`tooltip()` 写过非空文本）。
      * 与 `FocusManager::hoverOwner()` 是两条独立判据：一个找 `hover()` 声明者（派发悬停高亮），
      * 另一个找 `tooltip()` 声明者，一个控件可只声明其中任意一个。
      */
@@ -201,7 +201,7 @@ final class OverlayManager
         for ($node = $element; $node !== null; $node = $node->parent()) {
             // ★ 空串判据（不是 `!== null`）：可选标量在 AOT 下退化 `php::Var`，
             //   `?string` 恒读成 null ⇒ 提示永远不出现（用 `!== null` 就永远不弹）。
-            if ($node->widget()->tooltipTextValue() !== '') {
+            if ($node->widget()->interaction()->tooltipText !== '') {
                 return $node;
             }
         }
@@ -217,7 +217,7 @@ final class OverlayManager
      */
     private function showTooltip(Element $anchor): void
     {
-        $text = $anchor->widget()->tooltipTextValue();
+        $text = $anchor->widget()->interaction()->tooltipText;
         if ($text === '') {
             return;
         }
@@ -581,13 +581,13 @@ final class OverlayManager
         // 否则下一帧会以为签名从空变有值、白重建一次（滚动位置回顶）。
         $anchorWidget = $anchor->widget();
         $e->seenAnchor = $anchorWidget;
-        $signature = $anchorWidget->overlaySignatureValue();
+        $signature = $anchorWidget->interaction()->overlaySignature;
         if ($signature !== null) {
             $e->lastSignature = $signature();
         }
         $e->prefer = OverlayEntry::BELOW;
         // 默认口径是"一列选项"，控件可自报更宽（`overlayPanel($f, $maxWidth)`）—— 并排两块面板不是 320 装得下。
-        $e->maxWidth = $anchorWidget->overlayPanelMaxWidthValue() ?? self::PANEL_MAX_WIDTH;
+        $e->maxWidth = $anchorWidget->interaction()->overlayPanelMaxWidth ?? self::PANEL_MAX_WIDTH;
 
         // `restoreFocus` 由策略决定：开面板的是锚点自己，`pushOverlay()` 的快照天然正确，
         // 收面板时焦点回到控件上（与 Tooltip/Snackbar 相反）。
