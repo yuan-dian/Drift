@@ -15,20 +15,13 @@ use Drift\Rendering\Paint;
 use Drift\Rendering\ShadowPainter;
 
 /**
- * 浮层面板的渲染盒（O-20 A 的必要子项，§5.1 裁决 1 / §9.1 菜单行）。
+ * 浮层面板的渲染盒：单子代理，给内容（菜单项 / 模态）加三层 chrome。
  *
- * 单子代理：内容（一列菜单项 / 模态内容）住 `child`，本盒给它加三层 chrome。
- *
- * ★ **投影必须画到自己矩形之外**（GUI 仓教训）：`BoxStyle` 只管盒内（O-17 定的边界）
- *   ⇒ 投影是本盒自己的事。所以**盒尺寸 = 面板 + 2×elevation**，面板矩形内缩
- *   `elevation` —— 「夹紧按面板算」的前提（§9.1 语义 #6：`Frame` 钉原点时用的是
- *   面板矩形，不是含留白的盒）。
- *
- * ★ **统一宽 = max(minWidth, 最宽子项的自然宽)**：菜单项要"整行可点"（语义 #7），
- *   行内 `Spacer` 只在**有界宽**下才撑得开 ⇒ 面板必须先把内容量成统一宽度，再以
- *   **tight 宽 / loose 高**布局。测自然宽走 `intrinsicWidth()`（§13.1 C3）——
- *   而不是 GUI 仓的 `Canvas::measureText`（★ Drift 的 `Canvas` 没有这个方法，
- *   核验过接口），于是"确定性注入"这条纪律顺带成立。
+ * ★ 投影画到自己矩形之外（BoxStyle 只管盒内）⇒ 盒尺寸 = 面板 + 2×elevation，
+ *   面板矩形内缩 elevation；`Frame` 夹紧用的是面板矩形，不是含留白的盒。
+ * ★ 统一宽 = max(minWidth, 最宽子项自然宽)：菜单项要整行可点，行内 `Spacer`
+ *   只在有界宽下才撑得开 ⇒ 先量成统一宽，再以 tight 宽 / loose 高布局。
+ *   量宽走 `intrinsicWidth()`，`Canvas` 没有 measureText。
  *
  * @api
  */
@@ -83,15 +76,15 @@ final class RenderPopupPanel extends RenderProxyBox
             : max(0.0, $constraints->maxHeight - 2.0 * $e - $this->padding->vertical());
 
         // ② 本盒声明的内容高上限（`0` = 不限）；与约束取小
-        //   ★ 与 `$constraints->maxHeight` 取小是**必须**的：`placeEntry()` 的"超大退化"
-        //     会给整个客户区那么高的**紧**约束，那时上限不能超出客户区。
+        //   ★ 与 `$constraints->maxHeight` 取小是必须的：`placeEntry()` 的"超大退化"
+        //     会给整个客户区高的紧约束，上限不能超出客户区。
         $cap = $this->maxHeight;
         if ($cap > 0.0 && $cap > $roomH) {
             $cap = $roomH;
         }
 
         if ($cap <= 0.0) {
-            // ── 不限高：与 2026-10-23 之前逐字节相同（无第二遍排）──
+            // 不限高：单次排版，无第二遍
             $child->layout(new BoxConstraints($innerW, $innerW, 0.0, $roomH));
             $child->setOffset($e + $this->padding->left, $e + $this->padding->top);
 

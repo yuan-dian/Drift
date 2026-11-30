@@ -9,13 +9,10 @@ namespace Drift\Rendering;
  * ★ **默认关闭，零开销**：`$on` 为 false 时各调用点只做一次静态 bool 读
  *   （AOT 下是一次全局读 + 分支），不取时钟、不写数组。
  *
- * ★ **为什么计时器住 `Rendering` 而不是 `App`**：这三段全在 `RenderSurface`
- *   的实现里，而 `RenderSurface` 属于 `Rendering`（§7.1）。放 `App` 会让
- *   `Platform/Win32/*` 反向依赖 `App` —— 那是 §4.3 明令禁止的方向。
- *
- * ★ 为什么需要它：`26` §3.2 指出 M3 的分母（`settle + layout + paint`）**不含
- *   present**，而真机上一帧的大头很可能就在这里。要判断"该不该拆布局"，必须先
- *   知道 present 占端到端多少 —— 那就是这个类唯一的用途。
+ * ★ 计时器住 `Rendering` 不住 `App`：这三段在 `RenderSurface` 实现里，
+ *   放 `App` 会让 `Platform/Win32/*` 反向依赖 `App`。
+ * ★ 用途：M3 的分母（settle + layout + paint）不含 present，而真机上一帧的大头
+ *   可能就在这里 —— 先知道 present 占比，才能判断该不该拆布局。
  *
  * @api platform 量具入口（`apps/bench` 的 M4 用它）
  */
@@ -39,16 +36,9 @@ final class SurfaceProfile
     /**
      * 把一段代码**包起来计时并记账** —— 本仓唯一的"计一段"入口。
      *
-     * ★★ 为什么要有它：一帧的九段要往**两个**出口记账 —— `FramePhase` 的 trace
-     *   （顺序校验 + 真机报告）与这里的分段计时（成本归因）。两处都是手写调用，
-     *   于是漂了：`tickLateMount` 有 trace、没有计时 ⇒ 顺序校验全过，而它那一秒
-     *   的成本被算进「未归属」，**没有任何一条检查会红**（实测见
-     *   `build/trace-vs-profile.php`：八段有、这一段 0 次）。
-     *   ⇒ "取时钟 / 减时钟 / 写账"三件事收成一处，名字也就只写一遍。
-     *
-     * ★ 关着时的开销 = 一次静态 bool 读 + 一次闭包调用，不取时钟、不写数组。
-     *   `try/finally` 而不是"正常路径才记"：**抛异常的那一段也花了时间**，漏记它
-     *   会让"帧末还剩多少"这个差值对不上（同 `CompletionQueue` 的 `finally` 理由）。
+     * ★ "取时钟 / 减时钟 / 写账"收成一处：段名要往 trace 与计时两个出口记，
+     *   两处手写会漂（有 trace 没计时 ⇒ 成本算进「未归属」，且没有检查会红）。
+     * ★ `try/finally`：抛异常的那一段也花了时间，漏记会让帧末差值对不上。
      *
      * @param string $stage `FrameStage` 的常量之一
      * @return mixed `$body` 的返回值（帧循环里有用：`tickAnimations()` 的"还有动画吗"）
@@ -76,11 +66,9 @@ final class SurfaceProfile
     /**
      * 段名 → 每次调用**平均**纳秒（累计 / 次数）。
      *
-     * ★ 是**平均**不是中位：算式就是 `$total / $calls`。这行注释 2026-11-02 之前
-     *   写着"中位"，与代码不符 —— 量具的**说明**也是判据的一部分，它错了会让读者
-     *   用错口径（中位对长尾更稳，平均会被单次尖峰拉高；两种都合理，但只能有一个）。
+     * 是平均不是中位（`$total / $calls`）；中位对长尾更稳，但这里只用平均。
      *
-     * @return array<string, int> 纳秒（**不是** µs —— 换算见 {@see self::formatNs()}）
+     * @return array<string, int> 纳秒（不是 µs —— 换算见 {@see self::formatNs()}）
      */
     public static function perCall(): array
     {
