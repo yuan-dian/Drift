@@ -8,23 +8,12 @@ use Drift\Widget\Drag\DragTarget;
 use Drift\Widget\Element;
 
 /**
- * **应用内拖放的状态机**（§A.3.5 / §12.4：零平台端口）。
+ * 应用内拖放的状态机（零平台端口）：begin → hoverTo → drop / cancel。
  *
- * ```text
- * begin(draggable) ──▶ hoverTo(命中元素) ──▶ drop() / cancel()
- *                            │
- *                            └─ 目标变化才派发 onHover(true/false)（§9.1 语义 #5 同源）
- * ```
- *
- * ★ **与焦点链同源**：拖动目标靠"命中的 Element"，而命中测试住
- *   `FocusManager`（§9.1「一次命中，三方消费」）⇒ 本类只做**状态与通知**，
- *   指针坐标 → Element 的反查由 `Application` 做（它有焦点链）。
- *
- * ★ **指针驱动已接线**（2026-10-17，§24.2 #16）：`PointerEvent` 四相位
- *   （down/move/up/leave）经 `InputRouter::dispatchPointer()` 驱动本状态机 ——
- *   `down` 记阈值起点（**按下 ≠ 拖动**）、`move` 过 6 逻辑像素才 `begin`、
- *   `up` 放下、`leave` 取消（无 `SetCapture` 的诚实边界：拖出窗口即取消）。
- *   宿主 / 测试仍可直接调 `begin()` / `hoverTo()` / `drop()` / `cancel()`。
+ * ★ 与焦点链同源：拖动目标靠命中的 Element，命中测试住 `FocusManager` ⇒ 本类只做
+ *   状态与通知，指针坐标 → Element 的反查由 `Application` 做。
+ * ★ `PointerEvent` 四相位经 `InputRouter` 驱动：down 记阈值起点（按下 ≠ 拖动）、
+ *   move 过阈值才 begin、up 放下、leave 取消（无 SetCapture：拖出窗口即取消）。
  *
  * @internal 实现细节（公共面是 `Draggable` / `DragTarget` 两个声明）
  */
@@ -66,10 +55,8 @@ final class DragController
     }
 
     /**
-     * 指针（解析出的）当前在哪个 Element 上 ⇒ 换目标才通知。
-     *
-     * ★ **只在目标变化时派发**（进入 / 离开各一次）：回调里可以放心 `setState`，
-     *   不会每帧重画（§9.1 语义 #5 的同一条纪律）。
+     * 指针当前在哪个 Element 上 ⇒ 换目标才通知。
+     * 只在目标变化时派发（进出各一次），回调里可放心 `setState` 不会每帧重画。
      */
     public function hoverTo(?Element $element): void
     {
@@ -102,7 +89,7 @@ final class DragController
         $payload = $this->dragging->payload();
         $target = self::targetOf($this->hover);
 
-        // 先结束状态再回调：回调里可能开关浮层 / 重建树，此时"仍在拖动"是错的
+        // 先结束状态再回调：回调里可能重建树，此时"仍在拖动"是错的
         $this->clear();
 
         if ($target === null) {

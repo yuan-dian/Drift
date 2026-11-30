@@ -7,12 +7,10 @@ use Drift\Geometry\Rect;
 use Drift\Geometry\Scale;
 
 /**
- * 不可变排版结果（§8.1）。
+ * 不可变排版结果（值对象，不是句柄）。
  *
- * ★ 它是**值对象，不是句柄**。Skia 后端若需要缓存 `skia::textlayout::Paragraph`
- *   对象，那是 `SkiaCanvas` / `SkiaTextMetricsProvider` 的**私有实现细节**，
- *   不上公共接口（§7.1）。缓存归 `TextMetricsProvider` 实现内部，
- *   键 = `(text, style, maxWidth, scale)`。
+ * Skia 后端若缓存 `skia::textlayout::Paragraph`，那是 `TextMetricsProvider`
+ * 实现内部的私有细节，不上公共接口；缓存键 = `(text, style, maxWidth, scale)`。
  *
  * @api
  */
@@ -30,10 +28,8 @@ final readonly class Paragraph
     }
 
     /**
-     * 缓存键（§8.1）：`(text, style, maxWidth, scale)`。
-     *
-     * ★ 静态版给 `TextMetricsProvider` 用 —— 它必须在**排版之前**算键（那时还没有
-     *   `Paragraph`），所以键的算法只有这一处。
+     * 缓存键：`(text, style, maxWidth, scale)`。
+     * 静态版给 `TextMetricsProvider` 用（它排版前就要算键），算法只此一处。
      */
     public static function keyFor(string $text, TextStyle $style, float $maxWidth, Scale $scale): string
     {
@@ -51,10 +47,8 @@ final readonly class Paragraph
     }
 
     /**
-     * 富文本缓存键（W8-5）：各 span 的 (text, 排版样式) + 段落样式 + maxWidth + scale。
-     *
-     * ★ **不含颜色（argb）**：颜色不影响排版，进键会让"只换颜色"也整段重排 ——
-     *   §8.1 的键只收**影响排版的输入**。
+     * 富文本缓存键：各 span 的 (text, 样式) + 段落样式 + maxWidth + scale。
+     * 不含颜色：颜色不影响排版，进键会让"只换颜色"也整段重排。
      *
      * @param list<TextSpan> $spans
      */
@@ -85,10 +79,8 @@ final readonly class Paragraph
     }
 
     /**
-     * 光标位置的**唯一入口**（§8.2 坑 7）。
-     *
-     * 返回**源文本的字节偏移**。不在外面各写一套"x → 下标"的算法 ——
-     * grapheme cluster 与 bidi 的复杂度只在这里面对一次。
+     * 光标位置的唯一入口。返回源文本的字节偏移。
+     * grapheme cluster 与 bidi 的复杂度只在这里面对一次，不在外面各写一套。
      */
     public function indexAt(float $x, float $y): int
     {
@@ -231,10 +223,8 @@ final readonly class Paragraph
     }
 
     /**
-     * 命中链接触发标识（W8-5）：`(x, y)` 是**段落局部**坐标。
-     *
-     * ★ 返回 `''` = 那个位置不是链接。用 `indexAt()` 把坐标换成字节偏移，
-     *   再找覆盖它的 run —— 与光标用同一套映射，不另写一份几何。
+     * 命中链接触发标识：`(x, y)` 是段落局部坐标，`''` = 不是链接。
+     * 复用 `indexAt()` 的坐标映射，不另写一份几何。
      */
     public function tagAt(float $x, float $y): string
     {
