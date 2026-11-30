@@ -53,9 +53,8 @@ final class ThemeData
     /**
      * 按一次系统外观快照解析主题。
      *
-     * ★ HC 时优先用 `SystemAppearance` 里用户选的系统色（Win32 `GetSysColor()` 口径），
-     *   `withHighContrast()` 的框架配色只作为系统色拿不到时的兜底。
-     * ★ 不把 HC 塞进 `dark`：`isHighContrast()` 是独立标志，控件/应用可据此收敛装饰。
+     * HC 时优先用 `SystemAppearance` 的用户系统色（Win32 `GetSysColor()`），框架的
+     * `withHighContrast()` 配色只作兜底。HC 不塞进 `dark` —— 独立标志，控件据此收敛装饰。
      */
     public static function forAppearance(SystemAppearance $appearance): self
     {
