@@ -101,8 +101,77 @@ trait TableStateSelection
     }
 
     /**
-     * 选区 ⇒ TSV（行 `\n`、格 `\t`）。只输出选区覆盖到的格，整行都不在选区的行跳过 ——
-     * 否则复制一块 2×2 会带出一堆空行，粘到 Excel 里就是一片空白。
+     * `Ctrl+X`：与 C 同源（同一份选区 → TSV），但另交一份待清格身份。
+     * 控件不写剪贴板也不写数据，应用拿 TSV + `rowKey => list<colKey>` 自己清。
+     * 没声明 `onCut()` 或选区为空 ⇒ `false`（键放行）。
+     */
+    private function cutSelection(): bool
+    {
+        $view = $this->view();
+        $cut = $view->cutHandler();
+        if ($cut === null) {
+            return false;
+        }
+
+        $selection = $view->selectionSet();
+        if ($selection === null || $selection->isEmpty()) {
+            return false;
+        }
+
+        $cut($this->selectionAsTsv($selection), $this->selectedCellKeys($selection));
+
+        return true;
+    }
+
+    /**
+     * 选区覆盖的格，按行分组（`rowKey => list<colKey>`）—— `onCut` 的第二参。
+     * 判据与 `selectionAsTsv()` 同源（都走 `covers()`），只是各遍历一次。
+     *
+     * @return array<string|int, list<string>>
+     */
+    private function selectedCellKeys(TableSelection $selection): array
+    {
+        $view = $this->view();
+        $columns = $view->columnList();
+        $keyOf = $view->keyMapper();
+        if ($keyOf === null || $columns === []) {
+            return [];
+        }
+
+        $colKeys = [];
+        foreach ($columns as $column) {
+            $colKeys[] = $column->keyName();
+        }
+
+        $cells = [];
+        foreach ($view->rowList() as $row) {
+            $rowKey = $keyOf($row);
+            if (!$selection->has($rowKey)) {
+                continue;
+            }
+
+            $hit = [];
+            foreach ($colKeys as $colKey) {
+                if ($selection->covers($rowKey, $colKey)) {
+                    $hit[] = $colKey;
+                }
+            }
+            if ($hit !== []) {
+                $cells[$rowKey] = $hit;
+            }
+        }
+
+        return $cells;
+    }
+
+    /**
+     * 选区 ⇒ TSV（行 `\n`、格 `\t`）。
+     *
+     * ★ 范围是选区的**包围盒**：从最左被选中的列起到最右，不补到表首也不补到表尾。
+     *   补齐（从第 0 列起）会让"只选 `name` 列"输出的第 1 格是空串，而粘贴按
+     *   `onPaste` 的列偏移落到光标列 ⇒ 复制再粘一次就把 `name` 写成空串了。
+     *   整行选区（Rows）天然覆盖所有列，输出与补齐时逐字相同。
+     * ★ 一行里一个选中格都没有 ⇒ 这一行不出（列被删掉、选区只剩它时会有这种行）。
      */
     private function selectionAsTsv(TableSelection $selection): string
     {
@@ -118,21 +187,42 @@ trait TableStateSelection
             $colKeys[] = $column->keyName();
         }
 
-        $lines = [];
+        $rows = [];
+        $from = null;
+        $to = null;
         foreach ($view->rowList() as $index => $row) {
             $rowKey = $keyOf($row);
             if (!$selection->has($rowKey)) {
                 continue;
             }
 
-            $cells = [];
+            $line = [];
+            $any = false;
             foreach ($columns as $j => $column) {
-                $cells[] = $selection->covers($rowKey, $colKeys[$j])
-                    ? $column->copyTextOf($row, $index)
-                    : '';
+                if (!$selection->covers($rowKey, $colKeys[$j])) {
+                    $line[$j] = '';
+                    continue;
+                }
+
+                $line[$j] = $column->copyTextOf($row, $index);
+                $any = true;
+                $from = $from === null ? $j : \min($from, $j);
+                $to = $to === null ? $j : \max($to, $j);
             }
 
-            $lines[] = \implode("\t", $cells);
+            if ($any) {
+                $rows[] = $line;
+            }
+        }
+
+        if ($from === null || $to === null) {
+            return '';
+        }
+
+        $width = $to - $from + 1;
+        $lines = [];
+        foreach ($rows as $line) {
+            $lines[] = \implode("\t", \array_slice($line, $from, $width));
         }
 
         return \implode("\n", $lines);
@@ -171,7 +261,33 @@ trait TableStateSelection
     }
 
     /**
-     * 某一格的锚点（行 key + 列 key；整行行为下 `col` 恒 `null`）。
+     * 粘贴的落点：**光标格**（行 key + 列 key），不借扩选锚点。
+     *
+     * ★ 粘贴是"从眼前这一格开始"，与 Shift 扩选无关：锚点只在扩选时才有意义，
+     *   借它会让纯键盘路径粘在旧格，且整行行为下锚点的列恒 `null`（列落点丢失）。
+     * ★ 光标在表头 ⇒ `null`：表头不是数据格，没有合法落点就别吃这个键。
+     *
+     * @return array{row: string|int, col: ?string}|null
+     */
+    private function pasteAnchor(): ?array
+    {
+        if ($this->headerCol !== null) {
+            return null;
+        }
+
+        $rowKey = $this->rowKeysSnapshot()[$this->focusedRow] ?? null;
+        $colKey = $this->colKeysSnapshot()[$this->focusedCol] ?? null;
+        if ($rowKey === null || $colKey === null) {
+            return null;
+        }
+
+        return ['row' => $rowKey, 'col' => $colKey];
+    }
+
+    /**
+     * 某一格的扩选锚点（行 key + 列 key；整行行为下 `col` 恒 `null`）。
+     *
+     * 只服务 `Shift+方向键` / Shift+点 —— 粘贴另有落点（`pasteAnchor()`），别互相借。
      *
      * @return array{row: string|int, col: ?string}|null
      */
@@ -195,9 +311,9 @@ trait TableStateSelection
     }
 
     /**
-     * `Ctrl+V`：剪贴板 TSV 拆成矩形，从**锚点**起交给应用（A102）。
+     * `Ctrl+V`：剪贴板 TSV 拆成矩形，从**光标格**起交给应用（A102）。
      *
-     * 没声明 `onPaste()` / 剪贴板是空串 / 行没有身份 ⇒ `false`（键放行）。
+     * 没声明 `onPaste()` / 剪贴板是空串 / 光标在表头 / 行没有身份 ⇒ `false`（键放行）。
      * 不裁剪也不校验块的大小 —— 越界与列映射是应用侧知识。
      */
     public function pasteText(string $text): bool
@@ -208,7 +324,7 @@ trait TableStateSelection
             return false;
         }
 
-        $anchor = $this->anchor ?? $this->anchorAt($this->focusedRow, $this->focusedCol);
+        $anchor = $this->pasteAnchor();
         if ($anchor === null) {
             return false;
         }

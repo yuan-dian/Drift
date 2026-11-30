@@ -74,6 +74,9 @@ final class TablePage extends ShowcasePage
 {
     private const ROWS = 10000;
 
+    /** 唯一可编辑列。列定义 / 剪切 / 粘贴三处共用，改名不再靠搜字面量 */
+    private const COL_NAME = 'name';
+
     /** 行高 / 表头高（逻辑像素）—— 定高是虚拟化的窗口计算前提 */
     private const ROW_HEIGHT = 40.0;
     private const HEADER_HEIGHT = 40.0;
@@ -120,8 +123,8 @@ final class TablePage extends ShowcasePage
     private array $widthOverrides = [];
 
     /**
-     * 剪贴板门面（可选）—— 注入时把 Ctrl+C 选区交给它；不注入（golden / 无头）时
-     * 表格不声明 onCopy，键交回应用，行为与接线前逐像素一致。
+     * 剪贴板门面（可选）—— 注入时把 C/X/V 三键接到剪贴板；不注入（golden / 无头）时
+     * 表格一个剪贴板钩子都不声明，键交回应用，行为与接线前逐像素一致。
      */
     private readonly ?Environment $clipboard;
 
@@ -182,12 +185,11 @@ final class TablePage extends ShowcasePage
     }
 
     /**
-     * 表格本体 —— 从 `build()` 抽出，只为在链式末尾条件挂 `onCopy`。
+     * 表格本体 —— 从 `build()` 抽出，只为在链式末尾条件挂剪贴板三钩子。
      *
-     * ★ `onCopy` 一旦声明，`TableState` 就吃掉 `Ctrl+C`。无头 / golden 不注入
-     *   clipboard ⇒ 不声明 ⇒ 键照旧交回应用，行为逐像素不变。
-     * ★ 复制的 TSV 由 `TableState` 算（列 `copyText()` 优先、否则 `field()`），
-     *   本页只决定"交给剪贴板"—— 控件不碰平台，门面独占剪贴板写入。
+     * ★ C/X 由控件键表算 TSV、应用写剪贴板；V 反过来由桥读剪贴板、控件交回矩形。
+     *   无头 / golden 不注入门面 ⇒ 三个钩子都不声明 ⇒ 键照旧交回应用。
+     * ★ 控件不碰数据：X 清格 / V 写回都落在本页的 `UserDirectory`，一次信号重算。
      */
     private function table(): Table
     {
@@ -226,6 +228,27 @@ final class TablePage extends ShowcasePage
             $table->onCopy(static function (string $tsv) use ($clipboard): void {
                 $clipboard->setClipboardText($tsv);
             });
+            $table->onCut(function (string $tsv, array $cells) use ($clipboard): void {
+                $clipboard->setClipboardText($tsv);
+
+                $changed = false;
+                foreach ($cells as $rowKey => $colKeys) {
+                    if (!\is_int($rowKey) || !\in_array(self::COL_NAME, $colKeys, true)) {
+                        continue; // 只有 name 可编辑；ID 一清就丢了行身份
+                    }
+                    $changed = $this->directory->update($rowKey, self::COL_NAME, '') || $changed;
+                }
+                if ($changed) {
+                    $this->bumpDataVersion();
+                }
+            });
+            $table->onPaste(function (array $block, string|int $rowKey, ?string $colKey): void {
+                // 块左上角落在**光标列**，按列序偏移映射：只有落到 name 的那一格才写。
+                // 越界 / 少列是应用侧知识，控件原样交出来，这里不补也不裁。
+                if (\is_int($rowKey)) {
+                    $this->pasteName($block, $rowKey, $colKey);
+                }
+            });
         }
 
         return $table;
@@ -238,6 +261,48 @@ final class TablePage extends ShowcasePage
             return; // 没这一行 ⇒ 数据没变，别白推一版
         }
 
+        $this->bumpDataVersion();
+    }
+
+    /**
+     * 粘贴块按列序偏移落到 `name`（唯一可编辑列）。
+     *
+     * ★ 块的第 j 列落在光标列右侧第 j 列 ⇒ 落到 name 的是 `nameIndex - startIndex`。
+     *   光标在 name 右侧（email / city / status）时块整段在不写列 ⇒ 一个字节都不写。
+     * ★ 行号直接 `+ $i`：本页 10000 行按 id 连续编号，`keyOf` 就是行号。
+     *
+     * @param list<list<string>> $block
+     */
+    private function pasteName(array $block, int $rowKey, ?string $colKey): void
+    {
+        $order = [];
+        foreach (self::columns() as $i => $column) {
+            $order[$column->keyName()] = $i;
+        }
+
+        $start = $colKey === null ? null : ($order[$colKey] ?? null);
+        $target = $order[self::COL_NAME] ?? null;
+        if ($start === null || $target === null || $target < $start) {
+            return;
+        }
+
+        $offset = $target - $start;
+        $changed = false;
+        foreach ($block as $i => $cells) {
+            if (!isset($cells[$offset])) {
+                continue; // 块窄于落点 ⇒ 这一行没有该列
+            }
+            $changed = $this->directory->update($rowKey + $i, self::COL_NAME, (string) $cells[$offset]) || $changed;
+        }
+
+        if ($changed) {
+            $this->bumpDataVersion();
+        }
+    }
+
+    /** 一次变更发一次信号：粘贴/剪切可能一次写多格，别按格重排一万行 */
+    private function bumpDataVersion(): void
+    {
         $this->dataVersion->update(static fn(int $n): int => $n + 1);
     }
 
@@ -363,8 +428,8 @@ final class TablePage extends ShowcasePage
                 ->sortable()
                 ->resizable(),
 
-            TableColumn::make('name', '姓名')
-                ->field('name')
+            TableColumn::make(self::COL_NAME, '姓名')
+                ->field(self::COL_NAME)
                 ->width(TableColumnWidth::flex(2.0))
                 ->minWidth(120.0)
                 ->sortable()

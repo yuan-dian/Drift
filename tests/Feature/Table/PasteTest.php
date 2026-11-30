@@ -28,9 +28,13 @@ final class PasteTest extends SmokeTestCase
     private float $clock = 40.0;
 
     /** @return array{0: FrameTaxApp, 1: PastePage, 2: TableState} */
-    private function mount(string $clipboard = '', bool $withPaste = true): array
-    {
-        $page = new PastePage($withPaste);
+    private function mount(
+        string $clipboard = '',
+        bool $withPaste = true,
+        bool $rowBehavior = false,
+        bool $sortable = false,
+    ): array {
+        $page = new PastePage($withPaste, $rowBehavior, $sortable);
         $tight = BoxConstraints::tight(new Size(Fixtures::VIEW_W, Fixtures::VIEW_H));
         $app = new FrameTaxApp(static fn(): Widget => $page->host());
 
@@ -58,7 +62,7 @@ final class PasteTest extends SmokeTestCase
         $app->frame($this->clock, Fixtures::tight());
     }
 
-    public function testPasteBlockLandsOnAnchor(): void
+    public function testPasteBlockLandsOnFocusedCell(): void
     {
         [$app, $page] = $this->mount("新A\t新B\n新C\t新D");
 
@@ -76,6 +80,80 @@ final class PasteTest extends SmokeTestCase
             '粘贴：左上角落在光标格（行 key 0 / 列 key id）',
             $sink->row === 0 && $sink->col === 'id',
             'row=' . \json_encode($sink->row) . ' col=' . \json_encode($sink->col),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 落点跟着**光标**走，不跟扩选锚点走。
+     *
+     * ★ 这条专打"半条路径对"的 bug：鼠标点过就刷新锚点 ⇒ 手感上看不出来；
+     *   纯键盘 Shift 扩选后再移光标，旧实现会粘在扩选起点。
+     */
+    public function testPasteFollowsCursorNotStaleAnchor(): void
+    {
+        [$app, $page] = $this->mount("甲\t乙");
+
+        // Shift+Right 落锚 (0, id) 并把光标带到 name；再按一次 Right 到 city，锚点不动。
+        $app->dispatchInput(KeyEvent::down(KeyChord::shift('Right')), 1000.0);
+        $app->dispatchInput(KeyEvent::down(KeyChord::right()), 1001.0);
+        $this->tick($app);
+
+        $app->dispatchInput(KeyEvent::down(KeyChord::ctrl('V')), 1002.0);
+        $this->tick($app);
+
+        check(
+            '粘贴：落点是移动后的光标格（city），不是扩选锚点（id）',
+            $page->sink->row === 0 && $page->sink->col === 'city',
+            'row=' . \json_encode($page->sink->row) . ' col=' . \json_encode($page->sink->col),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 整行行为下粘贴仍要报列 key。
+     *
+     * ★ 旧实现借锚点算列，而锚点在 `Rows` 行为下**恒为 `null`** ⇒ 最常用的表格模式里
+     *   应用永远不知道"从哪一列开始"，只能猜第一列。
+     */
+    public function testPasteReportsColumnUnderRowBehavior(): void
+    {
+        [$app, $page] = $this->mount('甲', rowBehavior: true);
+
+        $app->dispatchInput(KeyEvent::down(KeyChord::right()), 1000.0);
+        $app->dispatchInput(KeyEvent::down(KeyChord::right()), 1001.0);
+        $this->tick($app);
+
+        $app->dispatchInput(KeyEvent::down(KeyChord::ctrl('V')), 1002.0);
+        $this->tick($app);
+
+        check(
+            '粘贴 · 整行行为：列 key 照报（city）',
+            $page->sink->count === 1 && $page->sink->col === 'city',
+            'count=' . $page->sink->count . ' col=' . \json_encode($page->sink->col),
+        );
+
+        $this->flushChecks();
+    }
+
+    /** 光标在表头 ⇒ 没有数据落点，键原样放行（否则"按了没反应"且无从察觉）。 */
+    public function testPasteInHeaderFallsThrough(): void
+    {
+        [$app, $page, $state] = $this->mount('甲', sortable: true);
+
+        $app->dispatchInput(KeyEvent::down(KeyChord::up()), 1000.0);
+        $this->tick($app);
+        check('粘贴 · 表头：Up 真进了表头', $state->headerFocusedColumn() !== null, 'headerCol 为空');
+
+        $app->dispatchInput(KeyEvent::down(KeyChord::ctrl('V')), 1002.0);
+        $this->tick($app);
+
+        check(
+            '粘贴 · 表头：一个字节都不上报（键放行）',
+            $page->sink->count === 0,
+            'count=' . $page->sink->count,
         );
 
         $this->flushChecks();

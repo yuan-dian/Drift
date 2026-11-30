@@ -40,7 +40,7 @@ final class TableSelectionTest extends TestCase
         self::assertSame(2, $sel->count());
     }
 
-    public function testToggleWithAllAndOnly(): void
+    public function testToggleAndOnly(): void
     {
         $sel = TableSelection::none()->add(7)->add('7');
 
@@ -49,9 +49,6 @@ final class TableSelectionTest extends TestCase
         // toggle 不存在的 ⇒ 加进来
         self::assertSame([7, '7', 9], $sel->toggle(9)->keys());
 
-        $int = TableSelection::none()->add(7);
-        // withAll 已经满足 ⇒ 返回同一实例（调用方据此跳过通知）
-        self::assertSame($int, $int->withAll([7]));
         // only 只留指定集合
         self::assertSame([9], $sel->only([9])->keys());
     }

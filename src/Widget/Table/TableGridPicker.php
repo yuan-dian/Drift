@@ -182,7 +182,7 @@ final class TableGridPicker
     /**
      * 全选：一次给出"所有行 × 所有列"。
      *
-     * ★ 不做"逐行拼 key 列表"的 `withAll()`：那是 N 个 range、N 次比较；
+     * ★ 不做"逐行拼 key 列表"的加法：那是 N 个 range、N 次比较；
      *   一块矩形一条 range 就够，且 `Ctrl+A` 之后再 `Shift+点` 的语义
      *   （替换成区间）也一致。
      *
