@@ -10,26 +10,13 @@ use Drift\Rendering\ColorToken;
 use Drift\Rendering\ProgressStyle;
 
 /**
- * 进度条 —— `Progress::make(0.42)`，确定性进度读数（[0, 1] 夹取）。
+ * 进度条：确定性进度读数（`0..1` 夹取）。
  *
- * ```php
- * Progress::make(0.42)->width(240.0);
- * // 一行里占满剩余宽度：Expanded::make(Progress::make($total > 0 ? $done / $total : 0.0))
- * ```
- *
- * ★ **受控值，不自持状态**（与 `Checkbox` / `TextField` 同纪律）：值由应用给，
- *   控件不接管"任务跑完"这件事。不知道自己该转多久的用 `Spinner`（§11.5）。
- *
- * ★ **value 是 `0..1` 的 float，进渲染盒前夹取并转成千分比整数**（`$permille`）：
- *   见 `RenderProgress` 类头 —— 跨平台确定性优先（§14.1）。
- *   ★ **夹取而不是报错**：`1.0 + 1e-16` 这类浮点尾巴不该让一整页崩掉；负数与
- *     NaN 归零，≥1 归满 —— 报错是"字段填错"的主场，不是进度条的主场。
- *
- * ★ **语义给 `role=progress` + `value=「37%」`**（§9.2 五类之一的"状态"）——
- *   屏幕阅读器 / UIA 要能报"进度 37%"，这是进度条唯一的非装饰价值。
- *
- * ★ **宽度语义**：默认吃满授予宽度（`->width(240.0)` 给固定宽度）——
- *   与 `Divider` 同一条规则，见 `RenderProgress` 类头。
+ * ★ 受控值，不自持状态：值由应用给，控件不接管"任务跑完"；不知道该转多久用 `Spinner`。
+ * ★ 值转成千分比整数再进渲染盒（跨平台确定性优先）。夹取而非报错：浮点尾巴
+ *   `1.0 + 1e-16` 不该让整页崩掉；负数与 NaN 归零，≥1 归满。
+ * ★ 语义给 `role=progress` + `value=「37%」`：读屏 / UIA 要能报进度。
+ * ★ 默认吃满授予宽度，`width()` 给固定宽度（与 `Divider` 同规则）。
  *
  * @api
  */
@@ -116,10 +103,8 @@ final class Progress extends RenderBoxWidget
 
     /**
      * 语义：`role=progress`，`value` = "37%" 这种读数。
-     *
-     * ★ name 给 null：进度条没有"名字"，它在语义树里就该是个裸读数；要给
-     *   "正在下载"这种语境，调用方把它包进带 name 的父控件（§9.2：语义合并
-     *   今天不存在 ⇒ 不预先发明"父子拼名字"的规则）。
+     * name 给 null：进度条是裸读数；要语境由调用方包进带 name 的父控件
+     * （不做语义合并，不预先发明"父子拼名字"的规则）。
      */
     private function refreshSemantics(): void
     {
