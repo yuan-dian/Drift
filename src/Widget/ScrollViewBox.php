@@ -41,7 +41,7 @@ final class ScrollViewBox extends SingleChildRenderObjectWidget
      *
      * ★ 后两个参数是**虚拟列表**的（`LazyColumn`）：`$virtualExtent` = 完整内容的
      *   主轴长度、`$sliceOrigin` = 这扇窗在完整内容里的起点。`ScrollView` 不传
-     *   ⇒ `null` / `0.0` ⇒ 走 `RenderScrollView` 的旧路径（逐字节不变）。
+     *   ⇒ `null` / `0.0` ⇒ `RenderScrollView` 按真实内容长度记账（普通滚动）。
      */
     public static function make(
         float $offset,

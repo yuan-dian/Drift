@@ -185,7 +185,7 @@ final class AsyncHttpTest extends SmokeTestCase
 
     public function testMultipartProgressReachesRootFutureSink(): void
     {
-        // N6 第二条分流的进度链：门面把 opts.onProgress 挂到 JobRunner 返回的**根**
+        // N6 第二条分流的进度链：门面把 opts.onProgress 挂到提交返回的**根**
         // Future 上（submitWorker），worker 经 JobProgress 报进度时应触发它。
         // 这里用可控 Future 替身验证转接，真机那半由 probe-async ⑥⑦⑧ 兜。
         $host = new ProgressTaskHost();

@@ -51,7 +51,7 @@ php bin/drift test            # PHPUnit 单元测试
 把整包解压到仓库根 `_build/dev-shell/`（`dev.exe` 与 DLL 同级），然后：
 
 ```bash
-php tools/drift-dev.php hello
+php bin/drift dev hello
 # 等价：php bin/drift dev -- hello
 ```
 

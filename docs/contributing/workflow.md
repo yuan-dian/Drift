@@ -24,7 +24,7 @@
 | 层 | 命令 | 验什么 | 谁跑 |
 |---|---|---|---|
 | T0 | `php bin/drift verify` | 纯 PHP 校验，static + behavior 的快项 | 本地与 CI 都跑 |
-| T1 | `php tools/drift-dev.php <app>` | 开发态壳，改 PHP 即时生效、免重编译 | 本地日常 |
+| T1 | `php bin/drift dev <app>` | 开发态壳，改 PHP 即时生效、免重编译 | 本地日常 |
 | T2 | `drift-build --full` + `probe-window`（Windows）；`bash probes/linux_x11/build.sh`（Linux X11） | AOT 真机构建与真机探针 | 公开 `windows-2022`（`windows-build.yml`）与 `ubuntu-24.04`（`linux-build.yml`）runner，以及本地 |
 
 要点：

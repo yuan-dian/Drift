@@ -17,21 +17,21 @@ use PHPUnit\Framework\TestCase;
  * `StoreHostChainTest` 只覆盖了 `$host !== null`（真机唯一走的那条）。同步那一半
  * 从 2026-11-02 起就**没有任何判据落在上面** —— 正是本仓那句老话的现场：
  * **未被消费的分支 = 未实现**。那一半当时是五份手写副本（`ApiClient` 第二遍），
- * 2026-11-03 改成 `JobRunner::exec(null, $job)`（跑**任务本体**）之后，
+ * 2026-11-03 改成同步提交跑**任务本体**（现由 `TaskDispatch::sync()->submit()` 承担）之后，
  * 它第一次有了"跑的是哪个 Job"这个可判的事，也就第一次值得测。
  *
  * ## 判据
  *
  * | 用例 | 钉住的不变式 |
  * |---|---|
- * | ① 连不上时**不抛** | 同步路径的失败必须落成 `rejected`（`JobRunner` 的契约），否则异常会射穿事件循环 |
+ * | ① 连不上时**不抛** | 同步路径的失败必须落成 `rejected`（`TaskDispatch::sync()` 的契约），否则异常会射穿事件循环 |
  * | ② 失败**落到界面上** | 用户点"上传"后必须看到"获取上传凭证失败"，而不是永远停在"正在获取上传凭证…" |
  * | ③ 失败后**状态干净** | 不许留着 `isUploading() === true` / 半个 `uploadedKeys` —— 那会让重试按钮变成死键 |
  *
  * ★ 地址用 `127.0.0.1:1`（**立刻** ECONNREFUSED）而不是 `gw.invalid`：
  *   后者要走一次 DNS，测试不该依赖网络栈的失败有多快。
  * ★ 这里**故意**不判"用的是 `FetchSignJob` 还是复制品" —— 两者的症状一模一样。
- *   那条判据在 `tests/Unit/App/JobRunnerTest.php`（判的是提交/执行的**实例身份**），
+ *   那条判据在 `tests/Unit/App/TaskDispatchTest.php`（判的是提交/执行的**实例身份**），
  *   此处只判"这条分支真的被走过且失败有去处"。
  */
 final class StoreSyncPathTest extends TestCase
@@ -60,7 +60,7 @@ final class StoreSyncPathTest extends TestCase
     {
         $store = $this->store();
 
-        // ★ 这一行**不许抛**（`JobRunner` 把 `run()` 的异常接住了）。
+        // ★ 这一行**不许抛**（同步提交把 `run()` 的异常接进 rejected）。
         $store->upload();
 
         $message = $store->uploadMessage();

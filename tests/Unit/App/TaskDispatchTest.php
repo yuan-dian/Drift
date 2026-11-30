@@ -5,7 +5,6 @@ namespace Drift\Dev\Tests\Unit\App;
 
 use Drift\App\AppScope;
 use Drift\App\Job;
-use Drift\App\JobRunner;
 use Drift\App\SyncTaskHost;
 use Drift\App\TaskDispatch;
 use Drift\Dev\Tests\Support\RecordingTaskHost;
@@ -118,23 +117,5 @@ final class TaskDispatchTest extends TestCase
         $scope->setTaskHost($host);
         self::assertTrue($scope->dispatch()->isBackground());
         self::assertSame($host, $scope->dispatch()->host());
-    }
-
-    #[Test]
-    public function 旧提交壳保持原有空端口语义(): void
-    {
-        $job = new class implements Job {
-            public bool $ran = false;
-
-            public function run(): mixed
-            {
-                $this->ran = true;
-
-                return 'sync';
-            }
-        };
-        JobRunner::exec(null, $job);
-
-        self::assertTrue($job->ran, 'JobRunner::exec(null) 仍是同步，不能借新语义变拒绝');
     }
 }

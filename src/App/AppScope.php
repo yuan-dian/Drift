@@ -197,7 +197,7 @@ final class AppScope
      * 拒绝，给了端口 = 后台。
      *
      * ★ 默认不再是 `TaskDispatch::sync()`：那会让 `submit()` 在 attach 前后有
-     *   两种时序。`sync()` 只用于显式覆盖（`submitWith()` / `JobRunner`）。
+     *   两种时序。`sync()` 只用于显式覆盖（`submitWith()`）。
      *
      * @api
      */

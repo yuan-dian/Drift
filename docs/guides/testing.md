@@ -7,7 +7,7 @@
 | 层 | 入口 | 能否抓到 AOT 生成物问题 |
 |---|---|---|
 | **T0** | `bin/drift verify` 的日常档，纯 PHP | 不能 |
-| **T1** | `php tools/drift-dev.php <app>`，开发态壳 | 不能 |
+| **T1** | `php bin/drift dev <app>`，开发态壳 | 不能 |
 | **T2** | `drift-build --full` + 真机探针 | 能，唯一能 |
 
 T0 装 PHP 就能跑；`composer.json` 声明的 PHP 版本无上界，所以 CI 在公开 runner 上用 8.4 / 8.5 两个版本都跑一遍，只在单版本上验等于承诺没兑现。T1 只编一次壳与 C++ 桥，业务 PHP 由壳内嵌 ZendVM 运行时加载，改 PHP 即时生效；它验解释器和壳层逻辑。T2 在公开 `windows-2022`（`windows-build.yml`）与 `ubuntu-24.04`（`linux-build.yml`，X11）runner 上从源码构建工具链，两条通道都按 PHP 8.4 / 8.5 双矩阵跑，本地也按需跑。
