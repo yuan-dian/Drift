@@ -97,7 +97,7 @@
 约束是否有效，按三层验证，判据清单只在 `php bin/drift verify --list`：
 
 - **T0**，纯 PHP：跑 lint 与静态判据，覆盖 `callback-arity`、`attribute-unqualified`、`str-concat-loop`、`int-literal-division` 等可静态判定的纪律。
-- **T1**，dev 壳：`php tools/drift-dev.php <app>`，改 `apps/<app>/src/` 的 PHP 即时生效，能验解释器和壳层逻辑，但验不了 AOT 生成物。真窗口的五条判据（标题 / 客户区尺寸 / 有内容 / DPI 感知 / shutdown 退出码）在这一层就能跑：`verify --device` 的 `window` 档，无 dev.exe 或无桌面会话时如实报"没测到"。
+- **T1**，dev 壳：`php bin/drift dev <app>`，改 `apps/<app>/src/` 的 PHP 即时生效，能验解释器和壳层逻辑，但验不了 AOT 生成物。真窗口的五条判据（标题 / 客户区尺寸 / 有内容 / DPI 感知 / shutdown 退出码）在这一层就能跑：`verify --device` 的 `window` 档，无 dev.exe 或无桌面会话时如实报"没测到"。
 - **T2**，真机 AOT：`php tools/drift-build.php <app> --full` 加真机探针。属性读 arity、`#[Native]` 做节点、继承字段 `private`、`?->` 静默读空、**变量之间的**整数除法截断这些只有 T2 能拦住（常量形态已由 T0 的 `int-literal-division` 拦）。
 
 改 `src/` 或 `cpp-src/` 必须跑 T2 重编译验证。命令入口与分层细节见[命令速查](./cli.md)，测试分层与 CI 见[协作流程](../contributing/workflow.md)。
