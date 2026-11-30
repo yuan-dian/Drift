@@ -72,6 +72,9 @@ final class Table extends StatefulWidget
     /** 复制上报（`fn(string $text): void`）—— `Ctrl+C` 交 TSV */
     private ?\Closure $onCopy = null;
 
+    /** 粘贴上报（`fn(list<list<string>> $block, string|int $rowKey, ?string $colKey): void`）—— `Ctrl+V` 交矩形 */
+    private ?\Closure $onPaste = null;
+
     /** 行点击上报（`fn(mixed $row, int $index): void`）—— 与选择互不替代 */
     private ?\Closure $onRowTap = null;
 
@@ -318,6 +321,23 @@ final class Table extends StatefulWidget
     }
 
     /**
+     * 粘贴上报（`fn(array $block, string|int $rowKey, ?string $colKey): void`）——
+     * `Ctrl+V` 把剪贴板里的 TSV 拆成**矩形**交出来（`list<list<string>>`，原样不裁剪）。
+     *
+     * ★ 左上角落在**选区锚点**（没有锚点 ⇒ 光标格）；行没有身份（没声明 `keyOf()`）⇒ 不粘。
+     * ★ 控件不写数据，也不做越界裁剪：块比列多怎么办是应用侧知识（Excel 的裁剪语义
+     *   由应用实现），控件只负责把"粘了什么、往哪粘"说清楚。
+     * ★ 不声明 ⇒ 不吃 `Ctrl+V`（键让给应用自己的快捷键）。
+     */
+    public function onPaste(callable $handler): static
+    {
+        $this->mutate();
+        $this->onPaste = \Closure::fromCallable($handler);
+
+        return $this;
+    }
+
+    /**
      * 选择变化上报（`fn(TableSelection $next): void`）。
      * 控件不自己改选择：算出下一态交出去，应用决定采纳。
      * 声明了 `selection()` 却没声明它 ⇒ `TableState` 挂载期响亮失败。
@@ -493,6 +513,12 @@ final class Table extends StatefulWidget
     public function copyHandler(): ?\Closure
     {
         return $this->onCopy;
+    }
+
+    /** @internal `Ctrl+V` 往这里交矩形（`null` = 应用没接 ⇒ 不吃这个键） */
+    public function pasteHandler(): ?\Closure
+    {
+        return $this->onPaste;
     }
 
     /** @internal 点击后的新选中集往这里交（`null` = 应用没接） */
