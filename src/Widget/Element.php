@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Drift\Widget;
 
 use Drift\Core\Pipeline;
-use Drift\Core\PipelineAccess;
 use Drift\Debug\Session\Recorder;
 use Drift\Errors;
 use Drift\Layout\RenderBox;
@@ -19,7 +18,8 @@ use Drift\Layout\RenderBox;
  */
 abstract class Element
 {
-    use PipelineAccess;
+    /** 本节点所属管线；根在 attach 时绑，子节点 mount 时继承 */
+    private ?Pipeline $pipelineRef = null;
 
     /**
      * 收敛循环的最大轮数：防御上限，正常 ≤ 2。
@@ -42,6 +42,29 @@ abstract class Element
 
     /** 本节点是否在动效活跃表里（语义："表里现在有没有我"，由收/出表两处写）。 */
     protected bool $animationActive = false;
+
+    /** @internal 根节点在 attach 时绑；子节点在 mount 时继承 */
+    public function bindPipeline(Pipeline $pipeline): void
+    {
+        $this->pipelineRef = $pipeline;
+    }
+
+    /** @internal `State` 取所属管线（`pipeline()` 是 protected，跨类不可见） */
+    public function pipelineOf(): Pipeline
+    {
+        return $this->pipeline();
+    }
+
+    /**
+     * 本节点所属的管线：自己的引用优先，其次沿父链，最后才落到进程默认。
+     *
+     * ★ 不再依赖"帧入口记得 `Pipeline::enter()`"：多窗口交错时，节点记账
+     *   永远落到自己那棵树所属的应用。
+     */
+    protected function pipeline(): Pipeline
+    {
+        return $this->pipelineRef ?? $this->parent?->pipeline() ?? Pipeline::current();
+    }
 
     /**
      * 调试录制用的稳定节点号（`0` = 还没分配）。
@@ -178,12 +201,16 @@ abstract class Element
     public function mount(?Element $parent, BuildContext $context): void
     {
         $this->parent = $parent;
+        if ($this->pipelineRef === null && $parent !== null) {
+            $this->pipelineRef = $parent->pipeline();
+        }
         $this->context = $context;
         $this->widget->seal(); // Seal-on-Mount
         $this->mounted = true;
         $this->pipeline()->bumpStructure(); // 结构变了
         $this->onMount();
         $this->syncBox();
+        // 首建不记重建因果（它不是"重建"，Recorder 的 rebuild 列表只收已建节点的再建）
         $this->rebuild();
     }
 
@@ -223,6 +250,7 @@ abstract class Element
             $this->box = $this->widget instanceof RenderBoxWidget
                 ? $this->widget->createRenderObject($this->context)
                 : null;
+            $this->box?->bindPipeline($this->pipeline());
 
             // 悬停 / 按下态住在盒上 ⇒ 换盒时须交回，否则 setState() 会清零。
             // 只移交描述之外的部分（RenderRuntime），只认同类型；用 get_class() 而非
@@ -510,8 +538,9 @@ abstract class Element
         $this->syncBox();
 
         if ($this instanceof StatefulElement) {
-            $this->state()?->markDirty();
+            $this->state()?->markDirty(); // 帧末 settlePass() 里补记因果
         } else {
+            Recorder::tapRebuild($this); // 主题切换对无状态节点也是一次真重建
             $this->rebuild(); // 内部 adoptBoxes() 挂的是上面刚造的**新盒**
         }
     }

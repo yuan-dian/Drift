@@ -468,6 +468,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         }
 
         $root = $this->app->buildRoot()->createElement();
+        $root->bindPipeline($this->pipeline);
         $root->mount(null, $context);
         $this->root = $root;
 

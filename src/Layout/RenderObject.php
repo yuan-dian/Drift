@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Layout;
 
-use Drift\Core\PipelineAccess;
+use Drift\Core\Pipeline;
 use Drift\Geometry\Rect;
 use Drift\Input\CursorShape;
 use Drift\Rendering\AnimatedValue;
@@ -21,9 +21,21 @@ use Drift\Rendering\Color;
  */
 abstract class RenderObject
 {
-    use PipelineAccess;
-
     protected ?RenderObject $parent = null;
+
+    /** 所属管线；由 `Element::syncBox()` 建盒后绑定 */
+    private ?Pipeline $pipelineRef = null;
+
+    /** @internal 建盒后由 `Element` 绑一次；子盒随 attach 继承父盒 */
+    public function bindPipeline(Pipeline $pipeline): void
+    {
+        $this->pipelineRef = $pipeline;
+    }
+
+    protected function pipeline(): Pipeline
+    {
+        return $this->pipelineRef ?? Pipeline::current();
+    }
 
     /** @internal null = 未声明光标形状，命中链向上找更近的声明者 */
     protected ?CursorShape $cursor = null;
@@ -301,6 +313,7 @@ abstract class RenderObject
     public function adoptChild(RenderObject $child): void
     {
         $child->parent = $this;
+        $child->pipelineRef = $this->pipelineRef; // 子盒随挂接继承所属管线
     }
 
     /**

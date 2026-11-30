@@ -90,8 +90,8 @@ final class Frame
         private readonly RenderSurface $surface,
         ?Pipeline $pipeline = null,
     ) {
-        // 一帧属于一条管线：本类不是树节点（无 Pipeline::enter() 护着），
-        // run() 的 paint 门控读 paintEpoch 时 Pipeline::current() 可能是另一个应用的。
+        // Frame 不是树节点：构造时把管线钉死，run() 的 paint 门控不读
+        // Pipeline::current()（多应用交错时那可能是另一个应用的）。
         // 可选参数：测试里 new Frame($surface) 各自独立跑帧，落到当前管线，不必改 smoke。
         $this->pipeline = $pipeline ?? Pipeline::current();
     }

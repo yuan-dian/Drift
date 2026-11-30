@@ -37,7 +37,7 @@ use Drift\Dev\Lint\SourceFile;
  *
  * | 位置 | 写法 |
  * |---|---|
- * | 树内对象（`State` / `Element` / `RenderObject` 及其子类） | `$this->pipeline()->…`（`Drift\Core\PipelineAccess`） |
+ * | 树内对象（`State` / `Element` / `RenderObject` 及其子类） | `$this->pipeline()->…`（基类自带，按父链解析所属管线） |
  * | 树外（`Application` / `FocusManager` / 测试 / 探针） | `Pipeline::current()->…` |
  *
  * 前者是"**我的**账本"（多窗口时改成读节点上的引用，调用点不变），后者是
@@ -100,7 +100,7 @@ final class StaticPipelineFacade implements Rule
                     sprintf(
                         '静态门面 %s::%s() 只是转发 `Pipeline::current()` —— 同一份数据两个名字，'
                         . '多窗口时它读的是"最近进入帧的应用"而不是"我的"。'
-                        . '修法：树内对象改用 `$this->pipeline()->%s()`（`PipelineAccess` trait），'
+                        . '修法：树内对象改用 `$this->pipeline()->%s()`（基类自带），'
                         . '树外观察者直接写 `Pipeline::current()->%s()`，然后删掉这个静态方法',
                         $this->typeNameOf($file),
                         $match[1][0],
