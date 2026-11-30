@@ -8,39 +8,14 @@ use Drift\Text\TextInputFormatter;
 use Drift\Widget\Traits\TextInputConfig;
 
 /**
- * 单行输入框（§15.2 / §A.2.9）。
+ * 单行输入框。
  *
- * ```php
- * // 受控形态：值由外部给，改动经 onChanged 回写；读点在 `Bind` 的 builder 里
- * Bind::make(fn (BuildContext $ctx): Widget =>
- *     TextField::make()->value($store->query()->get())->label('搜索')->placeholder('输入姓名')
- *         ->onChanged(fn (string $x) => $store->query()->set($x)));
- * ```
- *
- * ★ **受控**：`value()` 是**唯一**的文本来源，`onChanged()` 是**唯一**的写回出口。
- *   与 Flutter 的 `TextEditingController` 不同 —— Drift 不提供控制器对象
- *   （§23.2 O-16 删掉了绑定原语 `Bound`；§11.4.2 的四层论据说明"用户自己持有的
- *   显式对象"在 PHP 里不成立）。
- *
- * ★ **它自己不是盒**：有编辑态 ⇒ 必须是 `StatefulWidget`，而 `StatefulWidget`
- *   不产盒（`Element::syncBox()` 只认 `RenderBoxWidget`）。盒由 `TextFieldBox`
- *   造、渲染态由 `TextFieldState` 持 —— 三段分工见 `TextFieldBox` 的类注释。
- *
- * ★ **今天的边界**（诚实声明，不是待办清单）：编辑缓冲、插入符几何、IME 用的
- *   `caretRect()`、**选区与编辑命令**都在 —— 选区是「锚点 + 活动端」两个字节偏移
- *   （`TextFieldState`，Shift+方向键扩展 / 不带 Shift 折叠），`Shift+Left/Right/
- *   Home/End`、`Ctrl+A`、`Esc` 吃选区已接通；`Ctrl+C/X/V`（剪贴板）由
- *   `Application` 的**编辑命令环**处理（§5.1：`State` 拿不到平台；环在加速键
- *   之前，门控不满足整族回落 —— 没有剪贴板时它们不是死键）。**指针框选同住
- *   那里**（`dispatchPointer` 三相位：down 落插入符 / move 延伸 / up·leave 收口）。
- *   **键盘 / 指针投递也已到位** —— `FocusManager`（`Drift\App`）收焦点链、
- *   做命中测试，把 `KeyEvent` 转成 `TextFieldState::handleKey()`。构造时已
- *   `markFocusable()` + 声明独占 `Ctrl+A`（IBeam 光标由 `TextFieldBox` 声明 ——
- *   `Element::syncBox()` 的落盒机制只认**自己产盒**的 Widget，`StatefulWidget`
- *   的声明落不到盒上）。
- *   **仍未到位**：IME 组合期（§9.1 路由链第 ② 环）—— 它要平台层，属 M3 之后。
- *   （`CursorShape` 已通：命中链解析 → `dispatchInput()` 返回 → 组合根喂
- *   `WindowHost::setCursor()`；字段自己声明 IBeam。）
+ * ★ 受控：`value()` 是唯一文本来源，`onChanged()` 是唯一写回出口；
+ *   不提供控制器对象。
+ * ★ 它自己不是盒：有编辑态 ⇒ `StatefulWidget`，而 `StatefulWidget` 不产盒。
+ *   盒由 `TextFieldBox` 造、渲染态由 `TextFieldState` 持。
+ * ★ 剪贴板与指针框选由 `Application` 的编辑命令环处理 —— `State` 拿不到平台，
+ *   环在加速键之前，门控不满足整族回落（没有剪贴板时它们不是死键）。
  *
  * @api
  */
@@ -62,16 +37,13 @@ final class TextField extends StatefulWidget implements SemanticsValueEditable
     public function __construct()
     {
         parent::__construct();
-        // §9.1：输入控件天然可聚焦 —— 声明后才会被 FocusManager 收进焦点链
         $this->markFocusable();
-        // §9 无障碍：文本框进语义树（name 由 `label()` 给，value 由 `value()` 跟）
         $this->semantics(SemanticsRole::TextField);
-        // ★ 不必声明"`Ctrl+A/Z/Y` 归我"：焦点链在加速键**之前**，
-        //   `TextKeymap` 认得这些键就吃、认不得就返回 `null` 落给加速键。
-        //   声明式的 `claimKeys()` 已删（它列不全，也表达不了"只在编辑时抢"）。
+        // 不声明 `Ctrl+A/Z/Y` 归我：焦点链在加速键之前，编辑键认得就吃、
+        // 认不得落给加速键。`claimKeys()` 列不全，也表达不了"只在编辑时抢"。
     }
 
-    /** 唯一入口 —— 必填项由链式给（`value()` 才是必填，`make()` 不吃参数，§A.2.9） */
+    /** 唯一入口 —— 必填项由链式给 */
     public static function make(): self
     {
         return new self();

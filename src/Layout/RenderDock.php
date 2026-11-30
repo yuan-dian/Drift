@@ -10,17 +10,14 @@ use Drift\Geometry\Size;
 use Drift\Rendering\Canvas;
 
 /**
- * 外壳盒：五槽布局（§12.1 第 3 条 —— `Dock(top:, left:, right:, bottom:, center:)`）。
+ * 外壳盒：`Dock(top:, left:, right:, bottom:, center:)` 五槽布局。
  *
  * top / bottom = 全宽横条（自然高），left / right = 中带全高竖轨（自然宽），
- * center = **紧约束填满**剩余矩形（内容区的语义）。偏移全由本盒算（C1：父定位子）。
+ * center = 紧约束填满剩余矩形。偏移全由本盒算。
  *
- * ★ **外壳持久**：五个槽都是普通子盒 —— 换页只换 center 槽的内容
- *   （`PageHost` 内部把旧页 `Offstage` 化），条与轨不重建（§12.1 第 3 条）。
- *
- * ★ **C5/W4**：外壳是会超的容器 ⇒ 溢出策略必填（`Report` 默认响亮失败，
- *   `Clip` 要应用显式选）。★ `Scroll` **不支持**（与 `ScrollView` 职责重叠，`04`
- *   §1058 否决）；`Wrap` 已从 `Overflow` 枚举删除（2026-10-25，类别错误）。
+ * ★ 外壳持久：五槽都是普通子盒，换页只换 center 的内容，条与轨不重建。
+ * ★ 外壳是会超的容器 ⇒ 溢出策略必填：`Report` 响亮失败，`Clip` 要应用显式选；
+ *   `Scroll` 不支持（与 `ScrollView` 职责重叠）。
  *
  * @api
  */
@@ -82,17 +79,13 @@ final class RenderDock extends RenderBox
         $right = $this->slots['right'];
         $center = $this->slots['center'];
 
-        // 横条：宽拉满（tight）、高自然（loose）—— §12.1 第 3 条"全宽横条"
+        // 横条：宽拉满（tight）、高自然（loose）
         $barWidth = new BoxConstraints($maxW, $maxW, 0.0, $maxH);
         $topH = $top?->layout($barWidth)->height ?? 0.0;
         $bottomH = $bottom?->layout($barWidth)->height ?? 0.0;
 
-        // ★★ 无界主轴 ⇒ 取**内容自然高**（§24.2 #18，2026-10-17 修）：
-        //   `ScrollView` 给内容的约束就是"主轴无界"（先量你到底有多长）⇒
-        //   过去直接把 INF 当自己的高往下传：bottom 槽 offsetY=INF、中带三槽
-        //   高 INF ⇒ 绘制链出 INF 坐标（无声劣化）。对照 `RenderFlex` 同条件下
-        //   返回内容自然尺寸 —— Dock 漏的是同一条回退，不是新语义。
-        //   有界路径（is_infinite=false）逐字节不变。
+        // 无界主轴（`ScrollView` 给内容的约束）⇒ 取内容自然高：
+        // 不能把 INF 当自己的高往下传，否则绘制链出现 INF 坐标。
         if (is_infinite($maxH)) {
             $midH = $this->naturalMidHeight();
             $selfH = $topH + $midH + $bottomH;
@@ -238,8 +231,8 @@ final class RenderDock extends RenderBox
                 $need - $have,
                 $slots,
             )),
-            // ★★ 同 `RenderFlex::handleOverflow()`（2026-10-25，I4）：容器上不支持 `Scroll`
-            //   —— 不是"还没做"，是"别这么做"（与 `ScrollView` 职责重叠，`04` §1058 否决）。
+            // 同 `RenderFlex::handleOverflow()`：容器上不支持 `Scroll`
+            // —— 不是"还没做"，是"别这么做"（与 `ScrollView` 职责重叠）。
             Overflow::Scroll => Errors::report(
                 'Dock 不支持 overflow(Overflow::Scroll) —— 容器自己滚动与 ScrollView 职责重叠（已否决）。'
                     . "\n" . '修法：① 把内容包进 `ScrollView`；② 只想裁掉超出部分则用 `Overflow::Clip`。'

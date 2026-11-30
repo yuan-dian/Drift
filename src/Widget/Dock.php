@@ -8,22 +8,12 @@ use Drift\Layout\RenderBox;
 use Drift\Layout\RenderDock;
 
 /**
- * 多页外壳（§12.1 第 3 条 / §12.2）：五个槽，外壳持久、只有 center 换内容。
+ * 多页外壳：五个槽，外壳持久、只有 center 换内容。
  *
- * ```php
- * Dock::make()
- *     ->top(AppBar::make()->title('用户管理')->children([...]))
- *     ->bottom(StatusBar::make())
- *     ->center(PageHost::make()->from($store->pageSource())->table($table))
- *     ->overflow(Overflow::Clip);
- * ```
- *
- * ★ **Root 只组合**（§12.2）：`Dock` + 槽控件 + `PageHost` 就是 Root 的全部
- *   词汇 —— 具体布局一页一文件，壳里不写页面布局（A10 的结构性对策）。
- *
- * ★ **滚动缺席的诚实边界**：§12.1 第 3 条要求"内容区必须可滚动"，但滚动容器
- *   归 M5（§19）—— 今天的 center 槽拿 tight 约束，页面自己决定怎么用；
- *   长内容会触发页自己的溢出策略，不是 Dock 的静默失败。
+ * ★ Root 只组合：`Dock` + 槽控件 + `PageHost` 就是全部词汇，
+ *   具体布局一页一文件，壳里不写页面布局。
+ * ★ center 槽拿 tight 约束，页面自己决定怎么用；长内容触发页自己的溢出策略，
+ *   不是 Dock 静默失败。
  *
  * @api
  */
@@ -81,7 +71,7 @@ final class Dock extends RenderBoxWidget
         return $this;
     }
 
-    /** C5/W4：外壳是会超的容器 ⇒ 必须显式选（默认 Report = 响亮失败） */
+    /** 外壳是会超的容器 ⇒ 必须显式选（默认 Report = 响亮失败） */
     public function overflow(Overflow $value): static
     {
         $this->mutate();

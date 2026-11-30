@@ -10,12 +10,9 @@ use Drift\Widget\Widget;
 /**
  * 一个浮层条目。
  *
- * ★ **普通 class，不是 Widget**：Widget 是"不可变描述"（挂载即 seal），
- *   而条目要每帧被写（`x`/`y` 由定位算法算、`alive` 由生命周期改）——
- *   放进 Widget 会立刻撞 `mutate()` 的封存守卫。
- *
- * ★ 方向常量用 `int` + `===` 链，不用 enum：tpc 对 `switch` 生成 C2440，
- *   本仓全域是 `int $kind` + `===`（`ToggleBase` / `Curve::map()` 同形）。
+ * ★ 普通 class，不是 Widget：条目要每帧被写（`x`/`y` 由定位算法算），放进 Widget
+ *   会撞 `mutate()` 的封存守卫。
+ * ★ 方向常量用 `int` + `===` 链而非 enum：tpc 对 `switch` 生成 C2440。
  */
 final class OverlayEntry
 {
@@ -38,10 +35,10 @@ final class OverlayEntry
     public const int AT_POINTER = 5;
 
     /**
-     * 锚下方、**水平居中于锚点**（W8-2 Tooltip，2026-10-23）。
+     * 锚下方、水平居中于锚点（Tooltip）。
      *
-     * ★ 为什么不复用 `BELOW` + 应用侧自己算偏移：落位算法在 `originFor()` 里，
-     *   应用算不了（拿不到夹紧后的 `maxW`）。方向是**语义**，不是坐标。
+     * 不复用 `BELOW` + 应用侧算偏移：落位在 `originFor()`，应用拿不到夹紧后的 `maxW`。
+     * 方向是语义，不是坐标。
      */
     public const int BELOW_CENTER = 6;
 
@@ -49,12 +46,10 @@ final class OverlayEntry
     public const int ABOVE_CENTER = 7;
 
     /**
-     * 客户区底部居中（Snackbar，2026-10-23）。
+     * 客户区底部居中（Snackbar）。
      *
-     * ★ 与 `CENTER` 的区别：`CENTER` 是**盖满**客户区（模态靠子层自居中），
-     *   本方向是**自尺寸 + 贴底**（一条横条）。两者在 `placeEntry()` 里走不同分支
-     *   （`CENTER` 提前返回，本方向走常规的量 + 落位 + 夹取）。
-     * ★ 贴底留白走 `$inset`（不是面板 padding）：padding 是内边距，改不了"离底多远"。
+     * 与 `CENTER` 不同：`CENTER` 盖满客户区（子层自居中），本方向自尺寸 + 贴底。
+     * 贴底留白走 `$inset`，不是面板 padding（后者改不了"离底多远"）。
      */
     public const int BOTTOM_CENTER = 8;
 
@@ -67,16 +62,10 @@ final class OverlayEntry
     public Widget $panel;
 
     /**
-     * 若本条目是**模态**，这里是那个 `Modal`（`null` = 不是模态）。
+     * 若本条目是模态，这里是那个 `Modal`（`null` = 不是模态）。
      *
-     * ★ 为什么单独记一笔而不是事后 `$panel instanceof Modal` 反查：**"是不是模态"
-     *   是入栈时的事实**（`showModal()` 决定的），不该靠类型反推 —— 将来
-     *   `Sheet` / `Dialog` 也可能以模态入栈，那时反查就得改判据，而记账不用。
-     *   同 `$policy` 其余开关的口径：入栈方声明意图，条目只是记录。
-     *
-     * ★ 它同时让 `App` 层不必 `instanceof` 具体控件类（S1 第 10 步 4j-c）——
-     *   但注意 `Modal` 这个**类型**仍在签名里（`OverlayManager::modal(): ?Modal`），
-     *   那是返回值契约，不是"认识实现"。
+     * 入栈时记一笔，不靠 `$panel instanceof Modal` 反查 —— "是不是模态"是入栈方的
+     * 声明，其它控件（Sheet / Dialog）将来也可能以模态入栈，反查就得改判据。
      */
     public ?Modal $modal = null;
 
@@ -84,12 +73,10 @@ final class OverlayEntry
     public ?Element $anchor = null;
 
     /**
-     * 点锚（客户区坐标）：非 null ⇒ 落位以这个**点**为准，不看 `$anchor` 的盒。
+     * 点锚（客户区坐标）：非 null ⇒ 落位以这个点为准，不看 `$anchor` 的盒。
      *
-     * ★ 右键菜单要的是"弹在光标处"（Windows / WPF `Placement=MousePoint` / Qt
-     *   `exec(globalPos)`），不是"弹在那一行的盒下"。`AT_POINTER` 常量早就有，
-     *   但以前 `anchorRect()` 只认盒 ⇒ 它退化成 `BELOW`、对大控件会弹到边角。
-     * ★ `$anchor` 仍要留着：浮层的 owner 回收 / 锚点重建检测都靠它，点只影响几何。
+     * 右键菜单要"弹在光标处"而非"弹在那一行盒下"。`$anchor` 仍要留着（owner 回收、
+     * 锚点重建检测靠它），点只影响几何。
      */
     public ?float $atX = null;
 
@@ -99,21 +86,18 @@ final class OverlayEntry
     public int $prefer = self::BELOW;
 
     /**
-     * 面板宽度上限（逻辑像素；`INF` = 不额外限宽，W8-2 Tooltip）。
+     * 面板宽度上限（逻辑像素；`INF` = 不额外限宽）。
      *
-     * ★ 为什么要这个字段：`placeEntry()` 给非居中层的约束是**无界**的，而
-     *   `RenderPopupPanel` 只在"约束有界"时才夹宽 ⇒ 一段很长的 tooltip 文本
-     *   会排出超过客户区的宽，随后 ⑤ 的夹紧**只挪 x 不改宽** ⇒ 右边溢出。
-     *   限宽是**内容语义**（一行提示不该横穿屏幕），不是落位算法能猜的。
+     * 非居中层的约束无界，`RenderPopupPanel` 只在有界时夹宽 ⇒ 长 tooltip 会排出超客户区的宽，
+     * 后续夹紧只挪 x 不改宽 ⇒ 右边溢出。限宽是内容语义，落位算法猜不了。
      */
     public float $maxWidth = \INF;
 
     /**
-     * 贴边留白（逻辑像素；只有 `BOTTOM_CENTER` 用它，2026-10-23）。
+     * 贴边留白（逻辑像素；只有 `BOTTOM_CENTER` 用它）。
      *
-     * ★ 为什么不是面板的 `padding`：`padding` 是**内边距**（内容离边框多远），
-     *   改不了"面板离客户区底边多远"。落位算法只知道 `maxH` 和面板高，
-     *   所以"离底多远"必须由条目告诉它。
+     * 不是面板 padding —— 后者改不了"面板离底边多远"；落位算法只知道 maxH 和面板高，
+     * 所以"离底多远"必须由条目告诉它。
      */
     public float $inset = 0.0;
 
@@ -129,13 +113,10 @@ final class OverlayEntry
     public ?Element $owner = null;
 
     /**
-     * 上一次见过的**锚点 Widget**（W8-2，2026-10-24；身份比较 = "锚点重建过吗"）。
+     * 上一次见过的锚点 Widget（身份比较 = "锚点重建过吗"）。
      *
-     * ★ 为什么不存"锚点有没有脏"的标志：`Widget` 不可变 ⇒ 那个 `State` 一重建就
-     *   造出一个**新实例**，`===` 天然是"重建过"的判据，且 O(1)、不用任何记账。
-     *   （比 `State::$boxEpoch` 那种全局计数器更精确：那个是"全仓有没有换过盒"。）
-     * ★ 用途只有一个：**锚点没重建 ⇒ 跳过签名求值**。签名函数要拼选项表，
-     *   每帧都算一遍是白烧 CPU（30 项还好，5000 项远程列表就是每帧 5000 次拼接）。
+     * 不存"脏"标志：`Widget` 不可变，State 一重建就是新实例，`===` 天然是判据且 O(1)。
+     * 用途只有一个：锚点没重建 ⇒ 跳过签名求值（5000 项远程列表每帧拼签名是白烧 CPU）。
      */
     public ?Widget $seenAnchor = null;
 

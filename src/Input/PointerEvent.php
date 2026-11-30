@@ -4,24 +4,18 @@ declare(strict_types=1);
 namespace Drift\Input;
 
 /**
- * 一次指针事件（§9.1 路由链：`PointerEvent → 命中测试（RenderObject 树，从前到后）`）。
+ * 一次指针事件。
  *
- * 坐标是**逻辑单位**（§6.1），相对**视口左上角** —— 与 `RenderBox::hitTest()`
- * 同一坐标系（物理像素是 `Platform` 层的事，不进这一层）。
+ * 坐标是逻辑单位，相对视口左上角 —— 与 `RenderBox::hitTest()` 同一坐标系
+ * （物理像素是 Platform 层的事）。
  *
- * ★ **四相位**（2026-10-17 落地）：`Down` / `Move` / `Up` / `Leave`
- *   （`PointerPhase`）。down 驱动"点一下 ⇒ 给焦点/激活"；move 驱动**光标刷新、
- *   悬停派发、拖放过程**（只在目标变化时通知 —— §9.1 语义 #5）；up 驱动拖放
- *   放下与释放；leave 驱动悬停全退出与拖放取消（无 `SetCapture` 的诚实边界：
- *   拖出窗口即取消，不卡死）。
- *
- * ★ **为什么相位住在本类而不是四个事件类**：四相位同坐标系、同命中链、同三方
- *   消费（一次 hitTest 喂光标/焦点/拖放）⇒ 是"指针事件的不同相位"。对照
- *   `ScrollEvent`：滚轮无相位、不参与焦点/光标 ⇒ 才独立成类。
- *
- * ★ **`clickCount`**：同一次按下是"第几次点击"。它不是平台的字段
- *   （Win32 的 `WM_LBUTTONDBLCLK` 是另一条路，判据在 C++ 里就测不到了），而是
- *   `TapTracker` 用壳注入的时间算出来的 —— 见该类的四条规则。未标注恒 `1`。
+ * ★ 四相位 `Down` / `Move` / `Up` / `Leave`：down 给焦点/激活，move 驱动光标
+ *   刷新与悬停派发（只在目标变化时通知），up 放下与释放，leave 悬停全退出与
+ *   拖放取消（无 SetCapture：拖出窗口即取消，不卡死）。
+ * ★ 相位住本类而非四个事件类：四相位同坐标系、同命中链、同三方消费。
+ *   滚轮无相位、不参与焦点/光标 ⇒ `ScrollEvent` 独立。
+ * ★ `clickCount` 由 `TapTracker` 用壳注入的时间算出，不是平台的字段；
+ *   未标注恒 `1`。
  *
  * @api
  */
@@ -40,12 +34,11 @@ final readonly class PointerEvent implements InputEvent
     }
 
     /**
-     * `$button`：0 = 主键（左键），1 = 中键，2 = 右键（§9.1 上下文菜单走右键手势）
+     * `$button`：0 = 主键（左键），1 = 中键，2 = 右键。
      *
-     * ★ 后三个是**按下这一刻**的修饰键（2026-10-26 加）。它们是 Ctrl/Shift+点击的
-     *   唯一通道：表格的多选（Ctrl 切换 / Shift 连选）、拖拽修饰都靠它。缺了它，
-     *   "多选"只能退化成"点一下就切换"，而 Shift 连选**表达不出来**。
-     *   ★ 三个都有默认值 ⇒ 既有调用点（`src/` 15 处 + `tools/` 夹具）一字不改。
+     * ★ 后三个是按下这一刻的修饰键，是 Ctrl/Shift+点击的唯一通道：
+     *   表格多选（Ctrl 切换 / Shift 连选）靠它，缺了它 Shift 连选表达不出来。
+     *   都有默认值 ⇒ 既有调用点不用改。
      */
     public static function down(
         float $x,
@@ -94,10 +87,8 @@ final readonly class PointerEvent implements InputEvent
     /**
      * 桥的事件（`phase` = ABI 编号）→ 本类实例。
      *
-     * ★ **映射只该有一处**（与 `CursorShape` 的 value=ABI 同纪律）：桥发 0–3，
-     *   这里翻译成四个工厂 —— 改 `PointerPhase` 的 value 只需同步这一处读法。
-     *   ★ 未知 phase 按 Down 兜（防御性：桥保证只发 0–3，与 `pumpEvents()` 的
-     *   "其它 ⇒ 丢弃"同一档）。
+     * 映射只此一处：改 `PointerPhase` 的 value 只需同步这里。
+     * 未知 phase 按 Down 兜（防御性）。
      */
     public static function fromBridge(
         float $x,
@@ -124,12 +115,11 @@ final readonly class PointerEvent implements InputEvent
     }
 
     /**
-     * 标上"这是第几次点击"（返回**新实例**：事件是值，标注也是值）。
+     * 标上"这是第几次点击"（返回新实例：事件是值，标注也是值）。
      *
-     * ★ 唯一的生产者是 `TapTracker`（经 `Application::dispatchInput()`）：链的
-     *   四条规则（间隔 / 距离 / 按键 / 修饰键）住在那里，**不散到控件里** ——
-     *   否则每个消费方各写一遍"两次点击够不够近"，同一台机器上会出现两套手感。
-     * ★ 没有经过标注的事件恒 `1`：手工造事件（夹具 / 桥的异常路径）不需要关心它。
+     * 唯一生产者是 `TapTracker`：四条规则（间隔 / 距离 / 按键 / 修饰键）住在那里，
+     * 不散到控件里 —— 否则每个消费方各写一遍，同一台机器会有两套手感。
+     * 未标注的事件恒 `1`。
      */
     public function withClickCount(int $count): self
     {
@@ -146,11 +136,9 @@ final readonly class PointerEvent implements InputEvent
     }
 
     /**
-     * 是不是一次双击的**第二下**（`clickCount === 2`；三击及以上不算）。
+     * 是不是双击的第二下（`clickCount === 2`；三击及以上不算）。
      *
-     * ★ 框架内的表格已改看 `clickCount >= 2`（阶段 9：分流按"在不在编辑"分，
-     *   第 3、4 下也要进来）⇒ **本方法目前没有 `src/` 消费者**，只留作公共面。
-     *   判"是不是双击"时别用它 —— 三击的第三下会落到 `false`，而那一下通常也要处理。
+     * 判"是不是双击"别用它 —— 三击的第三下会落到 false，而那一下通常也要处理。
      */
     public function isDoubleClick(): bool
     {
@@ -163,10 +151,9 @@ final readonly class PointerEvent implements InputEvent
     }
 
     /**
-     * 右键（`button === 2`，与上面的编号表一致）。
+     * 右键（`button === 2`）。
      *
-     * ★ 判**等于 2** 而不是"非主键"：中键（1）不是右键。以前 `InputRouter` 写的是
-     *   `!isPrimary()` ⇒ 中键也弹上下文菜单，而测试恰好也传 1 ⇒ 两边一起绿。
+     * 判等于 2 而不是"非主键"：中键（1）不是右键。
      */
     public function isSecondary(): bool
     {

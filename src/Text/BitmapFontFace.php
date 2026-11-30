@@ -8,25 +8,11 @@ use Drift\Errors;
 /**
  * 点阵字模的 `FontFace` 实现（确定性参考实现的一部分）。
  *
- * ★ **位图即 em 盒**：每个字形的行数 == `unitsPerEm`，行数内的墨迹位置就是它相对
- *   基线的位置（基线在自上而下第 `ascent` 行处）。于是 `rasterize()` 不需要任何
- *   bearing 推导 —— `bearingY = -ascent × pixelSize`，纵向定位一处算清。
- *
- * ★ **步进 = 位图宽 / unitsPerEm**，单位是 em 的倍数（§8.2 坑 3 的归一化）。
- *   宽度不一的字模（如 `…`）自然得到不同步进，不需要单独的 advance 表。
- *
- * ★★ **2026-10-17 去掉了原来的 `+ 1` 间隙**（§24.2 #20）。那个间隙让**每个字多占
- *   1/unitsPerEm**：中文 `17/16 = 1.0625em`、拉丁 `6/8 = 0.75em`。而真字体
- *   （Noto Sans SC，实测 @1000px）中文正好 `1.0em`、拉丁平均 `0.55em`
- *   （`a` 0.563 / `i` 0.275 / `m` 0.926 / **空格 0.224**）⇒ 满屏字距偏松，
- *   `cross: Start` 那种"冒号后一个空洞"最刺眼。
- *   去掉后 advance **恰等于字身宽** ⇒ 位图首尾相接，既不重叠也不留缝。
- *   ★ 配套的数据改动：空格字模从 5 列收到 **2 列**（`0.25em` ≈ 真值 0.224）。
- *     空格是"松"的最大单源（旧值是真值的 3.3 倍），而它没有墨 ⇒ 收窄零风险。
- *
- * ★ **降采样产出灰度覆盖度**（`pixelSize < unitsPerEm` 时）：每个目标像素输出
- *   0..255 的面积覆盖率，**不是** 0/255 二值 —— 绘制侧 `RasterCanvas::blend()`
- *   按 alpha 混合 ⇒ 小字有抗锯齿边缘（§24.2 #17，2026-10-17）。
+ * ★ 位图即 em 盒：每个字形行数 == `unitsPerEm`，墨迹位置就是相对基线的位置 ⇒ `rasterize()`
+ *   不需要 bearing 推导，`bearingY = -ascent × pixelSize`。
+ * ★ 步进 = 位图宽 / unitsPerEm（em 倍数）。advance 恰等于字身宽，不加间隙 —— 否则每字多占
+ *   1/unitsPerEm，满屏字距偏松；宽度不一的字模自然得到不同步进，不需单独 advance 表。
+ * ★ 降采样产出 0..255 的面积覆盖度（非二值），绘制侧按 alpha 混合 ⇒ 小字有抗锯齿边缘。
  *
  * @api
  */
@@ -49,18 +35,14 @@ final class BitmapFontFace implements FontFace
     }
 
     /**
-     * §13.5 的记忆化缓存：`码位@像素尺寸` → GlyphBitmap。
+     * 记忆化缓存：`码位@像素尺寸` → GlyphBitmap。
      *
-     * ★ 为什么必须加（2026-10-18 实测）：`rasterize()` 是纯函数（`glyphs` 不可变，
-     *   输入只有码位与像素尺寸），却是每帧 paint 的热点 —— 不带缓存时一个
-     *   Card+Row+2Text 的列表行 paint 要 19.4ms（layout 只 0.2ms、settle 0.05ms），
-     *   绝大部分花在**反复光栅同样的字**（同帧内 + 跨帧 100% 重复）。
-     * ★ 键是**精确浮点字符串**（`码位@像素尺寸`）：量化到 1/64px 会让两个
-     *   pixelSize 共用一份位图，边界像素可能不同 ⇒ 破坏"同输入同输出"的
-     *   golden 承诺；float→string 是最短往返表示，相等才同键。
-     * ★ GlyphBitmap 是 `final readonly`（不可变）⇒ 跨帧共享无别名风险。
-     * ★ 上限防爆：字号动画（10→40 连续扫）会造出几千个尺寸键 ⇒ 超限整体清零
-     *   （纯性能缓存，清了只回到"慢"，不会错）。
+     * ★ 必须加：`rasterize()` 是每帧 paint 热点（无缓存时一列表行 paint 19.4ms，
+     *   大量花在反复光栅同样的字）。
+     * ★ 键用精确浮点字符串：量化到 1/64px 会让不同 pixelSize 共用位图、破坏 golden 的
+     *   "同输入同输出"；float→string 是最短往返表示，相等才同键。
+     * ★ GlyphBitmap 是 `final readonly` ⇒ 跨帧共享无别名风险。
+     * ★ 上限防爆：字号动画会造出几千个尺寸键 ⇒ 超限整体清零（纯性能缓存，清了只是变慢）。
      *
      * @var array<string, GlyphBitmap>
      */
@@ -132,7 +114,7 @@ final class BitmapFontFace implements FontFace
             );
             return 0.0;
         }
-        // ★ 不加 `+1`：advance 就是字身宽（见类头的 §24.2 #20 说明）。
+        // 不加 `+1`：advance 就是字身宽。
         //   加 1 会让每个字多占 1/unitsPerEm，中文 +6.25%、拉丁 +36%。
         return strlen($rows[0]) / $this->unitsPerEm;
     }
@@ -144,8 +126,7 @@ final class BitmapFontFace implements FontFace
             return null;
         }
 
-        // ★ 记忆化（§13.5）：同一帧里同一字形被反复光栅化（滚动列表、多处同字号），
-        //   跨帧更是 100% 重复 —— 缓存把这些全部变成一次查表。
+        // 记忆化：同帧/跨帧同一字形反复光栅化，缓存变成一次查表。
         $key = $codepoint . '@' . $pixelSize;
         $cached = $this->rasterCache[$key] ?? null;
         if ($cached !== null) {
@@ -170,10 +151,8 @@ final class BitmapFontFace implements FontFace
         $width = max(1, (int) round($sourceWidth * $scale));
         $height = max(1, (int) round($sourceHeight * $scale));
 
-        // §2.4 纪律 2：循环里不许 .= 累加（增长累加器在多字节下会**堆损坏**，
-        // 且崩在无关代码）⇒ 先落数组，出循环一次 implode。
-        // ★ 故意用两个变量名（`$coverage` 保持 array、`$bitmap` 是 string）：
-        //   同一个变量从 array 改判成 string 会让 AOT 的类型钉死自找麻烦。
+        // 循环里不许 .= 累加（多字节下增长累加器会堆损坏、崩在无关代码）⇒ 先落数组再一次 implode。
+        // 两个变量名（coverage 保持 array、bitmap 是 string）：同一变量换类型会让 AOT 类型钉死出问题。
         $coverage = [];
 
         if ($scale >= 1.0) {
@@ -186,17 +165,10 @@ final class BitmapFontFace implements FontFace
                 }
             }
         } else {
-            // ★ 降采样：**面积覆盖度平均 → 直接输出灰度**（0..255，非二值）。
-            //   最近邻降采样会**整行/整列丢笔画**（16→12 恰好丢 4/16 行），12px 的说明
-            //   文字因此糊成一团（2026-10-16 由预览抓出）。覆盖度平均把"1px 细线"折算
-            //   成 1/(16/12)=0.75 的覆盖度 ⇒ 过 0.5 阈值 ⇒ 保住笔画。
-            //   ★★ 2026-10-17 修锯齿：覆盖度算出后**直接量化成 0..255 输出**，不再
-            //     二值化成 0x00/0xFF —— GlyphBitmap 契约本就是"连续覆盖度"，
-            //     RasterCanvas::blend() 也按 alpha 混合（alpha=色alpha×覆盖率），
-            //     抗锯齿信息过去在**本函数出口**被倒掉。实证：users 页预览从 5 种
-            //     纯色变 187 种（边缘连续过渡）。skia 后端不走本路径（真 TTF +
-            //     SkFont::kAntiAlias），不受影响。
-            //   ★ 放大路径完全不动 ⇒ 既有位图逐字节不变（零回归）。
+            // 降采样：面积覆盖度平均 → 直接输出灰度（0..255，非二值）。最近邻会整行丢笔画
+            // （16→12 丢 4 行 ⇒ 小字糊），覆盖度平均把 1px 细线折算成 0.75 ⇒ 过阈值保住笔画。
+            // ★ 覆盖度直接量化输出、不二值化：GlyphBitmap 契约是连续覆盖度，blend() 按 alpha
+            //   混合，二值化会把抗锯齿信息倒掉。skia 后端走真 TTF，不受影响。
             for ($y = 0; $y < $height; $y++) {
                 $sy0 = $y * $sourceHeight / $height;
                 $sy1 = ($y + 1) * $sourceHeight / $height;

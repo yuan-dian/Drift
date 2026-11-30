@@ -59,7 +59,7 @@ final class TableState extends State implements Scrollable, EditableText, Constr
      *   （`cellRect()` 负 y、`anchorAt()` 不存在的行 key、行数夹取），哨兵值渗下去
      *   只会静默算错。两个字段互斥，判据就这一句：非 null ⇒ 光标在表头。
      * ★ 进表头不动 `focusedRow`：出表头要按原路回到同一行（排序换过行序也一样，
-     *   位置连续比"跟住某条数据"要紧 —— 后者是另一个缺陷，见 DEBT §61.5）。
+     *   位置连续比"跟住某条数据"要紧）。
      */
     private ?int $headerCol = null;
 
@@ -534,7 +534,7 @@ final class TableState extends State implements Scrollable, EditableText, Constr
         // 当作 grid 里的一行）。判 `focusedRow === 0` 而不是 `$row === 0`：从第 2 行
         // 按上去停在首行是"移动"，不是"越过"。
         // ★ `Shift+↑` 是扩选到边界，不进表头 —— 扩选与换行区是两件事。
-        // ★ 没有可排序列 ⇒ 进不去（表头里按不动就不给站，§57 规则 2）。
+        // ★ 没有可排序列 ⇒ 进不去：表头里按不动就不给站。
         if ($nav->is(KeyChord::up()) && $this->focusedRow === 0 && !$chord->shift) {
             $header = $this->headerEntryCol($col);
             if ($header !== null) {
@@ -562,7 +562,7 @@ final class TableState extends State implements Scrollable, EditableText, Constr
         return true;
     }
 
-    // ── 表头的键盘入口（§61）───────────────────────────────────────────
+    // ── 表头的键盘入口 ─────────────────────────────────────────────────
     //
     // 光标能停表头，才有"键盘排序"这条路。形状照 ag-Grid：↑ 从首行进表头、
     // ←→ 在表头列间移动、Enter 三态循环、↓ 回行区。
@@ -570,8 +570,8 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     /**
      * 表头里的按键（光标在表头时整个键盘归这里）。
      *
-     * ★ `←→` / `Enter` 必须**吃掉**（`true`）：让位给框架会去滚容器 / 派发激活，
-     *   而光标原地不动 —— 用户看到的是"按了没反应，画面却动了"（同 §58.3）。
+     * ★ `←→` / `Enter` 必须吃掉（`true`）：让位给框架会去滚容器 / 派发激活，
+     *   而光标原地不动 —— 用户看到的是"按了没反应，画面却动了"。
      * ★ `↑` / `PageUp` / `PageDown` 吃掉但不动：单行表头没有"上一行"、没有"翻页"，
      *   这正是 ag-Grid 记的"表头里这些键不生效"。
      */
@@ -653,8 +653,8 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     /**
      * 可排序的列下标 —— 表头焦点能到的格子。
      *
-     * ★ 能停 = 按得动（§57 规则 2）。不可排的列在表头里一无所有，让光标停上去
-     *   就是"按了没反应"。ARIA APG 同一条：不提供功能的表头格不必可聚焦。
+     * ★ 能停 = 按得动。不可排的列在表头里一无所有，让光标停上去就是"按了没反应"。
+     *   ARIA APG 同一条：不提供功能的表头格不必可聚焦。
      *
      * @return list<int>
      */
@@ -1090,9 +1090,8 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     /**
      * 光标三元组的**唯一写者**：`(focusedRow, focusedCol, headerCol)`。
      *
-     * ★ 不变式：`headerCol !== null ⇒ focusedCol === headerCol`（出表头要回**同一列**）。
-     *   原先四处各写一遍（进表头 / 表头内移 / 出表头 / 指针落行），漏一处就是"出表头
-     *   跳回别的列"—— 而这只要求应用换一次列定义。
+     * ★ 不变式：`headerCol !== null ⇒ focusedCol === headerCol`（出表头要回同一列）。
+     *   三元组只在这里写，漏一处就是"出表头跳回别的列"。
      * ★ 三个字段都夹到现存行列：列被删光后 `headerCol` 停在虚空时，焦点框会**消失**
      *   （`headerRect()` 给 null）而光标仍算"在表头"。
      * ★ 本方法**不标脏**：build 期（`settleGeometry()`）也要用同一份夹取。
@@ -1151,15 +1150,12 @@ final class TableState extends State implements Scrollable, EditableText, Constr
 
     // ── `EditableText`（让 IME / 剪贴板环认识表格的编辑会话）──────────────
     //
-    // ★ 为什么实现这个接口而不是在单元格里放一个 `TextField`：
-    //   1. **焦点节点**：`TextField` 自带 `markFocusable()`，放进虚拟化的行里
-    //      会随行回收一起消失（焦点丢在虚空的同一个坑，见阶段 2b 的裁决）；
-    //      而且没有"程序化聚焦某个后代"的通道（`autoFocus()` 只在焦点空着时
-    //      按文档序接管，指定不了具体哪一个）。
-    //   2. **IME / 剪贴板**：`Application` 的环靠 `focusedState() instanceof
-    //      EditableText && isEditing()` 门控 —— 表格自己实现它，两个环一行不改
-    //      就能用在单元格上（`caretRect()` 给候选窗定位、`Ctrl+C/V` 走选区）。
-    //   3. 文本状态机与 `TextField` 共用 `TextDraft` ⇒ 不存在第二套字节数学。
+    // ★ 实现这个接口而不是在格子里放 `TextField`：
+    //   ① `TextField` 自带 `markFocusable()`，放进虚拟化的行里会随行回收一起消失，
+    //      且没有"程序化聚焦某个后代"的通道（`autoFocus()` 只在焦点空着时接管）；
+    //   ② IME / 剪贴板环靠 `focusedState() instanceof EditableText && isEditing()`
+    //      门控，表格自己实现就能用在单元格上（`caretRect()` 定位候选窗）；
+    //   ③ 文本状态机与 `TextField` 共用 `TextDraft`，不存在第二套字节数学。
 
     /**
      * 插入符矩形（**表盒内容坐标**；`null` = 不在编辑 / 还没出盒）。
@@ -1529,8 +1525,8 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     /**
      * 行的底色：**选中 > 悬停 > 斑马**，都不适用才 `null`（透出表格底）。
      *
-     * ★ 三态合成在**一处**决定：行容器只接收一个颜色，`cellBuilder` 完全不知道
-     *   自己被选中（这是"加选择不用改每列 cell"的唯一办法，§4 裁决 4）。
+     * ★ 三态合成在一处决定：行容器只接收一个颜色，`cellBuilder` 完全不知道
+     *   自己被选中（这样加选择不用改每列 cell）。
      * ★ 不做多层叠加（选中色 + 悬停色）——叠加出来的颜色在两套主题下都不可控，
      *   而"选中"本来就该压过"悬停"。
      */
@@ -1792,7 +1788,7 @@ final class TableState extends State implements Scrollable, EditableText, Constr
         $bottom = $originY + $size->height;
 
         // ★ 读上一帧解析好的行高（`$geometry`）：Widget 侧现在可能是 `null`（跟随主题），
-        //   而指针回调在 build 之外、没有 ctx 可回落（§43）。
+        //   而指针回调在 build 之外、没有 ctx 可回落。
         $rowHeight = $this->geometry?->rowHeight ?? 0.0;
         if ($rowHeight <= 0.0) {
             return;
@@ -1855,8 +1851,8 @@ final class TableState extends State implements Scrollable, EditableText, Constr
      *
      * ★ 两者**互不替代**（`Table::onRowTap()` 的 docblock）：启用选择的表也需要
      *   "点行打开详情"。
-     * ★ 用 **Down** 而不是 Up 触发：列表/表格类控件的既有手感是"按下即选"
-     *   （`Explorer` / `DataGrid` 同款）。拖拽场景下 Up 更稳，但阶段 2 没有行拖拽。
+     * ★ 用 Down 而不是 Up 触发：列表/表格类控件的既有手感是"按下即选"
+     *   （`Explorer` / `DataGrid` 同款）。
      */
     private function noteRowTap(mixed $row, int $index, PointerEvent $event): void
     {
@@ -1871,9 +1867,8 @@ final class TableState extends State implements Scrollable, EditableText, Constr
             }
         }
 
-        // ★ 光标格跟着指针走（**行 + 列**，阶段 7b）：列要靠"根坐标减行区原点再累加
-        //   列宽"算出来，而这套几何在 build 之外也可得（`$geometry`）。
-        //   以前只落行（"资源管理器同款"）：那时没有消费者要列 —— 双击进编辑有了。
+        // ★ 光标格跟着指针走（行 + 列）：列要靠"根坐标减行区原点再累加列宽"算出，
+        //   这套几何在 build 之外也可得（`$geometry`）。
         $contentX = $this->pointerContentX($event->x);
         $col = $contentX === null
             ? $this->focusedCol
@@ -1884,14 +1879,11 @@ final class TableState extends State implements Scrollable, EditableText, Constr
             $this->moveCursor($index, $col);
         }
 
-        // ★ 双击 / 三击（阶段 7b + 9）：**放在选择之前** —— 本方法尾部有三处早退
-        //   （没配 `selection()` / 没有 `keyOf` 的结果），双击不该被它们吃掉。
-        //   ★ 判据从 `isDoubleClick()`（`=== 2`）改成了 `clickCount >= 2`：既然分流
-        //     要按"在不在这一格编辑"分（而不是按第几下），就必须让第 3、4 下也进来。
-        //     旧注释担心的"用 ≥ 会把刚进的编辑收口再重开"仍然成立 —— 但它由
-        //     `handleMultiClick()` 里的 `isEditingCell()` 挡住，不再是计数的事。
-        //   ★ 不可编辑的列 ⇒ `beginEdit()` 自己返回 false，这里什么都不做（单击
-        //     只落光标格）—— 与"Enter 在不可编辑列上放行"是同一条纪律。
+        // ★ 双击 / 三击放在选择之前 —— 本方法尾部有三处早退（没配 `selection()` /
+        //   没有 `keyOf` 的结果），双击不该被它们吃掉。
+        //   用 `clickCount >= 2`：分流按"在不在这一格编辑"分，第 3、4 下也要进来；
+        //   已编辑时不重开由 `handleMultiClick()` 的 `isEditingCell()` 挡住。
+        // ★ 不可编辑的列 ⇒ `beginEdit()` 返回 false，这里什么都不做（单击只落光标格）。
         if ($contentX !== null && $event->clickCount >= 2) {
             $this->handleMultiClick($index, $col, $contentX, $event->clickCount);
         }
@@ -1937,25 +1929,11 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     }
 
     /**
-     * 双击 / 三击的分流（**选词 / 选段**，阶段 9）。
+     * 双击 / 三击的分流（选词 / 选段）。
      *
-     * ## 为什么不是"三击选段"单独一条分支
-     *
-     * 连击计数是**累加**的（`TapTracker` 不封顶），所以同一格上第 2、3、4 下都会
-     * 走到这里。真正要分的不是"第几下"，而是**当下在不在编辑**：
-     *
-     * | 状态 | 双击 | 三击 |
-     * |---|---|---|
-     * | 还没编辑 | 进编辑 + 落插入符（阶段 7b 的既有手感，不变） | 进编辑 + **选中整段** |
-     * | 已在**这一格**编辑 | **选中词** | **选中整段** |
-     *
-     * ## ★ 已在编辑时**不重开**：这里以前有一条静默丢字的路径
-     *
-     * 旧实现无条件 `beginEdit()`，而它的第一句是 `commitEditing()`：把用户刚打的字
-     * 当成"提交"发给应用，若应用没把值写回行数据，`editableText()` 又会取回旧文本
-     * ⇒ **双击一下，刚输入的内容消失**。没有报错、没有日志（G2 禁止的半静默）。
-     * 现在"同一格"直接走选区，连草稿都不重建。
-     *
+     * ★ 连击计数累加（`TapTracker` 不封顶），第 2、3、4 下都会到这里；真正要分的
+     *   是"当下在不在这一格编辑"，不是第几下。已在编辑时不重开 —— 重开会先提交
+     *   草稿，应用没写回就丢掉刚打的字；同一格直接走选区，不重建草稿。
      * ★ 不可编辑的列 / 拿不到指针内容坐标 ⇒ 什么都不做（与单击同一条纪律）。
      */
     private function handleMultiClick(int $row, int $col, float $contentX, int $count): void
@@ -2056,12 +2034,7 @@ final class TableState extends State implements Scrollable, EditableText, Constr
 
     // ── 构建（校验 → 编辑前置 → 几何 → 表头 + 行区 → 装盒）──────────────────
 
-    /**
-     * 一帧的总装：**校验 → 编辑前置 → 几何 → 表头 ＋ 行区 → 装盒**。
-     *
-     * ★ 这里只写流程。原先 229 行把校验、几何、装配混在一段里，改任何一段都要
-     *   跨屏读；四段各自成为方法之后，"加一个阶段"有明确的落点。
-     */
+    /** 一帧的总装：校验 → 编辑前置 → 几何 → 表头 + 行区 → 装盒。 */
     public function build(BuildContext $ctx): Widget
     {
         $view = $this->view();
@@ -2103,7 +2076,7 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     /**
      * 建盒之前的编辑前置：量宽（指针落插入符要用）＋ 会话存活检查。
      *
-     * ★ 存活检查（阶段 7a）：行被删 / 列被删 / 换了数据源之后，`editingRef` 会指向
+     * ★ 存活检查：行被删 / 列被删 / 换了数据源之后，`editingRef` 会指向
      *   不存在的 key —— "编辑一个不存在的格子"必须当场结束，否则用户继续打字就是
      *   对着空气改（提交时也找不到行）。
      * ★ 这里是 build 期直接改字段（同偏移夹取）：不标脏、不多一帧。
@@ -2148,9 +2121,9 @@ final class TableState extends State implements Scrollable, EditableText, Constr
      */
     private function settleGeometry(BuildContext $ctx, Table $view, array $columns, float $viewportW): TableGeometry
     {
-        // ★ 行高/表头高的**唯一解析点**（§43）：显式值 > 主题 > 表里的 baseline。
-        //   解析放在 build 期是因为只有这里才有 ctx —— `Table` 是 Widget，
-        //   它拿不到自己所在子树的环境，也不该拿（否则同一份 Widget 不能被两处复用）。
+        // ★ 行高 / 表头高只在这里解析：显式值 > 主题 > 表里的 baseline。
+        //   放在 build 期是因为只有这里才有 ctx —— `Table` 是 Widget，不该拿自己
+        //   所在子树的环境（否则同一份 Widget 不能被两处复用）。
         $g = TableGeometry::compute(
             $this->resolveWidths($columns, $viewportW),
             $view->rowHeightPx() ?? $ctx->metric(MetricToken::RowHeight),
@@ -2195,7 +2168,7 @@ final class TableState extends State implements Scrollable, EditableText, Constr
         $selectable = $selection !== null;
         // ★ 交互行 = 可选中 或 有 tap 回调 或 **有可编辑列**。都没有 ⇒ 纯展示表：
         //   不挂 hover（悬停高亮是"这里能点"的暗示，会误导）、不算 key（零成本）。
-        // ★ 可编辑列必须算进来（阶段 7b）：双击进编辑走的是**行容器**的 pointer
+        // ★ 可编辑列必须算进来：双击进编辑走的是行容器的 pointer
         //   （`ownsPress`），行不可交互 ⇒ 声明了 `editable()` 却怎么点都进不去，
         //   而且**不报错** —— 只有 Tab + Enter 能用。这是"声明了就得生效"的底线。
         $interactive = $selectable
@@ -2221,8 +2194,8 @@ final class TableState extends State implements Scrollable, EditableText, Constr
                     $this->cellContent($row, $i, $columns[$j], $rowKey),
                     $g->widths[$j],
                     $columns[$j],
-                    // ★ 格级选中的底色**按格**加在这一层：`cellBuilder` 完全不知道
-                    //   自己被选中（"加选择不用改每列 cell"这条裁决仍然成立）。
+                    // ★ 格级选中的底色按格加在这一层：`cellBuilder` 完全不知道
+                    //   自己被选中（加选择不用改每列 cell）。
                     $this->cellTint($i, $j, $rowKey, $columns[$j]->keyName(), $ctx),
                 );
             }
@@ -2231,12 +2204,10 @@ final class TableState extends State implements Scrollable, EditableText, Constr
             //   ⇒ diff 只增删两端各一个 Element，中间全部复用（同 LazyListState）。
             $rowWidget = Row::make()->children($cells)->spacing($spacing)->cross(FlexAlign::Center);
 
-            // ★★ 被裁掉的**前缀列**用左内边距撑住（阶段 6）：只造窗口列之后，行内
-            //   内容会整体左移 —— 必须补回 `colLeading`，否则视口里的列位与"全造"
-            //   时不同（横向越滚越偏，且表头/行区各补一次必然漂）。
-            //   ★ 用内边距而不是插一个 `SizedBox` 占位：`Row` 的 `spacing` 会给
-            //     "占位 ↔ 第一个格"之间**再**加一个 gap ⇒ 每个窗口都多偏 `spacing`。
-            //   ★ 恰好 0 时不加（绝大多数表全部列可见）⇒ 结构与本阶段之前逐位相同。
+            // ★ 被裁掉的前缀列用左内边距撑住：只造窗口列会让行内内容整体左移，
+            //   必须补回 `colLeading`，否则横向越滚越偏。
+            //   ★ 用内边距而不是插 `SizedBox` 占位：`Row` 的 `spacing` 会在占位与
+            //     第一个格之间再加一个 gap ⇒ 每个窗口都多偏 `spacing`。
             if ($g->colLeading > 0.0) {
                 $rowWidget = $rowWidget->padding(EdgeInsets::only(left: $g->colLeading));
             }
@@ -2260,9 +2231,8 @@ final class TableState extends State implements Scrollable, EditableText, Constr
                 //   否则走 `focusHit` + `activateFocusedWidget()`，回调根本收不到 down）。
                 //   行没有"激活"语义（它不是 `Activatable`、也不该占 Tab 位），
                 //   所以只能走这一条。
-                //   ⚠️ 曾担心"抢走 cell 里按钮的按下"：`InputRouter::pointerOwner()`
-                //   现在遇到更近的可聚焦 / `Activatable` 控件就让位（2026-10-26 同批改的）
-                //   ⇒ "整行可点 + 格内放按钮"两者能共存。
+                //   `InputRouter::pointerOwner()` 遇到更近的可聚焦 / `Activatable`
+                //   控件会让位 ⇒ "整行可点 + 格内放按钮"能共存。
                 // ★ 签名必须是**两参** `(PointerEvent, Element)`：捕获期派发固定给两个
                 //   （`InputRouter::dispatchToCapture()` 的 `$handler($event, $node)`）。
                 //   AOT 下只写一个参数会当场 Fatal（"expects exactly 1 argument, 2 given"），
@@ -2283,9 +2253,9 @@ final class TableState extends State implements Scrollable, EditableText, Constr
                 }
             }
 
-            // ★ 语义声明必须放在链的**末尾**：`background()` / `pointer()` / `hover()`
-            //   会换掉 `$line` 指向的对象，早声明会留在旧实例上 —— 不报错，只是读屏
-            //   永远看不到行（§66）。
+            // ★ 语义声明必须放在链的末尾：`background()` / `pointer()` / `hover()`
+            //   会换掉 `$line` 指向的对象，早声明会留在旧实例上 —— 不报错，
+            //   只是读屏永远看不到行。
             // ★ 只有"可选中 + 整行选择"的表才声明。两层理由：
             //   ① 纯展示表传 `selected: false` 得到的是 1 不是 0 ⇒ 挂上
             //      `SelectionItemPattern` = "能选中却点不动"的假承诺；
@@ -2329,9 +2299,8 @@ final class TableState extends State implements Scrollable, EditableText, Constr
 
         $row = Row::make()->children($cells)->spacing($g->spacing)->cross(FlexAlign::Center);
 
-        // ★ 与数据行**同一个** `colLeading`、同一处写法（阶段 1 闸门的第 3 条：
-        //   表头与行区各算一次必然漂）。这里刻意与 `buildBody()` 写成同形 ——
-        //   两边结构一样才不会各自漂。
+        // ★ 与数据行用同一个 `colLeading`：表头与行区各算一次必然漂，这里刻意与
+        //   `buildBody()` 写成同形。
         if ($g->colLeading > 0.0) {
             $row = $row->padding(EdgeInsets::only(left: $g->colLeading));
         }
@@ -2677,7 +2646,7 @@ final class TableState extends State implements Scrollable, EditableText, Constr
 
     /**
      * 把列声明摊平成 `Layout\ColumnWidths` 的入参 —— 三层列宽的 ①②③，
-     * 第 ④ 层（阶段 4 的 `widthOverrides`）最优先但仍夹 ③。
+     * 第 ④ 层 `widthOverrides` 最优先但仍夹 ③。
      *
      * ★ 只是搬字段，不含决策 —— 四层分配规则（override 最优先 / flex 吃剩余 /
      *   逐列夹）全在纯函数里，那里能单测。
