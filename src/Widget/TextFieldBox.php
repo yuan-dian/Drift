@@ -9,7 +9,6 @@ use Drift\Input\CursorShape;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderTextField;
 use Drift\Rendering\BoxStyle;
-use Drift\Rendering\Color;
 use Drift\Rendering\ColorToken;
 use Drift\Rendering\MetricToken;
 use Drift\Text\TextRole;
@@ -113,13 +112,7 @@ final class TextFieldBox extends RenderBoxWidget
             $this->caretOffset,
             $textColor,
             $border,
-            // 选区高亮：强调色向画布色混 72%（不透明混色，不用 alpha ——
-            // 软/硬两个后端对半透明处理不一致）；主题换表自动跟随。
-            Color::lerp(
-                $context->color(ColorToken::Accent),
-                $context->color(ColorToken::Pane),
-                0.72,
-            ),
+            TextEditorPalette::selection($context),
             $this->selectionStart,
             $this->selectionEnd,
             $context->metrics(),
@@ -131,8 +124,8 @@ final class TextFieldBox extends RenderBoxWidget
         // 不叠主题 Hover/Pressed：输入井底就是 Pane，那两个 token 与它只差几级，
         // 填充叠色在亮主题下看不见，且 hover 变亮 / press 变暗与按钮的递进相反。
         $render->setInteraction(
-            Color::lerp($borderColor, $textColor, 0.28),
-            Color::lerp($borderColor, $textColor, 0.50),
+            TextEditorPalette::hoverBorder($borderColor, $textColor),
+            TextEditorPalette::pressedBorder($borderColor, $textColor),
         );
 
         return $render;

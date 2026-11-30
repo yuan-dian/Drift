@@ -8,7 +8,6 @@ use Drift\Input\CursorShape;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderTextArea;
 use Drift\Rendering\BoxStyle;
-use Drift\Rendering\Color;
 use Drift\Rendering\ColorToken;
 use Drift\Rendering\MetricToken;
 use Drift\Text\TextRole;
@@ -152,12 +151,7 @@ final class TextAreaBox extends RenderBoxWidget
             $this->caretOffset,
             $textColor,
             $border,
-            // 选区高亮用不透明混色：软/硬后端对半透明处理不一致。
-            Color::lerp(
-                $context->color(ColorToken::Accent),
-                $context->color(ColorToken::Pane),
-                0.72,
-            ),
+            TextEditorPalette::selection($context),
             $this->selectionStart,
             $this->selectionEnd,
             $context->metrics(),
@@ -170,10 +164,9 @@ final class TextAreaBox extends RenderBoxWidget
             $this->revealCaret,
         );
 
-        // 与 `TextFieldBox` 同一份两档反馈（边框朝文字色递进）。
         $render->setInteraction(
-            Color::lerp($borderColor, $textColor, 0.28),
-            Color::lerp($borderColor, $textColor, 0.50),
+            TextEditorPalette::hoverBorder($borderColor, $textColor),
+            TextEditorPalette::pressedBorder($borderColor, $textColor),
         );
 
         return $render;

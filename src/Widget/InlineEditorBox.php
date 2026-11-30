@@ -8,7 +8,6 @@ use Drift\Input\CursorShape;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderTextField;
 use Drift\Rendering\BoxStyle;
-use Drift\Rendering\Color;
 use Drift\Rendering\ColorToken;
 use Drift\Rendering\MetricToken;
 use Drift\Text\TextRole;
@@ -103,13 +102,7 @@ final class InlineEditorBox extends RenderBoxWidget
             //   不报错、不写日志**，只有真机看图才发现（首版传了 `0.0`，1920×1017 的
             //   整图 diff 都是 0）。取值跟输入井同一个 token，换主题一起变。
             $context->metric(MetricToken::BorderWidth),
-            // 选区高亮与 `TextFieldBox` 同一条配方（不透明混色，不用 alpha ——
-            // 软/硬两个后端对半透明的处理不一致，§14.1 的后端等价性不能挂在运气上）
-            Color::lerp(
-                $context->color(ColorToken::Accent),
-                $context->color(ColorToken::Pane),
-                0.72,
-            ),
+            TextEditorPalette::selection($context),
             $this->selectionStart,
             $this->selectionEnd,
             $context->metrics(),

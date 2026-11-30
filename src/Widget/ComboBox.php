@@ -543,21 +543,16 @@ final class ComboBoxState extends State
     }
 
     /**
-     * 收面板（Esc / 选中 共用）—— 复位不在本方法，在 onPanelClosed()。
+     * 收面板（Esc / 选中共用）。
      *
-     * $dismiss() 走 closeWidgetPanel()，按 owner 找条目，找不到就什么都不做
-     *   （面板可能已被别的路径收掉）⇒ 那时没人调 dispose() ⇒ 字段卡在搜索框。
-     *   兜底显式补一次 onPanelClosed()，代价是一次幂等调用。
+     * ★ 复位只由 `onPanelClosed()` 做：`removeOverlay()` 会 unmount 面板树 ⇒
+     *   `OptionPanel::dispose()` 一定跑到。调用点不再补一次，避免两条复位路径。
      */
     private function closePanel(): void
     {
         $dismiss = $this->dismiss;
         if ($dismiss !== null) {
             $dismiss();
-        }
-
-        if ($this->dismiss !== null) {
-            $this->onPanelClosed();
         }
     }
 

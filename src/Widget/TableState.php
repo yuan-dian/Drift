@@ -470,8 +470,7 @@ final class TableState extends State implements Scrollable, EditableText, Constr
             return $this->headerKey($event);
         }
 
-        $rows = \count($this->view()->rowList());
-        $cols = \count($this->view()->columnList());
+        [$rows, $cols] = $this->cellCounts();
 
         if ($rows === 0 || $cols === 0) {
             return false;   // 空格子表：方向键让给上层（页面滚动）
@@ -527,8 +526,8 @@ final class TableState extends State implements Scrollable, EditableText, Constr
             return false;
         }
 
-        $row = max(0, min($row, $rows - 1));
-        $col = max(0, min($col, $cols - 1));
+        $row = self::clampIndex($row, $rows);
+        $col = self::clampIndex($col, $cols);
 
         // `↑` 在**首行**再按一次 ⇒ 光标进表头（ag-Grid 同款，ARIA grid 也把表头
         // 当作 grid 里的一行）。判 `focusedRow === 0` 而不是 `$row === 0`：从第 2 行
@@ -1098,12 +1097,23 @@ final class TableState extends State implements Scrollable, EditableText, Constr
      */
     private function placeCursor(int $row, int $col, ?int $headerCol): void
     {
-        $rows = \count($this->view()->rowList());
-        $cols = \count($this->view()->columnList());
+        [$rows, $cols] = $this->cellCounts();
 
-        $this->focusedRow = $rows === 0 ? 0 : \max(0, \min($row, $rows - 1));
-        $this->focusedCol = $cols === 0 ? 0 : \max(0, \min($headerCol ?? $col, $cols - 1));
+        $this->focusedRow = self::clampIndex($row, $rows);
+        $this->focusedCol = self::clampIndex($headerCol ?? $col, $cols);
         $this->headerCol = ($headerCol === null || $cols === 0) ? null : $this->focusedCol;
+    }
+
+    /** @return array{0: int, 1: int} 行数 / 列数（每次现读：列定义可变） */
+    private function cellCounts(): array
+    {
+        return [\count($this->view()->rowList()), \count($this->view()->columnList())];
+    }
+
+    /** 夹到 `[0, count - 1]`；空表 ⇒ 0（与光标字段的初值一致） */
+    private static function clampIndex(int $value, int $count): int
+    {
+        return $count === 0 ? 0 : \max(0, \min($value, $count - 1));
     }
 
     /** 光标落点 + 标脏。`$headerCol` 非 null ⇒ 光标在表头（`null` ⇒ 回行区，行号列号不动则传现值）。 */
@@ -1117,15 +1127,14 @@ final class TableState extends State implements Scrollable, EditableText, Constr
     /** 把光标格移到 `(row, col)`（夹取后）；不动选择，只动光标 */
     private function moveFocusTo(int $row, int $col): void
     {
-        $rows = \count($this->view()->rowList());
-        $cols = \count($this->view()->columnList());
+        [$rows, $cols] = $this->cellCounts();
 
         if ($rows === 0 || $cols === 0) {
             return;
         }
 
-        $row = max(0, min($row, $rows - 1));
-        $col = max(0, min($col, $cols - 1));
+        $row = self::clampIndex($row, $rows);
+        $col = self::clampIndex($col, $cols);
 
         if ($row === $this->focusedRow && $col === $this->focusedCol) {
             return;
