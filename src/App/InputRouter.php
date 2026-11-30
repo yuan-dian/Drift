@@ -32,7 +32,7 @@ use Drift\Widget\Element;
  *
  * 片间组合直连（`ScrollInputRouter` / `TextEditingBridge` / `OverlayManager`）；应用状态只走 `InputHost`，片不持副本。
  *
- * @internal S1 的拆分片，同 `FocusManager` —— 不是应用契约
+ * @internal 内部拆分片，同 `FocusManager` —— 不是应用契约
  */
 final class InputRouter
 {
@@ -108,8 +108,8 @@ final class InputRouter
             }
 
             // 第 ① 环：**焦点链**（`keyboard()` 声明者 → `EditableText`），**先于**加速键。
-            //   控件认得就吃、认不得返回 false 自然落给加速键（"谁处理谁赢"）；反过来靠逐键
-            //   白名单必然漏键（`Table` 的 `Ctrl+A` / `Ctrl+C` 曾是死码）。
+            //   控件认得就吃、认不得返回 false 自然落给加速键（"谁处理谁赢"）；反过来靠
+            //   逐键白名单必然漏键。
             //
             // ★ 换焦点（Tab）后要把新焦点滚进视口，否则焦点环画在视口外。判据是"焦点
             //   Element 变了"而不是"按的是 Tab" —— 控件吃别的键时焦点没动，不该滚。
@@ -279,7 +279,7 @@ final class InputRouter
                 // 模态：ModalHost 盖满客户区 ⇒ 命中恒非 null；点遮罩 = 关闭意图
                 if ($e->policy->paintsScrim() && !$this->hitsModalPanel($hit)) {
                     if ($event->isDown()) {
-                        $this->releasePointer();   // 浮层优先于捕获（`06` §10）
+                        $this->releasePointer();   // 浮层优先于捕获
 
                         if ($e->policy->dismissesOnTapOutside()) {
                             $this->overlayHost->dismissOverlay($e);
@@ -342,7 +342,7 @@ final class InputRouter
                         continue;
                     }
 
-                    $this->releasePointer();   // 浮层优先于捕获（`06` §10）
+                    $this->releasePointer();   // 浮层优先于捕获
 
                     // 点浮层外 ⇒ 关且**吞掉该次按下**（不穿透）
                     if ($e->policy->dismissesOnTapOutside()) {

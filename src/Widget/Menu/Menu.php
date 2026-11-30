@@ -16,23 +16,14 @@ use Drift\Widget\ScrollView;
 use Drift\Widget\Widget;
 
 /**
- * 下拉菜单的**标题**（`MenuBar` 里那个可点的名字，§A.3.1）。
+ * 下拉菜单的标题（`MenuBar` 里那个可点的名字）。
  *
- * ```php
- * Menu::make('文件')->items([
- *     MenuItem::make('刷新')->chord(KeyChord::ctrl('R'))->command('users.refresh'),
- *     MenuItem::separator(),
- * ])->onOpen(fn(Menu $m, ?Element $anchor) => $this->showMenu($m->panel(), $anchor))
- * ```
+ * ★ 只管形体与内容（标题 = 按钮形态、`panel()` 给出要浮起来的面板）；
+ *   "打开"由应用接线（`onOpen`）—— 打开要调 `Application::showMenu()`，
+ *   而 Widget 不能依赖 App。
  *
- * ★ **它只管形体与内容**（标题 = 按钮形态、`panel()` 给出要浮起来的面板）；
- *   **"打开"由应用接线**（`onOpen`）—— 因为打开要调 `Application::showMenu()`，
- *   而 §4.3 禁止 `Widget → App`。等价的写法是把 `onOpen` 关掉、改在菜单栏宿主
- *   里用命令打开；当前以回调落地（形状见 §A.3.1）。
- *
- * ★ **`onOpen` 的触发点**：`InputRouter::activateFocused()`（键盘 Enter/Space）与
- *   `dispatchPointer()` 的 down 分支（指针按下，2026-10-17 四相位已落地 §24.2 #16）
- *   —— 两条路径同终点 `activateFocusedWidget()`。
+ * ★ `onOpen` 的触发点：`InputRouter::activateFocused()`（键盘 Enter/Space）与
+ *   `dispatchPointer()` 的 down 分支，两条路径同终点 `activateFocusedWidget()`。
  *
  * @api
  */
@@ -64,9 +55,7 @@ final class Menu extends Button
     {
         parent::__construct($title);
 
-        // 菜单栏规范（ARIA menubar / WPF / Qt 同款）：标题上按 ↓ = 打开并聚焦首项。
-        // ★ `←→` 不要抢 —— 同一排相邻标题天然在左右，几何导航已经能走；
-        //   `↑`（打开并聚焦末项）今天没有第二个消费者，等有再加。
+        // 标题上按 ↓ = 打开并聚焦首项（菜单栏规范）；←→ 由几何导航处理，不抢。
         // ★ 没有 `onOpen` 时返回 `Declined`：占站 ⇔ 真按得动，吞掉就是"按了没反应"。
         $this->keyboard(function (KeyEvent $event, Element $self): KeyResult {
             if ($this->openHandler() !== null && $event->chord->is(KeyChord::down())) {
@@ -110,8 +99,8 @@ final class Menu extends Button
     /**
      * 打开回调：`fn(Menu $menu, ?Element $anchor)`。
      *
-     * 里面通常写 `$app->showMenu($menu->panel(), $anchor)` —— 锚点由框架给
-     * （`null` ⇒ `Application` 用最近一次命中的 Element，§5.1 裁决 1 的锚点来源）。
+     * 通常写 `$app->showMenu($menu->panel(), $anchor)`；`null` 锚点由 `Application`
+     * 用最近一次命中的 Element 补齐。
      *
      * @param callable(self, ?\Drift\Widget\Element): void $handler
      */
@@ -129,17 +118,10 @@ final class Menu extends Button
     }
 
     /**
-     * 激活 = **打开菜单**，不是"按一下"。
+     * 激活 = 打开菜单，不是"按一下"。
      *
-     * ★ 覆写 `Button::activate()` 且**不调 parent** —— 菜单标题不跑命令、也不跑
-     *   `onPressed`（`Menu` 从来不给内层按钮设 `onPressed`，见 `Select` 的同款裁决）。
-     *
-     * ★★ **这一处覆写就是旧代码那段"顺序脆弱"的解药**：以前 `InputRouter` 必须把
-     *   `Menu` 分支写在 `Button` 之前（"子类会被 `instanceof` 认成父类"）。改成虚方法
-     *   之后多态天然优先 —— 顺序不存在了，也就不需要注释提醒。
-     *
-     * ★ `onOpen` 为 `null` 时**什么都不做**（与搬迁前一致：那时也是先 `return`，
-     *   不会掉进 `Button` 分支）。
+     * ★ 覆写且不调 parent：菜单标题不跑命令、也不跑 `onPressed`。
+     * ★ `onOpen` 为 `null` 时什么都不做，不落到 `Button` 的默认行为。
      */
     public function activate(ActivationContext $context): void
     {
