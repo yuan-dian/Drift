@@ -6,7 +6,6 @@ namespace Drift\Widget;
 use Drift\Commands\CommandArg;
 use Drift\Core\Computed;
 use Drift\Core\Pipeline;
-use Drift\Core\PipelineAccess;
 use Drift\Debug\Session\Recorder;
 use Drift\Errors;
 use Drift\State\AsyncCommand;
@@ -24,8 +23,6 @@ use Drift\State\Subscription;
  */
 abstract class State
 {
-    use PipelineAccess;
-
     /**
      * @internal 正在 `build()` 的 State —— `markDirty()` 用它识别"build 期写自己"
      *
@@ -111,6 +108,12 @@ abstract class State
         return $this->element;
     }
 
+    /** 所属节点的管线；未挂载时落进程默认（纯单测直接调 State 也能读计数） */
+    protected function pipeline(): Pipeline
+    {
+        return $this->element?->pipelineOf() ?? Pipeline::current();
+    }
+
     /**
      * 改纯 UI 态。
      *
@@ -147,7 +150,7 @@ abstract class State
         $this->dirty = true;
         Recorder::tapStateWrite($this); // 帧因果：状态写入的 clean→dirty 跳变
 
-        $pipeline = Pipeline::current();
+        $pipeline = $this->pipeline();
         $pipeline->markDirty();
 
         // 登记到动效活跃表：帧时钟只 tick 在动的节点，"开始动"最常见的现场就是这里。
@@ -463,7 +466,7 @@ abstract class State
         }
 
         $this->initialized = true;
-        Pipeline::current()->queueMounted($this);   // 挂载登记
+        $this->pipeline()->queueMounted($this);   // 挂载登记
         $this->initializing = true;
         try {
             $this->initState();
@@ -483,7 +486,7 @@ abstract class State
         $dirty = $this->dirty;
         if ($dirty) {
             $this->dirty = false;
-            Pipeline::current()->consumeDirty();
+            $this->pipeline()->consumeDirty();
         }
 
         return $dirty;
@@ -498,7 +501,7 @@ abstract class State
      */
     public function requestFrame(): void
     {
-        $pipeline = Pipeline::current();
+        $pipeline = $this->pipeline();
         $pipeline->scheduleNextFrame();
 
         // 帧时钟只 tick 活跃表里的节点 ⇒ 光叫醒还不够，还得让我自己在表里，
@@ -516,7 +519,7 @@ abstract class State
      */
     public function noteRebuilt(): void
     {
-        Pipeline::current()->noteRebuilt();
+        $this->pipeline()->noteRebuilt();
     }
 
     /**

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\App;
 
+use Drift\Core\Pipeline;
 use Drift\Text\TextMetricsProvider;
 use Drift\Theme\ThemeData;
 use Drift\Widget\Element;
@@ -33,6 +34,8 @@ interface OverlayHost
     public function focus(): ?FocusManager;
 
     public function root(): ?Element;
+
+    public function pipeline(): Pipeline;
 
     public function theme(): ThemeData;
 

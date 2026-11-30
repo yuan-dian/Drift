@@ -17,7 +17,12 @@ final class Pipeline
      */
     private static ?Pipeline $current = null;
 
-    /** 当前管线（没有帧跑过时返回进程默认实例，见 `$current`） */
+    /** 当前管线（没有帧跑过时返回进程默认实例，见 `$current`）。
+     *
+     * ★ 只给**树外观察者**用（`FocusManager` / 探针 / 纯单测）。树内对象
+     *   （`Element` / `State` / `RenderObject`）自带所属管线引用，多窗口交错
+     *   时记账永远落到自己那棵树 —— 不依赖"帧入口记得 `enter()`"。
+     */
     public static function current(): Pipeline
     {
         $pipeline = self::$current;
@@ -43,6 +48,8 @@ final class Pipeline
 
     /**
      * 把"当前管线"切到 `$pipeline`（帧入口调）。
+     * 只影响树外观察者读到的默认值 —— 树内对象读自己的引用，漏调 enter
+     * 不再造成记账错树（这是把引用下沉到节点之后换来的保险）。
      * 不恢复上一个：帧内测试/探针要读的是刚跑完那一帧的计数；恢复会
      * 把读打回默认管线（读回 0）。多应用交错只发生在测试里，用
      * `$app->pipeline()` 显式读。

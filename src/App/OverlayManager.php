@@ -443,6 +443,7 @@ final class OverlayManager
         // 浮层是独立根，路由页的边界够不着（A46）。唯一入栈漏斗在这里包一层，
         // 一个条目仍只有一个 root Element：`$e->element` 指边界，面板在子树里。
         $element = ErrorBoundary::make($e->panel)->createElement();
+        $element->bindPipeline($this->host->pipeline());
         $element->mount(null, $this->menuContext());
 
         $e->element = $element;
