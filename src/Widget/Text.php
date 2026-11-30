@@ -13,21 +13,14 @@ use Drift\Text\TextStyle;
 use Drift\Widget\Traits\TextStyleResolution;
 
 /**
- * 文本控件（§15.2）。
+ * 文本控件。
  *
- * ★ **fluent-first 的唯一表面**：完整控制可走构造器，但**文档只教链式一种**
- *   （避免双表面分叉，A12）。链式方法统一 `mutate()` 开头、`return $this` 收尾。
- *
- * ★ **哨兵三档定则**（§15.2，消灭 A2——把合法值当"未设置"）：
- *   - 枚举语义 ⇒ enum 里加显式 case（`TextRole::Unset`，于是 0 是合法取值）
- *   - float      ⇒ 负值域外（`$size = -1.0`；尺寸非负）
- *   - bool 三态  ⇒ `-1` 未设置 / `0` 否 / `1` 是
- *   - int 有合法负数域 ⇒ 域外负值
- *   ⇒ 判据：**哨兵必须能写成一个"有名字的东西"**。裸 `0` 只允许出现在
- *     "该取值本身无意义"处（`$maxLines = 0` 表示不限 —— "0 行"不存在）。
- *
- * ★ **`->size()` / `->bold()` 优先于 `->role()`**：优先级只在 `ThemeData`
- *   解析一次（§15.7 纪律 3），不在这里做二轮合并。
+ * ★ 文档只教链式一种（构造器虽在，避免双表面分叉）；链式统一 `mutate()` 开头、
+ *   `return $this` 收尾。
+ * ★ 哨兵取域外值：enum 加显式 case、float 用负值、bool 用 `-1/0/1`。
+ *   判据是哨兵必须能写成"有名字的东西"；裸 `0` 只用于该取值本身无意义处
+ *   （`maxLines = 0` 表示不限）。
+ * ★ `size()` / `bold()` 优先于 `role()`：优先级只在 `ThemeData` 解析一次。
  *
  * @api
  */
@@ -46,12 +39,12 @@ final class Text extends RenderBoxWidget
     {
         parent::__construct();
         $this->content = $content;
-        // §15.2 哨兵：enum case 本身可作属性默认值，取 `->value` 不行（tpc gen_stub 只接受
+        // enum case 本身可作默认值，取 `->value` 不行（tpc gen_stub 只接受
         // ConstFetch/ClassConstFetch）⇒ 移到构造函数，语义不变。
         $this->role = TextRole::Unset->value;
     }
 
-    /** 唯一入口 —— 只吃必填项（§15.2 纪律 1） */
+    /** 唯一入口 —— 只吃必填项 */
     public static function make(string $content): self
     {
         return new self($content);
@@ -59,13 +52,7 @@ final class Text extends RenderBoxWidget
 
     /**
      * 内容来自 `Readable` 的版本：读点落在文本自身，不必写 `Bind` 的 builder 闭包。
-     *
-     * ```php
-     * Text::of($this->count, '计数 ')->body()
-     * ```
-     *
-     * ★ 返回的是 `ReactiveText`（StatefulWidget），不是 `Text`：它要借一个 State
-     *   来承载订阅。样式链与 `Text` 一致，运行期产出的仍是普通 `Text` 子树。
+     * 返回 `ReactiveText`（借一个 State 承载订阅），运行期产出普通 `Text` 子树。
      *
      * @api
      */
@@ -156,7 +143,7 @@ final class Text extends RenderBoxWidget
         );
     }
 
-    /** §15.7 纪律 3：主题 token 与显式样式只在 trait 里合并一次 */
+    /** 主题 token 与显式样式只在 trait 里合并一次 */
     private function resolveStyle(BuildContext $context): TextStyle
     {
         return $this->resolvedStyle($context, $this->role());

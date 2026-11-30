@@ -19,29 +19,16 @@ use Drift\Text\Utf8;
 use Drift\Text\TextStyle;
 
 /**
- * 单行输入框的盒（§15.2 / §A.2.9）。
+ * 单行输入框的盒。
  *
- * ★ **只吃解析好的值**（盒样式 / 文本色 / 内边距 / 插入符全由构造参数给）——
- *   它在 `Drift\Layout`，而 §4.3 不许 Layout 依赖 Theme。"主题 token → 值"的解析
- *   发生在 widget 层（`TextFieldBox::createRenderObject()` 经 `BuildContext`），
- *   所以合并仍然只发生一次（§15.7 纪律 3），只是落点在能碰主题的那一层。
- *
- * ★ **单行**：`style` 必须已经 `maxLines(1)`（由 widget 层保证）。所以插入符 x 用
- *   `advance(前缀)` 直接量得，与排版结果一致 —— 不必反查段落里的行。多行输入
- *   属 M3（要 `TextInputClient` 的滚动与组合区间一起做）。
- *
- * ★ **插入符是"编辑中"的渲染态**（§9.1：焦点是渲染态，不放业务值）：`caretOffset`
- *   为 `null` = 不在编辑 ⇒ 不画插入符。谁把它设成非 null 是 `TextFieldState` 的事
- *   （M3 由 `FocusNode` 驱动，见 `TextFieldState::beginEditing()`）。
- *
- * ★ `caretRect()` 给的是**盒内坐标**（含内边距）。IME 要的是**窗口坐标**，那需要
- *   沿父链累积平移 —— 属平台层（§8.4 的 `TextInputClient::caretRect()`）。
- *   这里只提供几何，不假装知道自己在屏幕上的位置。
- *
- * ★ **选区**是「字节区间 → 两个 x」（`advanceAt()` 同一个换算给插入符与选区共用）：
- *   `selectionStart` / `selectionEnd` 相等即无选区，`paint()` 直接跳过。反查
- *   `offsetAt(float $x)` 把盒内 x 翻译回字节偏移（吸附到最近的字符边界）——
- *   指针拖动框选靠它把"拖到哪儿"变成"选到哪个字符"。
+ * ★ 只吃解析好的值（盒样式 / 文本色 / 内边距 / 插入符全由构造参数给）：
+ *   Layout 不许依赖 Theme，token → 值的解析在 widget 层，合并仍只发生一次。
+ * ★ 单行：`style` 已 `maxLines(1)`（widget 层保证）⇒ 插入符 x 用 `advance(前缀)`
+ *   直接量得，与排版一致，不必反查段落里的行。
+ * ★ `caretOffset === null` = 不在编辑 ⇒ 不画插入符；焦点是渲染态，不放业务值。
+ * ★ `caretRect()` 给盒内坐标；IME 要的窗口坐标需沿父链累积平移，属平台层。
+ * ★ 选区是「字节区间 → 两个 x」，与插入符共用 `advanceAt()`；
+ *   `offsetAt()` 把盒内 x 翻回字节偏移（吸附最近的字符边界）。
  *
  * @api
  */
@@ -51,11 +38,6 @@ final class RenderTextField extends RenderBox implements TextInputBox
     private const MASK_CHAR = "\xE2\x80\xA2";
 
     private ?Paragraph $paragraph = null;
-
-    /**
-     * 早先是 `DisplayList` 缓冲（每帧 reset → 录 1 条 → replay，纯绕路）。
-     * 现在直接画；颜色在 text/placeholder 间切换，故不为 Paint 建缓存。
-     */
 
     public function __construct(
         private readonly string $text,
@@ -78,11 +60,8 @@ final class RenderTextField extends RenderBox implements TextInputBox
     }
 
     /**
-     * C5 溢出策略：**显式声明 `Clip`**。
-     *
-     * ★ 基类默认也是 `Clip`，这里覆写是为了**把决定写下来**：单行字段在文本长过
-     *   可用宽时"必须选择一种舍弃方式"，而当前选的是裁剪（横向滚动属 M3）。
-     *   会超的容器必须显式声明（§13.1 C5）—— 默认值不许替它决定。
+     * 显式声明 `Clip`：基类默认也是 `Clip`，覆写只为把决定写下来。
+     * 单行字段在文本长过可用宽时必须选择舍弃方式，且默认值不许替它决定。
      */
     #[\Override]
     public function overflow(): Overflow
@@ -356,7 +335,7 @@ final class RenderTextField extends RenderBox implements TextInputBox
         BoxChrome::paint($canvas, new Rect(0.0, 0.0, $size->width, $size->height), $this->box);
     }
 
-    /** 自持 `BoxStyle`；`mods` 那份是 0（§49）。 */
+    /** 自持 `BoxStyle`；`mods` 那份是 0。 */
     #[\Override]
     public function outlineRadius(): float
     {
