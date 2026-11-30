@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Drift\Widget\Table;
 
 /**
- * `TableState` 的选区面：Shift+方向键 / Ctrl+A / Ctrl+C（格级矩形）。
+ * `TableState` 的选区面：Shift+方向键 / Ctrl+A / Ctrl+C / Ctrl+V（格级矩形）。
  *
  * 三条入口（点击 / 拖动 / 键盘）都过 `TableGridPicker`，这里只递行序列并交出结果 ——
  * 选择集本身住 `TableSelection`（应用持有），本 trait 只碰**锚点**这一个状态。
@@ -192,5 +192,49 @@ trait TableStateSelection
         }
 
         return ['row' => $rowKey, 'col' => $colKey];
+    }
+
+    /**
+     * `Ctrl+V`：剪贴板 TSV 拆成矩形，从**锚点**起交给应用（A102）。
+     *
+     * 没声明 `onPaste()` / 剪贴板是空串 / 行没有身份 ⇒ `false`（键放行）。
+     * 不裁剪也不校验块的大小 —— 越界与列映射是应用侧知识。
+     */
+    public function pasteText(string $text): bool
+    {
+        $view = $this->view();
+        $handler = $view->pasteHandler();
+        if ($handler === null || $text === '') {
+            return false;
+        }
+
+        $anchor = $this->anchor ?? $this->anchorAt($this->focusedRow, $this->focusedCol);
+        if ($anchor === null) {
+            return false;
+        }
+
+        $handler(self::parseTsv($text), $anchor['row'], $anchor['col']);
+
+        return true;
+    }
+
+    /**
+     * TSV ⇒ 矩形（行 `\n`、格 `\t`）。`\r\n` 归一成 `\n`，末尾换行不产生空行。
+     *
+     * @return list<list<string>>
+     */
+    private static function parseTsv(string $text): array
+    {
+        $normalized = \rtrim(\str_replace("\r\n", "\n", $text), "\n");
+        if ($normalized === '') {
+            return [];
+        }
+
+        $block = [];
+        foreach (\explode("\n", $normalized) as $line) {
+            $block[] = \explode("\t", $line);
+        }
+
+        return $block;
     }
 }

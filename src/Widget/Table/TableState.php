@@ -34,6 +34,7 @@ use Drift\Widget\Icon;
 use Drift\Widget\IconName;
 use Drift\Widget\InlineEditorBox;
 use Drift\Widget\Padding;
+use Drift\Widget\PasteTarget;
 use Drift\Widget\Row;
 use Drift\Widget\Scrollable;
 use Drift\Widget\ScrollBarFade;
@@ -55,7 +56,7 @@ use Drift\Widget\Widget;
  *
  * @internal 应用只认 `Table`
  */
-final class TableState extends State implements Scrollable, EditableText, ConstraintObserver
+final class TableState extends State implements Scrollable, EditableText, PasteTarget, ConstraintObserver
 {
     // ── 能力面（选区 / 剪贴板 / 编辑会话，由 trait 合入）──────────────────
 

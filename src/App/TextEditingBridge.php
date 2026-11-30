@@ -8,7 +8,9 @@ use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
 use Drift\Layout\RenderBox;
 use Drift\Layout\TextInputBox;
+use Drift\Platform\Clipboard;
 use Drift\Widget\EditableText;
+use Drift\Widget\PasteTarget;
 use Drift\Widget\States;
 
 /**
@@ -158,8 +160,12 @@ final class TextEditingBridge
     /**
      * 编辑命令环：`Ctrl+C` 复制 / `Ctrl+X` 剪切 / `Ctrl+V` 粘贴。位置在最前面（第 ⓪ 环），因它要平台剪贴板而 `State` 拿不到。
      * 返回 `false` = 这一环没吃，事件原样继续往焦点链走；四条门控任一不满足都放行（不吞键）：
-     *   ① 不是 C/X/V ② 焦点里没有在编辑的输入框 ③ 平台没递剪贴板（`clipboard()` 为 null） ④ C/X 没有选区、V 没有文本。
+     *   ① 不是 C/X/V ② 焦点里没有在编辑的输入框（也没有可粘贴面，见下） ③ 平台没递剪贴板（`clipboard()` 为 null） ④ C/X 没有选区、V 没有文本。
      * 没有剪贴板时 `Ctrl+C` 不是死键，回落给加速键，应用可把它绑成"复制选中行"等命令。
+     *
+     * ★ **没有编辑会话时 `V` 还有第二个落点**（A102）：焦点 state 实现 `PasteTarget`
+     *   （表格有选区但没在编辑单元格就是这种）。C/X 不放行给它 —— 复制归控件自己的
+     *   `onCopy()`，两条路都留是因为它们交付的对象不同（TSV 给剪贴板 vs 给应用）。
      */
     public function dispatchEditCommand(KeyEvent $event): bool
     {
@@ -173,14 +179,14 @@ final class TextEditingBridge
             return false;
         }
 
-        $state = $this->editingText();
-        if ($state === null) {
-            return false;
-        }
-
         $clipboard = $this->host->clipboard();
         if ($clipboard === null) {
             return false;
+        }
+
+        $state = $this->editingText();
+        if ($state === null) {
+            return $this->pasteWithoutSession($paste, $clipboard);
         }
 
         if ($paste) {
@@ -204,5 +210,28 @@ final class TextEditingBridge
         }
 
         return true;
+    }
+
+    /** 没在编辑时的 `Ctrl+V`：只有 `PasteTarget` 接得住，其余一律放行 */
+    private function pasteWithoutSession(bool $paste, Clipboard $clipboard): bool
+    {
+        if (!$paste || !$clipboard->hasText()) {
+            return false;
+        }
+
+        $target = $this->pasteTarget();
+        if ($target === null) {
+            return false;
+        }
+
+        return $target->pasteText($clipboard->readText());
+    }
+
+    /** 焦点里的可粘贴面（`null` = 没有） */
+    private function pasteTarget(): ?PasteTarget
+    {
+        $state = $this->host->focus()?->focusedState();
+
+        return $state instanceof PasteTarget ? $state : null;
     }
 }
