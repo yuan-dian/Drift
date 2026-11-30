@@ -11,20 +11,18 @@ use Drift\Dev\Lint\SourceQuery;
 /**
  * §16.6.3 #11 → §21 A12：同一个 Widget 被 mutate 两次（A12）。
  *
- * 判据：同一个 `children([...])` 数组里出现两次同一个根变量 ——
- * `children([$t->a(), $t->b()])`。链式写法 `mutate()` 原地改并 `return $this`（§15.2），
- * 所以第二处读到的是**已被第一处改过**的同一个实例：两个孩子共享一份配置，
- * 且改一处另一处跟着变。静默、难查、且不报错。
+ * 判据：同一个 `children([...])` 数组里，同一个根变量出现 ≥2 次**且至少一处跟写链**
+ * —— `children([$t->a(), $t->b()])`、`children([$t, $t->a()])`。链式写法 `mutate()`
+ * 原地改并 `return $this`（§15.2），所以第二处读到的是**已被第一处改过**的同一个实例。
  *
+ * ★ 纯只读共享**不报**（A100 收窄）：`Widget::seal()` 明说 `children([$t, $t])` 合法
+ *   —— Widget 是纯描述，各处各有自己的 Element。规则从前只数"元素起点的重复根"、
+ *   不看后面跟不跟 `->`，把这种合法写法也报成 error。
  * ★ 只认**元素起点**的变量（紧跟 `[` 或 `,`），并把 `(...)` 深度压住：
- *   `Each::make(fn($u) => $u->name())` 里的 `$u` 出现在 `fn(` 之后，不是元素起点 ⇒ 不误响。
- * ★ **`$this` 豁免**（2026-10-17 修，示例台踩到）：`children([$this->pageA(), $this->pageB()])`
- *   的元素起点也是 `$this`，但方法工厂每次返回**新** Widget（内部 new）⇒ 不构成别名；
- *   规则要盯的是"同一个 Widget 实例被两个孩子共享"（`$t = Button::make()->a()` 之后
- *   `children([$t, $t])`），`$this` 从来不是那个形态。不加豁免 ⇒ 每个用 `$this->工厂()`
- *   多个子节点的地方都误响（FeedbackPage / FormPage 实证）。
- * ★ 只扫 `children(`（§15.6.1 规定的批量子节点入口）；单子节点入口
- *   （`->child(...)`）不存在复用同一个根的问题。
+ *   `Each::make(fn($u) => $u->name())` 里的 `$u` 出现在 `fn(` 之后 ⇒ 不误响。
+ * ★ **`$this` 豁免**（2026-10-17）：`children([$this->pageA(), $this->pageB()])` 的方法
+ *   工厂每次返回**新** Widget，不构成别名；不加豁免每个多子节点页都误响。
+ * ★ 只扫 `children(`（§15.6.1 的批量子节点入口）；`->child(...)` 无此问题。
  */
 final class AliasMutate implements Rule
 {
@@ -40,7 +38,7 @@ final class AliasMutate implements Rule
 
     public function summary(): string
     {
-        return '同一个 children([...]) 里两次用到同一根变量 ⇒ 链式原地改会互相污染';
+        return '同一个 children([...]) 里两次用到同一根变量且有写链 ⇒ 链式原地改会互相污染';
     }
 
     public function check(Project $project): array
@@ -83,7 +81,7 @@ final class AliasMutate implements Rule
                         $file->path(),
                         $hit['line'],
                         sprintf(
-                            "同一个 \$%s 在 children([...]) 里用了 %d 次 —— 链式 mutate() 原地改并 return \$this ⇒ 两个孩子共享一份配置（A12）",
+                            "同一个 \$%s 在 children([...]) 里用了 %d 次且带写链 —— 链式 mutate() 原地改并 return \$this ⇒ 两个孩子共享一份配置（A12）",
                             $hit['name'],
                             $hit['count']
                         )
@@ -98,7 +96,7 @@ final class AliasMutate implements Rule
     }
 
     /**
-     * 数组字面量里，出现在**元素起点**的变量根；同一个根出现两次即报。
+     * 数组字面量里，出现在**元素起点**的变量根；同一个根出现 ≥2 次且至少一处跟写链即报。
      *
      * @param list<mixed> $tokens
      * @return list<array{name: string, line: int, count: int}>
@@ -107,6 +105,7 @@ final class AliasMutate implements Rule
     {
         $seen = [];      // name => first line
         $dupes = [];     // name => [line, count]
+        $chains = [];    // name => 至少一处跟了 `->m(` 写链
         $arrDepth = 1;   // 已进入最外层数组
         $parenDepth = 0;
         $expectRoot = true;
@@ -127,6 +126,9 @@ final class AliasMutate implements Rule
                         $dupes[$name] = ['line' => $tok[2], 'count' => ($dupes[$name]['count'] ?? 1) + 1];
                     } else {
                         $seen[$name] = $tok[2];
+                    }
+                    if ($this->hasChain($tokens, $i)) {
+                        $chains[$name] = true;
                     }
                     $expectRoot = false;
                 }
@@ -158,9 +160,37 @@ final class AliasMutate implements Rule
 
         $out = [];
         foreach ($dupes as $name => $hit) {
+            if (empty($chains[$name])) {
+                continue; // 纯只读共享：`children([$t, $t])` 合法（见类注释）
+            }
             $out[] = ['name' => $name, 'line' => $hit['line'], 'count' => $hit['count']];
         }
 
         return $out;
+    }
+
+    /**
+     * 变量后面跟了 `->m(` / `?->m(` 形态的写链。
+     *
+     * ★ 只认"方法调用"：`->name` 属性读不是链式写（Widget 的链式方法全部 `return $this`）。
+     *
+     * @param list<mixed> $tokens
+     */
+    private function hasChain(array $tokens, int $varI): bool
+    {
+        $arrow = SourceQuery::nextIndex($tokens, $varI + 1);
+        if ($arrow === null || !is_array($tokens[$arrow])) {
+            return false;
+        }
+        if ($tokens[$arrow][0] !== T_OBJECT_OPERATOR && $tokens[$arrow][0] !== T_NULLSAFE_OBJECT_OPERATOR) {
+            return false;
+        }
+        $nameI = SourceQuery::nextIndex($tokens, $arrow + 1);
+        if ($nameI === null || !is_array($tokens[$nameI]) || $tokens[$nameI][0] !== T_STRING) {
+            return false;
+        }
+        $callI = SourceQuery::nextIndex($tokens, $nameI + 1);
+
+        return $callI !== null && $tokens[$callI] === '(';
     }
 }
