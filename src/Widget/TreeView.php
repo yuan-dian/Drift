@@ -12,10 +12,8 @@ use Drift\Input\SemanticsRole;
 /**
  * 层级数据树：把递归树按"展开集合"压成线性 `TreeRow`，交给 `LazyColumn` 虚拟化绘制。
  *
- * 键盘（§58，与 WPF `TreeView` / ARIA `tree` / Qt `QTreeView` 同形）：整棵**只占一个
- * Tab 站**（选中行，没有就首个可见行），`↑↓` 在行间走（框架几何导航），`←→` 展开折叠，
- * Enter 选中。`←→` 归树自己（`keyboard()` + `KeyResult`），`↑↓` 用
- * `KeyResult::Declined` 还给框架。
+ * 键盘：整棵只占一个 Tab 站（选中行，没有就首个可见行），`↑↓` 走框架几何导航，
+ * `←→` 展开折叠（归树自己），Enter 选中；`↑↓` 用 `KeyResult::Declined` 还给框架。
  *
  * ★ 自己没有渲染盒（靠 `effectiveBox()` 向下穿透到 `LazyColumn`）：别给它套
  *   `padding()` / `background()`，不产盒的控件声明修饰会响亮失败；留白改在
@@ -139,7 +137,7 @@ final class TreeView extends StatelessWidget implements SemanticsExpandable
     }
 
     /**
-     * 读屏/自动化要求展开或折叠一行（§65，UIA `ExpandCollapsePattern`）。
+     * 读屏/自动化要求展开或折叠一行（UIA `ExpandCollapsePattern`）。
      *
      * 落地就是 `onToggle($id, $expand)` —— 与用户点箭头**同一条回调**：
      * 展开态是受控的（应用存着），控件自己不持状态，所以这里没有第二条路可走。
@@ -324,11 +322,8 @@ final class TreeView extends StatelessWidget implements SemanticsExpandable
             ->alignLeft()
             ->variant($row->id === $selected ? ButtonVariant::Primary : ButtonVariant::Flat);
 
-        // ★ 语义角色换成 `TreeItem`（`Button::make()` 设的是 `button`）：不改的话读屏把
-        //   整棵树念成"一堆按钮"，层级与展开态全丢 —— §64 让按键能折叠，
-        //   读屏却不知道折叠了什么，能力只做了一半。
-        // ★ 叶子不声明 `expanded`（传 null）⇒ 客户端据此知道"不可展开"，
-        //   而不是"能展开、现在收着"。
+        // 语义角色换成 `TreeItem`（Button 默认 button）：否则读屏把整棵树念成
+        // "一堆按钮"，层级与展开态全丢。叶子传 null ⇒ 客户端知道"不可展开"。
         $label->semantics(SemanticsRole::TreeItem, $row->label);
         $label->semanticsState(
             selected: $row->id === $selected,
@@ -336,9 +331,8 @@ final class TreeView extends StatelessWidget implements SemanticsExpandable
             level: $row->depth + 1,
         );
 
-        // roving tabindex（§57 的纪律，§58 落到树上）：整棵只留**一行**进 Tab 序，
-        //   其余靠方向键走。全留 ⇒ 200 行的树要按 200 次 Tab 才出得去；
-        //   全不留 ⇒ 键盘根本进不来。`skipFocus()` 只挡 Tab 序，方向键照样够得着。
+        // roving tabindex：整棵只留一行进 Tab 序，其余靠方向键。全留 ⇒ 200 行要按
+        // 200 次 Tab，全不留 ⇒ 键盘进不来。`skipFocus()` 只挡 Tab 序。
         if ($row->id !== $activeId) {
             $label->skipFocus();
         }
