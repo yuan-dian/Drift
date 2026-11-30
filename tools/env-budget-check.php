@@ -62,7 +62,9 @@ $check(
 );
 
 // ③ 反例：非宿主前缀的超大变量走体积兜底，也要剔掉
-putenv('DRIFT_FAKE_BIG=' . str_repeat('y', 20000));
+//   ★ 注入量必须**大于硬上限本身**：兜底只在超预算时启动，写死 20KB 的话
+//     宿主环境一瘦（实测 9408 字节）就根本不触发，这条会随环境变成假红。
+putenv('DRIFT_FAKE_BIG=' . str_repeat('y', ENV_HARD_LIMIT));
 $withLoose = Environment::prepare($root, withToolchain: false);
 putenv('DRIFT_FAKE_BIG');
 $check(!isset($withLoose->env['DRIFT_FAKE_BIG']), '非宿主前缀的超大变量走兜底被剔除');
