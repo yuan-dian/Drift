@@ -55,10 +55,8 @@ final class CardShell extends StatelessWidget
             ->radius(16.0)
             ->children([
                 Row::make()->spacing(10)->children([
-                    SizedBox::make(
-                        Center::make(Text::make($this->step)->bold()->size(14.0))
-                    )
-                        ->size(self::BADGE, self::BADGE)
+                    Center::make(Text::make($this->step)->bold()->size(14.0))
+                        ->boxSize(self::BADGE, self::BADGE)
                         ->background(Palette::badge())
                         // ★ 圆角取边长的一半 = 正圆（原文是 `border-radius:50%`）
                         ->radius(self::BADGE / 2.0),

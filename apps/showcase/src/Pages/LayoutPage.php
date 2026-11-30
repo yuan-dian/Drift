@@ -156,14 +156,12 @@ final class LayoutPage extends ShowcasePage
                             ->background(Color::fromRgb(0xFF, 0x57, 0x22))
                             ->radius(10.0),
                     ]),
-                    SizedBox::make(
-                        Stack::make()->fit(StackFit::Expand)->children([
-                            SizedBox::make()->height(64.0)
-                                ->background(Color::fromRgb(0xE8, 0xEE, 0xEC))
-                                ->radius(6.0),
-                            Center::make(Text::make('Expand 铺满')->caption()),
-                        ])
-                    )->size(160.0, 64.0),
+                    Stack::make()->fit(StackFit::Expand)->children([
+                        SizedBox::make()->height(64.0)
+                            ->background(Color::fromRgb(0xE8, 0xEE, 0xEC))
+                            ->radius(6.0),
+                        Center::make(Text::make('Expand 铺满')->caption()),
+                    ])->boxSize(160.0, 64.0),
                     Stack::make()->alignment(Alignment::bottomRight())->children([
                         SizedBox::make()->size(160.0, 64.0)
                             ->background(Color::fromRgb(0xF2, 0xF2, 0xF2))

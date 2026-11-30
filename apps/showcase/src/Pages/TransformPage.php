@@ -75,9 +75,9 @@ final class TransformPage extends ShowcasePage
     /** 一个 88×88 的色块方片，标签画在片内 */
     private function tile(string $label, float $degrees, float $scale = 1.0): Widget
     {
-        $tile = SizedBox::make(
-            Card::make(Text::make($label)->body())->background(Color::fromHex('#4C7BF3'))
-        )->size(88.0, 88.0);
+        $tile = Card::make(Text::make($label)->body())
+            ->background(Color::fromHex('#4C7BF3'))
+            ->boxSize(88.0, 88.0);
 
         if ($degrees !== 0.0) {
             $tile->rotate($degrees);
@@ -92,8 +92,9 @@ final class TransformPage extends ShowcasePage
 
     private function matrixTile(string $label, Matrix2D $matrix): Widget
     {
-        return SizedBox::make(
-            Card::make(Text::make($label)->body())->background(Color::fromHex('#7A5AF8'))
-        )->size(88.0, 88.0)->transform($matrix, true);
+        return Card::make(Text::make($label)->body())
+            ->background(Color::fromHex('#7A5AF8'))
+            ->boxSize(88.0, 88.0)
+            ->transform($matrix, true);
     }
 }

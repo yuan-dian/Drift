@@ -54,24 +54,22 @@ final class ImageThumb extends StatelessWidget
         $remove = $this->onRemove;
         $index = $this->index;
 
-        return SizedBox::make(
-            Stack::make()->children([
-                // ★ `fit(Cover)`：原文是 `object-fit: cover` —— 缩略图格是正方形，
-                //   图片多半不是，`Contain` 会留白边（看起来像"没填满"）。
-                Image::make()
-                    ->asset($this->image->path)
-                    ->width(self::SIDE)
-                    ->height(self::SIDE)
-                    ->fit(ImageFit::Cover),
+        return Stack::make()->children([
+            // ★ `fit(Cover)`：原文是 `object-fit: cover` —— 缩略图格是正方形，
+            //   图片多半不是，`Contain` 会留白边（看起来像"没填满"）。
+            Image::make()
+                ->asset($this->image->path)
+                ->width(self::SIDE)
+                ->height(self::SIDE)
+                ->fit(ImageFit::Cover),
 
-                Button::make('×')
-                    ->variant(ButtonVariant::Danger)
-                    ->compact()
-                    ->onPressed(static function () use ($remove, $index): void {
-                        $remove($index);
-                    })
-                    ->positioned(right: 4.0, top: 4.0),
-            ])
-        )->size(self::SIDE, self::SIDE);
+            Button::make('×')
+                ->variant(ButtonVariant::Danger)
+                ->compact()
+                ->onPressed(static function () use ($remove, $index): void {
+                    $remove($index);
+                })
+                ->positioned(right: 4.0, top: 4.0),
+        ])->boxSize(self::SIDE, self::SIDE);
     }
 }

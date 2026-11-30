@@ -69,6 +69,8 @@ final class BigListPage extends ShowcasePage
                 // ★ 横向条：`LazyRow` 的消费者（200 张卡，只造视口覆盖的几张）。
                 //   与 LazyColumn 同一条纪律 —— 它自己就是滚动视口，交叉轴必须有界
                 //   （这里是 SizedBox 定高；放进无界高度会响亮失败）。
+                //   ★ 不能写成 `LazyRow->height()`：`LazyRow` 不产渲染盒，
+                //     mods 的尺寸挂不上去（lint `nonbox-decoration` 守这条）。
                 //   滚轮在它上面滚的是**横向**（路由只递标量 Δ，轴在 State 里）。
                 SizedBox::make(
                     LazyRow::make(self::CARD_EXTENT)

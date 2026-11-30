@@ -153,13 +153,11 @@ final class MotionPage extends ShowcasePage
 
             // ── 动画值进布局：宽度跟着跑 ──
             Text::make('值进布局：盒子宽度跟着动画')->heading(),
-            // ★ 只定 `width`：**不定 `height`** —— `SizedBox` 的 height 一旦小于
-            //   子内容（本例是 Card 里的字），`RenderText` 就会报「画出的尺寸超出父
-            //   容器给的可用空间」并 Fatal 掉整帧（真机现象：点进本页，界面一动
-            //   不动，也没报错）。高度让给内容。
-            SizedBox::make(
-                Card::make(Text::make('滑动块'))
-            )->width(80.0 + 160.0 * $easedValue),
+            // ★ 只定 `width`：**不定 `height`** —— 高度一旦小于子内容（本例是
+            //   Card 里的字），`RenderText` 就会报「画出的尺寸超出父容器给的可用空间」
+            //   并 Fatal 掉整帧（真机现象：点进本页，界面一动不动，也没报错）。
+            //   高度让给内容。
+            Card::make(Text::make('滑动块'))->width(80.0 + 160.0 * $easedValue),
             Text::make('宽度 = 80 + 160 × 缓动值 ⇒ 每帧一次重排重画，肉眼可见"盒子变宽"。')
                 ->caption(),
 
