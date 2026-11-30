@@ -5,6 +5,8 @@ namespace Drift\Dev\Tests\Feature\Table;
 
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Input\KeyChord;
+use Drift\Input\PointerEvent;
+use Drift\Layout\RenderBox;
 
 /**
  * 编辑会话的生命周期：进 / 提交 / 丢弃 / 失效。
@@ -25,6 +27,8 @@ use Drift\Input\KeyChord;
  * | 打字 + 失焦 / 滚动 | 有 | 退出 |
  * | 编辑中行序变了 + Enter | 报**原 row key** | 退出 |
  * | 编辑中的行被删 | 空 | 会话自动结束 |
+ * | 点编辑格内（单击 / 拖选）| 空 | 仍在编辑，插入符 / 文字选区跟着指针 |
+ * | 点同一行另一格 / 表头 | 有 | 退出（表头先提交再排序）|
  */
 final class EditTest extends SmokeTestCase
 {
@@ -283,5 +287,121 @@ final class EditTest extends SmokeTestCase
         );
 
         $this->flushChecks();
+    }
+
+    /**
+     * ⑬ 编辑格内的按下归**文本**：插入符落到指针处。
+     *
+     * ★ 行容器 `ownsPress: true` 会抢走按下 ⇒ `TextEditingBridge::beginTextSelection()`
+     *   那条泛化路径根本到不了表格；不自己接的话"单击格内 = 什么都不发生"（只有
+     *   双击进编辑那一次能定点）。判据落在偏移上，不落在"点了以后还是编辑态"。
+     */
+    public function testClickInsideEditingCellMovesCaret(): void
+    {
+        $s = EditSession::open([['id' => 1, 'name' => 'hello world']]);
+        $s->chord(KeyChord::right());
+        $s->chord(KeyChord::enter());
+
+        $before = $s->editWidget()?->caretOffset();
+        [$x, $y] = self::editorPoint($s);
+        $s->tap($x + 2.0, $y, 2000.0);
+
+        $after = $s->editWidget()?->caretOffset();
+        check(
+            'Table · 编辑：单击编辑格左缘 ⇒ 插入符从末尾(11)落到指针处(0)',
+            $before === \strlen('hello world') && $after === 0 && $s->isEditing(),
+            'before=' . ($before ?? 'null') . ' after=' . ($after ?? 'null'),
+        );
+
+        $this->flushChecks();
+    }
+
+    /** ⑭ 编辑格内拖选 ⇒ 草稿有文字选区（不是"框选格子"），且不退出编辑 */
+    public function testDragInsideEditingCellSelectsText(): void
+    {
+        $s = EditSession::open([['id' => 1, 'name' => 'hello world']]);
+        $s->chord(KeyChord::right());
+        $s->chord(KeyChord::enter());
+
+        [$x, $y] = self::editorPoint($s);
+        $s->app->dispatchInput(PointerEvent::down($x + 2.0, $y), 3000.0);
+        $s->app->dispatchInput(PointerEvent::move($x + 40.0, $y), 3020.0);
+        $s->app->dispatchInput(PointerEvent::up($x + 40.0, $y), 3040.0);
+        $s->tick();
+
+        $selected = $s->state?->selectedText() ?? '';
+        check(
+            'Table · 编辑：格内拖选 ⇒ 选中文本是前缀（"hello world" 的 head），仍在编辑',
+            $s->isEditing() && $selected !== ''
+                && \str_starts_with('hello world', $selected),
+            'sel=' . \json_encode($selected) . ' editing=' . ($s->isEditing() ? 'y' : 'n'),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * ⑮ 同一行点**另一格** ⇒ 提交。
+     *
+     * ★ 旧规则是"换行才提交"，理由是拿不到"点在格内还是格外"的判据。现在格内的
+     *   按下被文本手势接走，走到行手势就一定是格外 ⇒ 留着会话会同时画两个"当前格"
+     *   （焦点框在新格、编辑盒在旧格），接着打字改的却是旧格。
+     */
+    public function testClickAnotherCellInSameRowCommits(): void
+    {
+        $s = EditSession::open();
+        $s->chord(KeyChord::right());
+        $s->chord(KeyChord::enter());
+        $s->type('Q');
+
+        [$x, $y] = self::editorPoint($s);
+        $s->tap($x - 50.0, $y, 4000.0);   // 同一行左侧的 id 列
+
+        check(
+            'Table · 编辑：同一行点另一格 ⇒ 提交（光标已在新格、编辑盒消失）',
+            $s->app->editLog === [[1, 'name', '甲Q']]
+                && !$s->isEditing()
+                && $s->editBox() === null
+                && $s->focusedCell() === ['row' => 0, 'col' => 0],
+            'log=' . \json_encode($s->app->editLog)
+                . ' editing=' . ($s->isEditing() ? 'y' : 'n')
+                . ' cell=' . \json_encode($s->focusedCell()),
+        );
+
+        $this->flushChecks();
+    }
+
+    /** ⑯ 点可排序表头 ⇒ **先提交再排序**（否则会话跟着被排序挪走的行飘） */
+    public function testHeaderTapCommitsBeforeSorting(): void
+    {
+        $s = EditSession::open();
+        $s->chord(KeyChord::right());
+        $s->chord(KeyChord::enter());
+        $s->type('T');
+
+        [$x, $y] = self::editorPoint($s);
+        $s->tap($x - 50.0, $y - 40.0, 5000.0);   // id 列的表头（行区之上）
+
+        check(
+            'Table · 编辑：点表头 ⇒ 先提交再上报排序',
+            $s->app->editLog === [[1, 'name', '甲T']]
+                && $s->app->sortLog === [0]
+                && !$s->isEditing(),
+            'log=' . \json_encode($s->app->editLog)
+                . ' sort=' . \json_encode($s->app->sortLog)
+                . ' editing=' . ($s->isEditing() ? 'y' : 'n'),
+        );
+
+        $this->flushChecks();
+    }
+
+    /** 编辑盒的根坐标（左缘 + 垂直中线）—— 指针落点用它，别手抄列宽 */
+    private static function editorPoint(EditSession $s): array
+    {
+        $box = $s->editBox();
+        self::assertNotNull($box);
+        [$x, $y] = RenderBox::absoluteOrigin($box);
+
+        return [$x, $y + ($box->size()?->height ?? 20.0) / 2.0];
     }
 }

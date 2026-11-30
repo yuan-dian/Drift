@@ -12,6 +12,8 @@ use Drift\Layout\RenderTable;
 use Drift\Layout\RenderTextField;
 use Drift\Text\TextChange;
 use Drift\Text\TextDraft;
+use Drift\Widget\Element;
+use Drift\Widget\InlineEditorBox;
 
 /**
  * `TableState` 的编辑面：单元格编辑会话 + `EditableText`。
@@ -22,7 +24,7 @@ use Drift\Text\TextDraft;
  * 定位候选窗）。两边共用 `TextDraft`。
  *
  * ★ 宿主契约（都在 `TableState` 上，同一类展开后的私有访问）：字段 `$editingRef`
- *   / `$draft` / `$draftOrigin` / `$revealScrollInFlight` / `$focusedRow` /
+ *   / `$draft` / `$draftOrigin` / `$textDragging` / `$revealScrollInFlight` / `$focusedRow` /
  *   `$focusedCol`，方法 `view()` / `keyIndex()` / `columnIndexOf()` /
  *   `pointerCaretOffset()` / `moveFocusTo()` / `revealFocus()`（`element()` /
  *   `markDirty()` / `setState()` 来自 `State`）。单宿主 trait 不设 abstract
@@ -131,6 +133,7 @@ trait TableStateEdit
         $this->editingRef = null;
         $this->draft = null;
         $this->draftOrigin = '';
+        $this->textDragging = false;
 
         $this->markDirty();
 
@@ -154,6 +157,7 @@ trait TableStateEdit
         $this->editingRef = null;
         $this->draft = null;
         $this->draftOrigin = '';
+        $this->textDragging = false;
 
         $this->markDirty();
     }
@@ -261,12 +265,14 @@ trait TableStateEdit
             return null;
         }
 
-        // ★ 取的是**编辑盒**（`InlineEditorBox` 产出的 `RenderTextField`）：
-        //   编辑中表内至多一个这样的盒（编辑格唯一），所以"第一个"就是它。
-        /** @var RenderTextField|null $editorBox */
-        $editorBox = $element->findBox(
-            static fn(RenderBox $candidate): bool => $candidate instanceof RenderTextField,
+        // ★ 按**编辑盒的 Widget** 找，不按"第一个 `RenderTextField`"：应用完全可以
+        //   在别的列用 `cell()` 放一个输入框，那时"第一个"是别人的盒 ⇒ IME 候选窗
+        //   贴到另一格（画面错位、不报错、只有真机能看出来）。
+        $editor = $element->findElement(
+            static fn(Element $candidate): bool => $candidate->widget() instanceof InlineEditorBox,
         );
+        /** @var RenderTextField|null $editorBox */
+        $editorBox = $editor?->effectiveBoxOf(RenderTextField::class);
         if ($editorBox === null) {
             return null;   // 编辑行被滚出窗口 / 还没 build 出盒
         }
