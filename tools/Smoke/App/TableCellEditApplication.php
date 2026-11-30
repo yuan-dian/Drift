@@ -51,6 +51,9 @@ final class TableCellEditApplication extends Application
     /** @var list<array{0: string|int, 1: string, 2: string}> 提交上报（行 key / 列 key / 新值） */
     public array $editLog = [];
 
+    /** @var list<int> 排序上报（列序号）—— 只记不排：夹具要的是"点表头有没有先提交" */
+    public array $sortLog = [];
+
     public readonly TableCellEditStore $store;
 
     private ?Table $table = null;
@@ -74,7 +77,8 @@ final class TableCellEditApplication extends Application
                     // 不可编辑的列（Enter 必须放行）
                     TableColumn::make('id', 'ID')
                         ->field('id')
-                        ->width(TableColumnWidth::fixed(100.0)),
+                        ->width(TableColumnWidth::fixed(100.0))
+                        ->sortable(),
                     // 可编辑的列
                     TableColumn::make('name', '姓名')
                         ->field('name')
@@ -85,6 +89,9 @@ final class TableCellEditApplication extends Application
             )->keyOf(static fn(array $row): int => (int) $row['id'])
                 ->rowHeight(40.0)
                 ->headerHeight(32.0)
+                ->onSortChange(function (mixed $sort, int $columnIndex): void {
+                    $this->sortLog[] = $columnIndex;
+                })
                 ->onCellEdit(function (int $rowKey, string $column, string $value): void {
                     $this->editLog[] = [$rowKey, $column, $value];
                     $this->store->setCell($rowKey, $column, $value);

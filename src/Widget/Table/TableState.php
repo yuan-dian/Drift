@@ -192,6 +192,9 @@ final class TableState extends State implements Scrollable, EditableText, PasteT
     /** 进入编辑时的原文本（判"值到底改没改"，同值不回调 —— G2：宁可少报） */
     private string $draftOrigin = '';
 
+    /** 正在编辑格里拖选文字（`true` = 本次拖动手势归草稿，不框选格子） */
+    private bool $textDragging = false;
+
     /**
      * 正在执行 `ensureVisible()` 自己的滚动（`true` = 不算"用户滚动了表格"）。
      *
@@ -446,9 +449,10 @@ final class TableState extends State implements Scrollable, EditableText, PasteT
         }
 
         // 失焦 ⇒ 拖动收不到 up，不清的话高亮一直挂到下一次点击。
-        if (!$focused && $this->dragAnchor !== null) {
+        if (!$focused && ($this->dragAnchor !== null || $this->textDragging)) {
             $this->dragAnchor = null;
             $this->dragTo = null;
+            $this->textDragging = false;
         }
 
         $this->setState(function () use ($focused): void {
@@ -1108,12 +1112,24 @@ final class TableState extends State implements Scrollable, EditableText, PasteT
     private function noteRowPointer(mixed $row, int $index, PointerEvent $event): void
     {
         if ($event->isMove()) {
+            if ($this->textDragging) {
+                $this->extendTextDrag($event);
+
+                return;
+            }
+
             $this->extendDrag($event);
 
             return;
         }
 
         if ($event->isUp()) {
+            if ($this->textDragging) {
+                $this->textDragging = false;
+
+                return;
+            }
+
             $this->endDrag();
 
             return;
@@ -1128,11 +1144,75 @@ final class TableState extends State implements Scrollable, EditableText, PasteT
             ? $this->focusedCol
             : ($this->columnAtX($contentX) ?? $this->focusedCol);
 
+        // ★ 编辑格是"整格都是编辑面"：按在格内归文本（落插入符 / 拖选文字），
+        //   不选行、不框选格子、更不提交。判据是格（行 + 列），不是文本盒的宽度 ——
+        //   否则点在文字右侧的空白里会掉回行手势，插入符不动。
+        if ($contentX !== null && $this->isEditingCell($index, $col)
+            && $this->noteEditingTextPress($col, $contentX, $event)) {
+            return;
+        }
+
         $this->dragAnchor = ['row' => $index, 'col' => $col];
         $this->dragTo = null;
         $this->dragStartY = $event->y;
 
         $this->noteRowTap($row, $index, $event);
+    }
+
+    /**
+     * 编辑格内的按下：插入符落到指针处（`shift` 扩选），并起一次文字拖选。
+     * 返回 `false` = 没接住（草稿没了 / 列不对），交回行手势。
+     *
+     * ★ 走的是自己的换算而不是 `TextEditingBridge::beginTextSelection()`：行容器
+     *   `ownsPress: true` 已抢走按下，那条泛化路径根本到不了这里；而表格的编辑面
+     *   是**整格**（含文字右侧的空白），不是文本盒那点宽度。
+     */
+    private function noteEditingTextPress(int $col, float $contentX, PointerEvent $event): bool
+    {
+        $draft = $this->draft;
+        $columns = $this->view()->columnList();
+        if ($draft === null || !isset($columns[$col])) {
+            return false;
+        }
+
+        // 二击 / 三击是选词 / 选段（与双击进编辑同一份偏移换算），不落插入符
+        if ($event->clickCount >= 2) {
+            $this->selectInEditingDraft($col, $contentX, $event->clickCount);
+            $this->textDragging = false;
+
+            return true;
+        }
+
+        $offset = $this->pointerCaretOffset($columns[$col], $draft->text(), $col, $contentX);
+
+        // 不带 Shift ⇒ 折叠到按下处；带 Shift ⇒ 活动端过去、锚点不动
+        $this->settleDraft($event->shift ? $draft->extendSelectionTo($offset) : $draft->moveCaret($offset));
+
+        // 锚点已定在草稿里（`moveCaret` 折叠 / `extendSelectionTo` 保留）⇒ 拖选只记开关
+        $this->textDragging = true;
+
+        return true;
+    }
+
+    /**
+     * 拖选推进：活动端跟着指针走，锚点固定在按下处（列钉在编辑格上 ——
+     * 拖出格子只让选区延伸到文本首/尾，不会串到别列）。
+     */
+    private function extendTextDrag(PointerEvent $event): void
+    {
+        $draft = $this->draft;
+        $cell = $this->editingCell();
+        $contentX = $this->pointerContentX($event->x);
+        $columns = $this->view()->columnList();
+
+        if ($draft === null || $cell === null || $contentX === null || !isset($columns[$cell['col']])) {
+            $this->textDragging = false;
+
+            return;
+        }
+
+        $offset = $this->pointerCaretOffset($columns[$cell['col']], $draft->text(), $cell['col'], $contentX);
+        $this->settleDraft($draft->extendSelectionTo($offset));
     }
 
     /**
@@ -1310,14 +1390,11 @@ final class TableState extends State implements Scrollable, EditableText, PasteT
      */
     private function noteRowTap(mixed $row, int $index, PointerEvent $event): void
     {
-        // 点到别的行才提交编辑；同一行不提交：`ownsPress` 抢走按下后拿不到
-        // "点在格内还是格外"的可靠判据，误提交比再按一次 Esc 更烦人。
-        // 同一行另一格由 `beginEdit()` 先收口。
+        // 走到这里 = 按下不在编辑格里（格内已在上游被文本手势接走）⇒ 一律提交。
+        // 与 Excel / Qt 同口径：点到编辑格之外就收口。留会话会画两个"当前格"
+        // ——焦点框在新格、编辑盒在旧格，接着打字改的是旧格。
         if ($this->editingRef !== null) {
-            $editingRow = $this->keyIndex($this->editingRef['row']);
-            if ($editingRow !== null && $editingRow !== $index) {
-                $this->commitEditing();
-            }
+            $this->commitEditing();
         }
 
         // ★ 光标格跟着指针走（行 + 列）：列要靠"根坐标减行区原点再累加列宽"算出，
@@ -1540,6 +1617,7 @@ final class TableState extends State implements Scrollable, EditableText, PasteT
         $this->editingRef = null;
         $this->draft = null;
         $this->draftOrigin = '';
+        $this->textDragging = false;
     }
 
     /**
@@ -1950,6 +2028,11 @@ final class TableState extends State implements Scrollable, EditableText, PasteT
      */
     private function noteHeaderTap(TableColumn $column, int $columnIndex, bool $multi = false): void
     {
+        // 点表头 = 点到编辑格之外：先收口（排序会把正在编辑的行挪走，会话跟着数据飘）
+        if ($this->editingRef !== null) {
+            $this->commitEditing();
+        }
+
         $notify = $this->view()->sortChangeHandler();
         if ($notify === null) {
             return;
