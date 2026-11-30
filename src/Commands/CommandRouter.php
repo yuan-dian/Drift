@@ -20,7 +20,7 @@ use Drift\Errors;
  *
  * @api
  */
-final class CommandRouter
+final class CommandRouter implements CommandRegistry
 {
     /** @var array<string, CommandHandler> */
     private array $handlers = [];
@@ -91,14 +91,17 @@ final class CommandRouter
     }
 
     /**
-     * 派发（第 ③ 环）。
+     * 注册表派发（第 ③ 环）—— **只找已注册的 handler，不冒泡、不查门控**。
+     *
+     * 公共入口是 `Application::dispatch()`：它先门控、再树内冒泡，最后才落到这里。
+     * 直接调本方法等于跳过前两环，只给 `AppShell` / 单测这种明确的低层场景用。
      *
      * @return bool 有没有人接。**没人接 ⇒ Diagnostic 级上报**（不静默：菜单项
      *         亮了但点了什么都没发生，是最难查的一类 bug）
      *
-     * @api
+     * @internal 框架内部 / 单测；应用走 `Application::dispatch()`
      */
-    public function dispatch(string $name, CommandArg $arg): bool
+    public function dispatchRegistered(string $name, CommandArg $arg): bool
     {
         $handler = $this->handlerInChain($name);
         if ($handler === null) {

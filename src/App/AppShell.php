@@ -278,7 +278,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
      * @param \Closure(): void $onSystemThemeChanged 应用钩子；主题事件在帧内到达时调用
      */
     public function __construct(
-        private readonly Application $app,
+        private readonly ApplicationHost $app,
         ?AppScope $scope,
         iterable $handlers,
         private readonly \Closure $onSystemThemeChanged,
@@ -361,16 +361,6 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     public function theme(): ThemeData
     {
         return $this->app->theme();
-    }
-
-    /**
-     * 已挂载的后台端口（`null` = 未挂载或应用声明不用）。
-     *
-     * @internal 测试与 devtools 读它；应用走 {@see Application::submit()}，不要碰后端。
-     */
-    public function tasks(): ?TaskHost
-    {
-        return $this->pumps->tasks();
     }
 
     /**
@@ -975,13 +965,13 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
      */
     public function after(int $milliseconds, \Closure $callback): int
     {
-        return $this->environment->delay($milliseconds, $callback);
+        return $this->pumps->after($milliseconds, $callback);
     }
 
     /** 撤销一个延时回调（已触发 / id 不存在 ⇒ 无事发生，幂等） */
     public function cancelAfter(int $id): void
     {
-        $this->environment->cancelDelay($id);
+        $this->pumps->cancelAfter($id);
     }
 
     /**
@@ -1995,7 +1985,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         if ($root !== null && $this->bubble($root, $name, $arg)) {
             $handled = true;
         } else {
-            $handled = $this->router->dispatch($name, $arg);
+            $handled = $this->router->dispatchRegistered($name, $arg);
         }
 
         // ★ 命令分发之后才关浮层 —— 菜单项的处理逻辑可能自己开关浮层，先关会把它关掉。
@@ -2110,37 +2100,40 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         $this->overlayHost->showMenu($panel, $anchor, $atX, $atY);
     }
 
-    /** 关掉浮层（已关 ⇒ 无事发生；幂等） */
+    /** 关掉菜单 / 下拉（已关 ⇒ 无事发生；幂等）。模态 / 通知 / 提示不动。 */
     public function closeMenu(): void
     {
         $this->overlayHost->closeMenu();
     }
 
-    /**
-     * 弹一条底部通知（W8-2）：第一条立即显示，后面的排队（FIFO）。
-     *
-     */
+    /** 清空所有浮层（含模态 / 通知 / 提示）。 */
+    public function closeAllOverlays(): void
+    {
+        $this->overlayHost->closeAllOverlays();
+    }
+
+    /** 弹一条底部通知：第一条立即显示，后面的排队（FIFO）。 */
     public function showSnackbar(Snackbar $snackbar): void
     {
-        $this->environment->notify($snackbar);
+        $this->overlayHost->showSnackbar($snackbar);
     }
 
     /** 收掉当前这条通知（有排队 ⇒ 立刻上队首那条）。幂等。 */
     public function dismissSnackbar(): void
     {
-        $this->environment->dismissSnackbar();
+        $this->overlayHost->dismissSnackbar();
     }
 
     /** 当前是否有通知在显示（测试 / devtools） */
     public function hasSnackbar(): bool
     {
-        return $this->environment->hasSnackbar();
+        return $this->overlayHost->hasSnackbar();
     }
 
     /** 排队等待的通知条数（测试 / devtools） */
     public function snackbarQueueLength(): int
     {
-        return $this->environment->snackbarQueueLength();
+        return $this->overlayHost->snackbarQueueLength();
     }
 
     /** 当前通知的条目（测试 / devtools 读参数用） */
@@ -2149,11 +2142,8 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         return $this->overlayHost->snackbarEntry();
     }
 
-    /**
-     * 浮层栈本体—— 测试 / devtools 的正式入口。
-     *
-     */
-    public function overlays(): OverlayStack
+    /** 浮层栈的只读视图 —— 测试 / devtools 的正式入口。 */
+    public function overlays(): OverlayView
     {
         return $this->overlayHost->overlays();
     }
@@ -2171,16 +2161,13 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     /** 打开模态 —— 与菜单共用同一个浮层槽位。 */
     public function showModal(Modal $modal): void
     {
-        $this->environment->showModal($modal);
+        $this->overlayHost->showModal($modal);
     }
 
-    /**
-     * 关掉模态（幂等；没开 ⇒ 无事发生）。
-     *
-     */
+    /** 关掉模态（幂等；没开 ⇒ 无事发生）。 */
     public function closeModal(): void
     {
-        $this->environment->closeModal();
+        $this->overlayHost->closeModal();
     }
 
     /**

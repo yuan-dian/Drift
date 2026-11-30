@@ -288,7 +288,7 @@ final class MenuTest extends SmokeTestCase
     /**
      * 关闭浮层 ⇒ **焦点回锚**（两条关闭路径必须同一条纪律）。
      *
-     * ★ ESC 走 `removeOverlay()`、命令分发走 `closeMenu()`（全清）—— 后者曾绕过回锚，
+     * ★ ESC 走 `removeOverlay()`、命令分发走 `closeMenu()`（只关菜单层）—— 后者曾绕过回锚，
      *   于是"点完菜单项"这个最常用的动作会把焦点丢在虚空里，下一次 Tab 从页首重来。
      *   行为差异只在键盘用户身上可见，所以判据必须落在 `focused()` 上。
      */
@@ -316,7 +316,7 @@ final class MenuTest extends SmokeTestCase
             !$app->isMenuOpen() && $app->focus()?->focused() === $invoker,
         );
 
-        // 命令分发路径（`closeMenu()` 全清）
+        // 命令分发路径（`closeMenu()` 只关菜单层）
         $app->dispatchInput(KeyEvent::down(KeyChord::enter()));
         $app->frame(32.0, $tight);
         check(

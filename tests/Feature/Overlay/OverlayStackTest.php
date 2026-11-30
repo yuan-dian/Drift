@@ -70,9 +70,6 @@ final class OverlayStackTest extends SmokeTestCase
     public function testUpperScrimCoversLowerPanel(): void
     {
         [$app, $surface, $tight] = self::boot();
-        $app->overlays()->pop();
-        $app->overlays()->pop();
-        $app->overlays()->pop();
         $app->frame(16.0, $tight);
 
         $app->openModalBox(200.0, 120.0, '第一层');

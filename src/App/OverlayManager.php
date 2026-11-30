@@ -98,13 +98,32 @@ final class OverlayManager
         }
     }
 
-    /** 关掉浮层（已关 ⇒ 无事发生；幂等） */
+    /**
+     * 关掉菜单 / 下拉 / 右键菜单（轻弹出层），**不动**模态、通知与提示。
+     *
+     * 从栈顶往下摘：子菜单的 `restoreFocus` 指回父菜单项，父菜单再指回调用者；
+     * 反过来摘会让父项先卸载，子菜单的回锚落空。
+     */
     public function closeMenu(): void
     {
-        // ★ 焦点回锚与 `removeOverlay()` 同一条纪律：全清也要把焦点还回打开前那个节点。
-        //   否则「菜单项派完命令 ⇒ 全清」这条最常用的路径会把焦点丢在虚空里，
-        //   下一次 Tab 从页首重来（ESC / 点外部走 `removeOverlay()` 却会回锚 —— 两条路不一致）。
-        //   取**最后弹出**那条的 `restoreFocus`：它压在最底层，快照的正是菜单打开前的焦点。
+        $all = $this->overlays->all();
+
+        for ($i = \count($all) - 1; $i >= 0; $i--) {
+            if ($all[$i]->policy->isLightPopup()) {
+                $this->removeOverlay($all[$i]);
+            }
+        }
+    }
+
+    /**
+     * 清空所有浮层（含模态 / 通知 / 提示）并复位时序件状态。
+     *
+     * ★ 这是"全清"的唯一入口：`closeMenu()` 只管菜单层。名字必须区分开，
+     *   否则调用方会以为关菜单不会顺手收掉一条通知。
+     */
+    public function closeAllOverlays(): void
+    {
+        // 取**最后弹出**那条的 `restoreFocus`：它压在最底层，快照的正是打开前的焦点。
         $restore = null;
         while (($e = $this->overlays->pop()) !== null) {
             if ($e->restoreFocus !== null) {
@@ -113,8 +132,6 @@ final class OverlayManager
             $e->element?->unmount();
         }
 
-        // ★ 全清会顺手清掉 Tooltip / Snackbar ⇒ 它们的状态位必须复位，
-        //   否则下次悬停会跳过 500ms 延时（或握着已不在栈里的条目、卡死队列）。
         $this->tooltipEntry = null;
         $this->tooltipShown = false;
         $this->snackEntry = null;
@@ -351,7 +368,7 @@ final class OverlayManager
      * 浮层栈本体 —— 测试 / devtools 的正式入口。
      * `menu*` / `modal*` 兼容方法是旧槽位 API 的投影，新代码读这里。
      */
-    public function overlays(): OverlayStack
+    public function overlays(): OverlayView
     {
         return $this->overlays;
     }

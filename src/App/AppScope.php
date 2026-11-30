@@ -38,11 +38,14 @@ final class AppScope
 
     private ?AcceleratorTable $accelerators = null;
 
-    /** 后台执行端口（`null` = 本应用不用后台任务；三态由 `$taskHostDecided` 表达） */
+    /** 显式设置的后台端口（`null` + `$taskHostDecided` = 明确不用后台任务） */
     private ?TaskHost $taskHost = null;
 
-    /** 有没有人对 `taskHost` 表过态（`false` ⇒ 取默认 `SyncTaskHost`） */
+    /** 有没有人对 `taskHost` 表过态（`false` ⇒ 用默认的 `SyncTaskHost`） */
     private bool $taskHostDecided = false;
+
+    /** 默认端口：惰性建一次，读 getter 不改变提交策略 */
+    private ?TaskHost $defaultTaskHost = null;
 
     /** 网络图缓存配置；先于 `setTaskHost()` 设置也生效，避免装配顺序静默吃掉配置 */
     private string $imageCacheDir = '';
@@ -176,36 +179,33 @@ final class AppScope
 
     /**
      * 后台执行端口 —— 一个进程一个池。
-     * 未表态 ⇒ `SyncTaskHost`（永远可用，回调在帧内）；表过态 ⇒ 就是那个
-     * （`null` 表示本应用不用后台任务 ⇒ `frame()` 整段跳过 drain）。
+     *
+     * ★ 读它**不改变提交策略**：未表态时惰性建默认 `SyncTaskHost`，显式 `null`
+     *   才是"本应用不用后台任务"（`frame()` 整段跳过 drain）。
      */
     public function taskHost(): ?TaskHost
     {
-        if (!$this->taskHostDecided) {
-            $this->taskHost = new SyncTaskHost();
-            $this->taskHostDecided = true;
+        if ($this->taskHostDecided) {
+            return $this->taskHost;
         }
 
-        return $this->taskHost;
+        return $this->defaultTaskHost ??= new SyncTaskHost();
     }
 
     /**
-     * 当前提交策略：未表态 = 同步，显式 null = 拒绝，给了端口 = 后台。
+     * 当前提交策略：默认 `SyncTaskHost`（结果入队、下一帧回贴），显式 `null` =
+     * 拒绝，给了端口 = 后台。
      *
-     * 与 `taskHost()` 分开：`taskHost()` 仍返回 `SyncTaskHost` 给帧泵用，
-     * 提交口只读这里的显式策略，不再靠 null 所在位置猜语义。
+     * ★ 默认不再是 `TaskDispatch::sync()`：那会让 `submit()` 在 attach 前后有
+     *   两种时序。`sync()` 只用于显式覆盖（`submitWith()` / `JobRunner`）。
      *
      * @api
      */
     public function dispatch(): TaskDispatch
     {
-        if (!$this->taskHostDecided) {
-            return TaskDispatch::sync();
-        }
+        $host = $this->taskHost();
 
-        return $this->taskHost === null
-            ? TaskDispatch::reject()
-            : TaskDispatch::background($this->taskHost);
+        return $host === null ? TaskDispatch::reject() : TaskDispatch::background($host);
     }
 
     /**

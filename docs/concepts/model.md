@@ -99,9 +99,9 @@ UI 线程亲和：后台结果不作为回调直接改树，而是以事件形�
 | 帧与主循环 | `frame()`、`frameCount()`、`wantsFrame()`、`needsFrameImmediately()`、`nextDeadlineMs()`、`repaintForResize()`、`pipeline()`、`lastTimestampMs()`、`lastInputMs()` |
 | 命令 | `commands()`、`commandGates()`、`register()`、`router()`、`dispatch()` |
 | 输入与焦点 | `dispatchInput()`、`accelerators()`、`captureNode()`、`capturePointer()`、`releasePointer()`、`focus()`、`requestFocus()` |
-| 浮层 · 菜单 · 模态 · 快捷消息 | `overlays()`、`dismissOverlay()`、`showMenu()`、`closeMenu()`、`isMenuOpen()`、`showModal()`、`closeModal()`、`isModalOpen()`、`modal()`、`showSnackbar()`、`dismissSnackbar()`、`hasSnackbar()`、`snackbarEntry()`、`snackbarQueueLength()`、`toggleWidgetPanel()` |
+| 浮层 · 菜单 · 模态 · 快捷消息 | `overlays()`（只读）、`dismissOverlay()`、`showMenu()`、`closeMenu()`（只关菜单层）、`closeAllOverlays()`、`isMenuOpen()`、`showModal()`、`closeModal()`、`isModalOpen()`、`modal()`、`showSnackbar()`、`dismissSnackbar()`、`hasSnackbar()`、`snackbarEntry()`、`snackbarQueueLength()`、`toggleWidgetPanel()` |
 | 拖放 | `beginDrag()`、`updateDrag()`、`cancelDrag()`、`dropDrag()`、`drag()` |
-| 异步 · 定时器 · IO | `after()`、`cancelAfter()`、`submit()`、`submitWith()`、`tasks()`、`taskHost()`、`io()`、`http()` |
+| 异步 · 定时器 · IO | `after()`、`cancelAfter()`、`submit()`、`submitWith()`、`taskHost()`、`io()`、`http()` |
 | 语义与 IME | `setSemanticsSink()`、`semanticsTree()`、`semanticsMode()`、`setSemanticsExpanded()`、`setSemanticsValue()`、`setSemanticsScroll()`、`invokeSemanticsNode()`、`imeCaretRect()` |
 | 量具 · 线程守卫 · 端口 | `frameCostMs()`、`worstFrameMs()`、`overBudget()`、`noteFrameCost()`、`zeroViewportFrames()`、`activeAnimationCount()`、`animationVisits()`、`metrics()`、`assertUiThread()`、`uiThreadId()`、`clipboard()` |
 | 调试叠加 | `setDebugHighlight()`、`setDebugOverlay()`、`requestOverlayRepaint()` |
