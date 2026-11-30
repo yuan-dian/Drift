@@ -96,6 +96,7 @@ function drift_lint_selftest(string $root, Linter $linter): bool
         ],
         'alias-mutate' => [
             'apps/AliasChildrenFixture.php:' . Diagnostic::ERROR,
+            'apps/AliasChildrenFixture.php:' . Diagnostic::ERROR,
         ],
         // §16.6.3 第三批（2026-10-15 按优先级补）
         'str-concat-loop' => [
@@ -248,6 +249,14 @@ function drift_lint_selftest(string $root, Linter $linter): bool
         // 转换方法带参（2026-11-29 补：此前是"期望 0 / 实际 0"的空转）。
         'conversion-method-arity' => [
             'apps/ConversionMethodBad.php:' . Diagnostic::ERROR,
+        ],
+        // 能力 payload 只读（2026-11-30 A100）：`interaction()->field =` 与
+        //   `semanticsSpec()->field =` 各一条 ⇒ 该响。
+        //   ★ `apps/SpecWriteGood.php` 一条都不该响 —— 它钉住"读字段 / 比较 / 写侧方法"
+        //     三种看着像写的形状，误报会立刻咬红这一行。
+        'spec-write' => [
+            'apps/SpecWriteBad.php:' . Diagnostic::ERROR,
+            'apps/SpecWriteBad.php:' . Diagnostic::ERROR,
         ],
     ];
 

@@ -37,6 +37,7 @@ use Drift\Dev\Lint\Rules\LaneOwner;
 use Drift\Dev\Lint\Rules\StaleCapabilityClaim;
 use Drift\Dev\Lint\Rules\StaleDerived;
 use Drift\Dev\Lint\Rules\StaticPipelineFacade;
+use Drift\Dev\Lint\Rules\SpecWrite;
 use Drift\Dev\Lint\Rules\StrConcatLoop;
 use Drift\Dev\Lint\Rules\WorkerArgv;
 
@@ -149,6 +150,11 @@ final class Linter
             // 常量整数除法（2026-11-29）：`16 / 9` 在 AOT 下截断成 1，解释器是 1.7778
             //   ★ 真事故：`AspectRatio::make(16 / 9)` 真机画成近正方形，smoke 全绿
             new IntLiteralDivision(),
+            // 能力 payload 只读（2026-11-30 A100）：`interaction()` / `semanticsSpec()`
+            //   返回活对象本体、字段又是 public ⇒ 读与写在语法上一样。
+            //   ★ 真缺口：`$b->interaction()->tooltipText = 'x'` 写的是**静态共享空实例**，
+            //     所有没声明过交互的控件一起被改，且绕过 clone 与封存校验。
+            new SpecWrite(),
         ]);
     }
 
