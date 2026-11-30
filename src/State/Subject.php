@@ -7,21 +7,13 @@ use Drift\Core\Versioned;
 use Drift\Errors;
 
 /**
- * 业务数据的广播端（§11.1 / §11.3.1）。
+ * 业务数据的广播端。
  *
- * ★ **不认识 GUI**：子类（`Store`）住在应用包的 `store/` 目录，依赖的只有本类 ——
- *   "业务层零 GUI 依赖"因此是**结构事实**，不是纪律承诺（§4 目标 8）。
- *
- * ★ **无门控**：一次 `notifyChanged()` 可能改了 5 个字段，比较任何一端都没有
- *   意义。要"设同值不重建"，门控写在**调用点**（改之前先比一下），而不是在这里
- *   猜 —— 见 `State::setState()` 的示例。
- *
- * ★ **子类有两种，不是只有 Store**：本类是"**会广播的东西**"这一
- *   个概念，业务数据（`Store`）是它、一次异步请求的四态（`AsyncCommand`）也是它。
- *   ⇒ "跨页共享"与"页面内"因此共用同一套订阅设施，不需要第二套机制。
- *
- * ★ 实现 `Versioned`：`Computed` 靠它判断"依赖变了没有"，
- *   而 `Computed` 住 `Core` ⇒ 版本号只说"变了没有"，不提 Subject。
+ * ★ 不认识 GUI：`Store` 只依赖本类，"业务层零 GUI 依赖"是结构事实。
+ * ★ 无门控：一次通知可能改了多个字段，比较任何一端都没意义；
+ *   "设同值不重建"的门控写在调用点。
+ * ★ `Store` 与 `AsyncCommand` 都是它的子类，跨页与页内共用一套订阅设施。
+ * ★ 实现 `Versioned` 给 `Computed` 判依赖，版本号只说"变了没有"。
  *
  * @api
  */
@@ -39,11 +31,10 @@ abstract class Subject implements Versioned
     private int $version = 0;
 
     /**
-     * 广播"我的数据变了"（§11.3.1）。业务代码改完数据**手动调一次**。
+     * 广播"我的数据变了"。业务代码改完数据手动调一次。
      *
-     * ★ **每个订阅者异常隔离**（§11.3 RT-3，GUI 仓全仓 0 个 try/catch 的后果
-     *   是"第一个炸、后面全收不到"）：异常先记账，**通知完全部订阅者之后**才
-     *   往 `Errors` 报 —— 当场报 = 当场中止 = 其余订阅者又收不到了，隔离就白做。
+     * ★ 每个订阅者异常隔离：异常先记账，通知完所有订阅者之后才往 `Errors` 报 ——
+     *   当场报会当场中止，其余订阅者又收不到，隔离就白做了。
      */
     public function notifyChanged(): void
     {
@@ -65,7 +56,7 @@ abstract class Subject implements Versioned
     }
 
     /**
-     * 订阅（§11.1）。
+     * 订阅。
      *
      * @param object $owner 订阅的属主 —— `unsubscribeAllOf()` 按它整批退
      */
@@ -77,7 +68,7 @@ abstract class Subject implements Versioned
         return Subscription::of($this, $id);
     }
 
-    /** 退掉某个 `$owner` 的**全部**订阅（§11.3 RT-1 的另一半） */
+    /** 退掉某个 `$owner` 的全部订阅 */
     public function unsubscribeAllOf(object $owner): void
     {
         // ★ 属主按**对象身份**认，不按类名 —— 同一个类会有很多实例（每个页面的
