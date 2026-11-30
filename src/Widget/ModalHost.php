@@ -9,15 +9,9 @@ use Drift\Rendering\Color;
 use Drift\Rendering\ColorToken;
 
 /**
- * 模态宿主（`Modal::build()` 的产物，§A.3.7）。
+ * 模态宿主（`Modal::build()` 的产物）：盖满客户区 + 画遮罩（`RenderModalHost`）。
  *
- * ```php
- * ModalHost::make(Center::make(PopupPanel::make($content)))
- * ```
- *
- * 它只做两件事：**盖满客户区** + **画一层遮罩**（`RenderModalHost`）。"面板摆在
- * 哪儿"由子层（`Center`）决定 —— 于是"居中 / 偏上 / 靠右"是组合，不是本控件
- * 的开关。这是 §15 的一贯分工：**形体归控件，落位归组合**。
+ * 面板落位交给子层（`Center`）—— "居中 / 偏上 / 靠右"是组合，不是本控件的开关。
  *
  * @internal `Modal` 的中间层；应用写 `Modal`，不写这个
  */
@@ -35,12 +29,7 @@ final class ModalHost extends SingleChildRenderObjectWidget
         return new self($kid);
     }
 
-    /**
-     * 遮罩色（**必须带 alpha**，否则下面全看不见）。
-     *
-     * 默认 `rgba(0,0,0,90)` ≈ 35% 黑 —— 与 `RenderPopupPanel` 的投影（48）同一档
-     * 观感，但更深一档：投影是"浮起来"，遮罩是"后面不能动"。
-     */
+    /** 遮罩色（**必须带 alpha**，否则下面全看不见）。 */
     public function barrier(Color $color): static
     {
         $this->mutate();

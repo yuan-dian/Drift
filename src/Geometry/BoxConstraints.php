@@ -6,12 +6,11 @@ namespace Drift\Geometry;
 use Drift\Errors;
 
 /**
- * 盒约束（§13.1 C2）。
+ * 盒约束。
  *
- * ★ **无界 = `INF`，永不拿 0 当哨兵**。GUI 仓为此踩过三次坑：`0..maxH` 的松上界
- *   被当成"可用高"吃满、合法取值被当哨兵 ⇒ 安静地错。
- *
- * ★ `constrain()` / `tighten()` 是**纯函数** —— 布局是纯函数（G3）的前提。
+ * ★ 无界 = `INF`，永不拿 0 当哨兵：`0..maxH` 的松上界若被当成"可用高"吃满，
+ *   合法取值就被当哨兵，安静地错。
+ * ★ `constrain()` / `tighten()` 是纯函数 —— 布局是纯函数的前提。
  *
  * @api
  */
@@ -56,12 +55,8 @@ final readonly class BoxConstraints
     }
 
     /**
-     * **只限宽**：宽 `0..$maxWidth`，高不限（W8-2 Tooltip，2026-10-23）。
-     *
-     * ★ 调用方不手写 `BoxConstraints::INFINITY`：只限宽的约束在这一个出口里写，
-     *   避免 `INF` 与 `0` 两个哨兵混用。当年「外部类常量求值成 0」的 tpc 缺陷
-     *   已由上游修复（见 `PITFALLS` 2026-11-11 勘误）；工厂与 Tooltip 尺寸断言
-     *   保留作回归守卫。
+     * 只限宽：宽 `0..$maxWidth`，高不限。
+     * 调用方不手写 `INFINITY`：只限宽的约束在这一个出口写，避免 INF 与 0 混用。
      */
     public static function capWidth(float $maxWidth): self
     {
@@ -111,18 +106,11 @@ final readonly class BoxConstraints
     }
 
     /**
-     * 按宽高比求尺寸（W8-3 `AspectRatio`，2026-10-24）。
+     * 按宽高比求尺寸。与 `tighten()` 同族：返回紧约束。
      *
-     * 与 `tighten()` 同族：返回**紧**约束（比例一旦确定，盒尺寸就被定死）。
-     *
-     * 求解顺序：
-     * ① 两轴都已紧 ⇒ 原样返回（`width` + `height` 都显式给了，比例没有自由度）；
-     * ② 一轴已紧 ⇒ 另一轴由比例推出（**显式尺寸优先于比例**）；
-     * ③ 两轴都松 ⇒ 先铺满有界的那轴，超出另一轴再回退（与成熟实现同款）；
-     * ④ 两轴都无界 ⇒ 原样返回（比例给不出绝对尺寸）。
-     *
-     * ★ 末尾的 `min/max` 夹取可能让比例不严格 —— 比例要求的尺寸小于 `min` 时，
-     *   **父给的下界优先**（与 `tighten()` 的"父更紧时听父的"同一条）。
+     * 显式尺寸优先于比例；两轴都松时铺满有界的那轴，超界再回退；两轴都无界时
+     * 比例给不出绝对尺寸，原样返回。
+     * ★ 末尾夹取可能让比例不严格：比例要求的尺寸小于 `min` 时父下界优先。
      */
     public function applyAspect(float $ratio): self
     {
@@ -186,7 +174,7 @@ final readonly class BoxConstraints
     }
 
     /**
-     * 去掉四边内边距后剩下的可用约束（`Padding` / `RenderFlex` 用；§13.1）。
+     * 去掉四边内边距后剩下的可用约束（`Padding` / `RenderFlex` 用）。
      *
      * ★ min 同步缩小但不小于 0 —— 否则"内边距比约束还大"会造出 `min > max` 的
      *   非法约束，而那会撞 C6 的构造期检查，报的却是 padding 的错。

@@ -6,29 +6,13 @@ namespace Drift\App\Io;
 use Drift\Core\Pipeline;
 
 /**
- * 非阻塞 I/O 的**每帧轮询器**（§17.4.4，P2）—— 把"等待"从线程里拿出来。
+ * 非阻塞 I/O 的每帧轮询器 —— 把"等待"从线程里拿出来。
  *
- * ★ 它存在的前提是一条实测结论（`probes/RESULTS.md` §12.3）：**Swoole 协程不能用**
- *   （`Event::dispatch()` 阻塞到下一个事件 ⇒ 单帧 57ms，且 hook 是全局替换）、
- *   **PHP `Fiber` 不会让出阻塞 IO**。⇒ 正确形态是 **IO 先非阻塞 + 每帧 `select(0)`**：
- *   `stream_set_blocking($s, false)` → 读不到就返回 → 下一帧再问。**零线程、零扩展**。
- *
- * ★ **与成熟框架同构**：Qt 的 `QSocketNotifier`、WPF 的 IOCP 完成端口、Godot 的
- *   `MessageQueue` —— 都是"事件循环的一轮"，区别只在谁提供那一轮。这里提供者是
- *   `Application::frame()`（§17.2.7）。
- *
- * ★ **回调里可以做任何 UI 事**：`poll()` 在 UI 线程的帧内被调用（`settle()` 之前）⇒
- *   回调里 `setState()` / `notifyChanged()` 与 `TaskHost` 的回调完全同级。
- *
- * ★ **第一版刻意不做的事**（避免"没有消费者就发明机制"）：
- *   - ~~不做通用 Fiber 调度器~~ —— ★ **消费者来了**：
- *     `Drift\Async\AsyncScope` 已落地，负责"多步顺序代码"的控制流。
- *     ★ 但它**不改本类**：`AsyncScope` 的 `await()` 等的是 `Future`（后端在别处跑），
- *     不碰这个轮询器。三者分工见 `docs/guides/async.md` §1.6
- *     （TaskHost 管"在别处跑"、本类管"就绪没"、AsyncScope 管"下一步"）。
- *   - ★ 名字别串味：本类 `poll()` 只问「IO 就绪没」，与输入出队、
- *     业务周期轮询、布局约束漂移自检那三个同名方法是四件事。
- *   - **不做写缓冲 / 粘包处理**：那是协议层（谁定义消息边界谁负责），轮询器只管"可读了"。
+ * ★ 形态由实测结论定：Swoole 协程阻塞（单帧 57ms、hook 全局替换）、PHP `Fiber`
+ *   不让出阻塞 IO ⇒ IO 先非阻塞 + 每帧 `select(0)`，零线程、零扩展。
+ * ★ 分工：`TaskHost` 管"在别处跑"、本类管"就绪没"、`AsyncScope` 管"下一步"。
+ * ★ `poll()` 在 UI 线程帧内（`settle()` 之前）跑 ⇒ 回调里可做任何 UI 事。
+ * ★ 只问"IO 就绪没"，不管粘包（那是协议层的事）。
  *
  * @api
  */
@@ -70,12 +54,8 @@ final class IoPoller
             'callback' => \Closure::fromCallable($callback),
         ];
 
-        // ★★ **注册即要帧**（2026-11-02，技术债 D1）：`poll()` 只在帧里跑，于是
-        //   "刚注册了一个 watcher、然后应用就空闲了"是一个**死锁** —— 没有人要帧
-        //   ⇒ 主循环无限等 ⇒ 这个流永远不会被问。以前它靠 `wantsFrame()` 里
-        //   永远存在的 `hasPolledAsync()` 判据兜住（因为判据是每轮重问的）；
-        //   换成"现场举手"之后，注册这个动作必须自己举手。
-        //   档位是**按帧节奏**（不是立刻）：轮询本来就是一帧一次。
+        // 注册即要帧：`poll()` 只在帧里跑，注册后若应用空闲就没人要帧 ⇒
+        // 这个流永远不会被问（死锁）。按帧节奏举手，不立刻。
         Pipeline::current()->scheduleNextFrame();
 
         return $token;
@@ -103,11 +83,10 @@ final class IoPoller
     /**
      * 问一轮"谁就绪了"（**不阻塞**）。
      *
-     * ★ `stream_select(..., 0)`：超时 0 ⇒ 立即返回。这正是它与 Swoole 的
-     *   `Event::dispatch()` 的根本差别（后者阻塞到下一个事件，§17.2.6 实测 57ms/帧）。
+     * ★ `stream_select(..., 0)`：超时 0 ⇒ 立即返回，这是与 Swoole 阻塞派发的根本差别。
      *
-     * ★ 回调抛异常**不在这里吞**：让它冒到 `PumpHost::pumpIo()` 的 try/catch
-     *   （与 `pumpTasks()` 同一策略：S3 无边界 ⇒ Fatal 序列）。
+     * ★ 回调抛异常不在这里吞：冒到 `PumpHost::pumpIo()` 的 try/catch
+     *   （与 `pumpTasks()` 同一策略）。
      */
     public function poll(): void
     {
@@ -127,16 +106,15 @@ final class IoPoller
 
         $except = [];
 
-        // ★ `@`：流被对端关掉时 `stream_select` 会发 warning。**不是吞错** ——
-        //   返回 false 就跳过这一帧，真正的错误由回调里的 `fread` / `feof` 决定。
+        // `@`：对端关流时 stream_select 会 warning；返回 false 跳过这帧，
+        // 真正的错误由回调里的 `fread` / `feof` 决定。
         $ready = @stream_select($read, $write, $except, 0);
         if ($ready === false || $ready === 0) {
             return;
         }
 
-        // ★ 用 `===` 反查 token（resource 是身份比较），不走 `(int) $stream` ——
-        //   后者在 PHP 8 上会发"resource 转 int"的 deprecated，且 tpc 的类型推断
-        //   对 resource 转 int 没验过。监听数通常 < 10，O(n²) 无所谓。
+        // 用 `===` 反查（resource 是身份比较），不走 `(int) $stream`：
+        // 后者在 PHP 8 有 deprecated，且 tpc 没验过 resource 转 int。
         foreach (array_merge($read, $write) as $stream) {
             foreach ($this->watchers as $watcher) {
                 if ($watcher['stream'] === $stream) {

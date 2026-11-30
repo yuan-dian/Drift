@@ -6,20 +6,15 @@ namespace Drift\Logging;
 use Drift\Errors;
 
 /**
- * 轨迹记录器（`12`）—— 与 `Errors` **分工不同**：
+ * 轨迹记录器 —— 与 `Errors` 分工不同：
+ * `Errors` 是判决（不变式被破坏 ⇒ 中止 / 降级 / 留痕），
+ * `Log` 是轨迹（发生了什么 ⇒ 只写，永不中止、永不抛）。
+ * 把五级塞进 `Errors` 会毁掉"默认 Fatal"这条安全网。
  *
- *   `Errors` = 判决：不变式被破坏了？⇒ 中止 / 降级 / 留痕（G2，永不静默）
- *   `Log`    = 轨迹：发生了什么？⇒ 只写，**永不中止、永不抛**
- *
- * ★ 这条分工是整个设计的锚。把五级塞进 `Errors` 会毁掉"默认 Fatal"这条安全网，
- *   也会让"判决"和"记录"共用一个类（`12` §5 明确不做）。
- *
- * ★ **门槛只做一次比较**（§4.5）：级别比较 + 分类覆盖查表，都通过了才付
- *   构造 `LogEntry` 的成本（含 `wallMs`）。未达门槛连 `hrtime` 都不取。
- * ★ **写失败也不许抛**：`Log` 在每处 sink 调用上 catch —— 日志系统自己崩掉
- *   是最难查的一种故障，宁可丢一条。
- * ★ **环是 `Log` 自己的**（2000 条），与 `Errors::$ring`（100 条 Diagnostic）
- *   **并存**：后者是测试契约（78 处断言），见 `12` §4.6。
+ * ★ 门槛只做一次比较：级别与分类覆盖都通过才付构造 `LogEntry` 的成本。
+ * ★ 每个 sink 调用都 catch —— 日志系统自己崩掉最难查。
+ * ★ 自己的环（2000 条）与 `Errors` 的 Diagnostic 环（100 条）并存，
+ *   后者是测试契约，合并会让"没记录"与"没错误"混成一种。
  *
  * @api
  */
@@ -120,10 +115,7 @@ final class Log
 
     /**
      * 收口：让所有 sink 落盘 / 送出仍在缓冲里的部分。
-     *
-     * ★ **进程退出路径**（组合根的 `atexit` / 析构）调这个，而不是逐个 sink。
-     * ★ 顺序按注册序 —— 与 `emit()` 一致，避免"落盘顺序与产生顺序不一致"。
-     * ★ 逐个 catch：一个 sink 收不了口不影响其他（同 `emit()` 的判断）。
+     * 由退出路径统一调用；按注册序（与 `emit()` 一致），逐个 catch。
      */
     public static function flush(): void
     {
@@ -131,7 +123,7 @@ final class Log
             try {
                 $sink->flush();
             } catch (\Throwable) {
-                // 收口失败不得让业务挂掉（§4.5）
+                // 收口失败不得让业务挂掉
             }
         }
     }
@@ -139,8 +131,8 @@ final class Log
     /**
      * 释放全部 sink 资源（关文件句柄等）。**幂等** —— 退出路径可能走多次。
      *
-     * ★ 不清 `self::$sinks`：`close()` 之后再写是调用方的错（该响），
-     *   而"悄悄少了一个 sink"是静默降级（G2 禁止）。
+     * 不清 `self::$sinks`：`close()` 之后再写是调用方的错；
+     * "悄悄少了一个 sink"是静默降级。
      */
     public static function close(): void
     {
@@ -157,7 +149,7 @@ final class Log
 
     /**
      * 最近 N 条（时间正序），可按分类 / 级别过滤。
-     * **返回结构不是字符串** —— 读方自己决定怎么渲染（`12` §4.7.5 的兜底）。
+     * 返回结构而非字符串，读方自己决定怎么渲染。
      *
      * @param null|string $category 精确匹配分类；null = 全部
      * @param null|int    $minLevel 最低级别（含）；null = 全部
@@ -185,7 +177,7 @@ final class Log
         if (!self::$enabled) {
             return;
         }
-        // 门槛一次比较（§4.5）：FATAL 永远过（学 Qt）
+        // 门槛一次比较：FATAL 永远过
         if ($level < self::FATAL) {
             $floor = self::$categoryThresholds[$category] ?? self::$threshold;
             if ($level < $floor) {
@@ -211,7 +203,7 @@ final class Log
             try {
                 $sink->write($entry);
             } catch (\Throwable) {
-                // 日志失败不得让业务挂掉（§4.5）—— 吞掉，但下一条仍会试
+                // 日志失败不得让业务挂掉 —— 吞掉，但下一条仍会试
             }
         }
     }
@@ -255,9 +247,7 @@ final class Log
         self::$startNs = null;
     }
 
-    /**
-     * 墙钟毫秒。**只在构造 entry 时调**（已过门槛），守 §4.5 的"`date()` 不进热路径"。
-     */
+    /** 墙钟毫秒。只在构造 entry 时调（已过门槛），不进热路径。 */
     private static function nowWallMs(): int
     {
         return (int) round(microtime(true) * 1000);

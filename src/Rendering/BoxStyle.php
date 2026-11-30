@@ -4,10 +4,10 @@ declare(strict_types=1);
 namespace Drift\Rendering;
 
 /**
- * 盒样式：只管"画成什么样"，不管几何（§15.7 / §13.1）。
+ * 盒样式：只管"画成什么样"，不管几何。
  *
- * 三个面的分工（拆面表见 §15.7）：语义颜色走主题角色、**盒绘制样式走这里**、
- * 文本样式走文本族自己的字段、宽高间距走几何面。`null` 字段 = 该项不绘制。
+ * 语义颜色走主题角色、盒绘制样式走这里、文本样式走文本族、宽高间距走几何面。
+ * `null` 字段 = 该项不绘制。
  *
  * @api
  */
@@ -19,28 +19,15 @@ final readonly class BoxStyle
         public float $borderWidth = 0.0,   // 0 = 无边框
         public float $radius = 0.0,        // 0 = 直角
         /**
-         * 底色渐变（坐标是**盒内比例**，画的时候调 `resolvedTo()`）。
-         *
-         * ★ 与 `background` 并存是合法的：**渐变赢**（`hasBackground()` 判两者任一）。
-         *   为什么不合并成一个"paint source"字段：`?Color|?Gradient` 的联合类型在
-         *   tpc 下会退化成 `php::Var`（与 `Modifier` 那条账相同），而拆成两个可空
-         *   字段在 AOT 上是安全的 —— 这里两个字段都是"同一维度的两种填法"，
-         *   语义由 `hasBackground()` 统一表达，不构成两份状态。
+         * 底色渐变（盒内比例坐标，画时调 `resolvedTo()`）。与 `background` 并存时渐变赢。
+         * 不合并成 `?Color|?Gradient`：联合类型在 tpc 下退化成 `php::Var`；
+         * 拆成两个可空字段由 `hasBackground()` 统一表达，不构成两份状态。
          */
         public ?Gradient $backgroundGradient = null,
         /**
-         * 边框**虚线**图案（`null` = 实线）。
-         *
-         * ★ 只影响 `borderColor` + `borderWidth` 那一次描边；没有边框时它**什么也
-         *   不做**（虚线是描边的属性，不是独立的一层）。
-         * ★ 与 `borderWidth` 同口径（逻辑像素，不乘 dpr）—— `DashPattern` 的类头
-         *   已经把这条写死了，这里不重复开一个口径。
-         * ★ 为什么是 `?DashPattern` 而不是 `float $dashOn/Off`：图案本身有 `phase`
-         *   （接缝错开半周期），三个字段散在这儿会重新制造"同一维度的两份状态"。
-         * ★★ **后端差异（2026-11-02 实测）**：真机（Skia）画**真虚线**；软光栅
-         *   （`RasterCanvas`，单测 / golden 走它）**降级为实线**（R2 的既有取舍，
-         *   见 `RasterCanvas::drawRect()`）。⇒ 虚线的效果**只能靠真机看图验**，
-         *   golden 抓不到它。
+         * 边框虚线图案（`null` = 实线）。只影响那一次描边，没有边框时什么也不做。
+         * 用 `?DashPattern` 而非两个 float：图案有 `phase`，散开就是同一维度的两份状态。
+         * ★ 真机（Skia）画真虚线，软光栅降级为实线 ⇒ 效果只能真机看图验，golden 抓不到。
          */
         public ?DashPattern $borderDash = null,
     ) {
@@ -52,10 +39,8 @@ final readonly class BoxStyle
     }
 
     /**
-     * ★ 逐字段 with-改写。
-     *
-     * 不做带默认值的 `copyWith` —— 那需要哨兵去区分"没传"与"传 null"，
-     * 正好撞 §15.2 的哨兵定则。
+     * 逐字段 with-改写。
+     * 不做带默认值的 `copyWith`：那需要哨兵区分"没传"与"传 null"。
      */
     public function withBackground(Color $color): self
     {
@@ -138,19 +123,12 @@ final readonly class BoxStyle
     }
 
     /**
-     * 底色的**画笔**（渐变的比例坐标在这里按盒尺寸落成绝对像素）。
+     * 底色的画笔（渐变比例坐标在这里按盒尺寸落成绝对像素）。
      *
-     * ## 为什么收口成一个方法（A1a，2026-10-28）
-     *
-     * 三个自绘 chrome 的渲染盒（`RenderButton` / `RenderAppBar` / `RenderPopupPanel`）
-     * 各自写着"有底就 `Paint::fill`"，加渐变时就要各改一遍 —— 漏一处不报错，只是
-     * 那个控件的渐变底**静默不生效**。收在这里之后，"底色怎么画"只有一个答案，
-     * 以后再加 paint source（图案 / 图片底）也只改这一个方法。
-     *
-     * ★ `null` = 没有底（不发画笔，调用方跳过）。
-     * ★ 只有渐变没有实色时，base color 取**第一个色标** —— 后端在渐变分支里不用
-     *   它调色，但它的 alpha 参与"能不能走不透明快路"，取色标才不会把半透明渐变
-     *   错当成不透明。
+     * 收口成一个方法：三个自绘 chrome 的渲染盒各自写"有底就 Paint::fill"时，
+     * 加渐变要各改一遍，漏一处静默不生效。
+     * `null` = 没有底。只有渐变时 base color 取第一个色标 —— 它的 alpha 参与
+     * "能不能走不透明快路"，取色标才不会把半透明渐变错当成不透明。
      */
     public function backgroundPaint(float $width, float $height): ?Paint
     {

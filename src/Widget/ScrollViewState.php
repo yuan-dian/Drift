@@ -9,19 +9,14 @@ use Drift\Layout\RenderScrollView;
 use Drift\Widget\Traits\ScrollViewHost;
 
 /**
- * `ScrollView` 的纯 UI 态：**滚动偏移**（§11.5 / §12.3）。
+ * `ScrollView` 的纯 UI 态：滚动偏移。
  *
- * ★ **为什么偏移在 `State` 而不是 Store**：§11.5 的判据是"跨 build 活、且只影响
- *   这一棵子树"—— 滚动位置正是这一类。★ **外置到 Store 只对"会被虚拟化回收"的
- *   容器成立**（§12.3 明写：页面级滚动位置放 `State` **完全没问题**；判据是
- *   "承载它的 Element 会不会被回收"）。本容器不做虚拟化 ⇒ 放 `State`。
+ * ★ 偏移在 `State` 而不是 Store：它跨 build 存活、只影响这一棵子树；本容器
+ *   不做虚拟化，承载它的 Element 不会被回收。
  *
- * ★ **唯一的写入口是 `scrollBy()`** ⇒ 夹取只有一处，不会出现"两处各自夹、
- *   边界不一致"。当前的生产调用者是 `Application::dispatchInput()` 的
- *   `ScrollEvent` 分支（滚轮）；键盘 / 触摸滚动等输入通道到位后走同一个入口。
+ * ★ 唯一写入口是 `scrollBy()` ⇒ 夹取只有一处，不会出现两处各自夹、边界不一致。
  *
- * ★ `Scrollable` / `ScrollMetrics` 的读面（`maxOffset` / `scrollTo` / 轴判据 /
- *   视口读数 / `ensureVisible`）在 `ScrollViewHost`，与 `LazyList` 共用；
+ * ★ `Scrollable` / `ScrollMetrics` 的读面在 `ScrollViewHost`，与 `LazyList` 共用；
  *   本类只留"这一种容器怎么写偏移"。
  *
  * @api
@@ -33,9 +28,8 @@ final class ScrollViewState extends State implements Scrollable, ScrollMetrics
     /**
      * 这根轴的滚动状态机（偏移 + 动画 + 淡出）。
      *
-     * ★ 懒建只是为了让"从没滚过的视口"不多造两个对象；`ScrollLane` 与
-     *   `ScrollBarFade` 内部都是懒的 ⇒ 建了也不改任何行为（`opacity()` 恒 1.0、
-     *   `tick()` 恒 `false`）。**没有"有没有滚过"这个额外状态**，别再造一个。
+     * ★ 懒建只为不给"从没滚过的视口"多造对象；`ScrollLane` 内部也是懒的。
+     *   没有"有没有滚过"这个额外状态，别再造一个。
      */
     private ?ScrollLane $lane = null;
 
@@ -60,23 +54,17 @@ final class ScrollViewState extends State implements Scrollable, ScrollMetrics
     }
 
     /**
-     * 滚动 Δ（**逻辑像素**；正 = 内容上移，即"往下看"）。
+     * 滚动 Δ（逻辑像素；正 = 内容上移，即"往下看"）。
      *
-     * ★ 入参是像素不是"格"：`ScrollEvent::$delta` 的格→像素换算发生在
-     *   `Application::dispatchInput()`（策略层），到这里的都已经是像素。
+     * ★ 入参是像素不是"格"：格→像素换算在 `Application::dispatchInput()` 完成。
      *
-     * ★ 夹取只做**下界 0**（不看内容）：上界在盒里按本次布局的 `maxScroll` 夹
-     *   （`RenderScrollView::appliedOffset()`）—— 因为只有布局后才知道内容多长。
-     *   ⇒ 滚到头再滚不会飞走；内容变短了（列表过滤）下一帧自动回弹。
+     * ★ 这里只夹下界 0，上界由 `RenderScrollView::appliedOffset()` 按本次布局的
+     *   `maxScroll` 夹 —— 只有布局后才知道内容多长；内容变短时下一帧自动回弹。
      *
-     * ★★ **不调 `setState()`**（2026-10-27，A 批第 1 项）：偏移只是**两个数**，
-     *   它不改"有哪些子"。旧实现每次滚动都重建整棵滚动内容 —— 实测（AOT，
-     *   `bench` 虚拟化表格档）`settle`（重建）占滚动帧的 55%。
-     *   现在走"推给盒 + 标重排"：盒就地改偏移、本帧重排重画，Widget 树一动不动。
-     *   ⇒ 滚动帧 11.68ms → **7.21ms**，其中 `settle` 6.74 → 0.83ms（−88%）。
+     * ★ 不调 `setState()`：偏移不改"有哪些子"，AOT 下重建整棵滚动内容占滚动帧大头。
+     *   推给盒 + 标重排即可，Widget 树不动。
      *
-     * ★ 夹取与"回写盒夹过的值"的契约收在 `ScrollLane::move()`（四个滚动实现共用
-     *   一份，见那边的 ★★）。本方法只剩"找盒 → 交轴"这层策略。
+     * ★ 夹取与回写盒夹过的值的契约在 `ScrollLane::move()`，本方法只找盒、交轴。
      */
     public function scrollBy(float $delta): void
     {

@@ -8,21 +8,10 @@ use Drift\Errors;
 /**
  * 日期 + 时刻 —— `DateTimePicker` 的受控值。
  *
- * ```php
- * $at = LocalDateTime::make(LocalDate::make(2026, 10, 29), LocalTime::make(9, 5));
- * $at->iso();       // "2026-10-29T09:05:00"
- * $at->label();     // "2026-10-29 09:05"
- * $at->withTime(LocalTime::make(18, 30));   // 只换时刻，日期不动
- * ```
- *
- * ★ **为什么是组合而不是三段整数**：`DatePicker` 与 `TimeView` 各自吃一半
- *   （`LocalDate` / `LocalTime`），`DateTimePicker` 把两个受控值并成一条通道
- *   给应用。拆成 `y/m/d/h/m/s` 六个字段的话，"日期那半变了"与"时刻那半变了"
- *   就只能靠应用自己比对，而两个面板本来就是两个独立的交互面。
- *
- * ★ **`fromIso()` 收 `T` 与空格两种分隔符**：HTTP / JS 序列化给 `T`，
- *   DB 的 `datetime` 列给空格。除此之外（含缺秒的 `2026-10-29T09:05`）一律炸 ——
- *   缺秒的状态下"秒是 0 还是没给"分不清，而这正是这条数据最容易错的地方。
+ * ★ 组合 `LocalDate` + `LocalTime` 而非六个整数：两个面板是独立交互面，
+ *   拆成六字段后"哪半变了"只能靠应用自己比对。
+ * ★ `fromIso()` 收 `T` / `t` / 空格（HTTP/JS 给 T，DB 给空格），其余一律报错：
+ *   缺秒时"秒是 0 还是没给"分不清。
  *
  * @api
  */

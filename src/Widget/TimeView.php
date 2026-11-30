@@ -9,40 +9,14 @@ use Drift\Layout\ScrollBarGeometry;
 use Drift\Widget\ScrollView;
 
 /**
- * 时分秒列选择器（A3 第三件的后半，2026-10-29）。
+ * 时分秒列选择器（受控：值住应用的 State，点选只回调 `onChanged`）。
  *
- * ```php
- * TimeView::make(LocalTime::make(9, 5))          // 受控：值住应用的 State
- *     ->onChanged(fn(LocalTime $t) => $this->setState(fn() => $this->time = $t));
+ * `$value` 必填，它同时是"高亮哪格"和"打开滚到哪儿"的锚 —— 没锚就得猜起点，
+ * 猜的起点和提交时读到的值会变成两份真相。`withSeconds()` 才出第三列（默认时 / 分）。
  *
- * TimeView::make($this->time)->withSeconds();    // 出第三列（默认只有时 / 分）
- * ```
- *
- * ## 四个岔口
- *
- * | 岔口 | 裁决 | 理由 |
- * |---|---|---|
- * | 与 `CalendarView` 合成一个控件 vs **独立** | **独立** | `time-only` 的表单（"每天 02:00 跑批"）用不上一张 7×6 月历；合成后只能靠 `type` 分支写两套布局，等于内部还是两块。`DatePicker` 负责把它们并排 |
- * | 自己当渲染盒 vs 组合 | **`StatelessWidget` + `Row`/`Column`/`LazyColumn`** | 零新增 Element / RenderBox（同 `TreeView` / `CalendarView`）。三列定长数字，没有盒级才知道的东西 |
- * | 三列各一个 `LazyColumn` vs 144 个按钮全量 | **`LazyColumn`** | 24 + 60 + 60 = 144 格；虚拟化后每帧只造 3×7 格。`Each` 那种全量在 AOT 真机上首帧就要多花一次布局 |
- * | 滚动位置：从 0 开始 vs **打开就落在当前值** | **`initialOffset()`** | 打开时看得见 `09:05` 才有意义；从 `00` 开始要往下滚 9 格。为此给 `LazyList` 补了 `initialOffset()`（通用能力，不只为本类） |
- *
- * ## 受控
- *
- * `make($value)` 的 `LocalTime` 由应用给，点击只回调 `onChanged(新值)`（与
- * `CalendarView` / `TreeView` / `Select` 同纪律）。**`$value` 是必填的**：
- * 它同时是"高亮哪一格"和"打开时滚到哪儿"的锚 —— 没有锚的列选择器只能自己
- * 猜一个起点，而猜出来的起点和"提交时读到的值"是两份真相。
- *
- * ## 有意边界
- *
- * - **Tab 序只留"当前值那一格"**（roving tabindex，§57）：144 格挤进 Tab 序是灾难，
- *   一格都不留则键盘根本进不来。其余格子靠方向键（几何导航读可聚焦表，不读 Tab 序）。
- * - **秒默认不显示**：企业表单绝大多数到分。`withSeconds()` 才出第三列 ——
- *   值层（`LocalTime::$second`）始终在，切回来不丢。
- * - **不做"步进箭头" / "确定按钮"**：点即选 + 受控，没有中间态。要"确定"的
- *   交互是"应用拿 `onChanged` 自己决定什么时候提交"。
- * - **不解析输入**：这是列选择器，不是 `TextField`。
+ * ★ 三列各用一个 `LazyColumn`（144 格虚拟化，每帧只造可见的几行），不自己当渲染盒。
+ * ★ Tab 序只留"当前值那格"（roving tabindex）：144 格全进 Tab 序是灾难，一格不留
+ *   键盘又进不来；其余格子靠方向键。不解析输入（那是 `TextField` 的事）。
  *
  * @api
  */
@@ -63,11 +37,8 @@ final class TimeView extends StatelessWidget
     /**
      * 视口右侧被滚动条占掉的宽。
      *
-     * ★ 滚动条是**画在视口里**的（`ScrollBarGeometry::thumbRect()` 按渲染盒宽定位，
-     *   画在 `宽 - 条粗 - 边距` 处），`->padding()` 只把内容挤窄、挪不动它 ——
-     *   上一版就是这么错的：内容被推左、按钮却还声明 56 宽，条照样压在色块上。
-     *   ⇒ 正确做法是**把条的宽度算进列盒**，让内容与条各占各的。
-     * ★ 用常量而不是写死 9：条的粗细以后改了这里跟着走。
+     * 条画在视口里（`thumbRect()` 按渲染盒宽定位），`padding()` 挪不动它 ⇒ 把条的宽度
+     * 算进列盒，内容与条各占各的。用常量而非写死，条粗改了这里跟着走。
      */
     private const float BAR_GUTTER = ScrollBarGeometry::THICKNESS + 2.0 * ScrollBarGeometry::MARGIN;
 

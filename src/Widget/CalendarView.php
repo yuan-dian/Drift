@@ -12,15 +12,11 @@ use Drift\Layout\FlexAlign;
 /**
  * 月历（日 / 月 / 年三档视图）。
  *
- * 受控：当前月与选中日均由应用经 `month()` / `selected()` 持有，视图只上报变更（`onMonthChange()` / `onSelected()`）。
- * ★ **标题可点 ⇔ 有 `onMonthChange`**：没有回调时切到月视图去点格子只会点出一片死寂 —— 比"不能切"更差的手感。
- *
- * ## 键盘（roving tabindex，§57）
- *
- * Tab 序里只留**少数几个站**，而不是 31 个格子：`‹` / `›` / 标题（能切视图时）/ **活动日**
- * （选中日；本月没选就 1 号）。其余格子 `skipFocus()` 但**方向键够得着** —— 几何导航读的是
- * 可聚焦表，不是 Tab 序。**占站 ⇔ 真按得动**：没回调的格子/箭头连入口都不占。
- * `PageUp` / `PageDown` 翻一页（当前档位），其余键交给框架（`KeyResult::Declined`，§58）。
+ * 受控：月与选中日由应用经 `month()` / `selected()` 持有，视图只上报变更。
+ * ★ 标题可点 ⇔ 有 `onMonthChange`：没回调时切到月视图点格子是死寂，比"不能切"更差。
+ * ★ 键盘用 roving tabindex：Tab 序只留 `‹` / `›` / 标题 / 活动日，其余格子
+ *   `skipFocus()` 但方向键够得着（几何导航读可聚焦表，不读 Tab 序）。
+ *   **占站 ⇔ 真按得动**：没回调的格子连入口都不占。
  *
  * @api
  */
@@ -178,11 +174,10 @@ final class CalendarViewState extends State
     }
 
     /**
-     * `PageUp` / `PageDown` = 翻一页（当前档位：日视图一个月、月视图一年、年视图 12 年）。
+     * `PageUp` / `PageDown` = 翻一页（日视图一月、月视图一年、年视图 12 年）。
      *
-     * ★ 其余键必须 `Declined`：方向键在格间走是**几何导航**的活（`§57`），
-     *   在这里 `false` 就等于"焦点出不了日历"。
-     * ★ 键盘在日历里时翻页键不该去滚外面的长页 —— 日历自己就是那一屏的内容。
+     * ★ 其余键必须 `Declined`：方向键在格间走是几何导航的活，
+     *   在这里吃掉就等于"焦点出不了日历"。
      */
     private function pageKey(KeyEvent $event): KeyResult
     {
@@ -215,8 +210,8 @@ final class CalendarViewState extends State
     {
         $on = $this->view()->onMonthChangeHandler();
 
-        // ★ 占 Tab 站 ⇔ **真按得动**（§57）：按不动的按钮进 Tab 序，只会让键盘用户
-        //   卡在一个没有任何反馈的死站上。越界（到头了）也算按不动。
+        // 占 Tab 站 ⇔ 真按得动：按不动的按钮进 Tab 序只会让用户卡在死站上。
+        // 越界（到头了）也算按不动。
         $prev = $on === null ? null : $this->shift(-1);
         $next = $on === null ? null : $this->shift(1);
 
@@ -263,7 +258,7 @@ final class CalendarViewState extends State
             ]);
         }
 
-        // ★ 不 `skipFocus()`：它是键盘进月/年视图的**唯一**入口（§57 的"占站 ⇔ 真按得动"）。
+        // 不 `skipFocus()`：它是键盘进月/年视图的唯一入口。
         return Button::make($text)
             ->variant(ButtonVariant::Flat)
             ->compact()
@@ -372,8 +367,8 @@ final class CalendarViewState extends State
     /**
      * 月 / 年视图的一个格子（`$value` 是月号或年份）。
      *
-     * ★ **roving tabindex**（§57）：只有"当前值那一格"进 Tab 序。12 格全进是灾难，
-     *   一格不进则键盘用户根本进不来。按不动的格子（没回调）连入口都不该占。
+     * ★ roving tabindex：只有"当前值那一格"进 Tab 序。12 格全进是灾难，
+     *   一格不进则键盘用户进不来；按不动的格子连入口都不该占。
      */
     private function pickCell(string $label, bool $active, int $value): Widget
     {
@@ -511,11 +506,10 @@ final class CalendarViewState extends State
     /**
      * 一个日期格。
      *
-     * ★ **roving tabindex**（§57）：31 个格子不挤 Tab 序 —— 但必须**留一个入口**，
-     *   否则整张日历对键盘是一块"按 Tab 直接跳过"的空白（实测：焦点停在外部按钮
-     *   上不动）。留的是"活动日"（选中日；本月没选中就 1 号）。
-     * ★ 其余格子照样 Tab 不到，但**方向键够得着** —— `focusDirectional()` 读的是
-     *   可聚焦表（`$byId`）而不是 Tab 序（`$order`），`skipFocus()` 只动后者。
+     * ★ roving tabindex：31 格不挤 Tab 序，但必须留一个入口（活动日 =
+     *   选中日或 1 号），否则整张日历对键盘是"按 Tab 直接跳过"的空白。
+     * ★ 其余格子 Tab 不到但方向键够得着：`focusDirectional()` 读可聚焦表，
+     *   `skipFocus()` 只动 Tab 序。
      */
     private function dayCell(LocalDate $date): Widget
     {
@@ -534,8 +528,7 @@ final class CalendarViewState extends State
             });
         }
 
-        // ★ 只挑 Tab 站，**不动 onPressed**：非活动格照样点得动、照样能被方向键 +
-        //   Enter 激活（Tab 序是"怎么进来"，不是"能不能按"）。
+        // 只挑 Tab 站，不动 onPressed：Tab 序是"怎么进来"，不是"能不能按"。
         if ($on === null || $date->day !== $this->activeDay()) {
             $cell->skipFocus();
         }
@@ -544,11 +537,8 @@ final class CalendarViewState extends State
     }
 
     /**
-     * 活动日 —— 键盘进日历的落脚点。
-     *
-     * 选中日就在本月 ⇒ 它；否则 1 号。
-     * ★ 不猜"今天"：视图是受控的，值只来自应用 —— 塞时间依赖进来会让判据变成
-     *   "哪天跑都不同"，而它的全部用途只是"给键盘一个入口"。
+     * 活动日 —— 键盘进日历的落脚点。选中日在本月就用它，否则 1 号。
+     * 不猜"今天"：视图受控，值只来自应用，塞时间依赖会让判据每天不同。
      */
     private function activeDay(): int
     {

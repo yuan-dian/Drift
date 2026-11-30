@@ -12,34 +12,16 @@ use Drift\Rendering\ToggleStyle;
 use Drift\Text\TextRole;
 
 /**
- * 开关类控件的共同基座：`Checkbox` / `Radio` / `Toggle`（开关）。
+ * 开关类控件的共同基座：`Checkbox` / `Radio` / `Toggle`。
  *
- * ★★ **为什么不叫 `Switch`**：`switch` 是 PHP 保留字，`final class Switch` 直接
- *   语法错。开关控件因此叫 `Toggle`（语义也更准：它就是一个开关），基类叫
- *   `ToggleBase`。`Checkbox` / `Radio` 不继承 `Toggle` —— 它们是**兄弟**，
- *   继承一个只表达"共性"的抽象基座。
- *
- * ```php
- * Checkbox::make('记住我')->checked($this->remember)->onChanged(fn(bool $v) => $this->remember = $v);
- * Radio::make('中')->value('m')->group($this->size)->onChanged(fn(string $v) => $this->size = $v);
- * Toggle::make('启用通知')->checked($this->notify)->onChanged(fn(bool $v) => $this->notify = $v);
- * ```
- *
- * ★★ **受控控件，不自持状态**：`checked` / `group` 由应用给，点击只回调
- *   `onChanged(新值)`，值本身由应用在 `setState` 里改。理由与 `TextField` 一致 ——
- *   控件自持状态会让"表单提交时读到的值"与"屏幕上显示的值"分成两份真相。
- *
- * ★★ **一个基类 + 一个渲染盒**（`int $kind` 分支），不是三套三层：三者布局同构、
- *   命中同构、只有 `paint()` 里的几个图元不同。三个子类会撞 tpc 去虚化
- *   （`11` C6：静态类型已知时子类覆写被静默忽略）—— 与 `RenderSpinner` 用方向表
- *   而不是 `cos()/sin()` 是同一种取舍。
- *
- * ★ **字段是 `protected` 不是 `private`**：会被继承的类，tpc 按**运行时类型**查属性表，
- *   父类 `private` 不进子类属性表 ⇒ 子类实例上访问会动态建属性（值与语义全丢）。
- *   与 `Button` / `Element::$box` / `RenderBox::$size` 同一条纪律（2026-10-16 真机踩过）。
- *
- * ★ **激活走 `InputRouter::activateFocusedWidget()`**（键盘 Space/Enter 与指针按下
- *   的唯一入口），与 `Button` 同一条路 —— 控件自己不装点击监听器。
+ * ★ 开关叫 `Toggle` 而非 `Switch`（PHP 保留字）；三个控件是兄弟，共用这个抽象基座。
+ * ★ 受控：值由应用给，点击只回调 `onChanged(新值)`；控件自持状态会让"提交读到的值"
+ *   与"屏幕显示的值"分成两份真相。
+ * ★ 一个基类 + 一个渲染盒（`int $kind` 分支）：三者布局/命中共构，只有图元不同；
+ *   子类覆写会撞 tpc 去虚化被静默忽略。
+ * ★ 字段用 `protected` 不用 `private`：tpc 按运行时类型查属性表，父类 private
+ *   不进子类表 ⇒ 访问时动态建属性，值与语义全丢。
+ * ★ 激活走 `InputRouter::activateFocusedWidget()`，与 `Button` 同一条路。
  *
  * @api
  */
@@ -73,7 +55,6 @@ abstract class ToggleBase extends RenderBoxWidget implements Activatable
         $this->kind = $kind;
         $this->role = $role;
 
-        // §9.1：开关天然可聚焦（Tab 能到、Space 能切）
         $this->markFocusable();
         $this->refreshSemantics();
     }
@@ -89,16 +70,11 @@ abstract class ToggleBase extends RenderBoxWidget implements Activatable
     }
 
     /**
-     * 禁用 / 恢复。
+     * 禁用 / 恢复 —— `disabled()` 的别名（`enabled(false)` ≡ `disabled()`），
+     * 状态只有一份（`Modifier::$disabled`）。
      *
-     * ★ 这是 `disabled()` 的**别名**（`enabled(false)` ≡ `disabled()`）——
-     *   2026-10-29 收敛：状态只有一份（`Modifier::$disabled`），不再有 `$enabled` 字段。
-     *   保留这个名字是因为它在 `Checkbox` / `Radio` / `Toggle` 上已经写了半年，
-     *   且"enabled(false)"读起来比"disabled()"更贴近表单语义。
-     * ★ 行为随之收紧：**不再留在 Tab 序里**（旧注写的"与 Win32 一致"是错的 ——
-     *   `WS_DISABLED` 的控件 `SetFocus` 直接失败），也不响应指针命中。
-     * ★ 外观不变：`paintsDisabledLook()` 声明为真 ⇒ 标签换 `ColorToken::Muted`，
-     *   且不叠框架那层 0.38 alpha。
+     * ★ 禁用后不进 Tab 序、不响应指针（`WS_DISABLED` 的控件 `SetFocus` 直接失败）。
+     * ★ 外观由 `paintsDisabledLook()` 自己画，不叠框架的 0.38 alpha。
      */
     public function enabled(bool $enabled): static
     {
@@ -130,10 +106,8 @@ abstract class ToggleBase extends RenderBoxWidget implements Activatable
     }
 
     /**
-     * 禁用外观由本类自己画（标签换 `ColorToken::Muted`）。
-     *
-     * ★ 声明为真 ⇒ `Element::syncBox()` 会给盒子的 `Modifier` 打上 `withoutDim()`，
-     *   不再叠框架那层 0.38 alpha。否则"灰"再"淡"一次，浅底上几乎看不见。
+     * 禁用外观由本类自己画。
+     * 为真 ⇒ 盒子的 Modifier 打上 `withoutDim()`；否则"灰"再"淡"一次看不见。
      */
     public function paintsDisabledLook(): bool
     {
@@ -202,13 +176,11 @@ abstract class ToggleBase extends RenderBoxWidget implements Activatable
     }
 
     /**
-     * §15.7 纪律 3：变体 → token → 值，**只在这里合并一次**。
-     * 经 `BuildContext` 取主题（Widget 层唯一被允许碰主题的入口），Render 层只收值。
+     * 变体 → token → 值只在这里合并一次；经 `BuildContext` 取主题，Render 层只收值。
      */
     public function createRenderObject(BuildContext $context): RenderBox
     {
-        // ★ 两个三元表达式都拆成 if/else：`?:` 的两支只要类型不同（或编译器认不出
-        //   相同），生成的 C++ 就会撞 C2678。T1 的解释器面完全看不出来。
+        // 三元拆成 if/else：`?:` 两支类型不同会撞 C2678，且只有 T2 构建看得到。
         $labelColor = $context->color(ColorToken::Muted);
         if (!$this->mods()->disabled()) {
             $labelColor = $context->color(ColorToken::Text);

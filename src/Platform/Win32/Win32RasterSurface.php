@@ -12,20 +12,13 @@ use Drift\Rendering\RenderSurface;
 use function drift_win_present;
 
 /**
- * Win32 的 M1 表面：**PHP 软光栅 + 贴屏**（§7.3 的 M1 分期）。
+ * Win32 的 PHP 软光栅 + 贴屏表面。
  *
- * ★ 它是 `RenderSurface` 的第四个实现（另三个：`SvgSurface` 无头预览、
- *   `SkiaCanvas` 回放器、`RasterCanvas` 本身），而**这一层抽象存在的意义就是
- *   它可以被换掉**：Skia 后端接同一个 `SurfaceProvider`，应用侧一行不改。
- *
- * ★ 每帧 `new` 一个 `RasterCanvas`：`RasterCanvas` 构造就是"分配 w×h×4 字节 +
- *   清背景"，而 §7.2 的"缓冲复用"契约针对的是 **`DisplayList`**（命令缓冲），
- *   不是像素缓冲。像素缓冲复用会引入"上一帧的脏像素留在新帧里"这类难查的问题，
- *   而 M1 的性能天花板本来就不在这一层（§7.3 的诚实结论）。
- *
- * ★ **present 是唯一跨边界的一次**：一帧一次 `drift_win_present()`，传的是
- *   `RasterCanvas::toRgba()` 的整块字节。不是"每条绘制命令过一次桥"
- *   —— 那正是 GUI 仓 `gfx_*` 的形态，代价是每帧几百次跨边界调用。
+ * ★ 抽象存在的意义就是可换：Skia 后端接同一个 `SurfaceProvider`，应用侧一行不改。
+ * ★ 每帧 new 一个 `RasterCanvas`：缓冲复用契约针对 `DisplayList`（命令缓冲）不是
+ *   像素缓冲，复用像素会留下"上一帧脏像素"这类难查问题。
+ * ★ present 是唯一过桥点：一帧一次 `drift_win_present()` 传整块字节，
+ *   不是每条绘制命令过一次桥（那是每帧几百次跨边界调用）。
  *
  * @internal 平台实现；应用只认 `Drift\Rendering\RenderSurface`
  */
@@ -57,11 +50,8 @@ final class Win32RasterSurface implements RenderSurface
     }
 
     /**
-     * ★ **纯像素职责，零过桥**（2026-10-26 收敛）：底色是"画出来是什么像素"，
-     *   每帧清屏用它；"合成器按什么模式上屏"（逐像素 on/off）是另一层的事，
-     *   归 `WindowMaterial` + `WindowHost::applyMaterial()` 一次声明。以前这里
-     *   顺手调 `drift_win_set_pixel_alpha()` —— 三个外观旋钮散在两个对象上、
-     *   耦合靠调用顺序维持，正是那次收敛要消灭的形态。
+     * 纯像素职责，零过桥：底色只管"画出来是什么像素"，每帧清屏用；
+     * "合成器按什么模式上屏"归 `WindowMaterial` 一次声明。
      */
     public function setBackground(Color $color): void
     {

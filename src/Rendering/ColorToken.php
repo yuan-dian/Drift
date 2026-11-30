@@ -6,34 +6,14 @@ namespace Drift\Rendering;
 use Drift\Rendering\Color;
 
 /**
- * 语义颜色角色（§11.5 / §15.7）。
+ * 语义颜色角色：控件只说角色（`->error()`），不说颜色；换肤改这张表，不改调用点。
  *
- * ★ **是枚举，不是字符串键**：§16.4 已否决"字符串注册表"（GUI 仓的
- *   `Theme::colors()` 返回 `array<string,int>`，取色时写错键要等运行期才发现）。
- *   枚举 ⇒ 拼错是编译错。
- *
- * ★ **为什么要这一层**：控件只说角色（`->error()`），不说颜色。换肤改的是
- *   **这张表**，不是每个调用点。
- *
- * ★ **三档底色，职责不重叠**（2026-10-25 拆分，原先 `Pane` 一 token 两用）：
- *   - `Pane`  = **画布底**（最暗一档）—— 窗口 / 页面背景板。它只回答"这地方
- *     没有面板"，不回答"这儿放得下内容"。
- *   - `Surface` = **面板底**（最亮一档）—— 卡片 / 弹层 / 输入框以外的内容底。
- *     亮于画布 ⇒ "浮起来"；这正是阴影之外的第二种浮起手段（不要钱的层次）。
- *   - `Chrome` = **外壳底**（中间档）—— 顶条 / 按钮默认底 / 分段轨道。它
- *     是"结构件"，既不是画布也不是面板，所以夹在中间。
- *   ★ 拆分前 `Pane` 同时是画布底和面板底（#FFFFFF），后果是 AppBar(#F3F3F3)
- *     与应用自己挑的画布色（#F2F3F5 量级）**几乎没有色差** —— 顶条糊在背景里，
- *     只能靠 1px 边框说话。现在画布压深一档，三层自然分开。
- *   ★ `TextFieldBox` 仍用 `Pane`：输入区要"凹"，用最暗那档是刻意的（见该类注释）。
- *
- * 取值集合沿用 GUI 仓实测过的调色板；层次靠明度（`Pane` 最底、
- * `Surface` 最亮、`Hover`/`Pressed` 依次浮起），暗色表里 `Accent`/`Danger`
- * **各提亮一档** —— 直接沿用浅色值会"深蓝压深灰"看不清。
- *
- * ★ 状态色成对：`Success`/`Warning`/`Info`/`Danger` 是前景，`*Surface` 是容器底。
- *   只给一个色会被调用方各自配底，很快又散回 hex；成对给，换肤才是改一张表。
- *   `WarningSurface` 同时承载进行中状态：那是色系（橙），不是业务语义。
+ * ★ 是枚举不是字符串键：拼错是编译错，字符串键要等运行期才发现。
+ * ★ 三档底色不重叠：`Pane` 画布底（最暗）、`Chrome` 外壳底（中间）、
+ *   `Surface` 面板底（最亮，亮于画布 ⇒ 浮起来）。暗色表里 `Accent`/`Danger`
+ *   各提亮一档，否则"深蓝压深灰"看不清。
+ * ★ 状态色成对：`Success`/`Warning`/`Info`/`Danger` 是前景，`*Surface` 是容器底；
+ *   只给一个色，调用方会各自配底、又散回 hex。
  *
  * @api
  */
@@ -73,14 +53,9 @@ enum ColorToken
     case Hover;
     /** 按下态底 */
     case Pressed;
-    /**
-     * 强调实心底上的悬停提亮。
-     *
-     * ★ 与 `Hover` 分工：`Hover` 是"换一层底色"，压到 Accent / Danger 这类实心上会发浑
-     *   （灰调掺进饱和色）。这一档是半透明叠加，只提亮不改色相。
-     */
+    /** 实心底上的悬停提亮：`Hover` 换底色会掺灰发浑，这档半透明叠加只提亮不改色相。 */
     case OverlayHover;
-    /** 强调实心底上的按下提亮（比 `OverlayHover` 更重，保证"按下去"看得出又深一档） */
+    /** 实心底上的按下提亮（比 `OverlayHover` 更重）。 */
     case OverlayPressed;
     /** 模态遮罩：压暗身下的整片背景 */
     case Scrim;
@@ -105,7 +80,7 @@ enum ColorToken
             self::InfoSurface => Color::fromRgb(0xE3, 0xF2, 0xFD),
             self::Hover   => Color::fromRgb(0xEC, 0xF0, 0xF5),
             self::Pressed => Color::fromRgb(0xDF, 0xE6, 0xEF),
-            // 叠加档两套主题同值：提亮量是"相对底色"的，底色本身已经跟着主题变了。
+            // 叠加档两套主题同值：提亮量相对底色，底色已随主题变。
             self::OverlayHover   => Color::fromRgba(255, 255, 255, 40),
             self::OverlayPressed => Color::fromRgba(255, 255, 255, 70),
             self::Scrim          => Color::fromRgba(0, 0, 0, 90),
@@ -139,11 +114,10 @@ enum ColorToken
     }
 
     /**
-     * 高对比度取值（§9.2）；`null` = 该角色**没有**高对比形态。
+     * 高对比度取值；`null` = 该角色没有高对比形态（`withHighContrast()` 跳过）。
      *
-     * ★ 不是"每个角色都必须有一个值" —— `Hover` / `Pressed` 的高对比形态
-     *   通常是**描边**而不是换底色，硬给一个值只会得到"悬停变全黑、按下也是
-     *   全黑、两者无法区分"。⇒ 没有就说没有，`withHighContrast()` 会跳过它们。
+     * `Hover` / `Pressed` 的 HC 形态通常是描边而非换底色，硬给值只会两者都变全黑、
+     * 无法区分。
      */
     public function highContrastValue(): ?Color
     {
@@ -164,9 +138,8 @@ enum ColorToken
             self::Info    => Color::fromRgb(0x00, 0x00, 0xCC),
             self::InfoSurface => Color::white(),
             self::Hover, self::Pressed => null,
-            // 叠加档沿用原值：HC 的强调底本身已是纯色，白叠加仍提亮，换别的反而引入新决策。
             self::OverlayHover, self::OverlayPressed => null,
-            // 遮罩有 HC 形态：HC 下背景是纯白/纯黑，90 压不住，要更重才拉得开焦点。
+            // HC 下背景纯白/纯黑，90 的遮罩压不住。
             self::Scrim   => Color::fromRgba(0, 0, 0, 160),
         };
     }

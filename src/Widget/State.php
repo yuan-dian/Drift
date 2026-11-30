@@ -44,7 +44,7 @@ abstract class State
     private array $watchSlots = [];
 
     /**
-     * `build()` 读过的可订阅源 → 订阅句柄（自动依赖，2026-11-21）。
+     * `build()` 读过的可订阅源 → 订阅句柄（自动依赖）。
      *
      * ★ 惰性：整页不读任何 `Cell` / `Computed` 时这两个字段恒为 `[]` / `false`，
      *   一次判断就退出 —— 不给没用新机制的页面添任何成本。
@@ -280,7 +280,7 @@ abstract class State
     public function watch(Subject $subject, callable $handler): Subscription
     {
         if (!$this->initializing) {
-            Errors::report('watch() 只能在 initState() 里调（§11.3 RT-1 / A4：build 期订阅会让订阅数随重建次数增长）');
+            Errors::report('watch() 只能在 initState() 里调（build 期订阅会让订阅数随重建次数增长）');
         }
 
         $subscription = $subject->subscribeFor($this, $handler);
@@ -333,8 +333,8 @@ abstract class State
     /**
      * 命名订阅槽：同名再调 ⇒ 先退旧订阅，再挂新订阅。
      *
-     * ★ `watch()` 只允许在 `initState()` 调（A4 防 build 期订阅）；update 阶段
-     *   要重绑就走这里，槽名保证「替换」而不是「追加」。
+     * ★ `watch()` 只允许在 `initState()` 调（防 build 期订阅）；update 阶段
+     *   要重绑走这里，槽名保证"替换"而不是"追加"。
      *
      * @internal 只给框架内部的 State 用（应用侧订阅写在 `initState()` 里走 `watch()`）
      */
@@ -357,7 +357,7 @@ abstract class State
     }
 
     /**
-     * 把"本次 `build()` 读了哪些可观察值"换成订阅（自动依赖，2026-11-21）。
+     * 把"本次 `build()` 读了哪些可观察值"换成订阅（自动依赖）。
      *
      * 由 `StatefulElement::rebuild()` 在 build 之后调，业务代码不碰。
      *
@@ -463,7 +463,7 @@ abstract class State
         }
 
         $this->initialized = true;
-        Pipeline::current()->queueMounted($this);   // ★ 挂载登记（`06` §4.2）
+        Pipeline::current()->queueMounted($this);   // 挂载登记
         $this->initializing = true;
         try {
             $this->initState();

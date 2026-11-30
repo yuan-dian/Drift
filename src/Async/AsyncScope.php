@@ -4,43 +4,15 @@ declare(strict_types=1);
 namespace Drift\Async;
 
 /**
- * 把一条**多步异步流水线**写成一段顺序代码。
+ * 把一条多步异步流水线写成一段顺序代码。
  *
- * ★ 它解决的是什么：`apps/watermark` 的 5 步（签名→上传→建任务→轮询→下载）
- *   用 `AsyncCommand` + 订阅写，要维护 5 个状态槽、5 个 `absorb*`、3 个接力标志
- *   和一套轮询节奏 —— 一条线性的事被拆成三份（状态机 / 回调 / 跨进程序列化）。
- *   本类让这 5 步退回成一段 `await`，`AsyncCommand` 只留**一个**。
- *
- * ★ 底层是 PHP `Fiber`（用户态协程，**不是** Swoole 协程）。AOT `-m bin` 下已验：
- *   `probes/fiber_scope` 十四条边界（跨帧 / 操作 tpc 编译类 / throw+finally /
- *   回调栈恢复 / 多 Fiber / 嵌套 / 深栈 / 传对象 / 局部消化 / getCurrent）。
- *   ★ `--nano` 模式不支持 Fiber，但本仓**已明确不做 nano**（`DESIGN.md` §16.7.5）。
- *
- * ★ 它**不改变** `Future` / `AsyncCommand` 的任何语义：`task()` 返回的就是一条
- *   普通 `Future` ⇒ 去重 / 重试 / 取消 / 结算订阅 / `isRunning()` 全部照旧。
- *   所以「一条 Future 交给一个 AsyncCommand」这条契约仍然成立（`MultiStepCommandTest`）。
- *
- * ★ 取消是**异常**（`AsyncCancelled`），所以 body 里的 `catch (\Throwable)` 会连它
- *   一起接住。业务侧该写 `catch (AsyncCancelled $e) { throw $e; }` 放在前面；
- *   即使忘了，`await()` / `sleep()` 入口也会把取消重新抛出来（`guardCancelled()`），
- *   代价只是多跑几条同步语句。
- *
- * 用法：
- * ```php
- * $this->flow = $this->asyncCommand(fn (array $paths): Future => AsyncScope::task(
- *     function (AsyncScope $co) use ($paths): array {
- *         $sign = $co->await($this->host->submit(new SignJob()));
- *         $co->await($this->host->submit(new UploadJob($paths, $sign)));
- *
- *         return ['ok' => true];
- *     },
- *     $this->delay,   // 需要 sleep() 才给
- * ));
- * ```
- *
- * ★ 与「`$task` 内部 `then()` 组合」的分工（`MultiStepCommandTest` 的范式）：
- *   两步、无循环、中间值不用上界面 ⇒ 用 `then()` 更轻，不必开协程；
- *   **有循环（轮询）、有重试、每步都要更新界面** ⇒ 用本类。
+ * ★ 底层是 PHP `Fiber`（用户态协程，非 Swoole）；nano 模式不支持，但本仓不做 nano。
+ * ★ 不改变 `Future` / `AsyncCommand` 语义：`task()` 返回普通 Future，
+ *   "一条 Future 交给一个 AsyncCommand"的契约仍成立。
+ * ★ 取消是异常（`AsyncCancelled`），body 里的 `catch (\Throwable)` 会连它接住；
+ *   即使业务忘了重抛，`await()` / `sleep()` 入口也会重抛（`guardCancelled()`）。
+ * ★ 与 `then()` 组合的分工：两步、无循环、中间值不上界面 ⇒ `then()` 更轻；
+ *   有轮询 / 重试 / 每步更新界面 ⇒ 本类。
  *
  * @api
  */
@@ -61,10 +33,8 @@ final class AsyncScope
     private ?Future $waiting = null;
 
     /**
-     * 延时函数 `(毫秒, 回调) => void`。
-     *
-     * ★ 靠注入而不是直接调平台：`src/Async` **不许依赖 `Drift\Platform`**
-     *   （§4.3 依赖方向）。应用侧把 `Application::after()` 或自己的 scheduler 传进来。
+     * 延时函数 `(毫秒, 回调) => void`。靠注入而非直接调平台：
+     * `src/Async` 不许依赖 `Drift\Platform`。
      */
     private ?\Closure $delay;
 
@@ -102,15 +72,9 @@ final class AsyncScope
      * ★ 已结算的 Future 不会让出（`Future::resolved()` / 同步后端都是这条路），
      *   所以整段代码在同步场景下就是普通顺序代码。
      *
-     * ★ `$onProgress` 收进来是**纪律**，不是语法糖：`Future::onProgress()` 不沿
-     *   `then()` 派生链传递，且结算后再挂最多补发一次终值 —— "挂晚了 / 挂错了
-     *   那条"过去都只表现为进度条不动。2026-11-10 起挂错链会留
-     *   `progress/derived-chain` 诊断；把它放进 `await()` 的入参，正确顺序由本方法
-     *   保证，调用方不必再记住这条。
-     *   ★ 但它只能挂到**传进来那条**。要让进度真的动起来，传的必须是
-     *   `$host->submit($job)` 的返回值（或任何没派生过的 Future）—— 传
-     *   `$f->then(...)` 的结果照样收不到（只是现在有名字了），那是 `Future` 的
-     *   既有契约，本方法改不了。
+     * ★ `$onProgress` 是纪律不是语法糖：`Future::onProgress()` 不沿 `then()` 派生链
+     *   传递，挂错链只会让进度条不动。放进 `await()` 入参后顺序由本方法保证。
+     *   但只能挂到传进来那条 —— 传 `$f->then(...)` 的结果照样收不到进度。
      *
      * @param null|callable(float): void $onProgress 进度回调（`0.0`–`1.0`）；
      *        本来就有进度的话会**立刻**收到一次当前值（`Future::onProgress()` 的行为）
@@ -257,11 +221,8 @@ final class AsyncScope
      *   每次取消漏一份。
      * ★ 投 `AsyncCancelled` 而不是悄悄 return：只有走异常才能让 `finally` 执行，
      *   资源清理（临时文件、订阅）才不会漏。
-     * ★ **只投一次**（2026-11-04 从"最多三次"简化）：`await()` / `sleep()` 入口有
-     *   `guardCancelled()` —— 被 body 吞掉的取消会在**下一个让出点**原样重来。
-     *   三次注入是没这道闸时的近似兜底，有了它就是重复：判据上两条互相掩盖，
-     *   谁也测不出来（`build/_mutate_asyncscope.php` 的 D/F 两组就是这么暴露的）。
-     *   一次注入 + 让出点闸门是**确定**的；三次是**猜**。
+     * ★ 只投一次：`await()` / `sleep()` 入口有 `guardCancelled()`，被 body 吞掉的
+     *   取消会在下一个让出点原样重来。一次注入 + 闸门是确定的，多次注入是猜测。
      */
     private function abort(): void
     {

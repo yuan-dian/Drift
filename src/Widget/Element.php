@@ -179,9 +179,9 @@ abstract class Element
     {
         $this->parent = $parent;
         $this->context = $context;
-        $this->widget->seal(); // §15.2 Seal-on-Mount
+        $this->widget->seal(); // Seal-on-Mount
         $this->mounted = true;
-        $this->pipeline()->bumpStructure(); // ★ 结构变了（`07` §6.2）
+        $this->pipeline()->bumpStructure(); // 结构变了
         $this->onMount();
         $this->syncBox();
         $this->rebuild();
@@ -316,7 +316,7 @@ abstract class Element
      *
      * 用 `effectiveBox()` 而不是 `renderObject()`：StatelessWidget 常没有自己的盒，
      * 拿 `renderObject()` 会让这层包装节点永远反查不到；而父先子后的覆盖顺序保证
-     * 同一个盒有多个 Element 认领时取最深的那个（A44）。
+     * 同一个盒有多个 Element 认领时取最深的那个。
      *
      * @param list<Element> $roots 主树在前，浮层在后
      * @return array<int, Element> `spl_object_id(RenderBox)` => Element
@@ -460,7 +460,7 @@ abstract class Element
         $this->widget = $newWidget;
         $this->widget->seal();
         $this->pipeline()->bumpContent(); // ★ 声明可能变了（`focusOrder` / `disabled` / 标签）
-        $this->syncBox(); // §13.2：新描述到了 ⇒ 盒按配置判等决定复用还是换新
+        $this->syncBox(); // 新描述到了 ⇒ 盒按配置判等决定复用还是换新
         $this->didUpdateWidget($newWidget);
         // ★ 调和更新**也是一次重建**：父节点产出新描述 ⇒ 本节点重新 `build()`。
         //   这条路不经 `settlePass()`，所以记录点必须在这里也挂一次；漏了它，
@@ -704,7 +704,7 @@ abstract class Element
         }
         $this->children = [];
         $this->mounted = false;
-        $this->pipeline()->bumpStructure(); // ★ 结构变了（`07` §6.2）
+        $this->pipeline()->bumpStructure(); // 结构变了
     }
 
     /**

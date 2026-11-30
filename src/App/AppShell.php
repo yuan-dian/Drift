@@ -574,9 +574,8 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     /**
      * 本应用的全部渲染树根：主树在前，浮层按栈序在后（`null` = 不在树里）。
      *
-     * ★ 浮层是**第二棵树**。主题下发 / 窗口档下发 / 焦点链 / 动画发现四处都要走它，
-     *   原先各写一遍 `foreach (overlays()->all())` —— "漏了浮层"是反复踩到的那类坑
-     *   （菜单里的 Spinner 不转、菜单项 Tab 不到、换了主题菜单不变），且都不报错。
+     * ★ 浮层是第二棵树：主题下发 / 窗口档 / 焦点链 / 动画发现都必须走它，漏了
+     *   不报错，只会出现菜单里的 Spinner 不转、菜单项 Tab 不到等现象。
      *
      * @internal 经 {@see \Drift\App\Application::treeRoots()} 给查询面用。
      *
@@ -959,8 +958,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     }
 
     // ------------------------------------------------------------------
-    // 异步泵 API 委托壳（S1 第 9 步）：实现搬进 {@see PumpHost}，
-    // **API 位置不动** —— 应用 / 组合根 / 测试照旧按 Application 调。
+    // 异步泵 API 委托壳：实现在 {@see PumpHost}，API 位置不动 —— 调用方照旧按 Application 调。
     // frame() 的 PUMP_* 段直调 PumpHost，不经这些委托壳。
     // ------------------------------------------------------------------
 
@@ -1205,8 +1203,8 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     private function pushSemantics(\Closure $sink, ?Element $focused, string $mode): void
     {
         $this->semanticsMode = $mode;
-        // 可聚焦是**框架事实**（`FocusManager` 的两张表），控件自己声明会与
-        //   `skipFocus()` / `disabled()` 打架 ⇒ 从这里喂进去（§65）。
+        // 可聚焦是框架事实（`FocusManager` 的两张表），控件自己声明会与
+        //   `skipFocus()` / `disabled()` 打架 ⇒ 从这里喂进去。
         $focusable = $this->focus?->focusableIds();
         $tree = SemanticsBuilder::build($this->root, $focused, $focusable);
         ($sink)($tree->toArrays()['nodes']);
@@ -1254,17 +1252,14 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     }
 
     /**
-     * 按**语义节点索引**激活一次（§9 / M5 无障碍的"可操作"半边）。
+     * 按语义节点索引激活一次。
      *
-     * 消费者：`dispatchInput()` 收到 `SemanticsInvokeEvent` 时转调（UIA
-     * `IInvokeProvider::Invoke()` ⇒ 壳入队 ⇒ 平台翻成该事件）。也直接可调
-     * （冒烟夹具、devtools）—— 它不依赖"事件从哪来"。
+     * 消费者：`dispatchInput()` 收到 `SemanticsInvokeEvent` 时转调；夹具 / devtools
+     * 也可直接调，它不依赖事件从哪来。
      *
-     * ★★ **落成"在节点中心派发一次合成 tap"，而不是"直接调控件的动作"**：
-     *   激活语义只有一处（输入路由 → 命中 → `Activatable::activate()`）。
-     *   另写一条"按角色找动作"的路会与它漂移 —— 按钮走 `command`、`Segment` 走
-     *   `onSelected`、`Toggle` 走 `onChanged`…每加一个控件就要补一支，而且
-     *   "读屏点"与"鼠标点"行为不同是**没人测得出来**的那类缺陷。
+     * ★ 在节点中心派发合成 tap，不"按角色直接调动作"：激活只有输入路由 → 命中 →
+     *   `Activatable::activate()` 一处，另写一条会漂移；"读屏点"与"鼠标点"
+     *   行为不同是测不出来的缺陷。
      *
      * @return bool 真的派发了（越界 / 零面积 ⇒ false —— 消费方据此回
      *   `UIA_E_ELEMENTNOTAVAILABLE`，不能假装成功）
@@ -1288,11 +1283,10 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     }
 
     /**
-     * 按**语义节点索引**写入一个值（UIA `IValueProvider` / `IRangeValueProvider`
-     * 的 `SetValue`，§4.4 提交 2）。
+     * 按语义节点索引写入一个值（UIA `SetValue`）。
      *
-     * ★ **不派发 tap**：`SetValue` 是"把值改成 X"，不是"点一下"。命中后沿父链找
-     *   `SemanticsValueEditable`（与 `activateFocusedWidget()` 找 `Activatable` 同构）。
+     * ★ 不派发 tap：`SetValue` 是"把值改成 X"，不是"点一下"。命中后沿父链找
+     *   `SemanticsValueEditable`。
      */
     public function setSemanticsValue(int $index, string $value): bool
     {
@@ -1348,12 +1342,11 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     }
 
     /**
-     * 按**语义节点索引**展开/折叠一行（UIA `IExpandCollapseProvider`，§65）。
+     * 按语义节点索引展开/折叠一行（UIA `IExpandCollapseProvider`）。
      *
-     * ★ **不合成 tap**：行的 tap 是"选中"，展开是另一件事。而箭头那个 `IconButton`
-     *   虽然在语义树里，却只是一颗没有身份的按钮 —— 按索引找它比按 Key 找行更脆。
-     * ★ `expandState === 0` 直接拒（叶子 / 非集合）：客户端不该对它们发起这条命令，
-     *   但它真发来时不能假装成功。
+     * ★ 不合成 tap：行的 tap 是"选中"，展开是另一件事。箭头 `IconButton` 在语义树里
+     *   只是没有身份的按钮 —— 按索引找它比按 Key 找行更脆。
+     * ★ `expandState === 0` 直接拒（叶子 / 非集合），不能假装成功。
      *
      * @return bool 真的处理了（越界 / 零面积 / 无可展开概念 / 无人接 ⇒ false）
      */
@@ -1381,22 +1374,13 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     }
 
     /**
-     * 推进本帧的动画，回答"**还有动画在跑吗**"（§17.4.9）。
+     * 推进本帧的动画，回答还有没有动画在跑。
      *
-     * ★ **浮层是第二棵树**（与 `focus->collect()` / `placeOverlays()` 同一个坑）：只走
-     *   `$root` 的话，菜单里放一个 `Spinner` 就永远不转，而且**没有任何报错**。
+     * ★ 浮层是第二棵树：只走 `$root` 的话菜单里的 Spinner 永远不转，且不报错。
      *
-     * ★★ **两条路径，一帧只走一条**：
-     *
-     *   | 路径 | 何时 | 成本 |
-     *   |---|---|---|
-     *   | 全树发现（`collectActiveAnimations`） | 首帧 / 结构变化 / 悬停目标切换 | O(树)，一次性 |
-     *   | 只走活跃表（`updateActiveAnimations`） | 其余每一帧 | O(在动的节点)，通常 0–5 |
-     *
-     *   此前只有全树一条路径：2000 节点的空转帧要 **935µs**（占整帧 98%），
-     *   而它换来的信息量只是"有几个人在动"。
-     *   ★ **绝不能两条都走**：盒的 `tickAnimations()` 没有帧戳（`State` 有），
-     *   同一帧推两次就是动画快进一帧。所以这里是 `if / return` 而不是两个 if。
+     * ★ 两条路径一帧只走一条：全树发现用于首帧 / 结构变化 / 悬停切换，其余帧
+     *   只走活跃表（O(在动节点)，通常 0–5）。绝不能两条都走 —— 盒的
+     *   `tickAnimations()` 没有帧戳，同一帧推两次就是动画快进一帧；所以是 if / return。
      */
     private function tickAnimations(float $timestampMs): bool
     {
@@ -1561,48 +1545,26 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         return \count($this->activeTicks);
     }
 
-    /**
-     * 非阻塞 I/O 轮询器（`null` = 未挂载）。
-     *
-     * ```php
-     * $sock = stream_socket_client("tcp://127.0.0.1:9000", $errno, $errstr, 0, STREAM_CLIENT_ASYNC_CONNECT);
-     * stream_set_blocking($sock, false);            // ★ 必须：poll 只保证"问一下就走"
-     * $app->io()->watch($sock, true, function ($s) use ($app): void { ... });
-     * ```
-     *
-     */
+    /** 非阻塞 I/O 轮询器（`null` = 未挂载）。 */
     public function io(): ?IoPoller
     {
         return $this->pumps->io();
     }
 
     /**
-     * 捕获指针（`06` §5，W3-L5-6）：从这个节点起的指针事件**只发给它**，不再命中测试。
+     * 捕获指针：从这个节点起的指针事件只发给它，不再命中测试。
      *
-     * ```php
-     * // 控件在处理按下时申请捕获（通常是 Element 自己的 pointer() 回调里）
-     * $this->application()->capturePointer($element);
-     * ```
-     *
-     * ★ 捕获**没有引用计数**：后一次覆盖前一次。理由 —— 同时"按住"两个控件的
-     *   唯一途径是两根手指，而当前平台是单指针（`PointerEvent` 没有 pointerId）。
-     *   多指进来时这里要改成 `array<int, Element>`，届时判据是"事件带 id"。
-     * ★ 释放有四条路（见 `InputRouter` 的 `$captureNode` 注释），**少一条就是死节点收事件**。
-     *
-     * ★ 实现住 `InputRouter`（S1 第 6 步）；本方法是壳，行为不变。
-     *
+     * ★ 没有引用计数，后一次覆盖前一次：当前平台是单指针（`PointerEvent` 无
+     *   pointerId），同时按住两个控件只能靠两根手指。多指时改为 `array<int, Element>`，
+     *   判据是事件带 id。
+     * ★ 释放有四条路（见 `InputRouter::$captureNode`），少一条就是死节点收事件。
      */
     public function capturePointer(Element $node): void
     {
         $this->input->capturePointer($node);
     }
 
-    /**
-     * 释放指针捕获（幂等；没捕获 ⇒ 无事发生）。
-     *
-     * ★ 实现住 `InputRouter`；本方法是壳，行为不变。
-     *
-     */
+    /** 释放指针捕获（幂等；没捕获 ⇒ 无事发生）。 */
     public function releasePointer(): void
     {
         $this->input->releasePointer();
@@ -1616,32 +1578,17 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
 
 
     /**
-     * 喂一条平台事件（§9.1 路由链的入口）。
+     * 喂一条平台事件。
      *
-     * ```php
-     * while (($event = $input->poll()) !== null) {   // 由 EventLoop::run() 驱动
-     *     $shape = $app->dispatchInput($event, $platform->now());
-     *     if ($shape !== null) { $window->setCursor($handle, $shape); }
-     * }
-     * ```
+     * @param float|null $timestampMs 事件到达时刻；只用于 `after()` 的计时基准
+     *   （`$lastInputMs`）。不传 ⇒ 基准退回上一帧。
      *
-     * @param float|null $timestampMs 这一条事件**到达的时刻**（壳注入 `Platform::now()`）。
-     *   只有一件事用它：`after()` 的计时基准（见 `$lastInputMs`）。★ 不传 ⇒
-     *   基准退回"上一帧"，与 2026-10-24 之前逐字节相同（测试 / 解释器不受影响）。
+     * @return CursorShape|null 指针事件 ⇒ 命中链解析出的光标形状（与焦点同一次
+     *   命中，不重复走树）；其余事件 ⇒ `null`。应用它需要 `WindowHost`，而框架
+     *   不持平台 ⇒ 由组合根把返回值喂给 `setCursor()`。
      *
-     * @return CursorShape|null 指针事件 ⇒ 命中链解析出的光标形状（★ 与焦点
-     *   **同一次命中**，不重复走树 —— §9.1「一次命中，三方消费」）；其余事件
-     *   ⇒ `null`（不改光标）。★ 应用它需要 `WindowHost`，而**框架不持平台**
-     *   （§5.1：共享代码零平台引用）⇒ 由组合根把返回值喂给 `setCursor()`。
-     *
-     * ★ 实现住 `InputRouter`（S1 第 6 步）。本壳保留三件**应用侧**职责：
-     *   ① `lastInputMs` / `keyboardFocusVisible` 记账（`after()` 与焦点环的基准）
-     *   ② 失活收口（必须**先于**"未挂载"守卫，见下）
-     *   ③ 主题分发（`ThemeChangedEvent` ⇒ 钩子 + 新 context —— 帧循环职责，
-     *      不是输入路由）。
-     * ④ 帧欠账兜底：帧内标脏不会自己上膛，派发后若确实脏了却没有下一帧，补一笔
-     *      （见 `dispatchInput()` 的 `finally`）。
-     *
+     * ★ 壳保留应用侧职责：`lastInputMs` / `keyboardFocusVisible` 记账、失活收口
+     *   （必须先于"未挂载"守卫）、主题分发、帧欠账兜底。
      */
     public function dispatchInput(InputEvent $event, ?float $timestampMs = null): ?CursorShape
     {
@@ -1657,11 +1604,10 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         try {
             return $this->dispatchInputInner($event, $timestampMs);
         } finally {
-            // ★ 输入引起的像素变更必须有一帧来画（`DEBT` §42）。标脏落在帧内时
-            //   `bumpPaintEpoch()` 不上膛（它假定本帧 paint 会消费），可输入完全可能
-            //   在 paint 之后到达 ⇒ 这笔脏永远画不出来，直到下一条输入把帧叫醒 ——
-            //   真机上就是"点击后第一条指针输入被吃掉、第二条才生效"。
-            //   只在"真标脏 + 欠账丢了"时补一刀：正常路径不动，也不引入空转。
+            // ★ 输入引起的像素变更必须有一帧来画：标脏落在帧内时 `bumpPaintEpoch()`
+            //   不上膛（假定本帧 paint 会消费），而输入可能在 paint 之后到达 ⇒
+            //   这笔脏要等下一条输入才画出来（"点第一下没反应、第二下才生效"）。
+            //   只在真标脏且欠账丢了时补一刀：正常路径不动，不引入空转。
             if ($this->pipeline->paintEpoch() !== $epochBefore && !$this->pipeline->wantsFrame()) {
                 $this->pipeline->scheduleFrame();
             }
@@ -1671,10 +1617,9 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     /** @internal 真正的派发；帧欠账由 `dispatchInput()` 统一兜底。 */
     private function dispatchInputInner(InputEvent $event, ?float $timestampMs = null): ?CursorShape
     {
-        // ★★ 输入入口也切管线（2026-11-02，技术债 D3①）：回调里的 `setState()`
-        //   是**帧外**写 —— 不切的话它会记到"上一次跑帧的那个应用"的账上，于是
-        //   本应用的 `markedCount` 不涨 ⇒ `Frame::needsSettle()` 判"没变" ⇒
-        //   **点了没反应**（且不报错）。多应用下这是最贵的一个静默 bug。
+        // ★ 输入入口也切管线：回调里的 `setState()` 是帧外写，不切会记到
+        //   "上一次跑帧的那个应用"账上 ⇒ 本应用 `markedCount` 不涨 ⇒
+        //   `Frame::needsSettle()` 判"没变" ⇒ 点了没反应且不报错。
         Pipeline::enter($this->pipeline);
 
         // ★ 记下"用户动了一下"的时刻 —— `after()` 的基准要取它（见 `$lastInputMs`）。
@@ -1684,8 +1629,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         }
 
         // ★ 点击链：把"第几次点击"标在事件上，供控件判双击。
-        //   **只在有时间戳时标**：没有时间就没有间隔，"这一下是第几次"无从谈起 ⇒
-        //   保持默认 `1`（测试与解释器不传时间戳，行为与之前逐字节相同）。
+        //   只在有时间戳时标：没有时间就没有间隔 ⇒ 保持默认 `1`。
         //   放在这里而不是路由层：时间是壳给 Application 的，路由层不持钟。
         if ($event instanceof PointerEvent && $timestampMs !== null) {
             $event = $this->taps->annotate($event, $timestampMs);
@@ -1715,7 +1659,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
 
         // ★ 失活**先于**"未挂载"守卫：窗口可能在拆卸途中失去前台（Alt+Tab 关窗），
         //   那一刻树可能已经没了，但手势状态仍要清 —— 它不依赖树。
-        // ★ 只收口手势，**不关浮层**（W3 裁决：失焦 ≠ 放弃，`06` §10）。
+        // ★ 只收口手势，不关浮层：失焦 ≠ 放弃。
         if ($event instanceof WindowDeactivatedEvent) {
             // 释放路径 ③（`InputRouter` 的 `$captureNode` 注释）：指针手势的全部
             // 收口信号都来自指针自己（`up` / `leave`），而"拖到一半切走"两个都不会来
@@ -1736,27 +1680,24 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
             return null;   // 未挂载：没有树就没有路由
         }
 
-        // ★ UIA 的"可操作"半边（§9 / M5）：读屏要求激活一个语义节点。
-        //   走 `dispatchInput()` 而不是壳直接回调 —— 平台把它翻成一条**输入事件**
-        //   （`SemanticsInvokeEvent`），于是它与其他事件同队、同轮循环，激活引起的
-        //   重建由紧随的 `FrameClock::advance()` 落盘。见该事件的类注释。
+        // ★ UIA 的"可操作"半边：读屏要求激活一个语义节点。平台把它翻成输入事件
+        //   （`SemanticsInvokeEvent`），与其他事件同队、同轮循环；壳不直接回调。
         if ($event instanceof SemanticsInvokeEvent) {
             $this->invokeSemanticsNode($event->index);
 
             return null;   // 不是指针事件 ⇒ 不改光标
         }
 
-        // ★ UIA 的"可写"半边（§4.4）：读屏要求把某个语义节点的值改成 X。
-        //   与 Invoke 同一条队列/同轮循环；区别只在落到 `setSemanticsValue()`
-        //   （不派发点击 —— `SetValue` 不是"点一下"）。
+        // ★ UIA 的"可写"半边：读屏要求把某个语义节点的值改成 X。与 Invoke 同队列，
+        //   区别只在落到 `setSemanticsValue()`（不派发点击）。
         if ($event instanceof SemanticsSetValueEvent) {
             $this->setSemanticsValue($event->index, $event->value);
 
             return null;
         }
 
-        // ★ UIA 的"可展开"半边（§65）：读屏在树行上按 `→` / 自动化调
-        //   `ExpandCollapsePattern`。与 Invoke 同队列、同轮循环。
+        // ★ UIA 的"可展开"半边：读屏在树行上按 `→` / 自动化调 `ExpandCollapsePattern`。
+        //   与 Invoke 同队列、同轮循环。
         if ($event instanceof SemanticsExpandEvent) {
             $this->setSemanticsExpanded($event->index, $event->expand);
 
@@ -1772,11 +1713,8 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         }
 
         if ($event instanceof ThemeChangedEvent) {
-            // §9.2 事件通路的终点：显式消费（不落 default 丢弃）。
-            //
-            // ★ 顺序要紧：**先钩子、再换主题、再下发**。带快照时框架自己按系统
-            //   外观换主题；不带（旧形态）则仍由应用覆写 onSystemThemeChanged()
-            //   更新自己的主题来源，跑完 theme() 才是新值。
+            // 显式消费，不落 default 丢弃。
+            // ★ 顺序要紧：先钩子、再换主题、再下发 —— 跑完 `theme()` 才是新值。
             ($this->onSystemThemeChanged)();
             if ($event->appearance !== null) {
                 $this->scope->setTheme(ThemeData::forAppearance($event->appearance));
@@ -1803,15 +1741,13 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     }
 
     /**
-     * 把焦点环画到最上层 —— **应用级叠加**，不侵入任何控件（W8-5 续作五）。
+     * 把焦点环画到最上层 —— 应用级叠加，不侵入任何控件。
      *
-     * ★ 为什么挂在 `Frame::run()` 的 afterPaint：树与浮层都画完之后再画，环才压在
-     *   最上层（浮层里的焦点也盖得住）。
-     * ★ 为什么不做成 `Modifier` 或各控件自绘：那要么每个盒都得知道"我在焦点上"
-     *   （盒状态跨重建会丢，见 `State::didChangeFocus()` 的注释），要么给
-     *   `RenderObject` 注入焦点查询 —— 都比这一处多。
+     * ★ 挂在 `Frame::run()` 的 afterPaint：树与浮层都画完之后再画，环才压在最上层。
+     * ★ 不做成 `Modifier` 或各控件自绘：盒状态跨重建会丢，给 `RenderObject` 注入
+     *   焦点查询也比这一处多。
      * ★ 形状由盒回答（`outlineRadius()`），这里只决定画不画与颜色：主题 `Accent`
-     *   2px 外扩描边，圆角跟随控件（§50）。
+     *   2px 外扩描边，圆角跟随控件。
      */
     private function paintFocusRing(Canvas $canvas): void
     {
@@ -2033,16 +1969,11 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     }
 
     /**
-     * 派发一条命令（§11.4.3 全链）。
+     * 派发一条命令。
      *
-     * 顺序刻意如此：**树内冒泡优先于应用级注册表** —— 页面自己最知道这条命令
-     * 是不是它的（`users.refresh` 与列表页的关系，框架不该猜）。返回 true 就停。
-     *
-     * ★ 第 ①② 环仍从根深度优先，不是从焦点父链上溯：生产侧
-     *   `State::handleCommand()` 只有冒烟夹具一个实现，改地址空间是零消费者的
-     *   语义变更，须单独裁决。`hitTest` 早已落地，旧注释"等它落地只改这一处"已失效。
+     * ★ 树内冒泡优先于应用级注册表：页面最知道这条命令是不是它的，返回 true 就停。
+     * ★ 冒泡从根深度优先，不从焦点父链上溯。
      * ★ 门控在冒泡之前判一次 ⇒ 按键 / 点击 / 其它入口共用同一判定。
-     *
      */
     public function dispatch(string $name, ?CommandArg $arg = null): bool
     {
@@ -2067,12 +1998,9 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
             $handled = $this->router->dispatch($name, $arg);
         }
 
-        // §9.1 关闭语义 #2：**命令分发之后才关**浮层 —— 菜单项的处理逻辑可能
-        // 自己开关浮层（例如"新建"打开另一个面板），此时先关会把它关掉。
-        // ★ **模态不走这条**（§A.3.7「关不关归应用」）：模态里的按钮派完命令，
-        //   模态必须还在 —— 否则"确认删除"的对话框会在命令执行前消失，而
-        //   "校验失败就留在框里"这种正确写法直接做不到。菜单则相反：项点完
-        //   就关是菜单的语义（§9.1 语义 #2）。
+        // ★ 命令分发之后才关浮层 —— 菜单项的处理逻辑可能自己开关浮层，先关会把它关掉。
+        // ★ 模态不走这条：模态里的按钮派完命令后模态必须还在（"校验失败留在框里"
+        //   这种写法才做得到）；菜单则相反，点完就关。
         if ($handled && $this->overlayHost->isMenuOpen() && !$this->overlayHost->isModalOpen()) {
             $this->overlayHost->closeMenu();
         }
@@ -2105,15 +2033,13 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         $this->router->on($name, $handler);
     }
 
-    // ── 应用内拖放（§A.3.5）：声明住 Widget，状态机住 InputRouter ────────
+    // ── 应用内拖放：声明住 Widget，状态机住 InputRouter ────────
 
     /**
-     * 拖动状态机（§A.3.5）—— 委托 `InputRouter`（S1 第 6 步）。
+     * 拖动状态机 —— 委托 `InputRouter`。
      *
-     * ★ **真机指针序列已接线**（2026-10-17，§24.2 #16）：`down` 在 `Draggable`
-     *   上记阈值起点（`beginPendingDrag`，**按下 ≠ 拖动**），`move` 过
-     *   `DRAG_THRESHOLD` 才 `begin`，`up` 放下，`leave`/ESC 取消。宿主 / 测试
-     *   经这四个壳入口直调（与 `Spinner::tick()` 同一个分期形态）。
+     * ★ 指针序列：`down` 记阈值起点（按下 ≠ 拖动），`move` 过 `DRAG_THRESHOLD`
+     *   才开始，`up` 放下，`leave` / ESC 取消。宿主与测试经这四个壳入口直调。
      */
     public function drag(): DragController
     {
@@ -2165,13 +2091,12 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         return $this->root?->effectiveBox();
     }
     // ------------------------------------------------------------------
-    // 浮层 API 委托壳（S1 第 8 步）：实现搬进 {@see OverlayManager}，
-    // **API 位置不动** —— 应用 / 组合根 / 测试照旧按 Application 调。
+    // 浮层 API 委托壳：实现在 {@see OverlayManager}，API 位置不动 —— 调用方照旧按 Application 调。
     // 内部调用点（帧循环 / hover 回调 / 失活收口）直调片，不经这些壳。
     // ------------------------------------------------------------------
 
     /**
-     * 打开浮层面板（O-20 方案 A：第二棵根渲染树）。
+     * 打开浮层面板（第二棵根渲染树）。
      *
      * @param float|null $atX 指针位置（客户区坐标）；给了 ⇒ 弹在这一点（右键菜单）。
      *                        不下传则按 `$anchor` 的盒落位（菜单栏下拉）。
@@ -2243,10 +2168,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         return $this->overlayHost->isMenuOpen();
     }
 
-    /**
-     * 打开模态（§A.3.7 / §12.1 第 6 条）—— 与菜单**共用**同一个浮层槽位。
-     *
-     */
+    /** 打开模态 —— 与菜单共用同一个浮层槽位。 */
     public function showModal(Modal $modal): void
     {
         $this->environment->showModal($modal);

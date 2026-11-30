@@ -16,24 +16,13 @@ use Drift\Text\TextRole;
 use Drift\Text\TextStyle;
 
 /**
- * `TextField` 的盒（§13.2 的 Widget → RenderBox 构造契约）。
+ * `TextField` 的盒。
  *
- * ★ **为什么存在**：`TextField` 必须有纯 UI 态（编辑缓冲 + 插入符），所以它只能是
- *   `StatefulWidget`。2026-10-23 之前"有态"与"有盒"因此必须是两个 Widget
- *   （Flutter `TextField → EditableText → RenderEditable` 的三段形态）。
+ * ★ 有态 + 有盒 + **有子**才需要它：`createRenderObjectFromState()` 的钩子
+ *   只适用于无子的叶子，套到有子的 `TextField`（label + 输入框）会静默丢子层。
+ * ★ 只做一件事：把主题 token 解析成值交给 `RenderTextField`，Layout 不碰 Theme。
  *
- * ★ **今天它仍是三件套，但是"有子"的特例，不是框架要求**：
- *   `createRenderObjectFromState()` 让"有态 + 有盒 + **无子**"的控件两段就够
- *   （`Spinner` 已改造，`SpinnerBox` 已删），但那个钩子的语义是"**不产子**"，
- *   而 `TextField` 有子（label + 输入框）⇒ 套上去会静默丢掉子层。
- *   ⇒ 下一个写控件的人：**叶子用钩子，有子才需要 `*Box`**。
- *
- * ★ **它只做一件事**：把主题 token 解析成值，交给 `RenderTextField`（§15.7 纪律 3
- *   的合并点）。于是 `Drift\Layout` 那边不必也不许碰 Theme。
- *
- * ★ `@internal`：应用不直接用它。字段的公共面在 `TextField` / `TextFieldState`。
- *
- * @internal
+ * @internal 应用不直接用它；公共面在 `TextField` / `TextFieldState`
  */
 final class TextFieldBox extends RenderBoxWidget
 {
@@ -47,10 +36,8 @@ final class TextFieldBox extends RenderBoxWidget
         private readonly bool $obscure = false,
     ) {
         parent::__construct();
-        // §9.1 命中三方消费：指针停在字段上给 I 形光标（文本编辑的通用约定）。
-        // ★ 声明在**这里**而不是 `TextField`：`Element::syncBox()` 只把光标
-        //   落在**自己产盒**的 Widget 上，`TextField` 是 `StatefulWidget`
-        //   （自己不产盒）⇒ 那边的 `cursor()` 是静默无效的调用。
+        // IBeam 声明在这里而非 `TextField`：`Element::syncBox()` 只把光标
+        // 落在自己产盒的 Widget 上，`StatefulWidget` 那边的声明静默无效。
         $this->cursor(CursorShape::IBeam);
     }
 
@@ -94,8 +81,8 @@ final class TextFieldBox extends RenderBoxWidget
 
     public function createRenderObject(BuildContext $context): RenderBox
     {
-        // §15.7 纪律 3：token → 值，只在这里合并一次。
-        // ★ 单行：`maxLines(1)` 由这里保证（`RenderTextField` 的插入符几何依赖它）。
+        // token → 值只在这里合并一次；`maxLines(1)` 由这里保证
+        // （`RenderTextField` 的插入符几何依赖它）。
         $style = TextStyle::of($context->textSize(TextRole::Body))->withMaxLines(1);
 
         $gap = $context->metric(MetricToken::Gap);
@@ -126,9 +113,8 @@ final class TextFieldBox extends RenderBoxWidget
             $this->caretOffset,
             $textColor,
             $border,
-            // 选区高亮：强调色向画布色混 72%（不透明混色，不用 alpha —— 软/硬两个
-            // 后端对半透明的处理不一致，§14.1 的后端等价性就不能挂在运气上）。
-            // 主题换了表就自动跟随，控件一行不改。
+            // 选区高亮：强调色向画布色混 72%（不透明混色，不用 alpha ——
+            // 软/硬两个后端对半透明处理不一致）；主题换表自动跟随。
             Color::lerp(
                 $context->color(ColorToken::Accent),
                 $context->color(ColorToken::Pane),

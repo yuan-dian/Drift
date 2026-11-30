@@ -7,16 +7,10 @@ use Drift\Rendering\Color;
 use Drift\Rendering\ColorToken;
 
 /**
- * 表格的配色决策，集中一处。
+ * 表格配色决策集中一处；字段 `null` = 按全局主题推导，应用只覆盖关心的项。
  *
- * 字段全可空，`null` = 按全局主题推导。于是应用只覆盖关心的那一项：
- * `ThemeData::light()->withExtension(new TableTheme(selectedFill: $c))`，
- * 其余仍跟着主题走。
- *
- * ★ 解析方法收 `ThemeData` 而不是构造时持有：本类存在 `ThemeData` 里，
- *   构造时那个主题还没建成，谈不上持有。
- * ★ 只收业务参数（选中 / 悬停 / 斑马），不收 `TableSelectionBehavior` 这类
- *   Widget 层枚举 —— 主题层不该反向依赖控件层。
+ * ★ 解析收 `ThemeData` 而非构造时持有：本类存在 `ThemeData` 里，构造时它还没建成。
+ * ★ 只收业务色，不收 Widget 层枚举 —— 主题层不反向依赖控件层。
  *
  * @api
  */
@@ -113,8 +107,8 @@ final class TableTheme implements ThemeExtension
     /**
      * 未挂扩展时的实例。
      *
-     * ★ **必须驻留**：`selectedFill()` 每行调一次，每次 new 一个全空对象就是
-     *   每行一次分配。字段全 readonly 且不变，共享同一个实例没有副作用。
+     * ★ 必须驻留：`selectedFill()` 每行调一次，每次 new 就是每行一次分配；
+     *   字段全 readonly，共享无副作用。
      *
      * @internal
      */

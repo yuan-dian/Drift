@@ -4,18 +4,13 @@ declare(strict_types=1);
 namespace Drift\Text;
 
 /**
- * 文本样式（§4.2 的 `Drift\Text`）。
+ * 文本样式（字体族 / 字重 / 排版参数），属文本栈，与 widget 层的 `size()` / `bold()`
+ * 不是同一个东西；widget 层的角色方法经主题解析后落成这里的值。
  *
- * ★ 这是**文本栈**的样式（字体族 / 字重 / 排版参数），与 widget 层的
- *   `->size()` / `->bold()` **不是同一个东西**（§15.7 明确否决了在 widget 层
- *   再造一个 `TextStyle`）。widget 层的角色方法经主题解析后落成这里的值。
- *
- * ★ 对齐 / 行数上限 / 省略号也在这里，而不是 `TextMetricsProvider::layout()` 的
- *   参数 —— 因为 §8.1 把排版结果的缓存键钉死为 `(text, style, maxWidth, scale)`：
- *   凡是影响排版的输入都必须在 `style` 里，否则**同键不同结果**（缓存会撒谎）。
- *
- * 尺寸是**逻辑单位**（DIP，§6.1）—— 塑形在设备分辨率发生，但那由 `Scale` 负责，
- * 不在这里。
+ * ★ 对齐 / 行数上限 / 省略号必须在 style 里而非 layout 参数：排版缓存键是
+ *   `(text, style, maxWidth, scale)`，凡是影响排版的输入都得进 style，
+ *   否则同键不同结果、缓存撒谎。
+ * ★ 尺寸是逻辑单位（DIP）；设备分辨率下的塑形由 `Scale` 负责。
  *
  * @api
  */
@@ -88,7 +83,7 @@ final readonly class TextStyle
         return $this->copy(['ellipsize' => $ellipsize]);
     }
 
-    /** 排版结果的缓存键分量（§8.1：键 = (text, style, maxWidth, scale)） */
+    /** 排版结果的缓存键分量（完整键 = (text, style, maxWidth, scale)） */
     public function cacheKey(): string
     {
         return implode('|', [
@@ -106,10 +101,8 @@ final readonly class TextStyle
     }
 
     /**
-     * 逐字段比较。
-     *
-     * ★ 不走 `cacheKey()`：那是**排版缓存的键**，要拼一个字符串（10 次转换 + concat）；
-     *   逐字段比是它的十分之一。两者语义等价，但 `equals()` 在每帧每文本的热路径上。
+     * 逐字段比较，不走 `cacheKey()`：后者要拼字符串（10 次转换），
+     * 而 `equals()` 在每帧每文本的热路径上。
      */
     public function equals(TextStyle $other): bool
     {
@@ -125,11 +118,9 @@ final readonly class TextStyle
     }
 
     /**
-     * 派生新样式；**什么都没变就返回 `$this`**。
-     *
-     * ★ `Text::resolveStyle()` 每帧都做 `withMaxLines(...)->withEllipsize(...)`，参数通常
-     *   与默认值相同 ⇒ 不短路的话每次重建都白造两个对象，还会让"同一样式"失去身份可比性
-     *   （`RenderText::matchesConfiguration()` 因此只能走逐字段比较）。
+     * 派生新样式；什么都没变就返回 `$this`。
+     * `Text::resolveStyle()` 每帧都派生，参数通常与默认值相同 ⇒ 不短路就白造对象，
+     * 且"同一样式"失去身份可比性。
      *
      * @param array<string, mixed> $changes
      */
