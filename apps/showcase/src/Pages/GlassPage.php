@@ -145,7 +145,7 @@ final class GlassPage extends ShowcasePage
     private static function chip(float $sigma, string $label): Widget
     {
         return Stack::make()->alignment(Alignment::topLeft())->children([
-            self::wallpaper(2, 2, 6.0, 36.0)->width(160.0)->height(96.0),
+            SizedBox::make(self::wallpaper(2, 2, 6.0, 36.0))->width(160.0)->height(96.0),
             BackdropFilter::make(
                 Card::make(Text::make($label)->title())
                     ->background(Color::fromRgba(0xFF, 0xFF, 0xFF, 0xB0))
