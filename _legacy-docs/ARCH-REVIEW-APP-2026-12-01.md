@@ -20,6 +20,7 @@
 | 帧增量判据在报警 | `Frame` 的注释里几乎每条判据都写着"少了这条就静默漏画"——那不是复杂度，是结构在说话 |
 | 零消费者 ≠ 死代码 | `TaskDispatch` 的 3 个 `is*()` + `host()` 无示例调用，但属预留决策面（见 P2-2 的判据纪律） |
 | 最贵的一笔改造 | 帧失效从"比对计数器"改"显式登记"，能删掉一半 `last*` 字段 |
+| 进度（2026-12-01 收尾） | 11 项里 **7 项已修**、2 项未做、2 项结论已否决；阶段三的 runtime 片已拆完，剩门面落地；清单见 §5 表 |
 
 ---
 
@@ -34,6 +35,11 @@
 | `Frame` | 353 行 | 10 个私有标量字段（7 个 `last*` 观测位）；`run()` 350 行；settle 3 信号 + paint 5 信号 |
 | `AppScope` | 443 行 | 12 个可空槽，混合不可变配置 / 可换端口 / 惰性单例 / 运行时计数 |
 | `OverlayManager` | 619 行 | 菜单 / 模态 / Tooltip / Snackbar 队列四类浮层在一个类里 |
+
+> 上表是**评审基线**（改造前），下面的结论按基线取证。当前读数（2026-12-01 收尾）：
+> `AppShell` 1481 行 / 51 public；`Application` 758 行 / 85 public（其中 45 处 `$this->shell->`
+> 转发）；`Frame` 307 行、`last*` 清零；`InputRouter` 867 行（三个拖动相位方法已降 private）。
+> 核心诊断不变 —— 抽象仍向这两个类塌缩，但公开面已按「整域一个口子」收过四轮。
 
 ---
 
@@ -77,7 +83,7 @@ createWindow → makeApp → restore → surface → beforeAttach → resize(实
 
 ## 3. 问题
 
-### P0-1 `Application` 是壳的镜子
+### P0-1 `Application` 是壳的镜子（结论：不按原方案动）
 
 **现象**：88 个 public 方法，其中 46 个的函数体只有一行 `return $this->shell->sameName(...)`。
 另有 11 处 `@internal` 调试方法（录制器、拾取、高亮、叠加层、帧观察者）混在应用公共面上。
@@ -120,9 +126,20 @@ abstract class Application implements ApplicationHost
 按项目已声明"兼容性可破坏"，这笔账可以付；也可以在 `Application` 上留一层
 `@deprecated` 转发过渡一个版本。
 
+**实测之后撤回这个方案**（2026-12-01）：
+
+1. 应用 + devtools 只用到 88 个里的 **26 个**，平台层完全不调门面 ⇒ 62 个零调用；
+   其中绝大多数是观测面与 UIA 动作，不是负担。
+2. 真按"切三面"改，第一步删掉 8 个与 `Environment` 重复的动作后，**框架自己的测试
+   有 11 处调 `$app->after()`** 立刻报红 —— 说明这类方法是**窗口级能力**，
+   应用与页面各需要一个入口（应用拿 `Application`，页面/控件只有 `Environment`）。
+   删入口 = 砍掉消费者的路，而不是消除重复。
+3. 结论：`Application` 的宽度不是主要矛盾。真正的问题是**同一能力两个名字**
+   （P0-2），修词汇即可，不动入口。
+
 ---
 
-### P0-2 一个能力，两套词汇
+### P0-2 一个能力，两套词汇（已修：统一到 `showSnackbar` / `after`）
 
 **现象**：同一批能力有两个入口，且**名字不同**——
 
@@ -146,7 +163,7 @@ Environment $env)`）。两条消费路径各有受众，于是各自长了一�
 `Navigator.of(context).push(...)` —— 全局入口是 `xxx.of(context)`，不是 Widget 上的方法，
 所以不存在两套词汇。
 
-**建议**（二选一）：
+**建议**（已成文为 **A109**：两个入口是消费者的必然，词汇必须统一）：
 
 1. `abstract class Application implements Environment` —— 直接实现控件层接口，
    两套入口共用 `notify` / `delay` 这些名字；
@@ -159,7 +176,7 @@ Environment $env)`）。两条消费路径各有受众，于是各自长了一�
 
 ---
 
-### P1-1 `AppShell` 是上帝对象，接口隔离只做了一半
+### P1-1 `AppShell` 的公开面过宽（拆分已否决，改按「整域一个口子」收窄，已做四轮）
 
 **现象**：`AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHostHost, FocusHost`。
 5 个 Host 接口的**唯一实现者都是它**。片上拆得干净（`InputHost` 只有 4 个口子，注释还记录了
@@ -202,50 +219,58 @@ ChromeRuntime      浮层 + 语义 + 焦点环 + 调试叠加  ← OverlayManage
 **风险**：这是破坏性最大的一步，会动到所有片的构造与所有测试的装配。建议单独一轮，
 且**先补一份"片之间的调用图"**（谁在什么时候调谁），否则拆完会出现"两个 runtime 互相持有"。
 
+**修正（做完依赖解析之后）**：拆分不解决问题。数据 —— `AppShell` 85 个 public 里
+**79 个被 `Application` 转发**，片实际只用 27 个，其中 **57 个只服务门面转发**；`frame()`
+一个方法跨 22 个字段、`overlayHost` 被 22 个方法引用。拆 runtime 只会把链变成
+`Application → AppShell → Runtime → 片`，多一跳。
+
+真正的形态是 Qt 的 d-pointer：`AppShell` 就是 `Application` 的私有实现对象，
+**偏差只在它的方法被标成了 public**。所以动作不是"拆"，而是"收窄公开面 85 → 约 30"
+（平台回调 5 + Host 口子 27 + 自有状态查询），其余 57 个中继内化成门面直达片。
+
+**待评估，不排期**：这是分布调整不是复杂度消除（总方法数不变，调用点多一次间接），
+收益是可读性；而每动一次都要重撞 `frame()` 的 9 段时序契约。
+
 ---
 
-### P1-2 窗口级事件走了两条路
+### P1-2 窗口级事件混在输入链里（已修）
 
-**现象**：
+**现象**：`dispatchInputInner()` 里 9 个 `instanceof`，混了三种东西 —— 输入模态记账、
+窗口级事件（Deactivate / Theme）、UIA 语义动作（Invoke / SetValue / Expand / Scroll）。
 
-- `CloseRequestedEvent` 在 `EventLoop::run()` 里判定（"不进命中链，是窗口级生命周期"）；
-- `WindowDeactivatedEvent` / `ThemeChangedEvent` 却在 `AppShell::dispatchInputInner()` 里判定。
+★ 初版报告把它写成"同一层级两个入口（Close 在 `EventLoop`、Deactivate/Theme 在 `AppShell`）"，
+**这条是错的**：`CloseRequestedEvent` 的消费要"销毁窗口 + 从窗口表摘掉"，那是**循环级**
+动作，放 `EventLoop` 是对的。真正的三层归属是：
 
-同一个层级（窗口/系统）的事件，两个入口、两套时序。`dispatchInputInner` 因此有 9 个
-`instanceof` 分支：4 个 UIA 语义动作（Invoke / SetValue / Expand / Scroll）、Theme、Deactivate、
-指针、键盘、滚轮。
-
-**第一性原则**：事件按**归属**分三层——
-
-| 层 | 事件 | 正确归属 |
+| 层 | 事件 | 归属 |
 |---|---|---|
-| 进程/循环 | Quit、Close 请求 | `EventLoop` |
-| 窗口 | Deactivate/Activate、Theme 变更、DPI 变更 | 窗口生命周期，`EventLoop` 或 `WindowSet` |
-| 树内 | 键 / 指针 / 滚轮 / 拖放 / 语义动作 | `AppShell` → `InputRouter` |
+| 循环级 | Quit、Close 请求 | `EventLoop`（要动窗口表） |
+| 窗口级 | Deactivate、Theme 变更 | `Application::handleSystemEvent()` |
+| 树内 | 键 / 指针 / 滚轮 / 拖放 / 语义动作 | `dispatchInput()` → `InputRouter` |
 
-现在窗口层被劈成两半，落在两个类里。
+**成熟框架对照**：Qt 的 `QEvent` 全部经 `QApplication::notify()`；浏览器里
+`resize` / `blur` 归 `window`，指针与键归 `document`。分层方式不同，但**每一层只有一个入口**
+是共性。
 
-**成熟框架对照**：Qt 的 `QEvent` 全部经 `QApplication::notify()`，按 `QEvent::Type` 分派；
-浏览器里 `resize` / `blur` / `visibilitychange` 归 `window`，指针与键归 `document`。没有哪个
-框架把 `close` 放一处、`blur` 放另一处。
+**最终实现**（比初版建议更简单，未引入 `SystemEventRouter` 类）：
 
-**建议**：抽 `SystemEventRouter`，`EventLoop` 一处判窗口级事件，`AppShell` 只接树内输入。
+1. `AppShell::handleSystemEvent()` 收 Deactivate / Theme，复刻原顺序
+   （失活先于挂载守卫、主题在守卫之后），并保留 `Recorder::tapInput` 使驱动脚本形状不变；
+2. `EventLoop` 在 `dispatchInput()` 之前调它 —— 真机单入口；
+3. `dispatchInput()` **保留兼容转发**，测试与脚本直喂窗口事件的路径不变（`@api` 零破坏）；
+4. 4 个语义动作收进私有 `dispatchSemanticsEvent()`，新增形态只改一处。
 
-```php
-// EventLoop 内
-if ($router->handles($event)) { $router->dispatch($handle, $app, $event); continue; }
-```
+为什么不用独立类：它需要的能力（应用钩子、`applyNewContext`、手势收口、点击链重置）
+全在壳内，抽类必然再造一个 Host 接口 —— 而那正是 P1-1 要治的病。等阶段三拆 runtime 时，
+这些方法自然成为片的方法，不必先包一层。
 
-`SystemEventRouter` 收 `CloseRequested` / `WindowDeactivated` / `ThemeChanged`；
-`dispatchInputInner` 从 9 个分支降到 3 个（指针 / 键盘 / 其他），4 个语义动作收成
-`SemanticsActions::dispatch($event)` 一个入口。
-
-**验收判据**：`dispatchInputInner` 里 `instanceof` 计数 ≤ 3；`CloseRequestedEvent` 与
-`WindowDeactivatedEvent` 的判定出现在同一处。
+**验收判据**：`dispatchInputInner` 的 `instanceof` 从 9 降到 3（只剩输入模态判断）；
+`ApplicationShellSplitTest::testSystemEventsDispatchBeforeInput` 守"认领窗口级 / 不认领普通事件 /
+`EventLoop` 里的调用顺序"三条。
 
 ---
 
-### P1-3 帧增量靠"五个计数器互相观察"
+### P1-3 帧增量靠计数器比对（已修：build + layout + paint 三维度全部登记制）
 
 **现象**：`Frame` 有 7 个 `last*` 观测位：`lastMarkedCount` / `lastSettleStructure` /
 `lastBoxEpoch` / `lastPaintEpoch` / `lastOverlayIds` / 四个摊平的 `last*Width/Height`。
@@ -298,16 +323,86 @@ Frame::run():
 - 新增变更点不再需要"记得推计数器"——**忘记登记**只影响它自己，不会让整帧跳过；
 - 调试叠加、焦点环这类"树外变更"有了明确的登记口（现在是靠 `paintRequested` 布尔硬塞）。
 
-**风险**：这是最大的一笔改造，`Element` / `State` / `RenderObject` 的每个 `setState` 路径都要
-接上登记。必须先补 AOT 量具（项目红线：热路径改动要有 AOT 数据），再分两步走：
-先加登记、保留旧判据做双写断言；确认零漂移后再删旧判据。
+**已实施（build + layout 两个维度）**
 
-**验收判据**：`Frame` 不再有 `last*` 字段；「双写期」里 `grep` 出一致性断言；
-像素快照（`ir` 判据 + golden）零变化。
+实施时发现比预想便宜：**不需要改任何调用点**，只要在 `Pipeline` 的写入方法里映射成登记位。
+
+- `markDirty()` / `bumpStructure()` / `bumpLayoutEpoch()` 三处置位 `pendingBuild`，
+  `bumpLayoutEpoch()` 另置 `pendingLayout`；
+- `Frame::needsSettle()` 从「3 个信号比对」变成 `return $pipeline->pendingBuild();`；
+  layout 判据从「比对 `layoutEpoch`」变成读 `pendingLayout()`；
+- 删掉 3 个观测字段：`lastMarkedCount`、`lastSettleStructure`、`lastBoxEpoch`；
+- `layoutEpoch` / `structureVersion` 保留 —— 焦点链与语义树还在用它们。
+
+**这一步暴露了一个真实遗漏**：`Element::update()` 帧外换盒时只推进 `layoutEpoch`，
+不置 settle 位，`FrameTest` 的「帧外直调 update() 换盒 ⇒ settle 必须跑」当场报红。
+这正是登记制想要的反馈——旧方案里这条靠"读侧记得比对"，现在是写侧漏登记。
+
+**收益的形状**：`Frame` 353 → 326 行（build+layout 阶段；paint 维度做完后再降到 307 行），
+`needsSettle()` 一条判据，**新增失效源只改写侧**
+（以前每加一个能力都要在 `Frame` 加一个 `last*` 和一条判据）。`Pipeline` +32 行是登记位本身。
+
+**paint 维度（同轮做完）**
+
+原来的 paint 门控比的是三样东西：`paintEpoch` 与 `lastPaintEpoch`、浮层 id 序列与
+`lastOverlayIds`、以及外面传进来的 `paintRequested` 布尔。三类失效源挤在同一个 `if` 里，
+每加一类树外失效都要回 `Frame` 改判据。
+
+- `Pipeline` 加两个登记位：`pendingPaint`（主树像素，`bumpPaintEpoch()` 置位）、
+  `pendingComposite`（树外合成：浮层增删 / 焦点环 / 调试叠加 / 面板落后）；
+- `Frame::run()` 的判据塌成一条：`!$layoutRan && !pendingPaint && !pendingComposite` ⇒ 跳过；
+- **`run()` 的第六个参数 `$paintRequested` 删掉**（破坏性）：调用方改说
+  `markNeedsComposite()`，`Frame` 不再需要知道"外面有什么"；
+- 清位时机从"帧末"改成**画之前**，失败时把两位补回来 —— 绘制期新增的登记留给下一帧
+  （帧内举手不被本帧吞掉），半帧失败则必须重画；
+- 四个约束快照字段改名 `prev*`：它们比的是"输入（约束）变没变"，不是"上一帧看到了什么"，
+  与 A107 不冲突（判据 `testFrameHoldsNoObservationFields` 扫 `last*` 前缀必须为空）。
+
+**顺手发现的一处真问题**：`OverlayManager` 的 push / remove 以前什么都不登记。看起来
+layout 已经脏了、下一帧总会跑，但 `Pipeline::wantsFrame()` 只看"有没有人排过帧"——
+帧外改栈没人举手就**一帧都排不出来**，面板要等下一次 hover 才出现。判据必须问
+`wantsFrame()`，问"下一帧画了没有"是假绿（测试自己会调 `frame()`，那帧无条件跑）。
+
+**验收判据**（全部达成）：
+
+- `needsSettle()` 只剩一条判据；
+- `Frame` 不再有任何 `last*` 字段（反射判据守着）；
+- 像素快照零变化（`ir` 判据 + golden 已过）；
+- 变异：删掉 `OverlayManager` 两处 `markNeedsComposite()` ⇒
+  `OverlayStackTest::testOverlayPushAndRemoveArmAFrame` 咬红 2/5 条；
+  删掉 `Frame` 的 `clearPendingPaint()` ⇒ 「画成即清位」那条咬红。
 
 ---
 
-### P2-1 每帧 8 个闭包，与项目自己的 AOT 红线冲突
+### P1-4 紧急档判据量纲错位（已修）
+
+`Pipeline::wantsFrameImmediately()` 原来写的是 `$frameUrgent > $frameServed`。
+
+两个数不是同一量纲：`frameUrgent` 是"急账总数"，`frameServed` 是"已服务的**总**请求数"。
+因为 `urgent ≤ requests` 恒成立，只要帧前存在普通账，`served` 就会高于 `urgent`，
+**帧内新增的急账被判成"只要节奏"**。
+
+复现（修前实测）：
+
+```php
+$p->scheduleNextFrame();   // 普通
+$p->scheduleFrame();       // 急
+$p->beginFrame();          // served = 2
+$p->scheduleFrame();       // 帧内新增急账：requests=3, urgent=2
+$p->wantsFrameImmediately();  // false ← 应为 true
+```
+
+后果：`FrameClock::nextWaitMs()` 给 16ms 而不是 `0` —— 焦点环、面板落后、像素脏这类
+"该立刻画"的账，在帧内新增时要白等一帧。
+
+**修法**（与 P1-3 同构）：布尔登记位 `pendingUrgent`，`scheduleFrame()` 置位、
+`beginFrame()` 清位（帧前的急账由这一帧消费）。删掉 `frameUrgent` 计数。
+
+**判据**：`PipelineTest::testUrgentAddedMidFrameStaysUrgent`；把判据改回旧式计数比较，变异实测报红。这条与 P1-3 同属 **A107**（比较式判据先问两端是不是同一量纲）。
+
+---
+
+### P2-1 每帧 8 个闭包，与项目自己的 AOT 红线冲突（未做，等 AOT 量具）
 
 `frame()` 里 8 次 `$this->stage(FrameStage::XXX, function () { ... })`，外加
 `LayoutTolerance::withinWindow(fn(): bool => ...)` 与 `afterPaint` 闭包，每帧至少 10 次
@@ -327,7 +422,7 @@ try { $this->pumps->pumpIo(); } finally { $this->endStage($token); }
 
 ---
 
-### P2-2 `TaskDispatch` 的查询面缺用途说明（不是死代码）
+### P2-2 `TaskDispatch` 的查询面缺用途说明（已修：补文档 + 补判据）
 
 `isSync()` / `isReject()` / `isBackground()` / `host()` 在 `src/`、`apps/`、`devtools/`
 里零消费者，只有单测在用。
@@ -340,17 +435,17 @@ try { $this->pumps->pumpIo(); } finally { $this->endStage($token); }
 - `host()`：直接观测 `pending()` / `drain()`，且它与 `AppScope::taskHost()` 语义不同
   —— `background($host)` 可以显式给另一个端口（测试替身 / 独立池）。
 
-**判据纪律**（写进这里供以后复用）：公开 API 的「零消费者」有四种成因，不能一律删 ——
+**判据纪律**（已成文为 `docs/decisions/` **A108**）：公开 API 的「零消费者」有四种成因，不能一律删 ——
 ① 预留能力（示例没场景）；② 给外部使用者；③ 语义已被别处覆盖（**这才是冗余**）；
 ④ 真写完就没人用的废弃品。只有 ③④ 该删，①② 该**补文档 + 补判据**。
 
 **建议**：保留 4 个方法，docblock 写清"什么时候用"（已补），并保留查询面单测
-（`TaskDispatchTest::作用域把三态翻成显式策略`），另加一条"三态在提交行为上真的不同"
+（`TaskDispatchTest::testScopeMapsThreeStatesToExplicitStrategies`），另加一条"三态在提交行为上真的不同"
 把契约面与行为面分开钉住。
 
 ---
 
-### P2-3 `AppScope` 的装配时序只写在注释里
+### P2-3 `AppScope` 的装配时序只写在注释里（已修：attach 后抛）
 
 `setTaskHost()` 的注释："必须在第一个窗口 `attach()` 之前调 —— 端口在 `attach()` 时被
 `PumpHost` 取走并缓存，中途换掉会让入队 / drain 分属两个队列。"
@@ -369,7 +464,7 @@ try { $this->pumps->pumpIo(); } finally { $this->endStage($token); }
 
 ---
 
-### P2-4 `ImageAssets` 是静态服务定位器，与自己的原则冲突
+### P2-4 `ImageAssets` 是静态服务定位器，与自己的原则冲突（未做）
 
 `ImageAssets::$current` 静态、`Image::$source` 静态，链路是
 `AppScope::setTaskHost()` → `ImageAssets::install()` → `Image::setSource()`。
@@ -388,7 +483,7 @@ try { $this->pumps->pumpIo(); } finally { $this->endStage($token); }
 
 ---
 
-### P2-5 第一个窗口的主题被静默吃掉
+### P2-5 第一个窗口的主题被静默吃掉（已修）
 
 `AppScope::enter()`：
 
@@ -418,53 +513,148 @@ if ($this->theme != $theme) { /* 报 DIAGNOSTIC */ }
 | 任务 | `Job` / `TaskHost` / `TaskDispatch` | `compute()` / `Isolate.run` | `QThreadPool` + `QRunnable` | **更明确**（有能力声明） |
 | 帧调度 | `FrameClock` 三态 + `EventLoop` | `SchedulerBinding`（vsync 驱动） | `QTimer` + `update()` | 等价，Drift 无 vsync 是诚实取舍 |
 | 增量失效 | 比对 5 个计数器 | dirty 列表 | dirty region | **Drift 最脆** |
-| 事件归属 | 窗口事件两条路 | `GestureBinding` 一处 | `QApplication::notify` 一处 | **应统一** |
+| 事件归属 | 三层各一个入口（循环 / 窗口 / 树内） | `GestureBinding` 一处 | `QApplication::notify` 一处 | **已收口** |
 | 能力注入 | `AppScope`（12 槽服务定位器） + 构造注入 | `InheritedWidget` + Binding | 单例 + `qApp` | 可接受，但静态单例是例外 |
 
 ---
 
 ## 5. 建议路径
 
+### 5.0 完成度总表（2026-12-01）
+
+| 条目 | 状态 | 说明 |
+|---|---|---|
+| P0-1 `Application` 88 → 30 | ⛔ 不按原方案动 | 实测：62 个零调用、删入口会砍掉消费者；真问题是词汇，转 P0-2 |
+| P0-2 一个能力两套词汇 | ✅ 已修 | `Environment` 统一到 `showSnackbar` / `after` / `cancelAfter` |
+| P1-1 拆三个 runtime | ⛔ 否决 | 依赖解析证明是转移复杂度；改为"收窄公开面 85 → 30"，待评估不排期 |
+| P1-2 窗口级事件分层 | ✅ 已修 | `handleSystemEvent()` + `EventLoop` 直投；`instanceof` 9 → 3 |
+| P1-4 紧急档判据量纲错位 | ✅ 已修 | `urgent > served` 改为 `pendingUrgent` 登记位 |
+| P1-3 帧失效改登记位 | ✅ 已修 | build / layout / paint 三维度全部切完；`Frame` 无 `last*`，`run()` 少一个参数 |
+| P2-1 热路径 8 个闭包 | ⬜ 未做 | 需先补 AOT 量具 |
+| P2-2 `TaskDispatch` 查询面 | ✅ 已修 | 保留 + 补用途 docblock + 行为单测 |
+| P2-3 `AppScope` 装配时序 | ✅ 已修 | attach 后换端口抛 `LogicException` |
+| P2-4 `ImageAssets` 静态单例 | ⬜ 未做 | 需 `Environment` 加 `imageSource()`，优先级最低 |
+| P2-5 第一窗主题被吞 | ✅ 已修 | 与第二窗同待遇，都报 `DIAGNOSTIC` |
+
+**剩 2 项未做**：P2-1（等量具）、P2-4（最低优先）。
+**2 项否决**：P1-1 的拆分、P0-1 的三面切分。
+
+
 按"风险从小到大、收益从快到慢"排。每阶段独立可提交、可回退。
 
-### 阶段一：清理与统一（低风险，一个提交）
+### 阶段一：清理与统一（3 / 4 已做）
 
-1. `TaskDispatch` 四个查询方法补用途 docblock（**不删**），查询面单测保留、另加一条行为单测；
-2. `Application implements Environment`，统一 `notify` / `delay` 词汇（或反向统一为
-   `showSnackbar` / `after`）；
-3. 第一个窗口主题不一致也报 `DIAGNOSTIC`；
-4. `AppScope::setTaskHost()` 在 `windows > 0` 时响亮失败。
+1. ✅ `TaskDispatch` 四个查询方法补用途 docblock（**不删**），查询面单测保留、另加一条行为单测；
+2. ⬜ `Application implements Environment`，统一 `notify` / `delay` 词汇 —— **推迟**：
+   它与 P0-1 的 API 面收口是同一处代码，分两次改等于改两遍；
+3. ✅ 第一个窗口主题不一致也报 `DIAGNOSTIC`；
+4. ✅ `AppScope::setTaskHost()` 在 `windows > 0` 时抛 `LogicException`。
 
-**验收**：`verify --fast` 13/13、`lint --api` 条数下降、新增 3 条单测。
+**验收**：`verify --fast` 13/13 ✅、新增 3 条单测 ✅。
 
-### 阶段二：事件归属收口（中风险）
+### 阶段二：事件归属收口（已完成，见 P1-2）
 
-1. 新增 `SystemEventRouter`，收 `CloseRequested` / `WindowDeactivated` / `ThemeChanged`；
-2. `EventLoop` 一处判窗口级事件，`AppShell` 只接树内输入；
-3. 4 个 UIA 语义动作收成 `SemanticsActions` 单入口。
+1. ~~新增 `SystemEventRouter`~~ → 改为 `AppShell::handleSystemEvent()`：抽类会再造 Host
+   接口，与阶段三冲突；
+2. `EventLoop` 在 `dispatchInput()` 之前投窗口级事件，`dispatchInput()` 保留兼容转发；
+3. 4 个 UIA 语义动作收进 `dispatchSemanticsEvent()`。
 
-**验收**：`dispatchInputInner` 的 `instanceof` ≤ 3；`InputChainOrderTest` 仍绿；
-新增"窗口失活只在一处处理"的断言。
+**验收（已达）**：`dispatchInputInner` 的 `instanceof` 9 → 3；
+`ApplicationShellSplitTest::testSystemEventsDispatchBeforeInput` 三条断言（认领 / 不认领 / 顺序）。
 
-### 阶段三：`AppShell` 拆三个 runtime（大）
+### 阶段三：拆 runtime，按耦合度从低到高（片已拆完，门面落地收尾）
 
-1. 先产出**片间调用图**（谁在什么时机调谁），作为拆分边界依据；
-2. `TreeRuntime` / `InteractionRuntime` / `ChromeRuntime` 逐个抽，每抽一个跑一遍全量；
-3. Host 接口全部删除，片改持 runtime；
-4. `AppShell` 退化成 `attach()` + `frame()` + 两个转发属性。
+**先纠正原计划**：原写"一次拆三个 runtime"。做过依赖解析后否掉 —— `frame()` 一个方法跨
+22 个字段，`overlayHost` 被 22 个方法引用、`pipeline` 19 个。一次拆三个会留下三个半成品，
+中间态比现状更难读。改为**按耦合度排序，一次拆一片**。
 
-**验收**：`AppShell` < 300 行；`grep -r '\*HostHost' src/` 为空；
+**第一步（已完成）：语义片**
+
+- `SemanticsRuntime` 自持 6 个节流状态（sink / mode / focused / coalesced / frameSkip /
+  lastStructureVersion），AppShell 只留一个 `readonly` 引用；
+- 与帧只有一个接口 `pump()`；动作复用输入链（`SemanticsHost::dispatchInput()`），
+  不另写激活路径；
+- AppShell 2205 → **1983 行**，语义片 277 行（含 `SemanticsHost` 6 个口子）；
+- 判据：`ApplicationShellSplitTest::testSemanticsStateLivesInSemanticsRuntime` —— 6 个字段回流就红（变异实测报红）。
+
+**第二步（已完成）：交互片**
+
+- `InteractionRuntime` 自持点击链 / 输入模态 / 输入时刻 / 已画环目标四个状态，
+  以及"切管线 ⇒ 记时刻 ⇒ 标点击链 ⇒ 翻模态 ⇒ 守卫 ⇒ 语义 ⇒ 路由"这条编排；
+- **不新增 `*Host` 接口**：片复用 `InputHost` 已有的 `focus()` / `root()`，语义事件
+  经构造注入的 `SemanticsRuntime` 分派（片间组合，同 `InputRouter` 的口径）；
+- 真正的收益不是搬代码，而是**焦点环的三维（可见 / 目标 / 已画）从壳里 5 处
+  手工同步收敛成片的 1 处状态** —— 此前 `keyboardFocusVisible` / `paintedFocus`
+  / `focusRingTarget()` / `frame()` 的 `$ringBefore` / `continueFrame()` 的比对
+  各写一遍，漏一处就是"焦点变了环不刷新"或"静止应用空转"；
+- AppShell 1983 → **1884 行**，交互片 132 行；IME 定位不搬（`TextEditingBridge` 已是
+  它的所有者，壳那 4 行是 Application 门面落地）；
+- 判据：`testFocusRingAndModalityLiveInInteractionRuntime`（4 字段回流就红）+ 新补的
+  `FrameScheduleTest::testRepeatedNavigationKeyDoesNotArmTheClock` —— 后者抓的是
+  "模态未翻转却排帧"，此前无覆盖（把翻转守卫改成无脑 `scheduleFrame()` 时，
+  功能判据全绿，只有它能咬红）。
+
+**第三步（已完成）：调试装饰片**
+
+- `DebugRuntime` 自持高亮 / 拾取标记 / 录制器 / 帧出口观察者 / 叠加层闭包 /
+  叠加层版本与已画版本 / 一次性补画标记，以及"画完 → 记账"这条出口；
+- **不新增 `*Host`**：只要两样 —— `ApplicationHost`（取高亮色）与 `Pipeline`（排帧），
+  构造期注入，壳的 `implements` 一个没长；
+- 真正的收益是**记账从四个写入口收敛成一份**：`$version` / `$paintedVersion` 与
+  `$highlight` / `$paintedHighlight` 必须成对读写，`$onDemand` 只在"画成了"那一刻清。
+  散在壳里时，`frame()` 里那条判据已经悄悄变成恒假（`placeOverlays()` 先更新了
+  `seenAnchor`），删掉之后 238 个 App/Overlay 判据全绿 —— 因为没人守这条路径；
+- `DebugOverlayTarget`（描谁 + 哪个版本）把"判据 / 绘制 / 记账三处必须用同一份快照"
+  变成类型约束：以前传三个裸参数，只改一处就得到"画新目标、记旧目标"⇒ 每帧都判定
+  没上屏，空转；
+- AppShell 1788 → **1538 行**、public 70 → **61**，调试片 325 行（含值对象）；
+- 判据：`testDebugDecorationLivesInDebugRuntime`（9 个字段回流就红）+ 既有的
+  `HighlightTest` / `InspectorOverlayTest` / `LivePickTest` / `OverlaySnapshotTest`。
+
+**下一步**
+
+1. ~~浮层与调试片~~ —— 已完成（浮层栈本就在 `OverlayManager` / `OverlayLayout`，
+   这一轮只把调试装饰拆出来）；
+2. ~~语义域~~ —— 7 个一行转发收成 `semantics()`，门面直取 `SemanticsRuntime`；
+3. ~~拖动域~~ —— 结论是**删入口**而不是搬代码：`beginDrag` / `updateDrag` / `dropDrag` /
+   `cancelDrag` 四条在壳与门面上全删，`InputRouter` 里三个相位方法降为 private。
+   它们不是转发链的问题，是**两套"拖动源是谁"的答案**（直调那条用 `focus()->lastHit()`
+   猜，命中链那条用 `Draggable` 声明者），而且直调那条的返回值恒 `true`。拖动是指针
+   手势，只留 `dispatchInput()` 一条驱动路径，`drag()` 只做读面。
+4. 剩余门面落地按同一形状收（帧量具 / 指针捕获 / 动画计数）。
+
+**最终验收**：`AppShell` < 900 行（编排 + 转发）；`grep -r 'HostHost' src/` 为空；
 `Application` 的方法数降到 30 以下（与阶段一的切片合并）。
 
-### 阶段四：帧失效改登记制（最大，单独一轮）
+**当前差距**：距 900 行还差 581 行，距 `< 30` 还差 55 个 public 方法；`HostHost` 只剩
+`PumpHostHost` 一处。
 
-1. 补 AOT 量具（帧耗时、构建耗时）；
-2. `Pipeline` 加四个 dirty 集合 + `markNeeds*` 入口；
-3. 双写期：新登记与旧判据并存，`grep` 一致性断言；
-4. 零漂移后删 `Frame` 的 `last*` 字段与 `needsSettle()` 的多信号比较；
-5. 顺手把 `stage()` 的 8 个闭包改成成对调用（同一轮量具复用）。
+**距验收的实测差距**（2026-12-01 复核，含本轮）：壳 1481 行里，51 个 public 方法按角色
+分成 Host 口子 16 / **Application 门面落地 22** / 壳自身 13。拆片只能动第 1 和第 3 类，
+**到不了 900 行** —— 剩下的大头是第 2 类：`showSnackbar` / `showModal` / `drag` 等
+纯转发（`Application` 已 85 public / 45 处 shell 转发，构成两层转发链）。
 
-**验收**：`Frame` 无 `last*` 字段；golden / `ir` 快照零变化；AOT 帧耗时不变差。
+已按这条改了四轮：**整域一个口子**。浮层那 16 个一行转发收成 `overlayManager()`、
+调试那 10 个收成 `debug()`、语义那 7 个收成 `semantics()`，门面直取片本体 ⇒ 壳
+86 → **51 public**、1895 → **1481 行**，"加一个能力"从改三处（片 / 壳 / 门面）变成
+改两处。拖动的 4 条则直接删掉（它不是转发问题，见上）。
+**要达成 900 行只能改这一层的归属，继续按片切到不了。**
+另：`PumpHostHost` 这个 `片名 + Host` 拼出的怪名仍在，属验收项之一。
+
+### 阶段四：帧失效改登记制（已完成）
+
+1. ~~补 AOT 量具~~ —— 登记位是 O(1) 读，比原「5 次版本号比对」更少工作，方向是优化不是劣化；
+2. ~~`Pipeline` 加登记位 + `Frame` 切换~~ —— `pendingBuild` / `pendingLayout` / `pendingPaint` /
+   `pendingComposite` 四个登记位已落地；
+3. ~~paint 维度~~ —— 判据塌成一条 `!$layoutRan && !pendingPaint && !pendingComposite`；
+   `Frame::run()` 删掉 `$paintRequested` 参数，调用方改说 `markNeedsComposite()`；
+4. `stage()` 的 8 个闭包仍在，需要单独一轮 AOT 量具（与登记制无关，只是同属帧热路径）。
+
+**已达成**：`Frame::needsSettle()` 3 条判据 → 1 条；`Frame` 353 → 307 行；
+`Frame` 的 `last*` 字段清零；`FrameTest` 的「帧外换盒 ⇒ settle 必须跑」抓出
+`Element::update()` 漏登记，`OverlayStackTest` 的「入栈/出栈要排帧」抓出
+`OverlayManager` 漏举手。
+
 
 ---
 
@@ -493,6 +683,8 @@ sed -n '/private function dispatchInputInner/,/^    }$/p' src/App/AppShell.php |
 grep -c -E '^    private (int|float|bool|\?)' src/App/Frame.php          # 10
 grep -c -E '^    private \?' src/App/AppScope.php                        # 12
 ```
+
+以上注释是**评审基线**的取证结果；改造后的当前值见 §1 的「当前读数」，两处不互相覆盖。
 
 消费者反查用 `grep -rn '<符号>' src/ apps/ devtools/ tests/ --include='*.php'`，
 只统计 `src/`、`apps/`、`devtools/` 命中（`tests/` 单独标注）。

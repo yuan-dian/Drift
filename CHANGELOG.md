@@ -22,6 +22,28 @@
 
 ### Breaking
 
+- **帧诊断与指针捕获从门面收回各自的归属（A111）**：`Application` 与 `AppShell` 上按字段
+  平铺的十个方法删除。帧诊断（`frameCount` / `frameCostMs` / `worstFrameMs` / `overBudget` /
+  `zeroViewportFrames` / `animationVisits` / `activeAnimationCount`）收成一次快照
+  `frameStats(): FrameStats` —— 分八次读会拿到不同帧的数（耗时只有帧结束才知道）；
+  指针捕获（`capturePointer` / `releasePointer` / `captureNode`）改走 `input(): InputRouter`，
+  原先的六层代答变一层。`FrameClock` 的入参从 `Application` 收窄到新接口 `FrameDriver`
+  （5 方法），它不再认识 `Application` 的 74 个公开方法。
+  迁移：`$app->frameCostMs()` → `$app->frameStats()->lastMs`；
+  `$app->overBudget()` → `$app->frameStats()->overBudget`；
+  `$app->capturePointer($node)` → `$app->input()->capturePointer($node)`。
+  `Pipeline::activeAnimationCount()` 改名 `pendingAnimationCount()` —— 它是"待入表队列"，
+  与壳的"活跃表"是两个数一个名字。
+
+- **拖动的四个直调入口删除：`Application::beginDrag()` / `updateDrag()` / `dropDrag()` /
+  `cancelDrag()`**（`AppShell` 同名方法一并删除，`InputRouter` 里的三个相位方法降为
+  private）。拖动是指针手势，相位只由 `dispatchInput()` 的 `down` / `move` / `up` /
+  `leave` 推进；`drag()` 保留为读面（`isDragging()` / `active()` / `source()` /
+  `hoverTarget()`）。删的不是四个转发，是**第二套"拖动源是谁"的答案**：直调那条用
+  `focus()->lastHit()` 猜，命中链那条用 `Draggable` 声明者 —— 同一个概念两套规则，
+  而且直调那条的返回值恒 `true`（本身就是假信息）。需要拖动的地方一律声明
+  `Draggable`。`DragController::begin()` 的 `$source` 随之变为必填。
+
 - **`drift debug` 无参数默认输出从帧报告改为简报**：零参数（或第一项是选项）以前转发
   `debug-report`（帧因果表），现在转发 `debug-brief`（预算内简报 + 下一步查哪）。
   `report` 动词本身不变。理由：第一次敲的人要的是"现在什么情况"，因果表是定位之后
@@ -118,6 +140,96 @@
 
 ### 已实现
 
+- **`Wrap::runAlignment(Stretch)`（A116）**：把盒子多出来的高度**按行均分**（CSS
+  `align-content: stretch`），不再 FATAL。行高成为分行的输出、定位的输入：`runAlignment`
+  只决定最终行高，`alignment(Stretch)` 按最终行高拉行内子 —— 两者可同时给、互不覆盖；
+  没有余量时静默退化为 `Start`。余量含 `runSpacing`，最后一行吸收浮点余数。
+  顺带复核了另一条候选：`Wrap` 的 min-content 内禀**不做** —— 本仓内禀是单一
+  max-content 口径，没有"最小不溢出"的消费者，加第二套 API 的收益为零。
+- **`Modifier::diff()` 分出合成维（A115）**：`opacity` / `translateX` / `translateY` 以前被归进
+  "绘制维" ⇒ 改一次透明度要付两笔：`applyCompose()` 失效外层边界 + `markPaintChanged()` 再从
+  **自己**开始走一遍祖先。而 `pushLayer(alpha)` / `translate` 在 `paintComposed()` 里、
+  `paintOrReplay()` **之外**现算 —— 本盒缓存的命令流里根本没有它们 ⇒ 第二笔是把一份**可重放**
+  的命令流白丢了，等于每帧重录整棵子树。现在 `DIFF_COMPOSE = 4` 与 `DIFF_GEOMETRY` /
+  `DIFF_VISUAL` 组成位掩码（"变了哪几维"而不是"最重要的那一维"），`setMods()` 三分支：
+  几何 ⇒ 重排、绘制 ⇒ 重录、**合成 ⇒ 什么都不做**（`applyCompose()` 已经失效并要过帧）。
+  `transform` 刻意留在绘制维：`applyTransform()` 只失效外层、不 `bumpPaintEpoch()`，
+  归进合成维会变成"声明改了但没人排帧"。
+  顺带把两份隐式动画的节奏常量收成一个引用（`AnimatedOpacity::HALF_LIFE_MS` 指向
+  `RenderAnimatedProxy::HALF_LIFE_MS`），并删掉"两个数必须相等"那条判据（引用之后它恒真）。
+  A114 的失效条件就此重开，结论是**不合并 `AnimatedOpacity`**：失效范围持平了，但每帧算术
+  `Modifier::lerp()` 实测 2.44µs 对一条 float 曲线，60fps 下 20 个节点同时动也只占帧预算
+  0.3% —— 量级正反都不足以当理由；而删控件会带走 `AnimatedBox` 没有的 0..1 范围校验。
+- **隐式动画 `AnimatedBox`（A114）**：以前只有 `AnimatedOpacity` 一个隐式动画控件，要补
+  `AnimatedContainer` / `AnimatedPadding` 就得每个抄一份「记旧值 → `toward()` → 每帧
+  写盒 → `build()` 交当前值」的 State。现在机制住**盒**里（`RenderAnimatedProxy`）：
+  `setMods()` 收到的声明当**目标**、`mods()` 是**当前值**，`tickAnimations()` 推进一条
+  0..1 的进度并用 `Modifier::lerp()` 写回 —— 不重建、不重排，也没有「`build()` 该交
+  当前值还是目标值」那个坑（那套只能靠注释传下去）。
+  用法：`AnimatedBox::make($kid)->paddingAll($hovered ? 12.0 : 8.0)->radius(...)` ——
+  它继承普通修饰面，**一个控件覆盖全部修饰**（Flutter 要 N 个是因为它的样式是各控件的
+  构造参数，Drift 的样式是值对象）。
+  语义：首次挂载不播；中途改目标从**当前值**起新斜坡；只改 `disabled` 这类意图字段
+  **不起斜坡**（否则每次切换白转一秒、帧时钟空转）。`Modifier::lerp()` /
+  `BoxStyle::lerp()` 是纯函数：`NAN`（未设尺寸）取目标、`null` 底色按**全透明**插值
+  （所以底色能淡入淡出）、渐变 / 虚线 / `transform` 没有中间态 ⇒ 取目标。
+- **`Wrap::alignment(FlexAlign::Stretch)`（A113）**：以前一律 FATAL，理由是"行高来自子项、
+  子项又要按行高排 ⇒ 需要第二遍布局"。复核发现那个环**不存在** —— 行高 = 该行**最高**
+  子项，把更矮的拉到行高之后 `max` 不变 ⇒ 一步收敛的不动点。故分行完成后按行高重排
+  更矮的子项，**已经等于行高的不重排**（常见形态零代价）；拉伸**不参与分行**，
+  所以"分行只做一次"这条不变式照旧成立。交叉轴无界也能拉伸（行高来自子项而非父，
+  与 `RenderFlex` 不同）。`runAlignment(Stretch)` 仍不支持，但换成独立消息：它是
+  "把盒子多出的高度按行均分"，与行内拉伸是两件事。
+  顺带纠一条注释说谎：`RenderWrap` 类注写"交叉轴超上界交给基类 C6 响亮报"，实际
+  `performLayout()` 返回的是 `constrain()` 之后的值 ⇒ 一直是**静默裁剪**（这才是对的，
+  与 `RenderFlex` 交叉轴同口径）。新增一条**真的会报**的失败：拉伸给了紧交叉轴后，
+  主轴尺寸随交叉轴变化的子项（`aspect` 修饰）被反推变宽 ⇒ 该行超出可用宽 ⇒ 响亮失败，
+  不静默重叠。
+- **渐变描边与 `borderGradient()`（A112）**：`Paint` 早就支持 `gradient + stroke` 并存 ——
+  Raster 的描边路径把渐变传给 `fillSpanOrGrad()`，Skia 的 `setShader` 与 `kStroke_Style`
+  正交；构造期那条 FATAL 是"未验证"不是"未实现"。放开之后把应用层入口补齐：
+  `BoxStyle::borderGradient` + `borderPaint()`（与 `backgroundPaint()` 对称）、
+  `WidgetModifiers::borderGradient(?Gradient, float $width = 1.0)`（与 `border()` 对称）。
+  `hasBorder()` 改成"有宽度且有颜色**或**渐变"——只给渐变也画得出来。
+  顺带修一个真缺陷：`AppBar` 的盒合并漏传 `borderDash`（声明虚线边框被静默丢弃），
+  逐字段合并收成 `BoxStyle::mergedOver()`，边框四件（色 / 宽 / 图案 / 渐变）整组取一边。
+- **语义域与拖动域收口**：语义那 7 个一行转发（`setSemanticsSink` / `semanticsTree` /
+  `semanticsMode` / `invokeSemanticsNode` / `setSemanticsValue` / `setSemanticsScroll` /
+  `setSemanticsExpanded`）收成 `AppShell::semantics()`，门面直取 `SemanticsRuntime`；
+  拖动的 4 条直调入口直接删除（见 Breaking）。壳 1538 → **1481 行**、public 61 → **51**，
+  `Application` 86 → **82**。判据：`testSemanticsDomainExposesOnePort`（7 个转发回流就红）、
+  `testDragIsDrivenByPointerOnly`（相位方法变 public 就红），两处变异各咬红 1 条；
+  `DragDropTest` 改为全程走 `dispatchInput()` 的指针序列。
+
+- **帧失效判定全改登记制（A107 收尾）**：`Frame` 的 paint 门控此前比三样东西 ——
+  `paintEpoch`、浮层 id 序列、外面传进来的 `paintRequested` 布尔 —— 每加一类树外失效
+  都要回 `Frame` 改判据。现在 `Pipeline` 只留两个登记位：`pendingPaint`（主树像素）与
+  `pendingComposite`（树外合成：浮层增删 / 焦点环 / 调试叠加 / 面板落后），判据塌成
+  `!$layoutRan && !pendingPaint && !pendingComposite`。**`Frame::run()` 删掉第六个参数
+  `$paintRequested`**（破坏性），调用方改说 `markNeedsComposite()`。清位时机从帧末改为
+  **画之前**、失败补回：绘制期新增的登记留给下一帧，半帧失败必须重画。
+  `Frame` 的 `last*` 观测字段清零（四个约束快照改名 `prev*` —— 它比的是输入变没变）。
+  顺手补上 `OverlayManager` 的 push / remove 从不举手：layout 脏了不代表有人排帧，
+  帧外改栈一帧都排不出来，面板要等下一次输入才出现。
+
+- **调试装饰独立成片（`DebugRuntime`）**：高亮 / 拾取标记 / 录制器绑定 / 帧出口观察者 /
+  叠加层闭包与版本，以及"画完 → 记账"这条出口整体搬出壳。收益不是搬代码，而是**记账
+  从四个写入口收敛成一份**：版本与已画版本、描边目标与已画目标必须成对读写，一次性
+  补画标记只在"画成了"那一刻清。散在壳里时 `frame()` 里那条判据已经悄悄变成恒假。
+  新增 `DebugOverlayTarget`（描谁 + 哪个版本）把"判据 / 绘制 / 记账用同一份快照"变成
+  类型约束 —— 以前传三个裸参数，只改一处就得到"画新目标、记旧目标"，每帧都判定没上屏。
+  壳 1788 → **1538 行**、public 70 → **61**。`Application` 侧 API 一字未变。
+- **补上"叠加层改了要重画"的判据**：`requestOverlayRepaint()` 此前**零调用者测试**，
+  把版本比对改成恒假后 24 条调试/快照判据全绿 —— 因为装叠加层那一帧树还是脏的，靠脏
+  树顺带画一次就过了。新判据落在"树完全静止"的时刻，两处变异各咬红 2 条 / 3 条。
+
+- **壳的浮层域收成一个口子**：`AppShell` 上 16 个一行转发（`showMenu` / `overlays` /
+  `showModal` / `toggleWidgetPanel` …）删掉，改由 `overlayManager()` 把 `OverlayManager`
+  整个递出去，门面直取片本体。壳 1895 → 1788 行、public 86 → 70，加一个浮层能力从改
+  三处（片 / 壳 / 门面）变成改两处。`frame()` 里那段恒假的面板落后判据一并删掉
+  （`placeOverlays()` 在 settle 之前已更新 `seenAnchor`，那里问必然为假），并补上跨树
+  重建「必须再要一帧」的判据 —— 此前 `SelectStateTest` 靠手动补两帧把这条要求藏了起来。
+
 - **UTF-8 底座修三处结构性缺口**：`decode()` 不再伪造码位 —— 截断的 `\xF0` 以前解出
   `U+0000`、`\xED\xA0\x80` 解出代理区 `U+D800`、`\xF5\x80\x80\x80` 解出 `U+140000`，
   现在一律 `U+FFFD`，也不再每次吐一条 `Uninitialized string offset`。字符边界从
@@ -134,6 +246,21 @@
   7/11/16 不等差），会把畸形串里夹的合法 emoji / U+0800 起静默变成 `U+FFFD`，改为显式
   `match` 表；禁则空白穿透的对称面也修了 —— `trimWhitespace()` 吃掉行尾空白后"（"会
   落成上一行行尾，现在按 trim 后真正相邻的两个码位双向复核（共用 `Utf8::allowsLineBoundary()`）。
+
+- **交互域独立成片（`InteractionRuntime`）**：点击链 / 输入模态 / 输入时刻 / 已画焦点环
+  目标四个状态与"切管线 ⇒ 记时刻 ⇒ 标点击链 ⇒ 翻模态 ⇒ 守卫 ⇒ 语义 ⇒ 路由"这条编排
+  从 `AppShell` 移出。真正的收益是**焦点环的三维从壳里 5 处手工同步收敛成 1 处状态**：
+  此前可见性、目标、已画各写一遍（字段 / `focusRingTarget()` / `frame()` 的 `$ringBefore` /
+  `continueFrame()` 的比对），漏一处就是"焦点变了环不刷新"或"静止应用空转"。
+  不新增 `*Host` 接口 —— 片复用 `InputHost` 的 `focus()` / `root()`，语义事件经构造注入
+  的 `SemanticsRuntime` 分派。`AppShell` 1983 → 1884 行。新判据
+  `testFocusRingAndModalityLiveInInteractionRuntime`（字段回流就红），并补上此前无覆盖的
+  `testRepeatedNavigationKeyDoesNotArmTheClock`（模态未翻转时不该排帧 —— 把翻转守卫改成
+  无脑 `scheduleFrame()` 时，功能判据全绿，只有它能咬红）。测试方法名统一为英文。
+
+- **测试方法名统一英文**：全仓 73 个中文方法名（21 个文件）改成 `testXxx` 驼峰直译，
+  同步 3 处文档引用（`docs/decisions/README.md` 的 A108、评审报告的 P1-4 / P2-2）。
+  标识符全英文、中文只留注释与字符串，这条写进[测试指南](docs/guides/testing.md)。
   新判据 `Utf8Test` 穷举 65 792 个 1–2 字节串验证边界原语与 `decode()` 逐值等价，
   另加"畸形前缀 + 合法边界字符"7 例与行首 / 行尾两侧禁则判据；18 组变异全部咬红。
   顺带删掉零消费者成员 `GlyphRun::indexOfCluster()` / `advanceTo()` 与
