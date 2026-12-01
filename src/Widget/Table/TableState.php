@@ -85,8 +85,10 @@ final class TableState extends State implements Scrollable, EditableText, PasteT
     /** 焦点在本表吗。失焦不画描边（画了就是撒谎），但保留光标格（Tab 出去再回来停在原处） */
     private bool $hasFocus = false;
 
-    /** 本帧 build 用的视口宽（`-1` = 还没 build 过）；约束反馈拿它比 */
+    /** 本帧 build 用的视口宽 / 高（`-1` = 还没 build 过）；约束反馈拿它们比。两轴分开记：宽度常漂、高度只在限高容器里漂 */
     private float $builtViewportW = -1.0;
+
+    private float $builtViewportH = -1.0;
 
     /**
      * 上一帧的几何快照（`null` = 还没 build 过）。只由 `build()` 写，别处只读。
@@ -525,8 +527,10 @@ final class TableState extends State implements Scrollable, EditableText, PasteT
         $row = $this->focusedRow;
         $col = $this->focusedCol;
 
-        // `KeyChord::is()` 是**全字段**比较 ⇒ 带 Shift 的方向键不会命中 `KeyChord::right()`。
-        // 先摘掉 Shift 再比；只摘 Shift（Ctrl / Alt+方向键今天没有语义，摘了就是另一条行为）。
+        // `KeyChord::is()` 是**全字段**比较 ⇒ 带修饰的方向键不命中 `KeyChord::right()`。
+        // 归一成**无修饰**再比：今天没有 `Ctrl/Alt+方向` 的专属语义，退化成普通移动
+        // 是对的。将来要加（`Ctrl+→` 跳到行尾之类）必须在这之前匹配 —— 归一之后就
+        // 只剩"移动一格"，晚加等于永远进不来。
         $nav = $chord->shift ? KeyChord::make($chord->key) : $chord;
 
         // 首帧 geometry 未 settle ⇒ 步长退化成一行，别让按键静默失效。
@@ -966,9 +970,12 @@ final class TableState extends State implements Scrollable, EditableText, PasteT
     }
 
     /**
-     * 布局后自检：视口宽与 build 时用的不一样 ⇒ 本帧重算列宽并重造。
-     * `BuildContext::$width` 是窗口宽，表格实际可用宽还要减侧栏 / padding / 兄弟节点；
-     * 首帧只能拿窗口宽当上界，flex 列按偏大宽分 ⇒ 右边列被裁（5 列只见 3 列）。
+     * 布局后自检：视口与 build 时用的不一样 ⇒ 本帧重算几何并重造。
+     * `BuildContext::$width/$height` 是**窗口**尺寸，表格实际拿到的是父给的约束
+     * （减侧栏 / padding / 兄弟节点 / 底栏），首帧只能按窗口当上界估：
+     * - 宽度估偏 ⇒ flex 列按大宽分，右边列被裁（5 列只见 3 列）；
+     * - 高度估偏 ⇒ **行窗口**按窗口高造，虚拟化静默打折（造 6 行只为看 2 行），
+     *   而且宽度不漂时永远不会被顺手带正 —— 全宽 + 限高的主内容区就是这种形态。
      * 阈值 0.5：亚像素抖动不引来重建。
      */
     public function pollConstraintDrift(): ?string
@@ -978,21 +985,44 @@ final class TableState extends State implements Scrollable, EditableText, PasteT
             return null;
         }
 
-        if (\is_infinite($constraints->maxWidth)) {
-            return null;   // 无界：视口跟随内容，没有可比的数
+        $parts = [];
+        $w = self::driftOf('宽', $constraints->maxWidth, $this->builtViewportW);
+        if ($w !== null) {
+            $parts[] = $w;
+        }
+        $h = self::driftOf('高', $constraints->maxHeight, $this->builtViewportH);
+        if ($h !== null) {
+            $parts[] = $h;
         }
 
-        $now = max(0.0, $constraints->maxWidth);
-        $used = $this->builtViewportW;
-        if ($used >= 0.0 && \abs($now - $used) <= 0.5) {
+        if ($parts === []) {
             return null;
         }
 
         $this->markDirty();
 
+        return 'Table: 视口' . \implode('、', $parts);
+    }
+
+    /** 单轴对账：`null` = 没漂（无界 / 未定过 / 差在阈值内都算没漂） */
+    private static function driftOf(string $axis, float $limit, float $built): ?string
+    {
+        // 与 `boundedExtent()` 同一个口径：无界 / 非正都算"拿不到可用上界"——
+        // build 侧这时会退回窗口尺寸，poll 侧若把 0 当真值就是每帧报漂移
+        // （现象：每帧重建、节点表一路上涨，而画面看起来没变）。
+        if (!\is_finite($limit) || $limit <= 0.0) {
+            return null;
+        }
+
+        $now = \max(0.0, $limit);
+        if ($built >= 0.0 && \abs($now - $built) <= 0.5) {
+            return null;
+        }
+
         return \sprintf(
-            'Table: 视口宽 %s → %.1f',
-            $used < 0.0 ? '未定' : \sprintf('%.1f', $used),
+            '%s %s → %.1f',
+            $axis,
+            $built < 0.0 ? '未定' : \sprintf('%.1f', $built),
             $now,
         );
     }
@@ -1564,9 +1594,10 @@ final class TableState extends State implements Scrollable, EditableText, PasteT
         TableContract::assert($view, $columns);
         $this->prepareEditor($ctx);
 
-        $viewportW = $this->viewportEstimate($ctx, false);
+        [$viewportW, $viewportH] = $this->viewportEstimate($ctx);
         $this->builtViewportW = $viewportW;
-        $g = $this->settleGeometry($ctx, $view, $columns, $viewportW);
+        $this->builtViewportH = $viewportH;
+        $g = $this->settleGeometry($ctx, $view, $columns, $viewportW, $viewportH);
 
         return TableBox::make(
             $g->offsetX,
@@ -1629,8 +1660,13 @@ final class TableState extends State implements Scrollable, EditableText, PasteT
      *
      * @param list<TableColumn> $columns
      */
-    private function settleGeometry(BuildContext $ctx, Table $view, array $columns, float $viewportW): TableGeometry
-    {
+    private function settleGeometry(
+        BuildContext $ctx,
+        Table $view,
+        array $columns,
+        float $viewportW,
+        float $viewportH,
+    ): TableGeometry {
         // ★ 行高 / 表头高只在这里解析：显式值 > 主题 > 表里的 baseline。
         //   放在 build 期是因为只有这里才有 ctx —— `Table` 是 Widget，不该拿自己
         //   所在子树的环境（否则同一份 Widget 不能被两处复用）。
@@ -1641,7 +1677,7 @@ final class TableState extends State implements Scrollable, EditableText, PasteT
             $view->headerHeightPx() ?? $ctx->metric(MetricToken::HeaderHeight),
             $view->columnSpacingPx(),
             $viewportW,
-            $this->viewportEstimate($ctx, true),
+            $viewportH,
             $this->offsetX(),
             $this->offsetY(),
             $view->cacheExtentPx(),
@@ -2145,22 +2181,31 @@ final class TableState extends State implements Scrollable, EditableText, PasteT
     }
 
     /**
-     * 视口主轴长度：取本帧布局约束（`RenderBox::constraints()`），与 `RenderTable`
-     * 自己算视口用的是同一份数。无界 ⇒ 退回 `ctx`（浮层里主轴无界）。
+     * 视口两轴长度：取本帧布局约束（`RenderBox::constraints()`），与 `RenderTable`
+     * 自己算视口用的是同一份数。无界 / 还没排过 ⇒ 退回 `ctx`（浮层里主轴无界）。
+     *
+     * ★ 一次查盒拿两轴：宽度与高度**都要**对账，分两次调用就是两次沿父链找盒。
+     *
+     * @return array{0: float, 1: float} [宽, 高]
      */
-    private function viewportEstimate(BuildContext $ctx, bool $vertical): float
+    private function viewportEstimate(BuildContext $ctx): array
     {
-        $window = $vertical ? $ctx->height : $ctx->width;
-
         $constraints = $this->element()?->effectiveBoxOf(RenderTable::class)?->constraints();
-        if ($constraints !== null) {
-            $limit = $vertical ? $constraints->maxHeight : $constraints->maxWidth;
-            if (!\is_infinite($limit) && $limit > 0.0) {
-                return $limit;
-            }
+
+        return [
+            self::boundedExtent($constraints?->maxWidth, $ctx->width),
+            self::boundedExtent($constraints?->maxHeight, $ctx->height),
+        ];
+    }
+
+    /** 有界取约束，否则取窗口尺寸（无界 / 未排 / 非正都算"没有可用上界"） */
+    private static function boundedExtent(?float $limit, float $fallback): float
+    {
+        if ($limit !== null && !\is_infinite($limit) && $limit > 0.0) {
+            return $limit;
         }
 
-        return max(0.0, $window);
+        return \max(0.0, $fallback);
     }
 
     private function view(): Table
