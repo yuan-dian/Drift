@@ -42,8 +42,8 @@ final class ColumnWidths
         foreach ($specs as $i => $spec) {
             $override = $overrides[$spec['key']] ?? null;
             if ($override !== null) {
-                $widths[$i] = $override;
-                $used += $override;
+                $widths[$i] = self::clamp($override, $spec['min'], $spec['max']);
+                $used += $widths[$i];
 
                 continue;
             }
@@ -55,12 +55,15 @@ final class ColumnWidths
                 continue;
             }
 
-            $widths[$i] = $spec['px'];
-            $used += $spec['px'];
+            $widths[$i] = self::clamp($spec['px'], $spec['min'], $spec['max']);
+            $used += $widths[$i];
         }
 
         // ② 分剩余。剩余为负（固定列已超宽）⇒ flex 列拿 0，溢出交给裁剪 ——
         //   不在这里报错：阶段 1 的裁决是"装不下就裁"（有横滚之后这里才会变）。
+        //   ★ `$used` 是"**实际占掉**多少"而不是"声明了多少"：被 `max` 夹窄的列
+        //     若按声明值累加，夹掉的那截会变成右侧一条谁都不认领的空白 ——
+        //     flex 列明明该撑满却提前收窄，且不报错。
         if ($flexSum > 0.0) {
             $free = \max(0.0, $avail - $used);
 

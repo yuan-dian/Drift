@@ -53,6 +53,17 @@ final class ColumnWidthsTest extends TestCase
                 [self::spec('a', false, px: 400.0), self::spec('b', true, weight: 1.0)],
                 [], 320.0, 0.0, [400.0, 0.0],
             ],
+            // ② 已用宽按**夹后**算：声明 300 但 max 100 ⇒ 剩 300 给 flex，
+            //   不是剩 100（差的那 200 会变成右侧一条谁都不认领的空白）
+            '固定列被 max 夹窄 ⇒ 剩余按夹后算' => [
+                [self::spec('a', false, px: 300.0, max: 100.0), self::spec('b', true, weight: 1.0)],
+                [], 400.0, 0.0, [100.0, 300.0],
+            ],
+            // 同上，override 那一层：拖宽过的列也可能被 max 夹
+            'override 被 max 夹窄 ⇒ 剩余按夹后算' => [
+                [self::spec('a', true, weight: 1.0, max: 120.0), self::spec('b', true, weight: 1.0)],
+                ['a' => 300.0], 400.0, 0.0, [120.0, 280.0],
+            ],
         ];
     }
 
