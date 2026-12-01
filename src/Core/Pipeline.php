@@ -76,6 +76,8 @@ final class Pipeline
     {
         ++$this->structureVersion;
         ++$this->contentVersion;
+        $this->pendingBuild = true;
+        $this->pendingLayout = true;
 
         // 新挂载的节点可能一出生就在动（`Spinner` / 入场动画），做一次全树发现。
         $this->animationScan = true;
@@ -105,7 +107,16 @@ final class Pipeline
 
     private int $pendingDirty = 0;
 
-    private int $markedCount = 0;
+    /**
+     * 自上次 settle 以来有没有新标脏。
+     *
+     * ★ 不记"只增序号"：序号要求读侧保存上一帧的值做比对，新增变更点漏推进就静默
+     *   跳过整帧；登记位由写侧一处置位、settle 一处清位，漏登记只影响它自己。
+     */
+    private bool $pendingBuild = false;
+
+    /** 自上次 layout 以来有没有换盒 / 结构变化 —— 写侧在 `bump*` 里置位，消费在 `Frame::run()` */
+    private bool $pendingLayout = false;
 
     private int $rebuiltCount = 0;
 
@@ -120,7 +131,7 @@ final class Pipeline
     public function markDirty(): void
     {
         ++$this->pendingDirty;
-        ++$this->markedCount;
+        $this->pendingBuild = true;
 
         if (!$this->inFrame) {
             $this->scheduleFrame();
@@ -138,10 +149,16 @@ final class Pipeline
         return $this->pendingDirty;
     }
 
-    /** @internal 只增不减的标脏序号（`Frame` 判"本帧有没有新标脏"） */
-    public function markedCount(): int
+    /** @internal 自上次 `clearPendingBuild()` 以来有没有新标脏（`Frame` 判"要不要 settle"） */
+    public function pendingBuild(): bool
     {
-        return $this->markedCount;
+        return $this->pendingBuild;
+    }
+
+    /** @internal 开始 settle 时清位：settle 期间的新脏重新置位，留给下一帧 */
+    public function clearPendingBuild(): void
+    {
+        $this->pendingBuild = false;
     }
 
     /** @internal 计数不漂移的保护：`settle()` 用前后差判"有没有重建" */
@@ -162,8 +179,13 @@ final class Pipeline
     /** 累计"要一帧"（两种档位都算） */
     private int $frameRequests = 0;
 
-    /** 其中"要**立刻**一帧"的（子集；`urgent` 与 `requests` 的差 = 只要节奏的） */
-    private int $frameUrgent = 0;
+    /**
+     * 自上次 `beginFrame()` 以来有没有"要立刻一帧"的账。
+     *
+     * ★ 不用计数比较：`urgent > served` 拿"急账总数"比"已服务总数"，两个量纲不同 ——
+     *   帧前有普通账时，帧内新增一笔急账会被判成"不急"，白等一帧。
+     */
+    private bool $pendingUrgent = false;
 
     /** **帧开始时**快照的 `$frameRequests` —— 差值就是"还欠几笔" */
     private int $frameServed = 0;
@@ -185,7 +207,7 @@ final class Pipeline
     public function scheduleFrame(): void
     {
         ++$this->frameRequests;
-        ++$this->frameUrgent;
+        $this->pendingUrgent = true;
     }
 
     /**
@@ -204,6 +226,8 @@ final class Pipeline
         $this->frameConsumed = $this->frameRequests - $this->frameServed;
         $this->frameServed = $this->frameRequests;
         $this->inFrame = true;
+        // 帧前的急账由这一帧消费；帧内再举手的由 `scheduleFrame()` 重新置位
+        $this->pendingUrgent = false;
 
         // 帧开始取一次时钟，帧末算总耗时。不再到 AppShell 里加第二个写入点：
         // 零视口早退等所有出口都经过这里，漏写会被读成"那段时间没发生"。
@@ -251,13 +275,13 @@ final class Pipeline
     }
 
     /**
-     * @internal 欠的是急账吗（等待层给 `0`；否则按帧节奏给帧间隔）
-     * 判据：`urgent > served` 表示有一笔急账还没被任何一帧消费。
+     * @internal 欠的是急账吗（等待层给 `0`；否则按帧节奏给帧间隔）。
+     *
      * 帧内新增的急账也算 —— 那一帧已画过，确实该再来一帧。
      */
     public function wantsFrameImmediately(): bool
     {
-        return $this->frameUrgent > $this->frameServed;
+        return $this->pendingUrgent;
     }
 
     public function frameRequestCount(): int
@@ -464,6 +488,21 @@ final class Pipeline
     public function bumpLayoutEpoch(): void
     {
         ++$this->layoutEpoch;
+        // 换盒 ⇒ 新盒没有 size ⇒ 父级要 adopt、命中测试要重算 ⇒ 同样欠一次 settle
+        $this->pendingBuild = true;
+        $this->pendingLayout = true;
+    }
+
+    /** @internal 自上次 layout 以来有没有换盒（`Frame` 判"要不要重排"） */
+    public function pendingLayout(): bool
+    {
+        return $this->pendingLayout;
+    }
+
+    /** @internal 本帧要重排时清位：重排期间的新换盒重新置位，留给下一帧 */
+    public function clearPendingLayout(): void
+    {
+        $this->pendingLayout = false;
     }
 
     public function layoutEpoch(): int

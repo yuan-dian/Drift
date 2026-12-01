@@ -89,14 +89,11 @@ final class ScrollTest extends SmokeTestCase
         $frame->run($el, $tight, 0.0);   // 首帧：约束变了 ⇒ 必排
         $state = $tableStateOf($el);
 
-        /** 诊断：settle 三信号的「当前 / Frame 记下的上一帧」对比（都是私有字段，用反射读） */
+        /** 诊断：两个登记位 + 结构版本 */
         $signals = static function (Frame $f): string {
-            // ★ 不调 `setAccessible(true)`：PHP 8.1 起私有属性可直接读，8.5 已把它标废弃。
-            $read = static fn(string $name): int => (int) new \ReflectionProperty(Frame::class, $name)->getValue($f);
-
-            return 'marked=' . Pipeline::current()->markedCount() . '/' . $read('lastMarkedCount')
-                . ' box=' . Pipeline::current()->layoutEpoch() . '/' . $read('lastBoxEpoch')
-                . ' struct=' . Pipeline::current()->structureVersion() . '/' . $read('lastSettleStructure');
+            return 'build=' . (Pipeline::current()->pendingBuild() ? '1' : '0')
+                . ' layout=' . (Pipeline::current()->pendingLayout() ? '1' : '0')
+                . ' struct=' . Pipeline::current()->structureVersion();
         };
 
         // 同一帧取全部计数：layouts / settle 都是"这一个滚动帧"的属性。

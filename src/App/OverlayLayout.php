@@ -315,9 +315,11 @@ final class OverlayLayout
 
     /**
      * 有浮层的锚点 Widget 换了、但 `syncPanelSignatures()` 还没看到 ⇒ 必须再跑一帧。
-     * `syncPanelSignatures()` 在 `placeOverlays()` 里，主树在它之后才 settle ⇒
-     * 那一帧看到的锚点还是旧 Widget，只能等下一帧。
-     * 自终止：无论签名变没变都会更新 `seenAnchor` ⇒ 下一帧判据即假，不会空转。
+     *
+     * ★ **只在 settle 之后调才有意义**。`syncPanelSignatures()` 在 `placeOverlays()` 里
+     *   更新 `seenAnchor`，而主树在 `placeOverlays()` 之后才 settle ⇒ 在 settle 之前问
+     *   恒为假（`AppShell::frame()` 里那段就删了，留着是给读者"面板落后会被重画"的错觉）。
+     * ★ 自终止：下一轮 `placeOverlays()` 必然更新 `seenAnchor` ⇒ 判据即假，不会空转。
      */
     public function panelsLagBehind(): bool
     {

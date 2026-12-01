@@ -317,7 +317,7 @@ abstract class Application implements ApplicationHost
      */
     public function frame(float $timestampMs, BoxConstraints $constraints): void
     {
-        Recorder::enter($this->shell->frameRecorder());
+        Recorder::enter($this->shell->debug()->frameRecorder());
 
         try {
             // ★ 不把上面那个值另存一份交给下面：帧内"用谁的账本"只由栈回答。
@@ -366,7 +366,7 @@ abstract class Application implements ApplicationHost
      */
     public function setDebugRecorder(?Recorder $recorder): void
     {
-        $this->shell->setDebugRecorder($recorder);
+        $this->shell->debug()->setRecorder($recorder);
     }
 
     /**
@@ -381,7 +381,7 @@ abstract class Application implements ApplicationHost
      */
     public function setFrameObserver(?\Closure $observer): void
     {
-        $this->shell->setFrameObserver($observer);
+        $this->shell->debug()->setFrameObserver($observer);
     }
 
     /**
@@ -395,7 +395,7 @@ abstract class Application implements ApplicationHost
      */
     public function setDebugOverlay(?\Closure $painter): void
     {
-        $this->shell->setDebugOverlay($painter);
+        $this->shell->debug()->setPainter($painter);
     }
 
     /**
@@ -405,7 +405,7 @@ abstract class Application implements ApplicationHost
      */
     public function requestOverlayRepaint(): void
     {
-        $this->shell->requestOverlayRepaint();
+        $this->shell->debug()->requestRepaint();
     }
 
     /**
@@ -415,7 +415,7 @@ abstract class Application implements ApplicationHost
      */
     public function requestPaint(): void
     {
-        $this->shell->requestPaint();
+        $this->shell->debug()->requestOnDemandPaint();
     }
 
     /**
@@ -426,7 +426,7 @@ abstract class Application implements ApplicationHost
      */
     public function debugRecorder(): ?Recorder
     {
-        return $this->shell->boundRecorder();
+        return $this->shell->debug()->boundRecorder();
     }
 
     /**
@@ -441,7 +441,7 @@ abstract class Application implements ApplicationHost
      */
     public function setDebugHighlight(?Element $element): void
     {
-        $this->shell->setDebugHighlight($element);
+        $this->shell->debug()->setHighlight($element);
     }
 
     /**
@@ -451,13 +451,13 @@ abstract class Application implements ApplicationHost
      */
     public function setDebugPickArmed(bool $armed): void
     {
-        $this->shell->setDebugPickArmed($armed);
+        $this->shell->debug()->setPickArmed($armed);
     }
 
     /** @internal 调试会话专用 */
     public function debugPickArmed(): bool
     {
-        return $this->shell->debugPickArmed();
+        return $this->shell->debug()->pickArmed();
     }
 
     /** 排一个一次性延时回调。 */
@@ -610,6 +610,16 @@ abstract class Application implements ApplicationHost
         return $this->shell->captureNode();
     }
 
+    /**
+     * 窗口级事件（失活 / 主题）—— 平台循环在派发输入之前调，不进命中链。
+     *
+     * @internal 平台循环入口；应用与测试通常用 `dispatchInput()`
+     */
+    public function handleSystemEvent(InputEvent $event, ?float $timestampMs = null): bool
+    {
+        return $this->shell->handleSystemEvent($event, $timestampMs);
+    }
+
     /** 喂一条平台事件。 */
     public function dispatchInput(InputEvent $event, ?float $timestampMs = null): ?CursorShape
     {
@@ -671,96 +681,96 @@ abstract class Application implements ApplicationHost
         ?float $atX = null,
         ?float $atY = null,
     ): void {
-        $this->shell->showMenu($panel, $anchor, $atX, $atY);
+        $this->shell->overlayManager()->showMenu($panel, $anchor, $atX, $atY);
     }
 
     /** 关掉菜单 / 下拉（模态、通知与提示不受影响）。 */
     public function closeMenu(): void
     {
-        $this->shell->closeMenu();
+        $this->shell->overlayManager()->closeMenu();
     }
 
     /** 清空所有浮层（含模态 / 通知 / 提示）。 */
     public function closeAllOverlays(): void
     {
-        $this->shell->closeAllOverlays();
+        $this->shell->overlayManager()->closeAllOverlays();
     }
 
     /** 弹一条底部通知。 */
     public function showSnackbar(Snackbar $snackbar): void
     {
-        $this->shell->showSnackbar($snackbar);
+        $this->shell->overlayManager()->showSnackbar($snackbar);
     }
 
     /** 收掉当前通知。 */
     public function dismissSnackbar(): void
     {
-        $this->shell->dismissSnackbar();
+        $this->shell->overlayManager()->dismissSnackbar();
     }
 
     /** 当前是否有通知在显示。 */
     public function hasSnackbar(): bool
     {
-        return $this->shell->hasSnackbar();
+        return $this->shell->overlayManager()->hasSnackbar();
     }
 
     /** 排队等待的通知条数。 */
     public function snackbarQueueLength(): int
     {
-        return $this->shell->snackbarQueueLength();
+        return $this->shell->overlayManager()->snackbarQueueLength();
     }
 
     /** 当前通知的条目。 */
     public function snackbarEntry(): ?OverlayEntry
     {
-        return $this->shell->snackbarEntry();
+        return $this->shell->overlayManager()->snackbarEntry();
     }
 
     /** 浮层栈的只读视图（开 / 关走 `showMenu()` / `closeMenu()` 等入口）。 */
     public function overlays(): OverlayView
     {
-        return $this->shell->overlays();
+        return $this->shell->overlayManager()->overlays();
     }
 
     /** 轻量弹出层（菜单 / 下拉 / 右键菜单）是否开着。 */
     public function isMenuOpen(): bool
     {
-        return $this->shell->isMenuOpen();
+        return $this->shell->overlayManager()->isMenuOpen();
     }
 
     /** 打开模态。 */
     public function showModal(Modal $modal): void
     {
-        $this->shell->showModal($modal);
+        $this->shell->overlayManager()->showModal($modal);
     }
 
     /** 关掉模态。 */
     public function closeModal(): void
     {
-        $this->shell->closeModal();
+        $this->shell->overlayManager()->closeModal();
     }
 
     /** 按条目关浮层。 */
     public function dismissOverlay(OverlayEntry $e): void
     {
-        $this->shell->dismissOverlay($e);
+        $this->shell->overlayManager()->dismissOverlay($e);
     }
 
     /** 模态是否开着。 */
     public function isModalOpen(): bool
     {
-        return $this->shell->isModalOpen();
+        return $this->shell->overlayManager()->isModalOpen();
     }
 
     /** 当前模态。 */
     public function modal(): ?Modal
     {
-        return $this->shell->modal();
+        return $this->shell->overlayManager()->modal();
     }
 
     /** 开 / 关控件声明的面板。 */
     public function toggleWidgetPanel(Element $anchor, \Closure $factory): void
     {
-        $this->shell->toggleWidgetPanel($anchor, $factory);
+        $this->shell->overlayManager()->toggleWidgetPanel($anchor, $factory);
     }
 }

@@ -101,6 +101,60 @@ final class OverlaySnapshotTest extends SmokeTestCase
         );
     }
 
+    /**
+     * 叠加层内容变了（`requestOverlayRepaint()`）⇒ 树没变也必须再画一帧。
+     *
+     * ★ 与上一条是同一族坑的两面：叠加层绕过 `setState`，`Frame::run()` 的判据
+     *   一条都不动。没有版本号这条信号，表现就是"改了 `inspect --on=bounds`，
+     *   屏幕纹丝不动"（A51）。
+     * ★ 判据必须落在**树完全静止**的时刻：刚装完叠加层时树还是脏的，靠脏树顺带
+     *   画一帧也能过 —— 那样测的是脏树，不是这条信号。
+     */
+    public function testOverlayRepaintVersionArmsAFrameOnStaticTree(): void
+    {
+        [$app] = $this->open();
+
+        $paints = 0;
+        $app->setDebugOverlay(function (Canvas $canvas) use (&$paints): bool {
+            ++$paints;
+
+            return true;
+        });
+        $app->frame(16.0, self::constraints());
+        $afterInstall = $paints;
+        check(
+            '前置：装上叠加层那一帧画了一次',
+            $afterInstall === 1,
+            'paints=' . $afterInstall,
+        );
+
+        $app->frame(32.0, self::constraints());
+        check(
+            '前置：树静止时叠加层不再重画（否则下面分不清这一帧是谁要的）',
+            $paints === $afterInstall,
+            'paints=' . $paints . ' afterInstall=' . $afterInstall,
+        );
+        check(
+            '前置：此刻不欠帧',
+            $app->wantsFrame() === false,
+            'wantsFrame=true ⇒ 下面的"要帧"判据恒真，测不出东西',
+        );
+
+        $app->requestOverlayRepaint();
+        check(
+            'requestOverlayRepaint ⇒ 树没变也要排一帧',
+            $app->wantsFrame() === true,
+            'wantsFrame=false ⇒ 改了叠加层开关，屏幕纹丝不动',
+        );
+
+        $app->frame(48.0, self::constraints());
+        check(
+            'requestOverlayRepaint ⇒ 叠加层真的重画了',
+            $paints === $afterInstall + 1,
+            'paints=' . $paints . ' afterInstall=' . $afterInstall,
+        );
+    }
+
     private static function constraints(): BoxConstraints
     {
         return BoxConstraints::tight(new Size((float) self::W, (float) self::H));
