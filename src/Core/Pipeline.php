@@ -118,6 +118,24 @@ final class Pipeline
     /** 自上次 layout 以来有没有换盒 / 结构变化 —— 写侧在 `bump*` 里置位，消费在 `Frame::run()` */
     private bool $pendingLayout = false;
 
+    /**
+     * 自上次 paint 以来主树像素变过（`RenderObject::markPaintChanged()` 经
+     * `bumpPaintEpoch()` 置位）。
+     *
+     * ★ 与 `pendingBuild` 同一形状：写侧置位、画成清位。以前读侧保存 `paintEpoch`
+     *   做比对，新增一个像素变更通道忘了推进就静默漏画一帧。
+     */
+    private bool $pendingPaint = false;
+
+    /**
+     * 自上次 paint 以来**树外**的合成变了：浮层增删 / 焦点环 / 调试叠加 / 面板落后。
+     *
+     * ★ 这些都不进主树，`pendingBuild` / `pendingLayout` / `pendingPaint` 一个都不动。
+     *   以前靠 `Frame::run()` 的一个布尔参数 + 一份浮层 id 列表比对硬塞，新增一类树外
+     *   失效就要回去改 `Frame`；现在写侧举手，`Frame` 只问"有没有人举手"。
+     */
+    private bool $pendingComposite = false;
+
     private int $rebuiltCount = 0;
 
     /** @var list<object> 本帧挂载的 State（`callInit()` 登记，帧 ⑦ 段消费） */
@@ -505,6 +523,53 @@ final class Pipeline
         $this->pendingLayout = false;
     }
 
+    /** @internal 自上次 paint 以来主树像素有没有变（`Frame` 判"要不要画"） */
+    public function pendingPaint(): bool
+    {
+        return $this->pendingPaint;
+    }
+
+    /**
+     * @internal 主树像素变了（`bumpPaintEpoch()` 的置位部分）。
+     *
+     * 绘制失败时也用它把位补回来 —— 屏幕可能只上了半帧，必须重画。
+     */
+    public function markNeedsPaint(): void
+    {
+        $this->pendingPaint = true;
+    }
+
+    /** @internal 画成之后清位 */
+    public function clearPendingPaint(): void
+    {
+        $this->pendingPaint = false;
+    }
+
+    /**
+     * @internal 树外合成变了（浮层栈 / 应用级叠加）—— 不改主树，但必须重画。
+     *
+     * ★ 帧外自动叫醒帧时钟：这类变更不经过 `setState`，没有泵会顺带消费它。
+     *   帧内不 schedule：本帧的 paint 门控读的就是这一位。
+     */
+    public function markNeedsComposite(): void
+    {
+        $this->pendingComposite = true;
+
+        if (!$this->inFrame) {
+            $this->scheduleFrame();
+        }
+    }
+
+    public function pendingComposite(): bool
+    {
+        return $this->pendingComposite;
+    }
+
+    public function clearPendingComposite(): void
+    {
+        $this->pendingComposite = false;
+    }
+
     public function layoutEpoch(): int
     {
         return $this->layoutEpoch;
@@ -513,17 +578,17 @@ final class Pipeline
     /**
      * @internal 画面变过（`RenderObject::markPaintChanged()` 是这一笔的唯一入口）
      * 帧外自动叫醒帧时钟：这是"只改像素"的通道，新增此类通道不必再
-     * 回头教调度器问新问题。帧内不 schedule：本帧 paint 门控比的就是它。
+     * 回头教调度器问新问题。帧内不 schedule：本帧 paint 门控读的就是登记位。
      */
     public function bumpPaintEpoch(): void
     {
         ++$this->paintEpoch;
+        $this->pendingPaint = true;
 
         if (!$this->inFrame) {
             $this->scheduleFrame();
         }
     }
-
     public function paintEpoch(): int
     {
         return $this->paintEpoch;

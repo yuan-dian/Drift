@@ -37,33 +37,20 @@ final class Frame
     private readonly Pipeline $pipeline;
 
     /**
-     * 上一帧的约束，摊平存四个 float（不包成 ?BoxConstraints）：AOT 下可选对象字段
-     * 退化成 Variant，相等判断变慢且类型不确定，这里只做相等判断无需对象。
+     * 上一次 layout 用的约束，摊平存四个 float（不包成 ?BoxConstraints）：AOT 下可选对象
+     * 字段退化成 Variant，相等判断变慢且类型不确定，这里只做相等判断无需对象。
+     *
+     * ★ 叫 `prev*` 而不是 `last*`：比的是**输入**（约束）变没变，不是"上一帧看到了什么"。
+     *   `last*` 在本类已被禁用 —— 那种观测位每加一个失效源就要回来改读侧，漏一次就是
+     *   静默漏画一帧（见 A107）。
      */
-    private float $lastMinWidth = 0.0;
+    private float $prevMinWidth = 0.0;
 
-    private float $lastMaxWidth = 0.0;
+    private float $prevMaxWidth = 0.0;
 
-    private float $lastMinHeight = 0.0;
+    private float $prevMinHeight = 0.0;
 
-    private float $lastMaxHeight = 0.0;
-
-    /**
-     * 上一帧 paint 时看到的重绘序号（管线 paintEpoch）。
-     * 初值 -1 同时充当"还没画过"：首帧 paintEpoch() 至少 0 ⇒ 一定画。
-     * 不另设 hasPainted：与 $laidOut 重复表达同一件事，两份记录迟早漂。
-     */
-    private int $lastPaintEpoch = -1;
-
-    /**
-     * 上一帧画过的浮层集合签名（OverlayEntry::$id 序列）。
-     * ★ 浮层增删不进主树：它在 OverlayHost 的栈里，structureVersion / boxEpoch /
-     *   paintEpoch 三条信号一条都不动。少了这一条，"关掉模态后主树没有别的变化"
-     *   这一帧会被整段跳过 ⇒ 屏幕上永远残留遮罩（静默：不报错，且被 hover 重绘掩盖，最难查）。
-     * 用 $id 而非 spl_object_id()：后者对象释放后会被复用 ⇒ "关一个再开一个"可能拿到
-     *   同一 id ⇒ 判成没变 ⇒ 永久漏画一帧。$id 是 OverlayEntry 的单调序号，不复用。
-     */
-    private ?array $lastOverlayIds = null;
+    private float $prevMaxHeight = 0.0;
 
     /** @internal 量具：paint 段真跑 / 整段跳过，值住 Pipeline */
 
@@ -81,10 +68,10 @@ final class Frame
     private function constraintsChanged(BoxConstraints $constraints): bool
     {
         return !$this->laidOut
-            || $this->lastMinWidth !== $constraints->minWidth
-            || $this->lastMaxWidth !== $constraints->maxWidth
-            || $this->lastMinHeight !== $constraints->minHeight
-            || $this->lastMaxHeight !== $constraints->maxHeight;
+            || $this->prevMinWidth !== $constraints->minWidth
+            || $this->prevMaxWidth !== $constraints->maxWidth
+            || $this->prevMinHeight !== $constraints->minHeight
+            || $this->prevMaxHeight !== $constraints->maxHeight;
     }
 
     /**
@@ -102,8 +89,6 @@ final class Frame
      * @param BoxConstraints $constraints 表面给出的约束（通常 = 表面尺寸的紧约束）
      * @param float $timestampMs 帧时间戳，由 FrameClock 注入，不读环境时钟
      * @param list<\Drift\App\OverlayEntry> $overlays 已由 OverlayLayout::placeOverlays() 算好 x/y
-     * @param bool $paintRequested 应用级叠加（焦点环 / 面板落后）要求本帧画 —— 它们
-     *        不经过树，Frame 看不见，只能由 Application 说
      * @return bool 本帧真的 paint + present 了吗（false = 整段跳过，或 paint 抛异常）。
      *         返回 false 时屏幕是上一帧内容 —— 这是设计意图，不是失败。
      * 浮层的布局段不在本类：settle 与 paint 在 Frame，layout 在
@@ -117,7 +102,6 @@ final class Frame
         float $timestampMs,
         array $overlays = [],
         ?\Closure $afterPaint = null,
-        bool $paintRequested = false,
     ): bool {
         // ① settle → ② layout → ②c 约束反馈：约束**真变了**就同帧再来一轮。
         // 稳态 1 轮；只有 LayoutBuilder / 按真实尺寸分窗口的容器会多一轮（上限见常量）。
@@ -181,10 +165,10 @@ final class Frame
                 $layoutRan = true;
                 $this->laidOut = true;
                 $this->pipeline->clearPendingLayout();
-                $this->lastMinWidth = $constraints->minWidth;
-                $this->lastMaxWidth = $constraints->maxWidth;
-                $this->lastMinHeight = $constraints->minHeight;
-                $this->lastMaxHeight = $constraints->maxHeight;
+                $this->prevMinWidth = $constraints->minWidth;
+                $this->prevMaxWidth = $constraints->maxWidth;
+                $this->prevMinHeight = $constraints->minHeight;
+                $this->prevMaxHeight = $constraints->maxHeight;
 
                 try {
                     $box->layout($constraints);
@@ -245,31 +229,29 @@ final class Frame
         // 只覆盖主树：浮层 layout 在 OverlayLayout::placeOverlays()（要锚点与客户区尺寸），自校验看不见。
         LayoutSelfCheck::maybeCheck($box, $constraints);
 
-        // ③ paint → ④ present（有门控，见 $paintEpoch 的注）
-        // 判据：缺一条就是一类静默（都有真实通道）。
-        //   ① 本帧 layout 跑过（几何变必重画，也覆盖首帧）；
-        //   ② paintEpoch 变 —— setCompose()/setOffset()/setBase()/setBarOpacity()/
-        //      tickAnimations() 都不经 settle/layout，只看 ① 会全漏；
-        //   ③ 应用级叠加要求画（$paintRequested：焦点环 afterPaint、面板落后）；
-        //   ④ 序号初值 -1 兜首帧；
-        //   ⑤ 浮层集合变了 —— 浮层栈不属主树，①②③ 看不见（关模态/菜单/Snackbar
-        //      残留，被 hover/重排掩盖 ⇒ 极难复现）。
-        // paintEpoch 必须在 layout 之后读（布局期 setOffset() 推它）。
-        $overlayIds = [];
-        foreach ($overlays as $overlay) {
-            $overlayIds[] = $overlay->id;
-        }
-        $paintEpoch = $this->pipeline->paintEpoch();
+        // ③ paint → ④ present（有门控）
+        // 判据两条，缺一条就是一类静默（都有真实通道）：
+        //   ① 本帧 layout 跑过 —— 几何变必重画，也覆盖首帧；
+        //   ② 有人登记过要重画：主树像素（`setCompose()` / `setOffset()` / `setBase()` /
+        //      `setBarOpacity()` / `tickAnimations()` 都走 `bumpPaintEpoch()` 置位）或
+        //      树外合成（浮层增删 / 焦点环 / 调试叠加 / 面板落后，写侧举手）。
+        // ★ 登记制：写侧置位、画成清位。以前这里是"比对上一帧的 paintEpoch + 浮层 id 序列
+        //   + 一个外面说进来的布尔"，每加一类树外失效都要回来改本类；现在 `Frame` 只问
+        //   "有没有人举手"，新增失效源只改写侧。
         if (
             !$layoutRan
-            && $paintEpoch === $this->lastPaintEpoch
-            && !$paintRequested
-            && $overlayIds === $this->lastOverlayIds
+            && !$this->pipeline->pendingPaint()
+            && !$this->pipeline->pendingComposite()
         ) {
             $this->pipeline->bumpPaintSkip();
 
             return false;
         }
+
+        // 先清位再画：绘制期间新增的登记留给下一帧（帧内举手不被本帧吞掉）。
+        // 画失败则把两位补回来 —— 屏幕可能只上了半帧（或没 endFrame），必须重画。
+        $this->pipeline->clearPendingPaint();
+        $this->pipeline->clearPendingComposite();
 
         // 本段含 beginFrame 与 endFrame（各自另有计时），报告里扣掉才是「画」自己（DisplayList + Skia 光栅）。
         $t = $prof ? \hrtime(true) : 0;
@@ -301,6 +283,9 @@ final class Frame
             $this->surface->endFrame();
             $painted = true;
         } catch (Throwable $e) {
+            // 补回登记位：这一帧的像素不可信，下一帧必须重画。
+            $this->pipeline->markNeedsPaint();
+            $this->pipeline->markNeedsComposite();
             $detail = Errors::describe($e);
             $this->pipeline->blackBox()->noteFailure('paint', $detail);
             Errors::report(sprintf(
@@ -309,12 +294,8 @@ final class Frame
             ));
         }
 
-        // ★ 失败时不记账：paint 抛异常 ⇒ 屏幕可能只上了半帧（或没 endFrame）⇒ 序号必须停在本帧值上
-        // ⇒ 下一帧仍会画。记成"已画"= 静默停在残缺画面。
         if ($painted) {
             $this->pipeline->bumpPaintRun();
-            $this->lastPaintEpoch = $paintEpoch;
-            $this->lastOverlayIds = $overlayIds;
         }
 
         if ($prof) {
