@@ -10,10 +10,9 @@ use Drift\Geometry\Scale;
  *
  * Widget 层问度量、不问平台 —— 于是测试可以喂固定度量，golden 可以复现。
  *
- * ★ 现状只有**一个**实现：`DeterministicMetricsProvider`（`TextLayout` 贪心断行 +
- *   `TtfFace` 的真实 `hmtx` 步进 + `NotdefFontFace` 的确定性兜底）。度量是真的，
- *   缺的是 Skia 那条平行后端 —— "一套测量、两个后端由 conformance 套件互校"
- *   是**预留位置**，不是现状；接上第二个实现时再补对照判据。
+ * ★ 现状只有**一个**排版实现：`DeterministicMetricsProvider`（`TextLayout` 贪心断行 +
+ *   `TtfFace` 的真实 `hmtx` 步进 + `NotdefFontFace` 的确定性兜底）。软光栅与 Skia
+ *   两个后端画的都是同一个 `Paragraph`，差异只在光栅层；不要按"两套排版互校"理解。
  *
  * ★ 缓存归**实现内部**，键 = `(text, style, maxWidth, scale)`（§7.1）。
  *   接口上不暴露缓存，因为它是实现细节，不是契约。

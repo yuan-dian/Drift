@@ -25,6 +25,12 @@ final class ParagraphGeometryTest extends TestCase
         return smokeContext()->metrics()->layout($text, TextStyle::of(14.0), $maxWidth, Scale::of(1.0));
     }
 
+    public function testEmptyParagraphIsEmpty(): void
+    {
+        self::assertTrue($this->para('')->isEmpty(), '空段落不能被一行空 TextLine 伪装成非空');
+        self::assertFalse($this->para('a')->isEmpty());
+    }
+
     /**
      * 硬换行：`\n` 必须真的断行，且插入点**落在正确那一行**。
      *

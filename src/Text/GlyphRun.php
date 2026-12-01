@@ -96,12 +96,4 @@ final readonly class GlyphRun
         return $this->glyphs === [];
     }
 
-    public function equals(GlyphRun $other): bool
-    {
-        return $this->width === $other->width
-            && $this->textStart === $other->textStart
-            && $this->textLength === $other->textLength
-            && $this->style->equals($other->style)
-            && count($this->glyphs) === count($other->glyphs);
-    }
 }

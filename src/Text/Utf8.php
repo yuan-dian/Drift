@@ -227,6 +227,27 @@ final class Utf8
     }
 
     /**
+     * 局部读一个字符：码位、起始字节、字节长度；越界给 null。
+     *
+     * ★ 供 `TextBoundary` 从插入符向两侧局部扫描，避免为了一个词解码整串。
+     *   与 `boundaryBefore()` / `boundaryAfter()` 共用 `decodeAt()` 的畸形字节口径。
+     *
+     * @internal
+     * @return array{0: int, 1: int, 2: int}|null [码位, 起始字节, 字节长度]
+     */
+    public static function charAt(string $text, int $offset): ?array
+    {
+        $length = \strlen($text);
+        if ($offset < 0 || $offset >= $length) {
+            return null;
+        }
+
+        $char = self::decodeAt($text, $offset, $length);
+
+        return [$char[0], $offset, $char[1]];
+    }
+
+    /**
      * 最近的、不大于 `$offset` 的字符边界 —— `TextDraft::snap()` 的唯一实现。
      *
      * ★ **O(1)**：合法 UTF-8 最多回退 3 字节。旧实现走 `boundaries()`，即解码整串
