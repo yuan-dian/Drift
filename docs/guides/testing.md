@@ -38,6 +38,14 @@ composer probe -- <app>              # T2 真机探针
 
 判据**实现**继续住在 `tools/`（lint 规则、smoke 夹具、静态对账、真机探针），计划文件 `tests/Verify/VerifyPlan.php` 只声明命令，不复制编排逻辑、不重判据。这样"清单"和"实现"不同源：清单能自动跟随新增判据，实现各自负责自己的牙齿。
 
+## 标识符用英文
+
+类名、方法名、属性名、常量名一律英文 —— 测试方法名也算。中文只出现在注释、字符串与
+DataProvider 的 key 里，那些是给人读的内容，不是标识符。
+
+测试方法名用 `testXxx` 驼峰直译断言内容（`testUrgentAddedMidFrameStaysUrgent`）：
+`--filter` 传中文要转义，CI 日志与 IDE 跳转里也常常显示成方块。
+
 ## 判据要有牙齿：变异自证纪律
 
 新增 lint 规则或判据，必须能回答"什么变异能让它报红"，答不上的不上仓。判据有没有牙由缺陷题库 `tests/Contracts/run-corpus.php --suite=v2` 统一回答：它直接读计划表生成通道集合，不会出现第二份清单；组内不再给每条判据配一个 `--selftest`，避免元判据递归。
