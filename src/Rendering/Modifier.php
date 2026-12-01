@@ -777,6 +777,32 @@ final class Modifier
     }
 
     /**
+     * 边框换成渐变（盒内比例坐标，与 `withGradient()` 同口径）。
+     * 与 `withStroke()` 的关系：渐变赢（`borderPaint()` 先看渐变），实色只在
+     * 渐变被清掉后回画面。两者都设是合法状态。
+     */
+    public function withBorderGradient(Gradient $gradient, float $width): self
+    {
+        $c = clone $this;
+        $c->style = $c->style->withBorderGradient($gradient, $width);
+
+        return $c;
+    }
+
+    /** 清掉边框渐变（回退到 `withStroke()` 设的实色，若有） */
+    public function withoutBorderGradient(): self
+    {
+        if ($this->style->borderGradient === null) {
+            return $this;
+        }
+
+        $c = clone $this;
+        $c->style = $c->style->withoutBorderGradient();
+
+        return $c;
+    }
+
+    /**
      * 边框改虚线（null = 回到实线）。
      * 不动颜色与宽度——两个方法各管一维，调用顺序无关。
      */

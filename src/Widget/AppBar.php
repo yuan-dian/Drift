@@ -142,18 +142,7 @@ final class AppBar extends MultiChildRenderObjectWidget
         );
 
         $userBox = $this->mods()->boxStyle();
-        if ($userBox === null) {
-            $style = $themeBox;
-        } else {
-            $hasBorder = $userBox->hasBorder();
-            $style = new BoxStyle(
-                $userBox->background ?? $themeBox->background,
-                $hasBorder ? $userBox->borderColor : $themeBox->borderColor,
-                $hasBorder ? $userBox->borderWidth : $themeBox->borderWidth,
-                $userBox->radius > 0.0 ? $userBox->radius : $themeBox->radius,
-                $userBox->backgroundGradient,
-            );
-        }
+        $style = $userBox === null ? $themeBox : $userBox->mergedOver($themeBox);
 
         return new RenderAppBar(
             $style,
