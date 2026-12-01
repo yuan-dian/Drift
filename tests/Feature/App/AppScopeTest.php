@@ -222,6 +222,44 @@ final class AppScopeTest extends SmokeTestCase
         $this->flushChecks();
     }
 
+    public function testFirstWindowThemeMismatchIsReported(): void
+    {
+        Errors::reset();
+
+        // 组合根先定深色，第一个窗口却覆写浅色 —— 以前被 `??=` 静默吃掉
+        $scope = AppScope::make()->setTheme(ThemeData::dark());
+        $overrider = new ThemeApplication($scope);
+        self::attach($overrider);
+
+        $diag = Errors::recentDiagnostics();
+        check(
+            '主题 · 第一个窗口覆写也要报（同一个错误不该两种待遇）',
+            \count($diag) === 1 && \str_contains($diag[0], '第 1 个窗口'),
+            'diag=' . \count($diag) . ' ' . ($diag[0] ?? ''),
+        );
+        check('主题 · 覆写仍然生效（只报不改）', $overrider->theme()->isDark() === false);
+
+        $this->flushChecks();
+    }
+
+    public function testTaskHostCannotBeSwappedAfterAttach(): void
+    {
+        $scope = AppScope::make();
+        self::attach(self::app($scope));
+
+        $threw = false;
+        try {
+            $scope->setTaskHost(new SyncTaskHost());
+        } catch (\LogicException $e) {
+            $threw = \str_contains($e->getMessage(), 'attach() 之前');
+        }
+
+        check('AppScope · attach 之后换端口响亮失败（不留两套队列）', $threw);
+        check('AppScope · 失败后端口保持原样', $scope->taskHost() instanceof SyncTaskHost);
+
+        $this->flushChecks();
+    }
+
     public function testTaskHostIsFinalAndScopeIsInjectable(): void
     {
         $method = new \ReflectionMethod(Application::class, 'taskHost');

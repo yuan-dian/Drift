@@ -63,21 +63,33 @@ final readonly class TaskDispatch
         }
     }
 
+    /**
+     * 本策略要用的端口；`null` = 同步或拒绝。
+     *
+     * ★ 与 `AppScope::taskHost()` 不是同一件事：`dispatch()` 由 scope 推导，
+     *   而 `background($host)` 可以显式给另一个端口（测试替身 / 独立池）。
+     *   想直接观测 `pending()` / `drain()` 时用它，不必再问一次 scope。
+     */
     public function host(): ?TaskHost
     {
         return $this->host;
     }
 
+    /** 在当前栈跑任务本体（解释器 / 单测 / 未声明后台端口的应用）。 */
     public function isSync(): bool
     {
         return $this->mode === self::SYNC;
     }
 
+    /**
+     * 明确拒绝提交。调用点据此**提前**给出可读反馈，而不是提交后拿到 rejected Future。
+     */
     public function isReject(): bool
     {
         return $this->mode === self::REJECT;
     }
 
+    /** 交给后台端口。需要"先问能力再决定 UI"（加载态 / 取消按钮）时用。 */
     public function isBackground(): bool
     {
         return $this->mode === self::BACKGROUND;
