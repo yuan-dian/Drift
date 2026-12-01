@@ -118,4 +118,50 @@ final class TaskDispatchTest extends TestCase
         self::assertTrue($scope->dispatch()->isBackground());
         self::assertSame($host, $scope->dispatch()->host());
     }
+
+    /** 查询面之外，三态在**提交行为**上真的不同 —— 前者是给调用点决策用的，后者是契约。 */
+    #[Test]
+    public function 三态的提交行为各不相同(): void
+    {
+        $job = new class implements Job {
+            public function run(): mixed
+            {
+                return 'ok';
+            }
+        };
+
+        // 默认：SyncTaskHost 入队，submit 当栈不交付（下一帧 drain 才回贴）
+        $scope = AppScope::make();
+        $seen = null;
+        $scope->dispatch()->submit($job)->then(static function (mixed $value) use (&$seen): void {
+            $seen = $value;
+        });
+        self::assertNull($seen, '默认端口按契约入队，submit 当栈不交付');
+
+        // 显式 null：拒绝，任务本体不跑
+        $scope->setTaskHost(null);
+        $refused = new class implements Job {
+            public bool $ran = false;
+
+            public function run(): mixed
+            {
+                $this->ran = true;
+
+                return 'never';
+            }
+        };
+        $error = null;
+        $scope->dispatch()->submit($refused)->catch(static function (\Throwable $e) use (&$error): void {
+            $error = $e;
+        });
+        self::assertFalse($refused->ran);
+        self::assertInstanceOf(\RuntimeException::class, $error);
+        self::assertStringContainsString('没有后台任务端口', $error->getMessage());
+
+        // 给端口：走端口，不在本地跑
+        $host = new RecordingTaskHost();
+        $scope->setTaskHost($host);
+        $scope->dispatch()->submit($job);
+        self::assertSame([$job], $host->submitted);
+    }
 }

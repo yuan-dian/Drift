@@ -215,6 +215,15 @@ final class AppScope
      */
     public function setTaskHost(?TaskHost $taskHost): self
     {
+        // attach 时 `PumpHost` 已取走端口并缓存；之后换会让入队与 drain 分属两个队列。
+        // 装配期错误直接抛 —— 比"静默半套"好查。
+        if ($this->windows > 0) {
+            throw new \LogicException(
+                'AppScope：后台端口必须在第一个窗口 attach() 之前装配 —— '
+                . 'attach 时 PumpHost 已取走端口并缓存，之后换会让入队与 drain 分属两个队列',
+            );
+        }
+
         $this->taskHost = $taskHost;
         $this->taskHostDecided = true;
 
@@ -418,21 +427,25 @@ final class AppScope
      */
     public function enter(ThemeData $theme): int
     {
-        if (++$this->windows === 1) {
-            // ??=：装配处显式给主题时以它为准，第一个窗口只兜底（不覆盖显式决定）。
-            $this->theme ??= $theme;
+        $window = ++$this->windows;
 
-            return $this->windows;
+        // 装配处没给主题 ⇒ 第一个窗口说了算；给了 ⇒ 窗口覆写必须与之一致。
+        // ★ 不再对第一窗用 `??=` 静默兜底：那会让"第一窗覆写被吃掉、第二窗才报"，
+        //   同一个错误两种待遇。
+        if ($this->theme === null) {
+            $this->theme = $theme;
+
+            return $window;
         }
 
         if ($this->theme != $theme) {
             Errors::report(sprintf(
-                'AppScope：第 %d 个窗口的 theme() 与共享主题不一致 —— 多窗口请把主题放进 AppScope，不要覆写 Application::theme()',
-                $this->windows,
+                'AppScope：第 %d 个窗口的 theme() 与共享主题不一致 —— 主题放进 AppScope，不要覆写 Application::theme()',
+                $window,
             ), Errors::DIAGNOSTIC);
         }
 
-        return $this->windows;
+        return $window;
     }
 
     /** 已登记的窗口数 */

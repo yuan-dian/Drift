@@ -18,7 +18,7 @@
 | 抽象在塌缩 | `Application` 88 个 public 方法里 46 个是纯转发；`AppShell` 67 字段 / 102 方法 / 5 个 Host 接口全由它实现 |
 | 接口隔离只做了一半 | 片上收得干净（`InputHost` 4 个口子），但**宿主管家仍是一个类** ⇒ 拆的是接口，不是职责 |
 | 帧增量判据在报警 | `Frame` 的注释里几乎每条判据都写着"少了这条就静默漏画"——那不是复杂度，是结构在说话 |
-| 可直接删的死代码 | `TaskDispatch` 的 3 个 `is*()` + `host()` 零生产消费者 |
+| 零消费者 ≠ 死代码 | `TaskDispatch` 的 3 个 `is*()` + `host()` 无示例调用，但属预留决策面（见 P2-2 的判据纪律） |
 | 最贵的一笔改造 | 帧失效从"比对计数器"改"显式登记"，能删掉一半 `last*` 字段 |
 
 ---
@@ -327,15 +327,26 @@ try { $this->pumps->pumpIo(); } finally { $this->endStage($token); }
 
 ---
 
-### P2-2 `TaskDispatch` 有四个只有测试用的 API
+### P2-2 `TaskDispatch` 的查询面缺用途说明（不是死代码）
 
-`isSync()` / `isReject()` / `isBackground()` / `host()` 全仓反查：**生产代码零消费者**，
-只有 `tests/Unit/App/TaskDispatchTest.php` 在用。
+`isSync()` / `isReject()` / `isBackground()` / `host()` 在 `src/`、`apps/`、`devtools/`
+里零消费者，只有单测在用。
 
-这是"为了断言而暴露"的典型。测试可以直接断言行为（`submit()` 返回的 `Future` 是
-resolved / rejected / 走哪个 host），不必读策略标签。
+**初判是错的**：一度打算按"零消费者"删掉，被用户纠正 —— 框架的公开面不是按"自家示例
+有没有调用"来裁的。这四项是**留给调用点做决策**的能力：
 
-**建议**：删 4 个方法，测试改断言 `submit()` 结果。破坏性为零（`@api` 但无外部消费者）。
+- `isReject()`：没有后台端口时**提前**禁用按钮 / 给提示，而不是提交后拿到 rejected Future；
+- `isBackground()`：决定要不要显示加载态、取消按钮；
+- `host()`：直接观测 `pending()` / `drain()`，且它与 `AppScope::taskHost()` 语义不同
+  —— `background($host)` 可以显式给另一个端口（测试替身 / 独立池）。
+
+**判据纪律**（写进这里供以后复用）：公开 API 的「零消费者」有四种成因，不能一律删 ——
+① 预留能力（示例没场景）；② 给外部使用者；③ 语义已被别处覆盖（**这才是冗余**）；
+④ 真写完就没人用的废弃品。只有 ③④ 该删，①② 该**补文档 + 补判据**。
+
+**建议**：保留 4 个方法，docblock 写清"什么时候用"（已补），并保留查询面单测
+（`TaskDispatchTest::作用域把三态翻成显式策略`），另加一条"三态在提交行为上真的不同"
+把契约面与行为面分开钉住。
 
 ---
 
@@ -418,7 +429,7 @@ if ($this->theme != $theme) { /* 报 DIAGNOSTIC */ }
 
 ### 阶段一：清理与统一（低风险，一个提交）
 
-1. 删 `TaskDispatch` 的 `isSync` / `isReject` / `isBackground` / `host`，测试改断言 `submit()`；
+1. `TaskDispatch` 四个查询方法补用途 docblock（**不删**），查询面单测保留、另加一条行为单测；
 2. `Application implements Environment`，统一 `notify` / `delay` 词汇（或反向统一为
    `showSnackbar` / `after`）；
 3. 第一个窗口主题不一致也报 `DIAGNOSTIC`；
