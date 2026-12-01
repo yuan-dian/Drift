@@ -34,8 +34,8 @@ final class RenderAnimatedProxy extends RenderProxyBox
     /**
      * 隐式动画的节律（毫秒）：每过这么久，离目标的**剩余距离**减半。
      *
-     * ★ 与 `AnimatedOpacity` 同一个数：隐式动画只有一条节奏，两个数就会漂成
-     *   "这个控件比那个慢一点"，而那种漂移不报错、也没人去查。
+     * ★ `AnimatedOpacity` **引用**这个数，不抄一份：隐式动画只有一条节奏，两个数
+     *   会漂成"这个控件比那个慢一点"，而那种漂移不报错、也没人去查。
      * ★ 不是 `AnimatedValue` 的默认 55 —— 55 是给跟手的滚动 / 淡出定的。
      */
     public const float HALF_LIFE_MS = 150.0;

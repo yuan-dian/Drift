@@ -535,21 +535,31 @@ final class Modifier
     /** 几何维变了：尺寸或子盒偏移可能变 ⇒ 必须重排（重排必然重画） */
     public const int DIFF_GEOMETRY = 1;
 
-    /** 只有绘制维变了 ⇒ 不必重排，但必须重画 */
+    /** 绘制维变了：本盒命令流里的像素变了 ⇒ 本盒与**所有外层**边界都要重录 */
     public const int DIFF_VISUAL = 2;
 
     /**
-     * 一份比较同时回答"几何变没变"与"绘制变没变"（`RenderBox::setMods()` 唯一消费者）。
+     * 合成维变了：只影响 `paintComposed()` 在 `paintOrReplay()` **之外**现算的量
+     * （`pushLayer(alpha)` / `translate`）⇒ 本盒缓存里没有它，失效**外层**边界即可。
+     */
+    public const int DIFF_COMPOSE = 4;
+
+    /**
+     * 变了**哪几维**（位掩码，`RenderBox::setMods()` 唯一消费者）。
      *
-     * ★ 几何一变就**立即返回**：重排必然重画，绘制维不必再比 —— 这是本方法存在的
-     *   理由（`geometryEquals()` + `equals()` 分开调会把几何维比两遍：`equals()` 内部
-     *   还要再走一次几何维）。
+     * ★ 返回掩码而不是"最重要的那一维"：绘制与合成可以同时变（改底色 + 改透明度）。
+     *   消费者照旧只判 `&`，但将来合成维要自己的动作时不会静默丢。
+     * ★★ 几何维**短路**（只返回 `DIFF_GEOMETRY` 一位）：重排必然重画，且 `setMods()`
+     *   在分支**之前**就无条件调过 `applyCompose()` ⇒ 另外两维的动作已被包含。这也是
+     *   本方法存在的理由 —— `geometryEquals()` + `equals()` 分开调会把几何维比两遍。
      * ★★ `NAN` 必须显式处理：`width` / `height` / `aspect` / `basis` 的默认值是 NAN，
      *   而 `NAN !== NAN` ⇒ 裸比较会把"两个默认修饰"判成不同 ⇒ 每次重建都标脏全树，
      *   盒复用等于白做。`sameFloat()` 把"两边都是 NaN"认定为相同。
      * ★ `align` / `transform` 用 `==` 深比较（小值对象）：万一将来混进 NAN 字段，
      *   退化成"总是不等" —— 只损失缓存命中，不会漏排。
-     * ★ 新增字段必须归进这两组之一，漏掉 ⇒ 那一维的变化静默不生效（不报错）。
+     * ★ 新增字段必须归进某一维，漏掉 ⇒ 那一维的变化静默不生效（不报错）。
+     *   `testEveryFieldParticipatesInDiff` 挡"漏归类"，`testDiffClassifiesEveryWithMethod`
+     *   挡"归错维" —— 两条都要有。
      */
     public function diff(Modifier $other): int
     {
@@ -573,19 +583,33 @@ final class Modifier
             return self::DIFF_GEOMETRY;
         }
 
-        $sameVisual = ($this->style === $other->style || $this->style->equals($other->style))
-            && $this->shadow === $other->shadow
-            && $this->opacity === $other->opacity
-            && $this->translateX === $other->translateX
-            && $this->translateY === $other->translateY
-            && $this->disabled === $other->disabled
-            && $this->dim === $other->dim
-            && $this->repaintBoundary === $other->repaintBoundary
-            && $this->clip === $other->clip
-            && $this->transformCentered === $other->transformCentered
-            && $this->transform == $other->transform;
+        $sameStyle = $this->style === $other->style || $this->style->equals($other->style);
 
-        return $sameVisual ? 0 : self::DIFF_VISUAL;
+        $diff = 0;
+
+        // ★ `transform` 留在这里，不并进合成维：它也在 `paintComposed()` 里现算，但
+        //   `applyTransform()` 只失效外层、**不** `bumpPaintEpoch()` ⇒ 归进合成维会让
+        //   "声明改了但没人排帧"静默不生效。要并就得先给它补一次举手，收益为零。
+        if (!$sameStyle
+            || $this->shadow !== $other->shadow
+            || $this->disabled !== $other->disabled
+            || $this->dim !== $other->dim
+            || $this->repaintBoundary !== $other->repaintBoundary
+            || $this->clip !== $other->clip
+            || $this->transformCentered !== $other->transformCentered
+            || $this->transform != $other->transform
+        ) {
+            $diff |= self::DIFF_VISUAL;
+        }
+
+        if ($this->opacity !== $other->opacity
+            || $this->translateX !== $other->translateX
+            || $this->translateY !== $other->translateY
+        ) {
+            $diff |= self::DIFF_COMPOSE;
+        }
+
+        return $diff;
     }
 
     /**
@@ -597,7 +621,7 @@ final class Modifier
      */
     public function geometryEquals(Modifier $other): bool
     {
-        return $this->diff($other) !== self::DIFF_GEOMETRY;
+        return ($this->diff($other) & self::DIFF_GEOMETRY) === 0;
     }
 
     /**
