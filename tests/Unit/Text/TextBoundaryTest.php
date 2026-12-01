@@ -287,6 +287,61 @@ final class TextBoundaryTest extends TestCase
     }
 
     /**
+     * 长文本不变式：第 k 个重复单元的结果 = 单元内结果 + k × 单元字节数。
+     * ★ 旧的全量解码实现也满足这条 —— 守的是"局部扫描没改语义"，不是性能。
+     */
+    public function testLongTextKeepsUnitLocalSemantics(): void
+    {
+        $unit = 'abc 中文, def ';
+        $step = \strlen($unit);
+        self::assertSame(16, $step);
+        $text = \str_repeat($unit, 512);
+        // 基准取三个单元：前后都要有邻居，否则 δ=0 的回跳 / δ=15 的前跳会假失败
+        $base = \str_repeat($unit, 3);
+
+        foreach ([0, 1, 3, 4, 5, 8, 10, 11, 12, 15] as $delta) {
+            $baseOffset = $step + $delta;
+            $word = TextBoundary::wordAt($base, $baseOffset);
+            $prev = TextBoundary::previousWordStart($base, $baseOffset);
+            $next = TextBoundary::nextWordStart($base, $baseOffset);
+            $end = TextBoundary::nextWordEnd($base, $baseOffset);
+
+            foreach ([1, 100, 400] as $k) {
+                $offset = $k * $step + $delta;
+                $shift = ($k - 1) * $step;
+                self::assertSame(
+                    [$word[0] + $shift, $word[1] + $shift],
+                    TextBoundary::wordAt($text, $offset),
+                    "wordAt @$offset",
+                );
+                self::assertSame($prev + $shift, TextBoundary::previousWordStart($text, $offset), "prev @$offset");
+                self::assertSame($next + $shift, TextBoundary::nextWordStart($text, $offset), "next @$offset");
+                self::assertSame($end + $shift, TextBoundary::nextWordEnd($text, $offset), "end @$offset");
+            }
+        }
+    }
+
+    /** 段的局部扫描在长文本上同样保持单元内结果 + 偏移。 */
+    public function testParagraphAtLongText(): void
+    {
+        $unit = "ab\ncd\n";
+        $step = \strlen($unit);
+        $text = \str_repeat($unit, 256);
+
+        foreach ([0, 1, 2, 3, 4, 5] as $delta) {
+            $base = TextBoundary::paragraphAt($unit, $delta);
+            foreach ([1, 10, 100] as $k) {
+                $shift = $k * $step;
+                self::assertSame(
+                    [$base[0] + $shift, $base[1] + $shift],
+                    TextBoundary::paragraphAt($text, $k * $step + $delta),
+                    "paragraph @$shift+$delta",
+                );
+            }
+        }
+    }
+
+    /**
      * @param array{0: int, 1: int} $range
      */
     private static function slice(string $text, array $range): string

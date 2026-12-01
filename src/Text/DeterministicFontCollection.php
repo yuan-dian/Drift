@@ -21,6 +21,9 @@ final class DeterministicFontCollection implements FontCollection
     /**
      * @param array<string, list<FontFace>> $chains 家族名 → 回退链
      */
+    /** @var array<string, list<FontFace>> 样式 → 已排序的回退链 */
+    private array $resolved = [];
+
     public function __construct(
         private readonly array $chains,
         private readonly FontFace $notdef,
@@ -30,10 +33,18 @@ final class DeterministicFontCollection implements FontCollection
 
     public function resolve(FontFamily $family, FontWeight $weight, FontSlant $slant): array
     {
+        // ★ 链只取决于样式，不取决于码位。塑形里每字符都问一次，排序链是主要成本
+        //   （63 KB 实测占塑形约一半）；缓存已排好的链，faceFor() 只做覆盖判定。
+        $key = $family->name . '|' . ($family->isLogical() ? 'L' : 'N')
+            . '|' . $weight->value . '|' . $slant->value;
+        if (isset($this->resolved[$key])) {
+            return $this->resolved[$key];
+        }
+
         $chain = $this->chains[$family->name] ?? null;
         if ($chain === null) {
             if (!$family->isLogical()) {
-                return [];
+                return $this->resolved[$key] = [];
             }
             $chain = $this->chains[$this->defaultFamily] ?? [];
         }
@@ -56,7 +67,8 @@ final class DeterministicFontCollection implements FontCollection
         foreach ($ranked as $entry) {
             $faces[] = $entry[3];
         }
-        return $faces;
+
+        return $this->resolved[$key] = $faces;
     }
 
     public function faceFor(int $codepoint, FontFamily $family, FontWeight $weight, FontSlant $slant): FontFace

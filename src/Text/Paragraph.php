@@ -71,7 +71,7 @@ final readonly class Paragraph
 
     public function isEmpty(): bool
     {
-        return $this->lines === [];
+        return $this->text === '';
     }
 
     /**
