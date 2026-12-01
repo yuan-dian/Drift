@@ -66,6 +66,7 @@ v2 修订期的过程稿，只在追溯历史时看。**
 | [`AOT-CONSTRAINTS.md`](AOT-CONSTRAINTS.md) | **AOT 编译约束与实测**（TypePHP `tpc.php` 的边界） | ★★★★★ |
 | [`tutorial.md`](tutorial.md) | **从零写一个应用**（五个文件 / 四段代码 / 四个静默坑）；配套 `apps/tutorial/` | ★★★★★ |
 | [`ARCH-REVIEW-2026-10-24.md`](ARCH-REVIEW-2026-10-24.md) | **W8 收盘后的全维度体检**（架构/实现/扩展性/易用性/长期维护） | ★★★★☆ |
+| [`ARCH-REVIEW-APP-2026-12-01.md`](ARCH-REVIEW-APP-2026-12-01.md) | **`src/App` 架构评审**（门面宽度 / 上帝对象 / 帧失效判据 / 事件归属；四阶段路径与验收判据） | ★★★★☆ |
 | [`CUSTOM-WIDGET-GUIDE-2026-11-05.md`](CUSTOM-WIDGET-GUIDE-2026-11-05.md) | **自绘控件体系与开发者自定义控件流程**（两个入口 / 五步接线 / 两条形状契约 / 最小示例 / 静默坑）；§51 的裁决全文 | ★★★★★ |
 | [`DEV-MODE-2026-11-05.md`](DEV-MODE-2026-11-05.md) | **开发态 VM 双模**（AOT 壳 + 动态 require / `drift dev` / 红线与已知边界）；§53 的裁决全文 | ★★★★★ |
 | [`DESIGN-LAYOUTBUILDER-2026-11-04.md`](DESIGN-LAYOUTBUILDER-2026-11-04.md) | **布局期约束反馈的裁决与实施记录**（方案 D · 帧内收敛；含四个候选的否决理由与 12 条判据） | ★★★★☆ |
