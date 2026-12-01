@@ -68,7 +68,10 @@ platform: win32
 # （后者是关键 —— 否则 CRT 找不到入口）。代价：无 stdout/stderr，诊断一律走
 # `Errors` 的日志文件（§1.2 中止序列第 ① 步本来就是写日志）。
 no-console: true
-job: 16
+job: 12
+
+# tpc 不传 -O 时默认 -O0；产物按 -O2 校准，别在 drift-build 命令行补
+optimize: 2
 
 cxx-std: c++20
 
@@ -151,12 +154,14 @@ link-libs:
 
 # 构建产物不能进 sources —— 生成的 .cc 会被当成源码再翻译一遍，
 # 症状是 "Duplicate function main" 这类看不出根因的错误。
-# 平台目录不在这里排除：各工程按 TypePHP 的 qt-taskboard 示例那样，在
-# sources 里用 `if: PHP_OS_FAMILY == ...` 选本平台的桥接目录。
+# C++ 桥按 OS 在 sources 里选：两套 stub 同名，整目录扫会翻译期冲突；
+# PHP 平台实现类名不冲突，但 AOT 会全量编进 exe，异平台目录在这里剪掉。
 ignore:
   - build
   - tests
   - mock-server.php
+  # 相对各 app 的 project.yml；Linux 侧对称排除 Win32 实现
+  - ../../src/Platform/X11
 
   # ── 调试层的「审查面」曾经在这里（A54 L3 → **A72 整段删除**）──
   # 这里曾有 24 条 `../../src/Debug/...` 与 `../../src/App/{DebugSession,Replay}.php`：
