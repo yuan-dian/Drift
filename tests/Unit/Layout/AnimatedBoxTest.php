@@ -175,6 +175,46 @@ final class AnimatedBoxTest extends SmokeTestCase
     }
 
     /**
+     * 斜坡跑到一半被**同值重建**（父控件改了别处的状态）⇒ 斜坡必须续上，不重起。
+     *
+     * ★ 失效形态不是"跳"，是"永远走不完"：悬停驱动的隐式动画本来就会在 `hover()` 里
+     *   `markDirty()`，同值重建若把斜坡打回起点，每次重建都白跑 0..1 的前几帧。
+     * ★ 判据取"重建后**紧接着**那一帧必须前进"：重起的斜坡首帧只记起点（`AnimatedValue`
+     *   的时间基准要一帧才建立）⇒ 值停在中途不动，与"续上"分得开。
+     */
+    public function testRebuildMidRampKeepsTheRamp(): void
+    {
+        [$element, $box] = self::mount(
+            AnimatedBox::make(SizedBox::make()->size(10.0, 10.0))->paddingAll(8.0),
+        );
+
+        $element->update(AnimatedBox::make(SizedBox::make()->size(10.0, 10.0))->paddingAll(24.0));
+        for ($i = 0; $i <= 6; ++$i) {
+            $box->tickAnimations(1000.0 + $i * 16.0);
+        }
+        $mid = self::pad($box);
+
+        // 新控件、**同一个目标**（父控件因别的事重建）
+        $element->update(AnimatedBox::make(SizedBox::make()->size(10.0, 10.0))->paddingAll(24.0));
+
+        check(
+            'AnimatedBox · 同值重建的那一帧当前值不动',
+            self::pad($box) === $mid,
+            \sprintf('重建前 %.3f，重建后 %.3f', $mid, self::pad($box)),
+        );
+
+        $box->tickAnimations(1112.0);
+
+        check(
+            'AnimatedBox · 同值重建后斜坡续上（重起则首帧停在中途）',
+            self::pad($box) > $mid,
+            \sprintf('mid=%.3f 重建后一帧=%.3f', $mid, self::pad($box)),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
      * 只改**意图**字段（`disabled`）⇒ 立刻生效、**不起斜坡**。
      *
      * ★ 起斜坡的后果不是"多一段动画"，是"每次切换白转一秒 + 帧时钟跟着空转"，
