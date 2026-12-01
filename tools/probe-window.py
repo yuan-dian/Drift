@@ -41,7 +41,7 @@ from ctypes import wintypes
 
 from probe_pixels import content_stats
 from probe_check import check, run
-from probe_win import ROOT, App, grab
+from probe_win import ROOT, App, grab, grab_client
 
 DEV_ENTRY = os.path.join(ROOT, "apps", "dev", "dev-entry.php").replace("\\", "/")
 
@@ -77,37 +77,29 @@ TITLES = {
 }
 
 
-def grab_alt(hwnd):
-    """白窗时备用抓图：`PrintWindow(PW_RENDERFULLCONTENT)`，只用于诊断。
+def capture(hwnd):
+    """抓客户区，返回 `(w, h, stats, source)`。
 
-    BitBlt(GetDC) 读的是窗口 GDI 表面；DWM 合成路径下可能全白，即便画面真的画出来了。
-    两路抓图对照才能在一次 CI run 里分清「没画」与「画了没抓到」。
+    主路径 `BitBlt(GetDC)`；全白时退回 `grab_client()`（`PrintWindow` 重绘）。
+    托管 runner 上窗口未必有可保留的桌面表面 ⇒ 主路径读到全白，而画面其实是画了的。
+    兜底**不改判据**：`PrintWindow` 裁剪后仍全白，说明客户区真的没内容。
     """
-    from probe_win import BITMAPINFOHEADER, client_size, gdi32, user32
+    w, h, data = grab(hwnd)
+    stats = content_stats(data, w, h)
+    if stats["ok"]:
+        return w, h, stats, "BitBlt"
 
-    user32.PrintWindow.argtypes = [wintypes.HWND, wintypes.HDC, wintypes.UINT]
-    user32.PrintWindow.restype = wintypes.BOOL
-    w, h = client_size(hwnd)
-    hdc = user32.GetDC(hwnd)
-    mem = gdi32.CreateCompatibleDC(hdc)
-    bmp = gdi32.CreateCompatibleBitmap(hdc, w, h)
-    old = gdi32.SelectObject(mem, bmp)
     try:
-        ok = bool(user32.PrintWindow(hwnd, mem, 2))
-        bi = BITMAPINFOHEADER()
-        bi.biSize = ctypes.sizeof(bi)
-        bi.biWidth = w
-        bi.biHeight = -h
-        bi.biPlanes = 1
-        bi.biBitCount = 32
-        buf = ctypes.create_string_buffer(w * h * 4)
-        gdi32.GetDIBits(mem, bmp, 0, h, buf, ctypes.byref(bi), 0)
-        return w, h, buf.raw, ok
-    finally:
-        gdi32.SelectObject(mem, old)
-        gdi32.DeleteObject(bmp)
-        gdi32.DeleteDC(mem)
-        user32.ReleaseDC(hwnd, hdc)
+        w2, h2, data2, ok = grab_client(hwnd)
+    except Exception as exc:   # noqa: BLE001 —— 兜底失败就保留主路径结论
+        print(f"    PrintWindow 兜底失败：{type(exc).__name__}: {exc}")
+        return w, h, stats, "BitBlt"
+
+    alt = content_stats(data2, w2, h2)
+    if ok and alt["nonwhite"] > stats["nonwhite"]:
+        return w2, h2, alt, "PrintWindow"
+
+    return w, h, stats, "BitBlt"
 
 
 def dpr_of(hwnd) -> float:
@@ -182,13 +174,12 @@ def main() -> int:
               f"{w}x{h} 期望 {want_w}x{want_h} × {dpr}")
 
         # ③ 非白像素 + 颜色数：判据收在 probe_pixels，selftest 有白纸/纯色块/hello 反例。
-        w, h, data = grab(hwnd)
-        stats = content_stats(data, w, h)
-        print(f"  非白像素 = {stats['nonwhite']} / {w * h}  ({stats['ratio'] * 100:.1f}%)")
+        w, h, stats, source = capture(hwnd)
+        print(f"  非白像素 = {stats['nonwhite']} / {w * h}  ({stats['ratio'] * 100:.1f}%)  抓图={source}")
         for (r, g, b), n in sorted(stats["distinct"].items(), key=lambda kv: -kv[1])[:6]:
             print(f"    rgb({r},{g},{b}) x {n}")
         check("③ 客户区有内容（不是一张白纸）", stats["ok"],
-              f"{stats['ratio'] * 100:.1f}%，{stats['colors']} 色")
+              f"{stats['ratio'] * 100:.1f}%，{stats['colors']} 色，抓图={source}")
         if not stats["ok"]:
             print("  === 白窗诊断（只读，不改判据） ===")
             for d in (os.path.join(os.getcwd(), "fonts"),
@@ -196,12 +187,6 @@ def main() -> int:
                       os.path.join(ROOT, "cpp", "fonts")):
                 files = [f for f in os.listdir(d) if f.lower().endswith((".ttf", ".ttc"))] if os.path.isdir(d) else []
                 print(f"    字体目录 {d}: {files or '无'}")
-            try:
-                aw, ah, adata, ok = grab_alt(hwnd)
-                alt = content_stats(adata, aw, ah)
-                print(f"    PrintWindow: ok={ok} 非白像素={alt['nonwhite']} 色数={alt['colors']}")
-            except Exception as exc:   # noqa: BLE001 —— 诊断失败也要留痕
-                print(f"    PrintWindow 失败：{type(exc).__name__}: {exc}")
 
         # ④ DPI 感知级别
         try:

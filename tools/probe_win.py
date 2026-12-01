@@ -266,6 +266,69 @@ def grab(hwnd):
         user32.ReleaseDC(hwnd, hdc)
 
 
+def grab_client(hwnd):
+    """客户区截图（`PrintWindow` 路径）⇒ `(w, h, data, ok)`，只用于 `grab()` 全白时兜底。
+
+    ★ `grab()` 的 `BitBlt(GetDC)` 读的是窗口 GDI 表面。托管 runner 上窗口未必有可保留
+      的桌面表面（非交互会话），读回全白；`PrintWindow` 会驱动一次重绘，不依赖表面保留。
+    ★ `PrintWindow` 画的是**整个窗口**（含标题栏 / 边框），必须按 `ClientToScreen` 的
+      偏移裁出客户区 —— 直接按客户区尺寸抓会把标题栏当成内容，白屏也能判绿。
+    ★ 兼容位图用屏幕 DC 造：窗口 DC 在分层 / 不可见窗口上未必能造出可用位图。
+    """
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.GetWindowRect.restype = wintypes.BOOL
+    user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+    user32.ClientToScreen.restype = wintypes.BOOL
+    user32.PrintWindow.argtypes = [wintypes.HWND, wintypes.HDC, wintypes.UINT]
+    user32.PrintWindow.restype = wintypes.BOOL
+
+    cw, ch = client_size(hwnd)
+    if cw <= 0 or ch <= 0:
+        raise NotMeasured(f"客户区尺寸异常 {cw}x{ch}（窗口最小化了？）")
+
+    rect = wintypes.RECT()
+    if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        raise NotMeasured("GetWindowRect 失败 —— 拿不到整窗几何")
+    ww, wh = rect.right - rect.left, rect.bottom - rect.top
+    if ww < cw or wh < ch:
+        raise NotMeasured(f"整窗 {ww}x{wh} 比客户区 {cw}x{ch} 还小 —— 几何异常")
+
+    pt = wintypes.POINT(0, 0)
+    if not user32.ClientToScreen(hwnd, ctypes.byref(pt)):
+        raise NotMeasured("ClientToScreen 失败 —— 算不出客户区偏移")
+    ox, oy = pt.x - rect.left, pt.y - rect.top
+    if ox < 0 or oy < 0 or ox + cw > ww or oy + ch > wh:
+        raise NotMeasured(f"客户区偏移 {ox},{oy} 超出整窗 {ww}x{wh} —— 几何异常")
+
+    screen = user32.GetDC(None)
+    mem = gdi32.CreateCompatibleDC(screen)
+    bmp = gdi32.CreateCompatibleBitmap(screen, ww, wh)
+    old = gdi32.SelectObject(mem, bmp)
+    try:
+        ok = bool(user32.PrintWindow(hwnd, mem, 2))   # PW_RENDERFULLCONTENT
+        bi = BITMAPINFOHEADER()
+        bi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+        bi.biWidth = ww
+        bi.biHeight = -wh
+        bi.biPlanes = 1
+        bi.biBitCount = 32
+        buf = ctypes.create_string_buffer(ww * wh * 4)
+        gdi32.GetDIBits(mem, bmp, 0, wh, buf, ctypes.byref(bi), 0)
+        raw = buf.raw
+    finally:
+        gdi32.SelectObject(mem, old)
+        gdi32.DeleteObject(bmp)
+        gdi32.DeleteDC(mem)
+        user32.ReleaseDC(None, screen)
+
+    out = bytearray(cw * ch * 4)
+    for y in range(ch):
+        src = ((oy + y) * ww + ox) * 4
+        out[y * cw * 4:(y + 1) * cw * 4] = raw[src:src + cw * 4]
+
+    return cw, ch, bytes(out), ok
+
+
 def to_screen(hwnd, x, y):
     """客户区坐标 ⇒ **屏幕**坐标。真输入只认屏幕坐标。"""
     pt = wintypes.POINT(int(x), int(y))
