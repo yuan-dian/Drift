@@ -174,6 +174,10 @@ $transitiveDlls = [
 ];
 $packAot = driftWorkflowSection($build, '- name: Pack AOT runtime', '- name: Upload AOT artifacts');
 $packDev = driftWorkflowSection($build, '- name: Pack dev shell', '- name: Upload dev shell to Release');
+$probeDefault = driftWorkflowSection($build, '- name: Probe window', '- name: Probe window (system fonts)');
+if (!str_contains($probeDefault, "DRIFT_PROBE_SETTLE: '5'")) {
+    fail('默认 Probe window 没放宽首帧等待 —— 托管 runner 冷盘会抓到白窗，伪红成产品缺陷');
+}
 if ($packAot === '') {
     fail('windows-build.yml 缺 Pack AOT runtime 段 —— 产物退回裸 exe + 构建机绝对路径 php.ini，用户双击必挂');
 }
