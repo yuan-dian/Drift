@@ -7,7 +7,10 @@ use Drift\App\AppScope;
 use Drift\App\AppShell;
 use Drift\App\Application;
 use Drift\App\DebugRuntime;
+use Drift\App\FrameClock;
+use Drift\App\FrameDriver;
 use Drift\App\InputHost;
+use Drift\App\InputRouter;
 use Drift\App\InteractionRuntime;
 use Drift\App\OverlayHost;
 use Drift\App\PumpHostHost;
@@ -216,4 +219,96 @@ final class ApplicationShellSplitTest extends TestCase
             self::assertTrue($debug->hasMethod($method), '调试片应提供 ' . $method);
         }
     }
+
+    /**
+     * 语义域也只剩一个口子。
+     *
+     * ★ 这七个方法原本是壳对 `SemanticsRuntime` 的逐方法代答：壳上一个都读不到片里的
+     *   状态，转发却要一个一个抄。加一个 UIA 动作（展开 / 折叠 / 滚动到…）要同时改
+     *   片、壳、门面三处，其中壳那处纯属噪声。
+     */
+    #[Test]
+    public function testSemanticsDomainExposesOnePort(): void
+    {
+        $shell = new \ReflectionClass(AppShell::class);
+
+        self::assertTrue($shell->hasMethod('semantics'), '语义域应只剩一个口子');
+
+        foreach ([
+            'setSemanticsSink', 'semanticsTree', 'semanticsMode',
+            'invokeSemanticsNode', 'setSemanticsValue', 'setSemanticsScroll', 'setSemanticsExpanded',
+        ] as $method) {
+            self::assertFalse($shell->hasMethod($method), '壳不应再逐方法代答语义：' . $method);
+        }
+
+        $semantics = new \ReflectionClass(SemanticsRuntime::class);
+        foreach (['setSink', 'tree', 'mode', 'invoke', 'setValue', 'setScroll', 'setExpanded'] as $method) {
+            self::assertTrue($semantics->hasMethod($method), '语义片应提供 ' . $method);
+        }
+    }
+
+    /**
+     * 拖动只能由指针驱动：壳与门面都不许留直调相位入口。
+     *
+     * ★ 删掉的不是四个转发，是**第二套"拖动源是谁"的答案**：直调那条用
+     *   `focus()->lastHit()` 猜，命中链那条用 `Draggable` 声明者。同一个概念两套
+     *   规则，迟早不一致（而且直调那条的返回值恒 `true`，本身就是假信息）。
+     * ★ 相位方法在 `InputRouter` 里必须是 private：public 就等于又把入口开出来了。
+     */
+    #[Test]
+    public function testDragIsDrivenByPointerOnly(): void
+    {
+        $drivers = ['beginDrag', 'updateDrag', 'dropDrag', 'cancelDrag'];
+
+        foreach ([AppShell::class, Application::class] as $class) {
+            $ref = new \ReflectionClass($class);
+            self::assertTrue($ref->hasMethod('drag'), $class . ' 应保留 drag() 读面');
+            foreach ($drivers as $method) {
+                self::assertFalse($ref->hasMethod($method), $class . ' 不应再提供 ' . $method);
+            }
+        }
+
+        $router = new \ReflectionClass(InputRouter::class);
+        self::assertTrue($router->getMethod('drag')->isPublic(), 'drag() 是壳的读面口子');
+        self::assertFalse($router->hasMethod('beginDrag'), 'beginDrag 已删（源只由命中链给出）');
+        foreach (['updateDrag', 'dropDrag', 'cancelDrag'] as $method) {
+            self::assertTrue(
+                $router->getMethod($method)->isPrivate(),
+                'InputRouter::' . $method . ' 必须 private —— 相位只由 dispatchPointer() 推进',
+            );
+        }
+    }
+    /**
+     * 帧事实与指针捕获各归其位（A111）。
+     *
+     * 三组以前在 `Application` 上按字段平铺：诊断 8 个 getter 分两次读会拿到不同帧的数，
+     * 指针捕获是六层代答。判据盯三件事：门面不再有字段名方法、两个口子在、
+     * `FrameClock` 只认 `FrameDriver`。
+     */
+    #[Test]
+    public function testFrameFactsAndPointerCaptureLiveInTheirOwners(): void
+    {
+        $gone = [
+            'frameCount', 'frameCostMs', 'worstFrameMs', 'overBudget', 'zeroViewportFrames',
+            'animationVisits', 'activeAnimationCount',
+            'capturePointer', 'releasePointer', 'captureNode',
+        ];
+
+        foreach ([Application::class, AppShell::class] as $class) {
+            $ref = new \ReflectionClass($class);
+            self::assertTrue($ref->hasMethod('frameStats'), $class . ' 应保留 frameStats() 快照');
+            self::assertTrue($ref->hasMethod('input'), $class . ' 应保留 input() 口子');
+            foreach ($gone as $method) {
+                self::assertFalse($ref->hasMethod($method), $class . ' 不应再有 ' . $method);
+            }
+        }
+
+        $clock = new \ReflectionClass(FrameClock::class);
+        foreach (['advance', 'nextWaitMs'] as $method) {
+            $type = $clock->getMethod($method)->getParameters()[0]->getType();
+            self::assertInstanceOf(\ReflectionNamedType::class, $type);
+            self::assertSame(FrameDriver::class, $type->getName(), 'FrameClock::' . $method . ' 只认 FrameDriver');
+        }
+    }
+
 }

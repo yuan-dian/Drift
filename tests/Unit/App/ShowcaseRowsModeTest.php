@@ -101,7 +101,7 @@ final class ShowcaseRowsModeTest extends TestCase
     }
 
     #[Test]
-    public function 上传演示走进程池并校验回包(): void
+    public function testUploadDemoUsesProcessPoolAndVerifiesReply(): void
     {
         $wire = [
             'status' => 200,

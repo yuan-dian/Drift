@@ -51,7 +51,7 @@ final class StoreHostChainTest extends TestCase
     }
 
     #[Test]
-    public function 后台链路从取签名一路走到结果落库(): void
+    public function testBackgroundChainFromSigningToPersistedResult(): void
     {
         $urls = ['https://oss.example.com/r/1.png', 'https://oss.example.com/r/2.png'];
         $host = $this->host($urls);
@@ -78,7 +78,7 @@ final class StoreHostChainTest extends TestCase
      *   （参数对不上会在 worker 侧变成 TypeError，而 UI 侧一切正常）。
      */
     #[Test]
-    public function 每个提交的任务都能被注册表按参数重建(): void
+    public function testEverySubmittedJobRebuildsFromRegistryArgs(): void
     {
         $host = $this->host(['https://oss.example.com/r/1.png']);
         $store = $this->store($host);

@@ -25,7 +25,7 @@ use PHPUnit\Framework\TestCase;
 final class ShowcaseWiringContractTest extends TestCase
 {
     #[Test]
-    public function 每个需要依赖的页面都在工厂表里(): void
+    public function testEveryPageWithDepsIsInFactoryTable(): void
     {
         $factories = (new ShowcaseApplication())->pageFactories();
         $descriptors = ShowcaseRoutes::catalog()->all();
@@ -59,7 +59,7 @@ final class ShowcaseWiringContractTest extends TestCase
     }
 
     #[Test]
-    public function 一步装配从生成清单派生同一套描述符(): void
+    public function testAssemblyDerivesDescriptorsFromGeneratedManifest(): void
     {
         $manifest = ShowcaseRoutes::classes();
         $descriptors = ShowcaseRoutes::catalog()->all();
@@ -75,7 +75,7 @@ final class ShowcaseWiringContractTest extends TestCase
     }
 
     #[Test]
-    public function 导航标识唯一且都在清单里(): void
+    public function testNavIdsAreUniqueAndInManifest(): void
     {
         $ids = ShowcaseRoutes::catalog()->ids();
 
@@ -95,7 +95,7 @@ final class ShowcaseWiringContractTest extends TestCase
     }
 
     #[Test]
-    public function 每个导航标识都声明成自动化标识(): void
+    public function testEveryNavIdDeclaredAsAutomationId(): void
     {
         $source = (string) \file_get_contents(
             (string) (new \ReflectionClass(ShowcaseRoot::class))->getFileName()
@@ -109,7 +109,7 @@ final class ShowcaseWiringContractTest extends TestCase
     }
 
     #[Test]
-    public function 导航项稳定标识是只读字段(): void
+    public function testNavStableIdIsReadonlyField(): void
     {
         $prop = new \ReflectionProperty(RouteDescriptor::class, 'id');
         self::assertTrue($prop->isReadOnly(), 'RouteDescriptor.id 必须 readonly —— 切换期改身份等于没身份');

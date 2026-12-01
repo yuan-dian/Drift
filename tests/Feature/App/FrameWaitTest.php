@@ -55,12 +55,12 @@ final class FrameWaitTest extends SmokeTestCase
         );
 
         // ★ 纯计算：问两次不该有副作用（不跑帧、不改时间戳）。
-        $frames = $app->frameCount();
+        $frames = $app->frameStats()->frames;
         $clock->nextWaitMs($app, 500.0);
         check(
             '等待层 · 问"等多久"不跑帧（纯策略，不动系统）',
-            $app->frameCount() === $frames,
-            'frames=' . $app->frameCount(),
+            $app->frameStats()->frames === $frames,
+            'frames=' . $app->frameStats()->frames,
         );
 
         $this->flushChecks();

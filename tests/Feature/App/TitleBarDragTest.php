@@ -107,8 +107,8 @@ final class TitleBarDragTest extends SmokeTestCase
         );
         check(
             'TitleBar · 拖窗**不捕获指针**（拖窗的鼠标循环归平台，框架再捕获会锁死后续事件）',
-            $app->captureNode() === null,
-            'captured=' . ($app->captureNode() === null ? 'no' : 'yes')
+            $app->input()->captureNode() === null,
+            'captured=' . ($app->input()->captureNode() === null ? 'no' : 'yes')
         );
         check(
             'TitleBar · 拖窗**不改焦点**（抓标题栏不是"选中"）',

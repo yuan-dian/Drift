@@ -28,7 +28,7 @@ final class FetchImageJobTest extends TestCase
     }
 
     #[Test]
-    public function 来源三分类(): void
+    public function testSourceHasThreeCategories(): void
     {
         self::assertSame('local', ImageLoader::classify('demo/logo.png'));
         self::assertSame('local', ImageLoader::classify('/var/tmp/a.png'));
@@ -40,7 +40,7 @@ final class FetchImageJobTest extends TestCase
     }
 
     #[Test]
-    public function 缓存路径由URL唯一决定(): void
+    public function testCachePathIsDeterminedByUrlAlone(): void
     {
         $a = FetchImageJob::cachePath('https://cdn/a.png', 'C:\\cache');
         $b = FetchImageJob::cachePath('https://cdn/a.png', 'C:\\cache');
@@ -53,7 +53,7 @@ final class FetchImageJobTest extends TestCase
     }
 
     #[Test]
-    public function 签名URL由稳定键收敛(): void
+    public function testSignedUrlConvergesFromStableKey(): void
     {
         $dir = 'C:\\cache';
         $first = FetchImageJob::cachePath('https://cdn/a.png?X-Amz-Signature=aaa', $dir);
@@ -67,7 +67,7 @@ final class FetchImageJobTest extends TestCase
     }
 
     #[Test]
-    public function 扩展名只看路径段不看query(): void
+    public function testExtensionIgnoresQueryString(): void
     {
         self::assertStringEndsWith(
             '.png',
@@ -77,7 +77,7 @@ final class FetchImageJobTest extends TestCase
     }
 
     #[Test]
-    public function 半截缓存不算命中(): void
+    public function testPartialCacheIsNotAHit(): void
     {
         $dir = \sys_get_temp_dir() . \DIRECTORY_SEPARATOR . 'drift-cache-' . \uniqid('', true);
         @\mkdir($dir, 0777, true);
@@ -95,7 +95,7 @@ final class FetchImageJobTest extends TestCase
     }
 
     #[Test]
-    public function 组合根配缓存时装配顺序不影响稳定键(): void
+    public function testWiringOrderDoesNotAffectStableKey(): void
     {
         $scope = AppScope::make();
         $scope->setImageCache('C:\\imgcache', static fn(string $url): string => 'stable-id');
@@ -110,7 +110,7 @@ final class FetchImageJobTest extends TestCase
     }
 
     #[Test]
-    public function 本地文件直通且不发请求(): void
+    public function testLocalFilePassesThroughWithoutRequest(): void
     {
         $file = (string) \tempnam(\sys_get_temp_dir(), 'drift-img-');
         try {
@@ -121,14 +121,14 @@ final class FetchImageJobTest extends TestCase
     }
 
     #[Test]
-    public function 空URL当场失败(): void
+    public function testEmptyUrlFailsImmediately(): void
     {
         $this->expectException(\RuntimeException::class);
         (new FetchImageJob(''))->run();
     }
 
     #[Test]
-    public function 核心任务由CoreJobs注入且应用表不被覆盖(): void
+    public function testCoreJobsInjectedWithoutOverridingAppTable(): void
     {
         $map = CoreJobs::register([]);
         self::assertArrayHasKey(FetchImageJob::NAME, $map);
@@ -138,7 +138,7 @@ final class FetchImageJobTest extends TestCase
     }
 
     #[Test]
-    public function 装配后台端口时图片服务跟着装好(): void
+    public function testImageServiceInstalledWithBackgroundPort(): void
     {
         self::assertNull(ImageAssets::current());
 
@@ -148,7 +148,7 @@ final class FetchImageJobTest extends TestCase
     }
 
     #[Test]
-    public function 缓存目录按数量上限回收最旧的(): void
+    public function testCacheEvictsOldestByCountLimit(): void
     {
         $dir = \sys_get_temp_dir() . \DIRECTORY_SEPARATOR . 'drift-prune-' . \uniqid('', true);
         @\mkdir($dir, 0777, true);
@@ -180,7 +180,7 @@ final class FetchImageJobTest extends TestCase
     }
 
     #[Test]
-    public function 没有后台端口时不发网络请求(): void
+    public function testNoNetworkRequestWithoutBackgroundPort(): void
     {
         ImageAssets::install(null);
         $future = ImageAssets::current()->fetch('https://cdn/a.png', 0, static function (): void {

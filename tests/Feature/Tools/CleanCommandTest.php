@@ -35,7 +35,7 @@ final class CleanCommandTest extends TestCase
     }
 
     #[Test]
-    public function 不加yes一个字节都不动(): void
+    public function testWithoutYesNothingIsTouched(): void
     {
         [$code, $out] = $this->execTool([]);
 

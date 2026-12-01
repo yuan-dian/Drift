@@ -40,7 +40,7 @@ use PHPUnit\Framework\TestCase;
 final class WireContractTest extends TestCase
 {
     #[Test]
-    public function 名单与构造参数一一对应且顺序相同(): void
+    public function testListMatchesConstructorParamsInOrder(): void
     {
         foreach (self::wireClasses() as $class) {
             $fields = self::fieldsOf($class);
@@ -59,7 +59,7 @@ final class WireContractTest extends TestCase
     }
 
     #[Test]
-    public function 名单里的每一项都是真属性(): void
+    public function testEveryListItemIsARealProperty(): void
     {
         foreach (self::wireClasses() as $class) {
             $props = self::propertyNames($class);

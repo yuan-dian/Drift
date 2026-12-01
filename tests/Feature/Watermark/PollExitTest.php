@@ -47,7 +47,7 @@ final class PollExitTest extends TestCase
     }
 
     #[Test]
-    public function 连续查询失败到上限就停止自动重试(): void
+    public function testStopsRetryingAfterConsecutiveFailures(): void
     {
         self::assertSame(self::EXPECTED_FAILURES, Config::POLL_MAX_FAILURES, '配置变了要同步更新本文件的判据');
         [$store, $host, $timers] = $this->running(null);
@@ -72,7 +72,7 @@ final class PollExitTest extends TestCase
     }
 
     #[Test]
-    public function 一直查不到终态时按总轮数上限停下(): void
+    public function testStopsAtRoundLimitWhenNeverTerminal(): void
     {
         self::assertSame(self::EXPECTED_ROUNDS, Config::POLL_MAX_ROUNDS, '配置变了要同步更新本文件的判据');
         [$store, $host, $timers] = $this->running(static fn(): array => [

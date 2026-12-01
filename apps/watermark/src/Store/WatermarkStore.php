@@ -143,11 +143,11 @@ final class WatermarkStore
         //   用户几乎总是要传"此刻"的水印，让他每次手打一遍没有意义。
         $this->time = Cell::of(\date('Y-m-d H:i:s'))->named('watermark.time');
 
-        // 门面的 `delay()` 与 `AsyncScope::task()` 要的 `callable` 差一个返回值，
+        // 门面的 `after()` 与 `AsyncScope::task()` 要的 `callable` 差一个返回值，
         // 这里转接一次；不转就得让门面长出一个只为本类服务的 `__invoke`。
         $scheduler = $env === null
             ? null
-            : static fn (int $ms, \Closure $callback): int => $env->delay($ms, $callback);
+            : static fn (int $ms, \Closure $callback): int => $env->after($ms, $callback);
 
         // ★ 闭包声明一个参数（`AsyncCommand::run()` 永远传一个）：混合签名在解释器
         //   下写错不报、只在 AOT 崩 —— 本仓已经炸过一次。

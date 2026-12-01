@@ -136,9 +136,9 @@ final class PressClaimTest extends SmokeTestCase
         $app->dispatchInput(PointerEvent::down($x, $y));
         check(
             'Press · ownsPress：down 交给控件（回调收到 down、指针被捕获）',
-            $app->ownLog === ['down'] && $app->captureNode() === $own,
+            $app->ownLog === ['down'] && $app->input()->captureNode() === $own,
             'log=' . \implode(',', $app->ownLog)
-                . ' captured=' . ($app->captureNode() === $own ? 'yes' : 'no')
+                . ' captured=' . ($app->input()->captureNode() === $own ? 'yes' : 'no')
         );
         check(
             'Press · ownsPress：按下**不**走 activateFocusedWidget（命令不发）',
@@ -174,10 +174,10 @@ final class PressClaimTest extends SmokeTestCase
         $app->dispatchInput(PointerEvent::move($outX, $outY));
         check(
             'Press · ownsPress：拖到控件外仍归它（捕获期不命中测试）',
-            $app->ownLog === ['down', 'move'] && $app->watchLog === [] && $app->captureNode() === $own,
+            $app->ownLog === ['down', 'move'] && $app->watchLog === [] && $app->input()->captureNode() === $own,
             'log=' . \implode(',', $app->ownLog)
                 . ' watchLog=' . \implode(',', $app->watchLog)
-                . ' captured=' . ($app->captureNode() === $own ? 'yes' : 'no')
+                . ' captured=' . ($app->input()->captureNode() === $own ? 'yes' : 'no')
         );
     }
 
@@ -199,9 +199,9 @@ final class PressClaimTest extends SmokeTestCase
         $app->dispatchInput(PointerEvent::up($ox + $ow / 2.0, $oy + $oh + 30.0));
         check(
             'Press · ownsPress：up ⇒ 捕获释放且回调收到 up',
-            $app->ownLog === ['down', 'move', 'up'] && $app->captureNode() === null,
+            $app->ownLog === ['down', 'move', 'up'] && $app->input()->captureNode() === null,
             'log=' . \implode(',', $app->ownLog)
-                . ' captured=' . ($app->captureNode() === null ? 'no' : 'yes')
+                . ' captured=' . ($app->input()->captureNode() === null ? 'no' : 'yes')
         );
     }
 
@@ -221,10 +221,10 @@ final class PressClaimTest extends SmokeTestCase
         $app->dispatchInput(PointerEvent::down($x, $y));
         check(
             'Press · 默认 pointer()：down 仍走激活（命令照发）且回调不跑 —— 零回归',
-            $app->watchPresses === 1 && $app->watchLog === [] && $app->captureNode() === null,
+            $app->watchPresses === 1 && $app->watchLog === [] && $app->input()->captureNode() === null,
             'presses=' . $app->watchPresses
                 . ' log=' . \implode(',', $app->watchLog)
-                . ' captured=' . ($app->captureNode() === null ? 'no' : 'yes')
+                . ' captured=' . ($app->input()->captureNode() === null ? 'no' : 'yes')
         );
     }
 

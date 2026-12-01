@@ -55,7 +55,7 @@ final class TpcBaselineCheckTest extends TestCase
     }
 
     #[Test]
-    public function 无法判定报WARN不报OK(): void
+    public function testUndecidableReportsWarnNotOk(): void
     {
         $check = Environment::tpcBaselineCheck('', static fn (): int => 128, self::tree());
 
@@ -64,7 +64,7 @@ final class TpcBaselineCheckTest extends TestCase
     }
 
     #[Test]
-    public function 注入参数确实透传给git查询(): void
+    public function testInjectedArgsReachGitQuery(): void
     {
         $seen = [];
         Environment::tpcBaselineCheck('', function (string $tree, string $commit) use (&$seen): int {
@@ -78,7 +78,7 @@ final class TpcBaselineCheckTest extends TestCase
     }
 
     #[Test]
-    public function 真机git祖先判定与基线一致(): void
+    public function testRealGitAncestorCheckMatchesBaseline(): void
     {
         $tree = dirname(dirname((string) realpath(
             dirname(__DIR__, 3) . '/../typephp/bin/tpc.php'

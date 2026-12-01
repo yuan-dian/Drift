@@ -54,15 +54,15 @@ final class EventLoopTest extends SmokeTestCase
     public function testQuitStopsBeforeDispatchAndFrame(): void
     {
         [$platform, $app, $handle] = self::mount(new EchoApplication());
-        $frames = $app->frameCount();
+        $frames = $app->frameStats()->frames;
 
         winPumpScript([['type' => 'quit']]);
         EventLoop::run($platform, [$handle => $app]);
 
         check(
             '主循环 · `quit` 直接跳出：不再派发、不再跑帧',
-            $app->frameCount() === $frames,
-            'frames=' . $app->frameCount() . '（之前 ' . $frames . '）',
+            $app->frameStats()->frames === $frames,
+            'frames=' . $app->frameStats()->frames . '（之前 ' . $frames . '）',
         );
         // `-1`（无限等）走 `drift_win_pump()`，不落 `drift_win_wait()` ⇒ "零次限时等待"
         // 就是"无限等"在外面看得见的形态。旧实现是每 15ms 一次 `SetTimer` 心跳。
@@ -78,7 +78,7 @@ final class EventLoopTest extends SmokeTestCase
     public function testMessageIsDispatchedThenOneFrameRuns(): void
     {
         [$platform, $app, $handle] = self::mount(new EchoApplication());
-        $frames = $app->frameCount();
+        $frames = $app->frameStats()->frames;
 
         winPumpScript([
             ['type' => 'key', 'key' => 'A'],
@@ -88,8 +88,8 @@ final class EventLoopTest extends SmokeTestCase
 
         check(
             '主循环 · 一条消息 ⇒ 恰好一帧（`quit` 那一轮不跑）',
-            $app->frameCount() === $frames + 1,
-            \sprintf('frames=%d → %d', $frames, $app->frameCount()),
+            $app->frameStats()->frames === $frames + 1,
+            \sprintf('frames=%d → %d', $frames, $app->frameStats()->frames),
         );
         check(
             '主循环 · 事件被抽干（`pumpEvents()` 在 `poll()` 之前，队列不残留）',
@@ -109,7 +109,7 @@ final class EventLoopTest extends SmokeTestCase
     public function testTimerWaitIsOneSleepNotManyWakes(): void
     {
         [$platform, $app, $handle] = self::mount(new EchoApplication());
-        $frames = $app->frameCount();
+        $frames = $app->frameStats()->frames;
         $fired = 0;
 
         $app->after(400, static function () use (&$fired): void {
@@ -136,8 +136,8 @@ final class EventLoopTest extends SmokeTestCase
         );
         check(
             '主循环 · 等到点的那一轮照样跑帧（定时器要在帧里消费）',
-            $app->frameCount() === $frames + 1,
-            \sprintf('frames=%d → %d', $frames, $app->frameCount()),
+            $app->frameStats()->frames === $frames + 1,
+            \sprintf('frames=%d → %d', $frames, $app->frameStats()->frames),
         );
         check(
             '主循环 · 等到点（时间戳没变）⇒ 回调**还没**触发（帧里按到点时刻判）',
@@ -285,7 +285,7 @@ final class EventLoopTest extends SmokeTestCase
     {
         $app = new CloseGuardApplication(allow: true);
         [$platform, $app, $handle] = self::mount($app);
-        $frames = $app->frameCount();
+        $frames = $app->frameStats()->frames;
 
         winPumpScript([['type' => 'close-requested']]);
         EventLoop::run($platform, [$handle => $app]);
@@ -298,8 +298,8 @@ final class EventLoopTest extends SmokeTestCase
         );
         check(
             '关闭 · 销毁之后不再跑帧（对着死句柄求客户区 ⇒ 0×0 ⇒ 布局 Fatal）',
-            $app->frameCount() === $frames,
-            \sprintf('frames=%d（之前 %d）', $app->frameCount(), $frames),
+            $app->frameStats()->frames === $frames,
+            \sprintf('frames=%d（之前 %d）', $app->frameStats()->frames, $frames),
         );
         check(
             '关闭 · 只问一次（问两次会弹两次确认框）',
@@ -403,8 +403,8 @@ final class EventLoopTest extends SmokeTestCase
             ['type' => 'quit'],
         ]);
 
-        $framesBefore = $busy->frameCount();
-        $closingBefore = $closing->frameCount();   // `attach()` 已经跑过首帧
+        $framesBefore = $busy->frameStats()->frames;
+        $closingBefore = $closing->frameStats()->frames;   // `attach()` 已经跑过首帧
         EventLoop::run($platform, [$one => $busy, $two => $closing]);
 
         check(
@@ -419,13 +419,13 @@ final class EventLoopTest extends SmokeTestCase
         );
         check(
             '双窗 · 关掉窗 2 之后循环**继续**跑窗 1（三帧：key A / key B / 关窗那轮）',
-            $busy->frameCount() === $framesBefore + 3,
-            \sprintf('frames=%d（之前 %d）', $busy->frameCount(), $framesBefore),
+            $busy->frameStats()->frames === $framesBefore + 3,
+            \sprintf('frames=%d（之前 %d）', $busy->frameStats()->frames, $framesBefore),
         );
         check(
             '双窗 · 窗 2 收到关闭请求后**不再跑帧**',
-            $closing->frameCount() === $closingBefore + 2,
-            \sprintf('frames=%d（之前 %d）', $closing->frameCount(), $closingBefore),
+            $closing->frameStats()->frames === $closingBefore + 2,
+            \sprintf('frames=%d（之前 %d）', $closing->frameStats()->frames, $closingBefore),
         );
 
         // ★ IME 句柄账：窗 1 = 事件 1 次 + 帧末 3 次；窗 2 = 事件 1 次 + 帧末 2 次
@@ -518,19 +518,19 @@ final class EventLoopTest extends SmokeTestCase
             ['type' => 'quit'],
         ]);
 
-        $keepBefore = $keep->frameCount();
-        $goneBefore = $gone->frameCount();
+        $keepBefore = $keep->frameStats()->frames;
+        $goneBefore = $gone->frameStats()->frames;
         EventLoop::run($platform, [$alive => $keep, $dead => $gone]);
 
         check(
             '壳销毁 · 死窗口**一帧都不跑**（对着死句柄跑帧 = 0×0 紧约束 Fatal）',
-            $gone->frameCount() === $goneBefore,
-            \sprintf('frames=%d（之前 %d）', $gone->frameCount(), $goneBefore),
+            $gone->frameStats()->frames === $goneBefore,
+            \sprintf('frames=%d（之前 %d）', $gone->frameStats()->frames, $goneBefore),
         );
         check(
             '壳销毁 · 活窗口照常跑帧（摘掉的是一个，不是整张表）',
-            $keep->frameCount() === $keepBefore + 1,
-            \sprintf('frames=%d（之前 %d）', $keep->frameCount(), $keepBefore),
+            $keep->frameStats()->frames === $keepBefore + 1,
+            \sprintf('frames=%d（之前 %d）', $keep->frameStats()->frames, $keepBefore),
         );
 
         $this->flushChecks();

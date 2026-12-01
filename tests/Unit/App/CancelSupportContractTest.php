@@ -34,7 +34,7 @@ use PHPUnit\Framework\TestCase;
 final class CancelSupportContractTest extends TestCase
 {
     #[Test]
-    public function 三档按能省多少活单调递增(): void
+    public function testTiersIncreaseMonotonicallyByWorkSaved(): void
     {
         self::assertTrue(
             CancelSupport::Killable->value > CancelSupport::DetachedOnly->value,
@@ -59,7 +59,7 @@ final class CancelSupportContractTest extends TestCase
     }
 
     #[Test]
-    public function 每个后端都声明了自己那一档(): void
+    public function testEveryBackendDeclaresItsOwnTier(): void
     {
         $expected = [
             ProcessTaskHost::class => CancelSupport::Killable,
@@ -80,7 +80,7 @@ final class CancelSupportContractTest extends TestCase
     }
 
     #[Test]
-    public function 每档都有一句给用户看的话且互不相同(): void
+    public function testEveryTierHasDistinctUserFacingText(): void
     {
         $said = [];
 

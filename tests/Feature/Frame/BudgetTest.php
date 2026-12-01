@@ -34,8 +34,8 @@ final class BudgetTest extends SmokeTestCase
         }
         check(
             '帧预算 · 连续 9 帧超预算 ⇒ 还不降级（单帧超不算"真超"）',
-            !$app->app->overBudget() && $app->app->frameCostMs() === 20.0,
-            'over=' . ($app->app->overBudget() ? '1' : '0') . ' cost=' . $app->app->frameCostMs(),
+            !$app->app->frameStats()->overBudget && $app->app->frameStats()->lastMs === 20.0,
+            'over=' . ($app->app->frameStats()->overBudget ? '1' : '0') . ' cost=' . $app->app->frameStats()->lastMs,
         );
         $this->flushChecks();
     }
@@ -50,10 +50,10 @@ final class BudgetTest extends SmokeTestCase
         $diag = $app->diagnostics();
         check(
             '帧预算 · 第 10 帧立 overBudget 并只报一条 DIAGNOSTIC',
-            $app->app->overBudget()
+            $app->app->frameStats()->overBudget
                 && count($diag) === 1
                 && str_contains($diag[0], '连续 10 帧超过'),
-            'over=' . ($app->app->overBudget() ? '1' : '0') . ' diag=' . count($diag),
+            'over=' . ($app->app->frameStats()->overBudget ? '1' : '0') . ' diag=' . count($diag),
         );
         $this->flushChecks();
     }
@@ -68,8 +68,8 @@ final class BudgetTest extends SmokeTestCase
         $app->app->noteFrameCost(10.0);
         check(
             '帧预算 · 回到预算内 ⇒ 立刻复位（不用等 10 帧好帧）',
-            !$app->app->overBudget() && $app->app->frameCostMs() === 10.0,
-            'over=' . ($app->app->overBudget() ? '1' : '0') . ' cost=' . $app->app->frameCostMs(),
+            !$app->app->frameStats()->overBudget && $app->app->frameStats()->lastMs === 10.0,
+            'over=' . ($app->app->frameStats()->overBudget ? '1' : '0') . ' cost=' . $app->app->frameStats()->lastMs,
         );
         $this->flushChecks();
     }
@@ -88,7 +88,7 @@ final class BudgetTest extends SmokeTestCase
         }
         check(
             '帧预算 · D1：超预算时语义推送每 4 帧一次（8 帧 ⇒ 2 次，不是 8 次）',
-            $app->pushCount() === 2 && $app->app->overBudget(),
+            $app->pushCount() === 2 && $app->app->frameStats()->overBudget,
             'pushes=' . $app->pushCount(),
         );
 
@@ -116,8 +116,8 @@ final class BudgetTest extends SmokeTestCase
         $clock->advance($app->app, 16.0, BoxConstraints::tight(new Size(320.0, 200.0)));
         check(
             '帧预算 · FrameClock 真的把帧耗时喂给应用（慢帧 ⇒ frameCostMs > 预算）',
-            $app->app->frameCostMs() > Application::BUDGET_MS,
-            (string) $app->app->frameCostMs(),
+            $app->app->frameStats()->lastMs > Application::BUDGET_MS,
+            (string) $app->app->frameStats()->lastMs,
         );
         $this->flushChecks();
     }

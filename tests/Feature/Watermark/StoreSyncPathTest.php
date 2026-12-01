@@ -56,7 +56,7 @@ final class StoreSyncPathTest extends TestCase
     }
 
     #[Test]
-    public function 同步路径取凭证失败时落成错误消息而不是抛异常(): void
+    public function testSyncPathTurnsCredentialFailureIntoErrorMessage(): void
     {
         $store = $this->store();
 

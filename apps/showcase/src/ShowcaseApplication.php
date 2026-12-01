@@ -82,7 +82,7 @@ final class ShowcaseApplication extends Application
     public function pageFactories(): array
     {
         // 页面拿的是**门面本身**，不是从门面上拆下来的几个一等可调用 ——
-        // 每页自己从 $env 取它需要的那一条（`$env->delay()` / `notify()` …）。
+        // 每页自己从 $env 取它需要的那一条（`$env->after()` / `showSnackbar()` …）。
         $env = $this->environment();
 
         $buttons = $this->buttons;

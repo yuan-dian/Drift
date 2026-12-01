@@ -36,7 +36,7 @@ final class DownloadImagesStatesTest extends TestCase
     }
 
     #[Test]
-    public function 每张结果图把URL直接交给Image(): void
+    public function testEachResultImageHandsUrlStraightToImage(): void
     {
         $a = 'https://oss.example.com/r/1.png';
         $b = 'https://oss.example.com/r/2.png';
@@ -45,14 +45,14 @@ final class DownloadImagesStatesTest extends TestCase
     }
 
     #[Test]
-    public function 空结果不画任何图片(): void
+    public function testEmptyResultPaintsNoImage(): void
     {
         self::assertSame([], $this->imagesOf(ResultCard::imagesFor([])));
         self::assertSame([], $this->textsOf(ResultCard::imagesFor([])));
     }
 
     #[Test]
-    public function 流水线终态后页面按服务端给的URL直接画(): void
+    public function testPagePaintsServerUrlAfterTerminalState(): void
     {
         $urls = ['https://oss.example.com/r/1.png', 'https://oss.example.com/r/2.png'];
         $store = $this->store($this->host($urls));

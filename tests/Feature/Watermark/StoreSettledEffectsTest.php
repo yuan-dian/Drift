@@ -57,7 +57,7 @@ final class StoreSettledEffectsTest extends TestCase
     }
 
     #[Test]
-    public function 上传的进度通知只改界面不推进流水线(): void
+    public function testUploadProgressOnlyTouchesUi(): void
     {
         $host = new DeferredHost();
         [$store] = $this->started($host);
@@ -84,7 +84,7 @@ final class StoreSettledEffectsTest extends TestCase
     }
 
     #[Test]
-    public function 查询每轮只排一个定时器(): void
+    public function testEachPollRoundSchedulesOneTimer(): void
     {
         $host = new DeferredHost();
         $env = new FakeEnvironment();
@@ -114,7 +114,7 @@ final class StoreSettledEffectsTest extends TestCase
     }
 
     #[Test]
-    public function 轮询中提交任务会被挡住而不是起第二条(): void
+    public function testSubmitBlockedDuringPollingInsteadOfSecondChain(): void
     {
         $host = new DeferredHost();
         $env = new FakeEnvironment();
@@ -142,7 +142,7 @@ final class StoreSettledEffectsTest extends TestCase
     }
 
     #[Test]
-    public function 停止轮询后迟到的查询结果不落地也不再提交任务(): void
+    public function testLateResultAfterStopIsDroppedAndSubmitsNothing(): void
     {
         $host = new DeferredHost();
         $env = new FakeEnvironment();

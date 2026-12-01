@@ -37,8 +37,8 @@ interface Environment
 {
     // ── 浮层（本窗私有：走本窗浮层栈，跨窗弹错窗口）────────────────────
 
-    /** 弹一条底部通知（第一条立即显示，后面 FIFO 排队）。 */
-    public function notify(Snackbar $snackbar): void;
+    /** 弹一条底部通知（第一条立即显示，后面 FIFO 排队）。与 `Application::showSnackbar()` 同名同义。 */
+    public function showSnackbar(Snackbar $snackbar): void;
 
     /** 收掉当前通知，有排队则立刻上队首。幂等。 */
     public function dismissSnackbar(): void;
@@ -66,13 +66,13 @@ interface Environment
     // ── 定时器（本窗帧泵；`frame()` 里到期才跑）────────────────────────
 
     /**
-     * 排一个延时回调，返回 id（用 `cancelDelay()` 撤）。
+     * 排一个延时回调，返回 id（用 `cancelAfter()` 撤）。与 `Application::after()` 同名同义。
      *
      * @param \Closure(): void $callback
      */
-    public function delay(int $milliseconds, \Closure $callback): int;
+    public function after(int $milliseconds, \Closure $callback): int;
 
-    public function cancelDelay(int $id): void;
+    public function cancelAfter(int $id): void;
 
     // ── 平台端口（组合根注入；不随窗，多窗口共用一份）──────────────────
 

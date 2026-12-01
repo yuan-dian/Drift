@@ -70,11 +70,11 @@ final class WindowFrameTest extends SmokeTestCase
         check(
             '零视口 · frame(tight(0,0)) 跳过布局与绘制（不 C6，表面不起帧，根盒保持 320）',
             $zeroRootW === 320.0
-                && $zeroApp->zeroViewportFrames() === 1
+                && $zeroApp->frameStats()->zeroViewport === 1
                 && $zeroSurface->frames === $zeroFramesBefore
                 && ($zeroApp->root()?->effectiveBox()?->size()?->width ?? -1.0) === $zeroRootW,
             'frames=' . $zeroSurface->frames . '/' . $zeroFramesBefore
-                . ' zero=' . $zeroApp->zeroViewportFrames()
+                . ' zero=' . $zeroApp->frameStats()->zeroViewport
                 . ' rootW=' . ($zeroApp->root()?->effectiveBox()?->size()?->width ?? -1.0)
         );
         $zeroApp->repaintForResize(BoxConstraints::tight(new Size(0.0, 0.0)));

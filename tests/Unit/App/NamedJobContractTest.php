@@ -58,7 +58,7 @@ final class NamedJobContractTest extends TestCase
     private static ?array $classes = null;
 
     #[Test]
-    public function 每个任务的参数键与构造参数名一一对应(): void
+    public function testArgKeysMatchConstructorParams(): void
     {
         foreach (self::namedJobs() as $class) {
             $job = self::instance($class);
@@ -88,7 +88,7 @@ final class NamedJobContractTest extends TestCase
      *   类型相同的参数（如两个 `string`）连 `TypeError` 都不会有，全链路静默。
      */
     #[Test]
-    public function 参数键的顺序与构造参数顺序一致(): void
+    public function testArgKeyOrderMatchesConstructorOrder(): void
     {
         foreach (self::namedJobs() as $class) {
             $job = self::instance($class);
@@ -107,7 +107,7 @@ final class NamedJobContractTest extends TestCase
     }
 
     #[Test]
-    public function 每个任务的参数值都能过线程序列化(): void
+    public function testEveryArgValueSurvivesWorkerSerialization(): void
     {
         foreach (self::namedJobs() as $class) {
             $args = self::instance($class)->args();
@@ -126,7 +126,7 @@ final class NamedJobContractTest extends TestCase
     }
 
     #[Test]
-    public function 任务名形态合法且全局唯一(): void
+    public function testJobNamesAreWellFormedAndGloballyUnique(): void
     {
         $seen = [];
 
@@ -160,7 +160,7 @@ final class NamedJobContractTest extends TestCase
     }
 
     #[Test]
-    public function 每个任务都已在注册表登记且能原样重建(): void
+    public function testEveryJobRegisteredAndRebuildsVerbatim(): void
     {
         $registry = self::registry();
 

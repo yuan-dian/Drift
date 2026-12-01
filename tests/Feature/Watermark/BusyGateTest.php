@@ -38,7 +38,7 @@ final class BusyGateTest extends TestCase
     }
 
     #[Test]
-    public function 提交的可用态与守卫是同一份判据(): void
+    public function testSubmitAvailabilitySharesOnePredicateWithGuard(): void
     {
         $host = new DeferredHost();
         $store = new WatermarkStore($host, 'http://gw.invalid');
@@ -67,7 +67,7 @@ final class BusyGateTest extends TestCase
     }
 
     #[Test]
-    public function 忙的时候添加图片被拒绝且不动已选(): void
+    public function testAddImageRejectedWhileBusyWithoutTouchingSelection(): void
     {
         $host = new DeferredHost();
         $store = $this->filled($host);
@@ -89,7 +89,7 @@ final class BusyGateTest extends TestCase
     }
 
     #[Test]
-    public function 结果终结后流水线收工且不提交批量下载(): void
+    public function testPipelineFinishesAfterTerminalResultWithoutBatchDownload(): void
     {
         $host = new DeferredHost();
         $store = $this->filled($host);
@@ -110,7 +110,7 @@ final class BusyGateTest extends TestCase
     }
 
     #[Test]
-    public function 预热不占在忙位(): void
+    public function testPrewarmDoesNotOccupyBusySlot(): void
     {
         $host = new DeferredHost();
         $store = new WatermarkStore($host, 'http://gw.invalid');
