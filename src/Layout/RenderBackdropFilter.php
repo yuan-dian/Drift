@@ -3,9 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Layout;
 
-use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Rect;
-use Drift\Geometry\Size;
 use Drift\Rendering\Canvas;
 
 /**
@@ -39,26 +37,6 @@ final class RenderBackdropFilter extends RenderProxyBox
      */
     public function __construct(private readonly float $sigma)
     {
-    }
-
-    protected function performLayout(BoxConstraints $constraints): Size
-    {
-        $child = $this->child;
-        if ($child === null) {
-            return $constraints->constrain(new Size(0.0, 0.0));
-        }
-
-        $child->layout($constraints);
-        $child->setOffset(0.0, 0.0);
-
-        $size = $child->size();
-        if ($size === null) {
-            // 不可能：`layout()` 返回前一定写了 `size`。留着是为了 AOT 能推成
-            // `Size` 而不是 `?Size`（`constrain()` 收的是非空值）。
-            return $constraints->constrain(new Size(0.0, 0.0));
-        }
-
-        return $constraints->constrain($size);
     }
 
     protected function paintContent(Canvas $canvas): void

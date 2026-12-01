@@ -3,13 +3,18 @@ declare(strict_types=1);
 
 namespace Drift\Layout;
 
+use Drift\Geometry\BoxConstraints;
+use Drift\Geometry\Size;
 use Drift\Rendering\Canvas;
 
 /**
- * 单子代理盒：`Padding` / `Expanded` 的共同基座。
+ * 单子代理盒：`Padding` / `Card` / `Button` / `ScrollView` 的共同基座。
  *
- * ★ 它**不定义布局策略** —— 只回答"我的唯一孩子是谁、怎么把画布递过去"。
- *   于是"加内边距"与"参与 flex"是两个薄子类，而不是一个带 5 个分支的盒子。
+ * ★ **默认布局是"孩子铺满内容盒"**（本类的 `performLayout()`）：内距 / 尺寸 / 居中 /
+ *   flex 全是 `mods` 里的字段（W5「修饰是字段，不是节点」）⇒ 只施加修饰的代理盒
+ *   不必再写布局，要别的策略才覆写（`RenderToggle` 让标签吃剩下的宽）。
+ * ★ 这条契约原先在三个盒里各抄一份（`RenderProxy` / `RenderAnimatedProxy` /
+ *   `RenderBackdropFilter`）—— 改一处漏两处的失效形态是"某个盒差几十像素"，无声。
  *
  * @api
  */
@@ -45,6 +50,33 @@ abstract class RenderProxyBox extends RenderBox
     protected function contentIntrinsicWidth(float $height): float
     {
         return $this->child?->intrinsicWidth($height) ?? 0.0;
+    }
+
+    /**
+     * 唯一的孩子铺满内容盒，本盒不加任何几何。
+     *
+     * ★ `setOffset(0.0, 0.0)` 必须显式写：契约要求"给子 `layout()` 并 `setOffset()`"，
+     *   省略在新建盒那一路能过（字段初值就是 0），但**复用旧盒**时孩子可能还留着
+     *   上一轮的位置 —— 那是"只有 resize 之后才错"的一类失败。写出来是一行。
+     */
+    protected function performLayout(BoxConstraints $constraints): Size
+    {
+        $child = $this->child;
+        if ($child === null) {
+            return $constraints->constrain(new Size(0.0, 0.0));
+        }
+
+        $child->layout($constraints);
+        $child->setOffset(0.0, 0.0);
+
+        $size = $child->size();
+        if ($size === null) {
+            // 不可能：`layout()` 返回前一定写了 `size`。留着是为了 AOT 能推成
+            // `Size` 而不是 `?Size`（`constrain()` 收的是非空值）。
+            return $constraints->constrain(new Size(0.0, 0.0));
+        }
+
+        return $constraints->constrain($size);
     }
 
     protected function contentIntrinsicHeight(float $width): float

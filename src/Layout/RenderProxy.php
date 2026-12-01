@@ -3,9 +3,6 @@ declare(strict_types=1);
 
 namespace Drift\Layout;
 
-use Drift\Geometry\BoxConstraints;
-use Drift\Geometry\Size;
-
 /**
  * 纯转发盒：唯一的孩子铺满内容盒，自己**不施加任何几何**（arch-v2 `02` §11，W5）。
  *
@@ -41,11 +38,7 @@ use Drift\Geometry\Size;
  * ⇒ **"修饰是字段，不是节点"这条判据在 W5 兑现完毕**：今天没有任何"只为施加一个
  * 修饰而存在"的 `RenderBox` 子类。
  *
- * ## 为什么 `setOffset(0, 0)` 要显式写
- *
- * `performLayout()` 的契约是"**给子节点 `layout()` 并 `setOffset()`**"。省略它
- * 在"盒是新建的"这一路能过（字段初值就是 0），但在**复用旧盒**的重排里，孩子可能
- * 还留着上一轮的位置 —— 那是"只有 resize 之后才错"的一类失败。写出来是一行。
+ * ★ 布局（孩子铺满）由 `RenderProxyBox` 的默认实现给，本类只声明"配置自由"。
  *
  * @api
  */
@@ -62,25 +55,5 @@ final class RenderProxy extends RenderProxyBox
     public function isConfigurationFree(): bool
     {
         return true;
-    }
-
-    protected function performLayout(BoxConstraints $constraints): Size
-    {
-        $child = $this->child;
-        if ($child === null) {
-            return $constraints->constrain(new Size(0.0, 0.0));
-        }
-
-        $child->layout($constraints);
-        $child->setOffset(0.0, 0.0);
-
-        $size = $child->size();
-        if ($size === null) {
-            // 不可能：`layout()` 返回前一定写了 `size`。留着是为了 AOT 能推成
-            // `Size` 而不是 `?Size`（`constrain()` 收的是非空值）。
-            return $constraints->constrain(new Size(0.0, 0.0));
-        }
-
-        return $constraints->constrain($size);
     }
 }
