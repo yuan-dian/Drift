@@ -55,3 +55,7 @@ sources:
   - native
   - core
   - src
+
+ignore:
+  # 与 Windows 对称：X11 实现必须留下，Win32 实现只会被 AOT 全量编进 ELF
+  - src/Platform/Win32

@@ -567,9 +567,9 @@ fwrite(STDOUT, "  ok     gn / ninja 走 Skia 自带预编译包（不装 depot_t
 fwrite(STDOUT, "  ok     gn gen 在 Skia 源码目录内执行（source root 靠 .gn 定位）\n");
 fwrite(STDOUT, '  ok     Linux X11 端到端门：' . count($linuxAnchors) . " 个环节\n");
 
-// 平台桥按 OS 在 sources 里选（参考 typephp/examples/qt-taskboard）：
-// 每份工程显式列 win32 / x11 桥，不用 ignore 从共享目录里“剪掉”另一半。
-// 变异测试：把任一 `if:` 删掉或改回整目录 cpp-src ⇒ 两套 stub 同名，tpc 翻译期红。
+// 平台隔离分两种机制：C++ 桥两套 stub 同名，必须按 OS 在 sources 里选；
+// PHP 平台实现类名不冲突，但 AOT 全量编译，异平台目录靠 ignore 剪掉。
+// 变异测试：删掉任一 `if:` ⇒ stub 同名红；删掉任一平台 ignore ⇒ 产物混入异平台类。
 function hasIgnoreEntry(string $text, string $path): bool
 {
     return preg_match('/^\s*-\s+' . preg_quote($path, '/') . '\s*$/m', $text) === 1;
@@ -624,10 +624,13 @@ $bridgeProjects = [
 ];
 foreach ($bridgeProjects as $name => $text) {
     if ($name === 'build/base.yml') {
-        foreach (['../../src/Platform/X11', '../../src/Platform/Win32', '../../cpp-src/x11', '../../cpp-src/win32'] as $path) {
+        foreach (['../../cpp-src/x11', '../../cpp-src/win32'] as $path) {
             if (hasIgnoreEntry($text, $path)) {
-                fail("{$name} 还在 ignore 平台目录 {$path} —— 已改为 sources 条件选择");
+                fail("{$name} 还在 ignore C++ 桥 {$path} —— 两套 stub 同名，必须在 sources 里按 OS 选");
             }
+        }
+        if (!hasIgnoreEntry($text, '../../src/Platform/X11')) {
+            fail('build/base.yml 未 ignore X11 PHP 平台实现 —— Windows 产物会把 X11 类全量编进去');
         }
         continue;
     }
@@ -640,11 +643,17 @@ foreach ($bridgeProjects as $name => $text) {
     if (!hasConditionalSource($text, '../../cpp-src/x11', "PHP_OS_FAMILY == 'Linux'")) {
         fail("{$name} 缺 Linux 条件 sources（cpp-src/x11）");
     }
-    foreach (['../../src/Platform/X11', '../../cpp-src/x11'] as $path) {
+    foreach (['../../src/Platform/X11', '../../cpp-src/x11', '../../cpp-src/win32'] as $path) {
         if (hasIgnoreEntry($text, $path)) {
-            fail("{$name} 还在 ignore {$path} —— 改用条件 sources 后应删掉");
+            fail("{$name} 还在 ignore {$path} —— C++ 桥靠条件 sources，PHP 平台排除归 base.yml");
         }
     }
+}
+if (hasIgnoreEntry($linuxProjYml, 'src/Platform/X11')) {
+    fail('probes/linux_x11/project.yml 不能 ignore X11 平台实现 —— 本平台的实现必须编进去');
+}
+if (!hasIgnoreEntry($linuxProjYml, 'src/Platform/Win32')) {
+    fail('probes/linux_x11/project.yml 未 ignore Win32 PHP 平台实现 —— ELF 会把 Win32 类全量编进去');
 }
 if (!preg_match('/^cp\s+"\$probe_dir\/project\.yml"\s+"\$ws\/project\.yml"\s*$/m', $linuxBuildSh)) {
     fail('build.sh 没复制正式 project.yml —— 又退回 heredoc 临时配置，判据管不到');
@@ -731,10 +740,7 @@ if (!str_contains($x11ProviderPhp, 'clientSize(') || !str_contains($x11ProviderP
 if (!str_contains($x11PlatformPhp, 'new X11SurfaceProvider($windowHandle, $this->displayHost())')) {
     fail('X11Platform 没把窗口宿主传给 surface provider —— 尺寸来源与 screen 不是单点');
 }
-if (hasIgnoreEntry($linuxProjYml, 'src/Platform/Win32') || hasIgnoreEntry($linuxProjYml, 'src/Platform/X11')) {
-    fail('Linux project.yml 还在 ignore 平台目录 —— native/ 只含 X11 桥，无需剪枝');
-}
-fwrite(STDOUT, '  ok     平台桥按 OS 在 sources 里选择：' . count($bridgeProjects) . " 份工程无混编/无平台 ignore\n");
+fwrite(STDOUT, '  ok     C++ 桥按 OS 选 sources，PHP 平台实现双向 ignore：' . count($bridgeProjects) . " 份工程无混编\n");
 
 // ── X11 侧真正消费 Skia 产物 ─────────────────────────────────────────
 // 只编出 .a 不算接上渲染后端。这里守住四段链路：surface 用 SkiaCanvas、
