@@ -6,6 +6,9 @@ use Drift\Route\Route;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 use Drift\Geometry\EdgeInsets;
+use Drift\Rendering\Color;
+use Drift\Rendering\Elevation;
+use Drift\Widget\AnimatedBox;
 use Drift\Widget\AnimatedOpacity;
 use Drift\Widget\AnimationController;
 use Drift\Widget\BuildContext;
@@ -57,6 +60,12 @@ final class MotionPage extends ShowcasePage
      *   没有它，两种故障看起来一模一样，只能靠猜（而抓图会给陈旧帧）。
      */
     private int $fadeClicks = 0;
+
+    /** 「悬停卡片」的进入态 —— `AnimatedBox` 应用侧全部的代码就是改这一个 bool */
+    private bool $panelHovered = false;
+
+    /** 悬停派发次数（与 `$fadeClicks` 同用：分开"回调没到"与"动画没动"两种故障） */
+    private int $panelEnters = 0;
 
     public function initState(): void
     {
@@ -185,6 +194,31 @@ final class MotionPage extends ShowcasePage
                 ->caption(),
             Text::make('应用侧只改一个字段：没有时长、没有控制器、没有 setState 循环。每帧只写盒的合成槽 ⇒ 不重建、不重排，代价是一次 pushLayer()。')
                 ->caption(),
+
+            // ★ `AnimatedBox` 与上面那个是两条路：`AnimatedOpacity` 只动合成槽，
+            //   这里是**全部修饰**走同一条 `t`。故意把三个维一起改（内距 = 几何、
+            //   底色 / 投影 = 绘制、上浮 = 合成）⇒ 一眼看得出"同时到位"而不是
+            //   "边距先到、颜色后到"。
+            AnimatedBox::make(
+                Text::make('悬停在上面：内距 / 圆角 / 底色 / 投影 / 上浮一起追过去')
+            )
+                ->hover(function (bool $entered): void {
+                    $this->panelHovered = $entered;
+                    ++$this->panelEnters;
+                    $this->markDirty();
+                })
+                ->paddingAll($this->panelHovered ? 14.0 : 8.0)
+                ->radius($this->panelHovered ? 12.0 : 4.0)
+                ->background(Color::fromHex($this->panelHovered ? '#EAF1FE' : '#F7F8FA'))
+                ->border(Color::fromHex('#D8DEE9'), 1.0)
+                ->shadow($this->panelHovered ? Elevation::Raised : Elevation::Flat)
+                ->translate(0.0, $this->panelHovered ? -2.0 : 0.0),
+            Text::make(\sprintf(
+                'AnimatedBox · 悬停进入 %d 次 · 内距目标 %.0f。同一条 t 驱动：内距是几何维（重排），'
+                    . '底色 / 投影是绘制维（只重画），上浮是合成维（连缓存都不丢）。',
+                $this->panelEnters,
+                $this->panelHovered ? 14.0 : 8.0,
+            ))->caption(),
 
             Divider::make(),
 
