@@ -31,16 +31,6 @@ final class Frame
      */
     private const int MAX_CONSTRAINT_ROUNDS = 4;
 
-    /**
-     * 上一帧 settle 时看到的标脏序号（管线 markedCount）。
-     * 用只增不减的序号而非全局 pendingDirty()：后者会漂移（已卸载的脏 State 永远 >0），
-     * 拿它判"要不要 settle"会退化成永不跳过。
-     */
-    private int $lastMarkedCount = -1;
-
-    /** 上一帧 settle 时看到的结构版本号；节点增删/重排要求父级 adoptBoxes()。 */
-    private int $lastSettleStructure = -1;
-
     private bool $laidOut = false;
 
     /** 本帧所属的管线（构造参数，见构造器注）；量具与"像素脏了没"都读它 */
@@ -57,15 +47,6 @@ final class Frame
     private float $lastMinHeight = 0.0;
 
     private float $lastMaxHeight = 0.0;
-
-    /**
-     * 上一帧排版时看到的盒换代序号（管线 layoutEpoch）。
-     * ★ 判据是"盒换过代吗"而非"本帧重建过吗"：Element::syncBox() 是唯一盒创建点，
-     *   任何来路的换盒都会让序号变。帧外路径（Element::update()/applyContext()/Offstage
-     *   放回）换盒却不进 settle 计数 ⇒ 只靠前两条会判成"没变"而跳过 layout ⇒ 新盒
-     *   size 恒 null ⇒ 整棵子树命中测试落空（静默，overlay/焦点/声明都看似正常）。
-     */
-    private int $lastBoxEpoch = -1;
 
     /**
      * 上一帧 paint 时看到的重绘序号（管线 paintEpoch）。
@@ -108,17 +89,12 @@ final class Frame
 
     /**
      * 本帧 settle 是否有事可做 —— 无事则整段跳过（含浮层那棵第二根树）。
-     * 三条信号覆盖 adoptBoxes() 的必要性：
-     *   ① markedCount 变 —— 有新 setState() 等着被消费；
-     *   ② boxEpoch 变 —— 换过盒（Element::syncBox() 是唯一创建点）；
-     *   ③ structureVersion 变 —— 节点增删或重排。
-     * 三者都没动 ⇒ 树与上一帧逐位相同 ⇒ 既不重建也不挂接。
+     * 三条来源都汇成一个登记位：`markDirty()`（setState）、`bumpStructure()`（节点增删）、
+     * `bumpLayoutEpoch()`（换盒）。写侧置位、settle 处清位 —— 新增来源只改写侧。
      */
     private function needsSettle(): bool
     {
-        return $this->pipeline->markedCount() !== $this->lastMarkedCount
-            || $this->pipeline->layoutEpoch() !== $this->lastBoxEpoch
-            || $this->pipeline->structureVersion() !== $this->lastSettleStructure;
+        return $this->pipeline->pendingBuild();
     }
 
     /**
@@ -163,6 +139,8 @@ final class Frame
                 // 第 1 轮按序号跳过；收敛轮必然刚标过脏，settle 是这一轮的全部意义。
                 if ($round > 1 || $this->needsSettle()) {
                     $this->pipeline->bumpSettleRun();
+                    // 先清位：settle 期间再标脏的，留给下一帧（宁可多跑一轮，不静默漏）
+                    $this->pipeline->clearPendingBuild();
                     $didRebuild = $root->settle() || $didRebuild;
                     foreach ($overlays as $e) {
                         // 浮层各自的帧末重建；任一浮层重建 ⇒ 本帧不能跳过 layout
@@ -181,9 +159,6 @@ final class Frame
                     $detail,
                 ));
             }
-            // 结构快照必须在 settle 之后取：本帧的增删/重排要进下一帧的判据
-            $this->lastSettleStructure = $this->pipeline->structureVersion();
-            $this->lastMarkedCount = $this->pipeline->markedCount();
             if ($prof) {
                 SurfaceProfile::add(FrameStage::SETTLE, \hrtime(true) - $t);
             }
@@ -200,14 +175,12 @@ final class Frame
 
             $t = $prof ? \hrtime(true) : 0;
             // 纯动画帧跳过 layout：前提是 layout() 是纯函数，由 LayoutSelfCheck 守。
-            // 第三条判据 $boxEpoch（见字段注）：帧外换盒路径不进 settle 计数，
-            // 只靠前两条会判成没变而跳过 layout ⇒ 命中测试全落空。
-            // 读序号必须在 settle 之后（本帧重建造成的换盒也算进来）。
-            $boxEpoch = $this->pipeline->layoutEpoch();
-            if ($round > 1 || $didRebuild || $boxEpoch !== $this->lastBoxEpoch || $this->constraintsChanged($constraints)) {
+            // 换盒（含帧外路径 Element::update()/applyContext()/Offstage 放回）由
+            // `bumpLayoutEpoch()` 置位，所以这里只读登记位，不再比对序号。
+            if ($round > 1 || $didRebuild || $this->pipeline->pendingLayout() || $this->constraintsChanged($constraints)) {
                 $layoutRan = true;
                 $this->laidOut = true;
-                $this->lastBoxEpoch = $boxEpoch;
+                $this->pipeline->clearPendingLayout();
                 $this->lastMinWidth = $constraints->minWidth;
                 $this->lastMaxWidth = $constraints->maxWidth;
                 $this->lastMinHeight = $constraints->minHeight;

@@ -1,0 +1,277 @@
+<?php
+declare(strict_types=1);
+
+namespace Drift\App;
+
+use Drift\Geometry\Axis;
+use Drift\Input\CursorShape;
+use Drift\Input\InputEvent;
+use Drift\Input\PointerEvent;
+use Drift\Input\SemanticsExpandEvent;
+use Drift\Input\SemanticsInvokeEvent;
+use Drift\Input\SemanticsScrollEvent;
+use Drift\Input\SemanticsSetValueEvent;
+use Drift\Input\SemanticsTree;
+use Drift\Widget\Element;
+use Drift\Widget\SemanticsBuilder;
+use Drift\Widget\SemanticsExpandable;
+use Drift\Widget\SemanticsValueEditable;
+
+/**
+ * 语义树推送与 UIA 动作：一个窗口一份。
+ *
+ * ★ 与帧只有一个接口 `pump()`；推送节流（结构变 ⇒ full、动画 ⇒ coalesce、超预算 ⇒ 每 4 帧）
+ *   的状态全在这里，壳不再持 6 个 `semantics*` 字段。
+ * ★ 动作复用输入链：激活在节点中心合成完整指针手势，与鼠标点击走同一条命中/激活路径。
+ *
+ * @internal 由 `AppShell` 持有
+ */
+final class SemanticsRuntime
+{
+    /** 动画期合并推送的帧数上限：攒满必须推一次，否则读屏停在旧树上 */
+    private const int COALESCE_MAX = 4;
+
+    private ?\Closure $sink = null;
+
+    private string $mode = 'off';
+
+    /** 超预算时还剩几帧才推（0 = 不节流） */
+    private int $frameSkip = 0;
+
+    private ?Element $focused = null;
+
+    private int $coalesced = 0;
+
+    private int $lastStructureVersion = -1;
+
+    public function __construct(private readonly SemanticsHost $host)
+    {
+    }
+
+    /** 注入消费者（组合根接到 `WindowHost::pushSemantics()`）。不注入 ⇒ 不建语义树。 */
+    public function setSink(callable $sink): void
+    {
+        $this->sink = \Closure::fromCallable($sink);
+    }
+
+    /** @internal 夹具 / devtools：上次推送用的是哪一档（`full` / `coalesce` / `none`） */
+    public function mode(): string
+    {
+        return $this->mode;
+    }
+
+    /**
+     * 现建一棵语义树给 dev 内省：与 UIA 推送共用 `SemanticsBuilder::build()` 的口径，
+     * 但不挂 sink、不进每帧。
+     */
+    public function tree(): SemanticsTree
+    {
+        return SemanticsBuilder::build(
+            $this->host->root(),
+            $this->host->focus()?->focused(),
+            $this->host->focus()?->focusableIds(),
+        );
+    }
+
+    /**
+     * 推进本帧推送。结构 / 焦点变了立即 full —— 增量表达不了"多了一个节点"，
+     * 攒着推会让读屏的树与真实树错位；超预算只约束常态帧。
+     */
+    public function pump(): void
+    {
+        $sink = $this->sink;
+        if ($sink === null) {
+            return;
+        }
+
+        $focused = $this->host->focus()?->focused();
+        $version = $this->host->pipeline()->structureVersion();
+
+        if ($version !== $this->lastStructureVersion || $focused !== $this->focused) {
+            $this->lastStructureVersion = $version;
+            $this->focused = $focused;
+            $this->coalesced = 0;
+            $this->frameSkip = $this->host->isOverBudget() ? 3 : 0;
+            $this->push($sink, $focused, 'full');
+
+            return;
+        }
+
+        if ($this->host->isAnimating()) {
+            $this->mode = 'coalesce';
+            if (++$this->coalesced < self::COALESCE_MAX) {
+                return;
+            }
+        }
+
+        if ($this->host->isOverBudget() && $this->frameSkip > 0) {
+            --$this->frameSkip;
+
+            return;
+        }
+
+        $this->frameSkip = $this->host->isOverBudget() ? 3 : 0;
+        $this->coalesced = 0;
+        $this->push($sink, $focused, $this->host->isAnimating() ? 'coalesce' : 'full');
+    }
+
+    /**
+     * UIA 四个半边 → 语义树操作。新增形态只改这里。
+     *
+     * @return bool 是否已消费
+     */
+    public function dispatchEvent(InputEvent $event): bool
+    {
+        if ($event instanceof SemanticsInvokeEvent) {
+            $this->invoke($event->index);
+
+            return true;
+        }
+
+        if ($event instanceof SemanticsSetValueEvent) {
+            $this->setValue($event->index, $event->value);
+
+            return true;
+        }
+
+        if ($event instanceof SemanticsExpandEvent) {
+            $this->setExpanded($event->index, $event->expand);
+
+            return true;
+        }
+
+        if ($event instanceof SemanticsScrollEvent) {
+            $this->setScroll($event->index, $event->horizontalPercent, $event->verticalPercent);
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * 按索引激活一次：在节点中心合成**完整**指针手势（先 move 再 down/up）。
+     * 真实的鼠标点击永远先有 move，凭空 down 在真机上不激活。
+     */
+    public function invoke(int $index): bool
+    {
+        $target = $this->target($index);
+        if ($target === null) {
+            return false;
+        }
+
+        $this->host->dispatchInput(PointerEvent::move($target['x'], $target['y']));
+        $this->host->dispatchInput(PointerEvent::down($target['x'], $target['y']));
+        $this->host->dispatchInput(PointerEvent::up($target['x'], $target['y']));
+
+        return true;
+    }
+
+    /** 写入一个值（`SetValue` 不是"点一下"）：命中后沿父链找 `SemanticsValueEditable`。 */
+    public function setValue(int $index, string $value): bool
+    {
+        $target = $this->target($index);
+        if ($target === null) {
+            return false;
+        }
+
+        for ($e = $target['element']; $e !== null; $e = $e->parent()) {
+            $widget = $e->widget();
+            if ($widget instanceof SemanticsValueEditable) {
+                return $widget->setSemanticsValue($value);
+            }
+        }
+
+        return false;
+    }
+
+    /** 滚动到百分比（`IScrollProvider`）：只认主轴，落次轴或装得下 ⇒ 拒绝。 */
+    public function setScroll(int $index, float $horizontalPercent, float $verticalPercent): bool
+    {
+        $target = $this->target($index);
+        if ($target === null) {
+            return false;
+        }
+
+        for ($e = $target['element']; $e !== null; $e = $e->parent()) {
+            $metrics = $e->semanticsScrollMetrics();
+            if ($metrics === null) {
+                continue;
+            }
+
+            $pct = $metrics->scrollAxis() === Axis::Horizontal ? $horizontalPercent : $verticalPercent;
+            $max = $metrics->maxOffset();
+            if ($pct < 0.0 || $max <= 0.0) {
+                return false;
+            }
+            $metrics->scrollTo($max * min(100.0, $pct) / 100.0);
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /** 展开 / 折叠一行（`IExpandCollapseProvider`）：不合成 tap —— 行的 tap 是"选中"。 */
+    public function setExpanded(int $index, bool $expand): bool
+    {
+        $target = $this->target($index);
+        if ($target === null || $target['node']->expandState === 0) {
+            return false;
+        }
+
+        for ($e = $target['element']; $e !== null; $e = $e->parent()) {
+            $widget = $e->widget();
+            if ($widget instanceof SemanticsExpandable) {
+                return $widget->setSemanticsExpanded($target['node']->key, $expand);
+            }
+        }
+
+        return false;
+    }
+
+    /** @param \Closure(array<int, array<string, mixed>>): void $sink */
+    private function push(\Closure $sink, ?Element $focused, string $mode): void
+    {
+        $this->mode = $mode;
+        // 可聚焦是框架事实（`FocusManager` 的两张表），控件自己声明会与 skipFocus / disabled 打架
+        $focusable = $this->host->focus()?->focusableIds();
+        $tree = SemanticsBuilder::build($this->host->root(), $focused, $focusable);
+        ($sink)($tree->toArrays()['nodes']);
+    }
+
+    /**
+     * 索引 → 命中的 Element + 节点中心。三个动作共用：零面积拒绝、命中换算同一件事。
+     *
+     * 索引是快照下标：两次推送之间树变了可能指到别的节点 —— 结构一变就整棵重推，窗口很短。
+     *
+     * @return array{element: Element, x: float, y: float, node: \Drift\Input\SemanticsNode}|null
+     */
+    private function target(int $index): ?array
+    {
+        $root = $this->host->root();
+        $focus = $this->host->focus();
+        if ($root === null || $focus === null) {
+            return null;
+        }
+
+        $tree = SemanticsBuilder::build($root, null);
+        if ($index < 0 || $index >= $tree->count()) {
+            return null;
+        }
+
+        $node = $tree->node($index);
+        if ($node->w <= 0 || $node->h <= 0) {
+            return null;
+        }
+
+        $x = $node->x + $node->w / 2.0;
+        $y = $node->y + $node->h / 2.0;
+
+        // 语义节点几何就是渲染树的逻辑坐标（与命中测试同一套），中心点可直接命中
+        $hit = $focus->hitTest($x, $y, $root);
+        $element = $hit === null ? null : $focus->elementAt($root, $hit);
+
+        return $element === null ? null : ['element' => $element, 'x' => $x, 'y' => $y, 'node' => $node];
+    }
+}

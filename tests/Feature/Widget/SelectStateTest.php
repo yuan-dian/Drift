@@ -61,6 +61,49 @@ final class SelectStateTest extends SmokeTestCase
         $app->frame($t + 1.0, $this->constraints());
     }
 
+    /**
+     * 跨树重建之后**必须再要一帧** —— 这正是上面 `settle()` 要两帧的理由。
+     *
+     * ★ 面板是第二棵根渲染树，而 `placeOverlays()` 跑在主树 settle **之前**：那一轮
+     *   看到的锚点还是旧 Widget，签名比对只能等下一帧。少了这一帧，面板内容（三态 /
+     *   选项表）永远停在旧值 —— 本文件其它用例靠 `settle()` 手动补两帧，把这条要求
+     *   藏了起来，所以单列一条盯**调度**本身。
+     */
+    public function testCrossTreeRebuildRequestsOneMoreFrame(): void
+    {
+        [$app, $host] = $this->boot();
+        $this->open($app, 1100.0);
+
+        // 开面板那一帧也欠一帧（`seenAnchor` 还是 null），先跑掉，稳态才可比
+        $app->frame(1200.0, $this->constraints());
+        check(
+            'Select 跨树 · 前置：开面板后补一帧就静下来（稳态 wantsFrame = false）',
+            $app->wantsFrame() === false,
+            'wantsFrame=true ⇒ 稳态已在空转，"要帧"那条判不出东西',
+        );
+
+        $host?->setValue('440100');
+        $app->frame(1300.0, $this->constraints());
+
+        check(
+            'Select 跨树 · 那一帧真的重建了主树（触发框换字，不是空转一帧）',
+            $app->triggerLabel() === '广州市',
+            'label=' . \var_export($app->triggerLabel(), true),
+        );
+        check(
+            'Select 跨树 · 重建后帧末仍欠一帧（`panelsLagBehind()`：锚点换了新 Widget）',
+            $app->wantsFrame() === true,
+            'wantsFrame=false ⇒ 面板等不到签名比对，内容停在旧值直到下次输入',
+        );
+
+        $app->frame(1400.0, $this->constraints());
+        check(
+            'Select 跨树 · 补上那一帧就自终止（签名已同步，不许每帧重建面板）',
+            $app->wantsFrame() === false,
+            'wantsFrame=true ⇒ 面板每帧重建 ⇒ 滚动位置回顶部 + 空闲空转',
+        );
+    }
+
     public function testEnterOpensPanel(): void
     {
         [$app, $host] = $this->boot();

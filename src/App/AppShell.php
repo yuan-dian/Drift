@@ -10,20 +10,11 @@ use Drift\Commands\CommandRouter;
 use Drift\Core\Pipeline;
 use Drift\Debug\Session\Recorder;
 use Drift\Errors;
-use Drift\Geometry\Axis;
 use Drift\Geometry\BoxConstraints;
 use Drift\Input\AcceleratorTable;
 use Drift\Input\CursorShape;
 use Drift\Input\InputEvent;
-use Drift\Input\KeyEvent;
-use Drift\Input\PointerEvent;
-use Drift\Input\ScrollEvent;
-use Drift\Input\SemanticsExpandEvent;
-use Drift\Input\SemanticsInvokeEvent;
-use Drift\Input\SemanticsScrollEvent;
-use Drift\Input\SemanticsSetValueEvent;
 use Drift\Input\SemanticsTree;
-use Drift\Input\TapTracker;
 use Drift\Input\ThemeChangedEvent;
 use Drift\Input\WindowDeactivatedEvent;
 use Drift\Platform\Clipboard;
@@ -38,15 +29,12 @@ use Drift\Rendering\RenderSurface;
 use Drift\Rendering\SurfaceProfile;
 use Drift\Text\TextMetricsProvider;
 use Drift\Widget\Scrollable;
-use Drift\Widget\SemanticsExpandable;
-use Drift\Widget\SemanticsValueEditable;
 use Drift\Theme\ThemeData;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Drag\Draggable;
 use Drift\Widget\Element;
 use Drift\Widget\FocusHost;
 use Drift\Widget\Modal;
-use Drift\Widget\SemanticsBuilder;
 use Drift\Widget\Snackbar;
 use Drift\Widget\State;
 use Drift\Widget\States;
@@ -61,7 +49,7 @@ use Drift\Widget\WindowSize;
  *
  * @internal 由 `Application` 持有；应用代码不应直接引用。
  */
-final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHostHost, FocusHost
+final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHostHost, FocusHost, SemanticsHost
 {
     private ?Element $root = null;
 
@@ -69,89 +57,6 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
 
     /** 焦点链宿主。焦点是渲染态、只能有一份，故由本类持有而不外部注入。 */
     private ?FocusManager $focus = null;
-
-    /** 输入模态：`true` = 最近一次是键盘（`:focus-visible` 的依据，初值 false）。 */
-    private bool $keyboardFocusVisible = false;
-
-    /** 上一次真的画上屏的环目标（`null` = 上次没画） */
-    private ?Element $paintedFocus = null;
-
-    /**
-     * 调试叠加层要描边的元素（`null` = 没有）。由调试会话经
-     * {@see \Drift\App\Application::setDebugHighlight()} 设置。
-     *
-     * ★ 存 `Element` 而不是节点号：号是调试层的词汇（`Recorder` 发、每会话重发），
-     *   壳读不懂它，也不该为它去依赖 `Debug\Session` 的查找。
-     */
-    private ?Element $debugHighlight = null;
-
-    /** 上一次真的画上屏的叠加目标（与 `$paintedFocus` 同一个口径，同一类记账） */
-    private ?Element $paintedHighlight = null;
-
-    /**
-     * 拾取模式是否开着。只影响 HUD 的一个标记：不改结构、不参与判据。
-     *
-     * ★ 真相在宿主（`LiveTicker::$pickArmed`）；这里只是让屏幕能说出来。
-     */
-    private bool $debugPickArmed = false;
-
-    /**
-     * 这个窗口的录制器（`null` = 没在录）。
-     *
-     * ★ 录制器**属于应用**而不是进程：一个进程可以有两个窗口，而一份录制器同时收
-     *   两个窗口的帧就是串证据（节点表混进别人的节点、帧号被别人的帧推走、指纹跟着变）。
-     *   存这里而不是每次问静态的"当前录制器"：静态那个在帧外没有窗口上下文，问到谁
-     *   全看最后一次装的是谁。见 `Recorder::bindTo()`。
-     */
-    private ?Recorder $debugRecorder = null;
-
-    /**
-     * 帧出口观察者（`null` = 没人看）。在 `afterPaint` 最末调用，画布尚有效。
-     *
-     * ★ 存在的唯一理由是"给画面一个出口"：像素只有这一刻拿得到（`endFrame()` 之后
-     *   画布就被释放了）。它**不参与任何决策** —— 不标脏、不请求帧、不改 `paintRequested`，
-     *   所以挂上它对被测对象零影响。持 `Canvas` 而不是具体后端类型，是为了不让
-     *   壳认识 Raster / Skia。
-     *
-     * @var null|\Closure(Canvas, int): void
-     */
-    private ?\Closure $frameObserver = null;
-
-    /**
-     * 调试叠加层的绘制闭包（`null` = 没装）。由调试会话经
-     * {@see \Drift\App\Application::setDebugOverlay()} 装/摘。
-     *
-     * ★ 壳只负责**时机**：内容画完、快照拍完、`endFrame()` 之前。画什么、什么颜色、
-     *   谁是容器 —— 全在 `devtools/` 里，壳一个色值都不知道（A72 的位置划界）。
-     * ★ 存闭包而不是接口：装它的是 devtools，而 `src` 不得引用 `Drift\DevTools\`
-     *   （结构断言）；闭包是唯一不需要 `src` 认识对方类型的注入形状。
-     *
-     * @var null|\Closure(Canvas): bool 返回"这一帧画了东西吗"，壳只拿它记账
-     */
-    private ?\Closure $debugOverlay = null;
-
-    /**
-     * 叠加层的"该重画"版本号（`++` 于装/摘与显式请求）。
-     *
-     * ★ 为什么要版本号而不是比对闭包：闭包是同一个对象，策略层内部换了开关
-     *   （`inspect --on=bounds`）它也没变。A51 的坑是"设了但屏幕上什么都没有" ——
-     *   叠加层绕过了 `setState`，`Frame::run()` 的三条判据一条都不动，不给它
-     *   一条自己的失效信号，整帧就被跳过。
-     */
-    private int $debugOverlayVersion = 0;
-
-    /** 上一次真的上屏的叠加层版本（与 `$paintedHighlight` 同一类记账） */
-    private int $paintedOverlayVersion = 0;
-
-    /**
-     * 有人要一张图，但树没变 ⇒ 这一帧本来会整段跳过绘制（`Frame::run()` 的快路）。
-     * 置上它，下一帧强制画一次，画完就清。
-     *
-     * ★ 与"环形重绘"不同：它是**一次性**的，且只由观察者触发。没有它的话，
-     *   一个已经静止的应用永远拍不到第一张图 —— 画面通道对"起来就不动的窗口"
-     *   完全失效，而那恰好是最常见的观察场景。
-     */
-    private bool $paintOnDemand = false;
 
     /** UI 线程 id（`GetCurrentThreadId`，`attach()` 时记；`getmypid()` 区分不了线程）。 */
     private int $uiThreadId = 0;
@@ -185,8 +90,14 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     /** 窗口级环境门面（notify/delay/modal），构造期随两个宿主片段一起建好。 */
     private readonly AppEnvironment $environment;
 
-    /** 语义树消费闭包。`null` ⇒ 不建语义树（零开销）。 */
-    private ?\Closure $semanticsSink = null;
+    /** 语义树推送与 UIA 动作（一个窗口一份）。 */
+    private readonly SemanticsRuntime $semantics;
+
+    /** 输入模态、点击链、输入时刻与输入编排（一个窗口一份）。 */
+    private readonly InteractionRuntime $interaction;
+
+    /** 调试装饰：高亮 / 检查器叠加 / 帧出口快照 / 录制器绑定（一个窗口一份）。 */
+    private readonly DebugRuntime $debug;
 
     /** 连续超预算的帧数（0 = 本帧在预算内） */
     private int $overBudgetStreak = 0;
@@ -200,25 +111,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     /** 观测到的最差一帧（毫秒） */
     private float $worstFrameMs = 0.0;
 
-    /** 语义推送还剩几帧不推（0 = 这帧要推） */
-    private int $semanticsFrameSkip = 0;
-
-    /** 上次推语义时的焦点（焦点一变必须立即推，永不节流） */
-    private ?Element $semanticsFocused = null;
-
-    /** 上次推语义时的结构版本（`-1` = 还没推过 ⇒ 首帧必然 full） */
-    private int $lastStructureVersion = -1;
-
-    /** 攒了几帧没推（0 = 没在攒） */
-    private int $semanticsCoalesced = 0;
-
-    /** coalesce 的帧数上限：没有上限 ⇒ 动画期间一直不推，读屏用户完全失去反馈。 */
-    private const int SEMANTICS_COALESCE_MAX = 4;
-
-    /** 上次推送的档位（`full` / `coalesce` / `none`）—— 夹具与 devtools 读它 */
-    private string $semanticsMode = 'none';
-
-    /** 上一帧有没有动画在跑。只读消费者：`continueFrame()` 的续跑节奏、`pumpSemantics()` 的档位。 */
+    /** 上一帧有没有动画在跑。只读消费者：`continueFrame()` 的续跑节奏、语义推送的档位。 */
     private bool $animating = false;
 
     /**
@@ -256,17 +149,6 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     private float $lastTimestampMs = 0.0;
 
     /**
-     * 最近一次输入派发的时间戳（`dispatchInput()` 的第 2 参）。`0.0` = 未提供。
-     *
-     * 框架不自己读钟，唯一时间来源是壳注入。"点了之后延时 400ms"必须以点击那一刻为
-     * 基准，而 `$lastTimestampMs` 是上一帧的，空闲时可能差几百毫秒。
-     */
-    private float $lastInputMs = 0.0;
-
-    /** 点击链（"这一下是第几次点击"）。住在应用层：路由层不持钟。规则见 `TapTracker`。 */
-    private TapTracker $taps;
-
-    /**
      * 本应用唯一的帧管线（结构/内容版本、脏记账、换代序号、量具）。
      *
      * @internal 应用代码不该碰它；测试/探针用 {@see self::pipeline()}
@@ -291,8 +173,6 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         // 以应用级命令表为父（就近优先）：全局命令各窗都能派发；本窗 handler 持本窗 Store，
         // 绝不能串到别的窗口去。
         $this->router = CommandRouter::make($this->scope->commands());
-
-        $this->taps = new TapTracker();
 
         // host = $this，片只经 TextEditingHost 摸焦点与剪贴板。
         $this->textEditing = new TextEditingBridge($this);
@@ -323,6 +203,15 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
             $this->scope,
             fn(): ?Clipboard => $this->app->clipboard(),
         );
+        // 只存宿主引用，构造期不回调（`$this` 此时字段还没齐）。
+        $this->semantics = new SemanticsRuntime($this);
+
+        // 后建：收 input / semantics 做片间组合（语义事件在输入链内分派）。
+        $this->interaction = new InteractionRuntime($this, $this->input, $this->semantics, $this->pipeline);
+
+        // 调试装饰片只要两样：渲染环境（取高亮色）与排帧口。不为一片新开 `*Host`。
+        $this->debug = new DebugRuntime($this->app, $this->pipeline);
+
         // `commands()` 不在这里调：PHP 构造链父先子后，此刻子类字段还是 null。
         // 注册推迟到 `attach()`。
         foreach ($handlers as $name => $handler) {
@@ -380,7 +269,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
      */
     public function lastInputMs(): float
     {
-        return $this->lastInputMs;
+        return $this->interaction->lastInputMs();
     }
 
     /** 加速键表：走应用覆写点；默认实现取 `AppScope`。 */
@@ -731,40 +620,31 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
             $this->devFacts['stages'][] = FrameStage::SETTLE;
         }
 
-        // 本帧要不要画：`Frame` 只看树，看不见应用级叠加 —— 焦点环目标变了没画、
-        // 高亮目标变了没画、浮层锚点换了但面板还落后。取跑帧前的目标：paint 只会
-        // 画跑帧前那个环 / 那个高亮。
+        // 本帧要不要画：`Frame` 只看树，看不见应用级叠加。取跑帧前的目标 ——
+        // paint 只会画跑帧前那个环 / 那份叠加目标。
         //
         // ★ 高亮必须并进这一条判据。只把它交给 `afterPaint` 而不管 `paintRequested`，
         //   表现是"设了高亮但屏幕上什么都没有"：`Frame` 发现树没变就整帧跳过，
-        //   闭包根本不跑。这类静默只有把失效信号一起并进来才堵得住。
-        $ringBefore = $this->focusRingTarget();
-        $highlightBefore = $this->debugHighlight;
-        $overlayBefore = $this->debugOverlayVersion;
-        $paintRequested = $this->paintOnDemand
-            || $ringBefore !== $this->paintedFocus
-            || $highlightBefore !== $this->paintedHighlight
-            || $overlayBefore !== $this->paintedOverlayVersion
-            || $this->overlayLayout->panelsLagBehind();
+        //   闭包根本不跑。
+        $ringBefore = $this->interaction->ringTarget();
+        $overlayBefore = $this->debug->target();
+        $paintRequested = $this->overlayPaintPending($ringBefore, $overlayBefore);
 
         // 窗口帧：约束来自客户区，"内容比窗口大"是合法状态 ⇒ C5/C6 降级为裁剪 + diagnostic，
         // 不中止进程。直接调 `Frame::run()` 的测试仍按严格口径，写错布局照样红。
-        $painted = LayoutTolerance::withinWindow(fn(): bool => $frame->run($root, $constraints, $timestampMs, $this->overlayHost->overlays()->all(), function (Canvas $canvas) use ($highlightBefore): void {
+        $painted = LayoutTolerance::withinWindow(fn(): bool => $frame->run($root, $constraints, $timestampMs, $this->overlayHost->overlays()->all(), function (Canvas $canvas) use ($overlayBefore): void {
             // 顺序即语义（A81）：焦点环是应用自己的绘制（非调试时也在），跟着内容算；
             // 快照必须落在**任何调试标记之前**，否则底图记的是"我上一秒点了谁"；
             // 调试叠加压在最上层，只上屏、不进图。
             $this->paintFocusRing($canvas);
-            $this->capturePainted($canvas);
-            $this->paintDebugOverlay($canvas, $highlightBefore);
+            $this->debug->capture($canvas);
+            $this->noteOverlayDrawn($this->debug->paint($canvas, $overlayBefore));
         }, $paintRequested));
 
         // 真的上屏才记账；跳过或 paint 抛异常 ⇒ 不记账 ⇒ 下一帧继续请求。
         if ($painted) {
-            $this->paintedFocus = $ringBefore;
-            $this->paintedHighlight = $highlightBefore;
-            $this->paintedOverlayVersion = $overlayBefore;
-            // 一次性：画成就清。留着不清就成了"每帧都强制重画"，静止的应用空转烧 CPU。
-            $this->paintOnDemand = false;
+            $this->interaction->markRingPainted($ringBefore);
+            $this->debug->markPainted($overlayBefore);
         }
 
         // ⑤ 迟到挂载补 tick：④ 在 settle 之前跑，而页面挂在 settle 段 ⇒ 新挂上的 State 当帧
@@ -807,10 +687,10 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
 
         // 每帧末经 sink 交出语义树（无 sink ⇒ 不建，零开销）。
         $this->stage(FrameStage::PUMP_SEMANTICS, function (): void {
-            $this->pumpSemantics();
+            $this->semantics->pump();
         });
 
-        // 放在 `pumpSemantics()` 之后：语义推送里若改状态，本帧不会再 settle，须算帧外。
+        // 放在语义推送之后：语义推送里若改状态，本帧不会再 settle，须算帧外。
         $this->continueFrame($settleSkipBefore, $paintSkipBefore);
         $this->pipeline->endFrame();
 
@@ -862,9 +742,12 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
             $this->pipeline->scheduleNextFrame();
         }
 
-        if ($this->focusRingTarget() !== $this->paintedFocus
-            || $this->debugHighlight !== $this->paintedHighlight
-            || $this->debugOverlayVersion !== $this->paintedOverlayVersion
+        // `panelsLagBehind()` 只在这里有效：`frame()` 里那段在 settle 之前，
+        // `placeOverlays()` 刚更新过 `seenAnchor` ⇒ 恒假。跑到这里主树已重建，
+        // 锚点换了新 Widget 而 `seenAnchor` 还是旧的，才是真的"面板没跟上"。
+        // 不传叠加目标 ⇒ 判据用**当前**状态（"还欠不欠一帧"），与 `frame()` 传快照
+        // 的用法是同一个判据的两种问法。
+        if ($this->overlayPaintPending($this->interaction->ringTarget())
             || $this->overlayLayout->panelsLagBehind()
         ) {
             $this->pipeline->scheduleFrame();
@@ -885,6 +768,37 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
                     . "\n" . '修法：在标记之前先做同值早退（参考 RenderObject::setHovered()）。',
                 Errors::DIAGNOSTIC,
             );
+        }
+    }
+
+    /**
+     * 应用级叠加有没有变到需要重画。
+     *
+     * 两样都不住渲染树（焦点环与调试叠加都是 afterPaint 画的），`Frame` 看不见，
+     * 只能由壳举手。`frame()` 传跑帧前的目标（决定本帧画不画），`continueFrame()`
+     * 传当前目标（决定要不要下一帧）—— 两处共用一个判据，分开写两份必然漂移。
+     */
+    private function overlayPaintPending(?Element $ring, ?DebugOverlayTarget $target = null): bool
+    {
+        return $this->interaction->ringPending($ring) || $this->debug->paintPending($target);
+    }
+
+    /**
+     * 把"这一帧真的画了哪几层"记进 devFacts（调试简报读它）。
+     *
+     * 片只回答画了什么，记账归壳：`devFacts` 是壳的账本，片不该认识它的形状。
+     * 拖动重排那条路**不调**它 —— 那一帧不进录制，记了也会被下一帧覆盖。
+     *
+     * @param list<string> $layers `inspect` / `highlight`
+     */
+    private function noteOverlayDrawn(array $layers): void
+    {
+        if ($this->devFacts === null) {
+            return;
+        }
+
+        foreach ($layers as $layer) {
+            $this->devFacts['overlays'][$layer] = true;
         }
     }
 
@@ -923,27 +837,26 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
 
         LayoutTolerance::withinWindow(function () use ($constraints, $frame, $root): void {
             $this->overlayLayout->placeOverlays($constraints);
-            $highlight = $this->debugHighlight;
+            $target = $this->debug->target();
             $painted = $frame->run(
                 $root,
                 $constraints,
                 $this->lastTimestampMs,
                 $this->overlayHost->overlays()->all(),
-                function (Canvas $canvas) use ($highlight): void {
+                function (Canvas $canvas) use ($target): void {
                     $this->paintFocusRing($canvas);
                     // ★ 拖动帧**不拍照**：这条路没有 `beginFrame/endFrame`，录制器帧号
                     //   停在上一帧，而布局已经按新尺寸排完 ⇒ 拍出来的图配上一帧的框，
                     //   就是"底图与线框错位"。宁可在拖动期间不动底图。
-                    // `$record = false`：这一帧不进录制，`overlayDrawn` 也不该记账
-                    // （往 `devFacts` 里写一笔只会被下一帧覆盖 —— 靠"别人会重置"成立的
-                    // 正确性是隐式的，这里显式关掉）。
-                    $this->paintDebugOverlay($canvas, $highlight, false);
+                    // 也不记 devFacts：那一笔只会被下一帧覆盖，靠"别人会重置"成立的
+                    // 正确性是隐式的。
+                    $this->debug->paint($canvas, $target);
                 },
             );
-            // 重排这条路也要记账：不记的话，下一帧的 `paintRequested` 仍认为高亮没上屏，
+            // 重排这条路也要记账：不记的话，下一帧的 `paintRequested` 仍认为没上屏，
             // 白画一次（并让 `overlayDrawn` 说"没上屏"而实际已经在了）。
             if ($painted) {
-                $this->paintedHighlight = $highlight;
+                $this->debug->markPainted($target);
             }
         });
     }
@@ -985,7 +898,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
      */
     public function wantsFrame(): bool
     {
-        return $this->paintOnDemand || $this->pipeline->wantsFrame();
+        return $this->debug->onDemandPaint() || $this->pipeline->wantsFrame();
     }
 
     /**
@@ -1121,247 +1034,50 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     /** 注入语义树消费者（组合根接到 `WindowHost::pushSemantics()`）。不注入 ⇒ 不建语义树。 */
     public function setSemanticsSink(callable $sink): void
     {
-        $this->semanticsSink = \Closure::fromCallable($sink);
+        $this->semantics->setSink($sink);
     }
 
-    /**
-     * 现建一棵语义树给 dev 内省（A77）：与 UIA 推送共用 `SemanticsBuilder::build()`
-     * 的同一口径（焦点 / 可聚焦表 / 子树禁用 / 几何），但**不挂 sink、不进每帧**。
-     *
-     * ★ 返回对象只在 dev 进程内存里转一圈，不写记录、不进证据包；下标口径与
-     *   `toArrays()['nodes']`（即 UIA 快照）同源。两次查询之间树可能变，与 UIA
-     *   的快照竞态同一性质，所以查询面必须带 `liveFrame`。
-     */
+    /** 现建一棵语义树给 dev 内省：与 UIA 推送同一口径，但不挂 sink、不进每帧。 */
     public function semanticsTree(): SemanticsTree
     {
-        return SemanticsBuilder::build(
-            $this->root,
-            $this->focus?->focused(),
-            $this->focus?->focusableIds(),
-        );
+        return $this->semantics->tree();
     }
 
-    /**
-     * 语义推送两档：`full`（结构或焦点变了）与 `coalesce`（动画中，每 4 帧合并一次）。
-     *
-     * ★ 结构 / 焦点变化 ⇒ 立即 full，两条节流都不看：增量表达不了"多了一个节点"，
-     * 攒着推会让读屏的树与真实树错位；焦点延迟 50ms 就让人怀疑键盘失灵。
-     * 超预算时降到每 4 帧一次，但只约束没有结构 / 焦点变化的常态帧。
-     */
-    private function pumpSemantics(): void
+    /** @internal 语义片的宿主口子：帧内是否还有动画在跑 */
+    public function isAnimating(): bool
     {
-        $sink = $this->semanticsSink;
-        if ($sink === null) {
-            return;
-        }
-
-        $focused = $this->focus?->focused();
-        $focusChanged = $focused !== $this->semanticsFocused;
-        $version = $this->pipeline->structureVersion();
-        $structureChanged = $version !== $this->lastStructureVersion;
-
-        // ① 结构 / 焦点变了 ⇒ full，立即（不看 coalesce，也不看超预算）
-        if ($structureChanged || $focusChanged) {
-            $this->lastStructureVersion = $version;
-            $this->semanticsFocused = $focused;
-            $this->semanticsCoalesced = 0;
-            $this->semanticsFrameSkip = $this->overBudget ? 3 : 0;
-            $this->pushSemantics($sink, $focused, 'full');
-
-            return;
-        }
-
-        // ② 动画中 ⇒ coalesce：攒着，攒满上限必须推一次
-        if ($this->animating) {
-            $this->semanticsMode = 'coalesce';
-            if (++$this->semanticsCoalesced < self::SEMANTICS_COALESCE_MAX) {
-                return;
-            }
-        }
-
-        // ③ 超预算时降到每 4 帧一次
-        if ($this->overBudget && $this->semanticsFrameSkip > 0) {
-            $this->semanticsFrameSkip--;
-
-            return;
-        }
-        $this->semanticsFrameSkip = $this->overBudget ? 3 : 0;
-        $this->semanticsCoalesced = 0;
-        $this->pushSemantics($sink, $focused, $this->animating ? 'coalesce' : 'full');
+        return $this->animating;
     }
 
-    /** @param \Closure(array<int, array<string, mixed>>): void $sink */
-    private function pushSemantics(\Closure $sink, ?Element $focused, string $mode): void
+    public function isOverBudget(): bool
     {
-        $this->semanticsMode = $mode;
-        // 可聚焦是框架事实（`FocusManager` 的两张表），控件自己声明会与
-        //   `skipFocus()` / `disabled()` 打架 ⇒ 从这里喂进去。
-        $focusable = $this->focus?->focusableIds();
-        $tree = SemanticsBuilder::build($this->root, $focused, $focusable);
-        ($sink)($tree->toArrays()['nodes']);
+        return $this->overBudget;
     }
 
-    /**
-     * 语义动作的**寻址**：节点索引 → 命中的 Element + 节点中心。
-     *
-     * ★ Invoke / SetValue / ExpandCollapse 三个 UIA 动作**共用这一处**。索引口径
-     *   （`toArrays()['nodes']` 的下标，前序）、零面积拒绝、命中换算是同一件事：
-     *   抄成三份，任一份漂了都是"读屏点错格子"，而且**没有报错**。
-     * ★ 索引是快照下标：树在两次推送之间变了 ⇒ 可能指到别的节点（与任何 UI 自动化
-     *   一样是竞态）；结构变化会立刻整棵重推，窗口很短。
-     *
-     * @return array{element: Element, x: float, y: float, node: \Drift\Input\SemanticsNode}|null
-     *   `null` ⇒ 越界 / 零面积 / 未挂载 / 没命中 —— 消费方回
-     *   `UIA_E_ELEMENTNOTAVAILABLE`，不能假装成功
-     */
-    private function semanticsTarget(int $index): ?array
-    {
-        $tree = SemanticsBuilder::build($this->root, null);
-        if ($index < 0 || $index >= $tree->count()) {
-            return null;
-        }
-
-        $node = $tree->node($index);
-        if ($node->w <= 0 || $node->h <= 0) {
-            return null;
-        }
-
-        $root = $this->root;
-        $focus = $this->focus;
-        if ($root === null || $focus === null) {
-            return null;
-        }
-
-        $x = $node->x + $node->w / 2.0;
-        $y = $node->y + $node->h / 2.0;
-
-        // 语义节点几何就是渲染树的逻辑坐标（与命中测试同一套），中心点可直接命中。
-        $hit = $focus->hitTest($x, $y, $root);
-        $element = $hit === null ? null : $focus->elementAt($root, $hit);
-
-        return $element === null ? null : ['element' => $element, 'x' => $x, 'y' => $y, 'node' => $node];
-    }
-
-    /**
-     * 按语义节点索引激活一次。
-     *
-     * 消费者：`dispatchInput()` 收到 `SemanticsInvokeEvent` 时转调；夹具 / devtools
-     * 也可直接调，它不依赖事件从哪来。
-     *
-     * ★ 在节点中心派发合成 tap，不"按角色直接调动作"：激活只有输入路由 → 命中 →
-     *   `Activatable::activate()` 一处，另写一条会漂移；"读屏点"与"鼠标点"
-     *   行为不同是测不出来的缺陷。
-     *
-     * @return bool 真的派发了（越界 / 零面积 ⇒ false —— 消费方据此回
-     *   `UIA_E_ELEMENTNOTAVAILABLE`，不能假装成功）
-     */
     public function invokeSemanticsNode(int $index): bool
     {
-        $target = $this->semanticsTarget($index);
-        if ($target === null) {
-            return false;
-        }
-
-        // ★ 合成一次**完整**指针手势：先 move 再 down/up。
-        //   真实的鼠标点击永远先有 `WM_MOUSEMOVE`（悬停链先建立）——
-        //   "凭空 down"在真机上不激活（`CursorShape` 退默认），别把它当成
-        //   "少一条事件无所谓"。
-        $this->dispatchInput(PointerEvent::move($target['x'], $target['y']));
-        $this->dispatchInput(PointerEvent::down($target['x'], $target['y']));
-        $this->dispatchInput(PointerEvent::up($target['x'], $target['y']));
-
-        return true;
+        return $this->semantics->invoke($index);
     }
 
-    /**
-     * 按语义节点索引写入一个值（UIA `SetValue`）。
-     *
-     * ★ 不派发 tap：`SetValue` 是"把值改成 X"，不是"点一下"。命中后沿父链找
-     *   `SemanticsValueEditable`。
-     */
     public function setSemanticsValue(int $index, string $value): bool
     {
-        $target = $this->semanticsTarget($index);
-        if ($target === null) {
-            return false;
-        }
-
-        for ($e = $target['element']; $e !== null; $e = $e->parent()) {
-            $widget = $e->widget();
-            if ($widget instanceof SemanticsValueEditable) {
-                return $widget->setSemanticsValue($value);
-            }
-        }
-
-        return false;
+        return $this->semantics->setValue($index, $value);
     }
 
-    /**
-     * 按**语义节点索引**滚动一个容器（UIA `IScrollProvider`）。
-     *
-     * ★ 只认主轴：客户端要求滚的百分比落在次轴上（或容器装得下）⇒ false，
-     *   回 `UIA_E_NOTSUPPORTED`，不假装成功。
-     * ★ 语义节点就声明在容器自己身上，`semanticsScrollMetrics()` 由该 Element 给，
-     *   无需沿父链猜 —— 仍保留父链循环以容忍包装层。
-     *
-     * @return bool 真的滚了（越界 / 无可滚空间 / 轴不符 ⇒ false）
-     */
     public function setSemanticsScroll(int $index, float $horizontalPercent, float $verticalPercent): bool
     {
-        $target = $this->semanticsTarget($index);
-        if ($target === null) {
-            return false;
-        }
-
-        for ($e = $target['element']; $e !== null; $e = $e->parent()) {
-            $metrics = $e->semanticsScrollMetrics();
-            if ($metrics === null) {
-                continue;
-            }
-
-            $pct = $metrics->scrollAxis() === Axis::Horizontal ? $horizontalPercent : $verticalPercent;
-            $max = $metrics->maxOffset();
-            if ($pct < 0.0 || $max <= 0.0) {
-                return false;
-            }
-            $metrics->scrollTo($max * min(100.0, $pct) / 100.0);
-
-            return true;
-        }
-
-        return false;
+        return $this->semantics->setScroll($index, $horizontalPercent, $verticalPercent);
     }
 
-    /**
-     * 按语义节点索引展开/折叠一行（UIA `IExpandCollapseProvider`）。
-     *
-     * ★ 不合成 tap：行的 tap 是"选中"，展开是另一件事。箭头 `IconButton` 在语义树里
-     *   只是没有身份的按钮 —— 按索引找它比按 Key 找行更脆。
-     * ★ `expandState === 0` 直接拒（叶子 / 非集合），不能假装成功。
-     *
-     * @return bool 真的处理了（越界 / 零面积 / 无可展开概念 / 无人接 ⇒ false）
-     */
     public function setSemanticsExpanded(int $index, bool $expand): bool
     {
-        $target = $this->semanticsTarget($index);
-        if ($target === null || $target['node']->expandState === 0) {
-            return false;
-        }
-
-        for ($e = $target['element']; $e !== null; $e = $e->parent()) {
-            $widget = $e->widget();
-            if ($widget instanceof SemanticsExpandable) {
-                return $widget->setSemanticsExpanded($target['node']->key, $expand);
-            }
-        }
-
-        return false;
+        return $this->semantics->setExpanded($index, $expand);
     }
 
     /** @internal 夹具 / devtools：上次推送用的是哪一档（`full` / `coalesce` / `none`） */
     public function semanticsMode(): string
     {
-        return $this->semanticsMode;
+        return $this->semantics->mode();
     }
 
     /**
@@ -1567,33 +1283,72 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         return $this->input->captureNode();
     }
 
+    /**
+     * 窗口级事件（失活 / 主题）：不进命中链、不产生光标。
+     *
+     * 失活先于挂载守卫（手势不依赖树），主题在守卫之后（未挂载不换）—— 两条都是契约。
+     *
+     * @return bool 是否已消费
+     * @internal 平台循环入口
+     */
+    public function handleSystemEvent(InputEvent $event, ?float $timestampMs = null): bool
+    {
+        if ($event instanceof WindowDeactivatedEvent) {
+            Recorder::tapInput($event, $timestampMs);
+
+            // 拖到一半切走时 up / leave 都不会来（系统不发消息），只能靠窗口级信号收口
+            $this->interaction->cancelGestures();
+
+            return true;
+        }
+
+        if ($event instanceof ThemeChangedEvent) {
+            Recorder::tapInput($event, $timestampMs);
+
+            if ($this->root === null) {
+                return true;   // 未挂载：消费但不换（换主题要下发给树）
+            }
+
+            // 先钩子、再换主题、再下发 —— 跑完 `theme()` 才是新值
+            ($this->onSystemThemeChanged)();
+            if ($event->appearance !== null) {
+                $this->scope->setTheme(ThemeData::forAppearance($event->appearance));
+            }
+
+            $this->applyNewContext();
+
+            return true;
+        }
+
+        return false;
+    }
 
     /**
      * 喂一条平台事件。
      *
-     * @param float|null $timestampMs 事件到达时刻；只用于 `after()` 的计时基准
-     *   （`$lastInputMs`）。不传 ⇒ 基准退回上一帧。
+     * @param float|null $timestampMs 事件到达时刻；`after()` 的计时基准用它（不传 ⇒ 退回上一帧）
      *
-     * @return CursorShape|null 指针事件 ⇒ 命中链解析出的光标形状（与焦点同一次
-     *   命中，不重复走树）；其余事件 ⇒ `null`。应用它需要 `WindowHost`，而框架
-     *   不持平台 ⇒ 由组合根把返回值喂给 `setCursor()`。
-     *
-     * ★ 壳保留应用侧职责：`lastInputMs` / `keyboardFocusVisible` 记账、失活收口
-     *   （必须先于"未挂载"守卫）、主题分发、帧欠账兜底。
+     * @return CursorShape|null 指针事件 ⇒ 命中链解析出的光标形状（与焦点同一次命中，
+     *   不重复走树）；其余 ⇒ `null`。应用它需要 `WindowHost`，框架不持平台 ⇒
+     *   由组合根把返回值喂给 `setCursor()`。
      */
     public function dispatchInput(InputEvent $event, ?float $timestampMs = null): ?CursorShape
     {
-        // ★ 脚本在**唯一漏斗**上记（`Application::dispatchInput()` 只是转发到这里），
-        //   不在命令行里记：`--click=x,y` 是命令行语法，引擎看到的是 down + up 两条
-        //   事件。记在漏斗上，任何驱动（CLI / 测试 / 真窗口）录出来的脚本形状一致。
-        //   ★ 必须在 `$this->taps->annotate()` **之前**（它在 inner 里）：标注是按时间
-        //   算出来的结果，脚本记输入、重放重算；记结果会让重放再标一次（双击变三击）。
-        Recorder::tapInput($event, $timestampMs);
-
         $epochBefore = $this->pipeline->paintEpoch();
 
         try {
-            return $this->dispatchInputInner($event, $timestampMs);
+            if ($this->handleSystemEvent($event, $timestampMs)) {
+                return null;
+            }
+
+            // ★ 脚本在**唯一漏斗**上记，不在命令行里记：`--click=x,y` 是命令行语法，
+            //   引擎看到的是 down + up 两条事件。记在漏斗上，任何驱动（CLI / 测试 /
+            //   真窗口）录出来的脚本形状一致。
+            //   ★ 必须在交互片 `annotate()` **之前**：脚本记输入、重放重算；记结果会让
+            //   重放再标一次（双击变三击）。
+            Recorder::tapInput($event, $timestampMs);
+
+            return $this->interaction->dispatch($event, $timestampMs);
         } finally {
             // ★ 输入引起的像素变更必须有一帧来画：标脏落在帧内时 `bumpPaintEpoch()`
             //   不上膛（假定本帧 paint 会消费），而输入可能在 paint 之后到达 ⇒
@@ -1603,132 +1358,6 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
                 $this->pipeline->scheduleFrame();
             }
         }
-    }
-
-    /** @internal 真正的派发；帧欠账由 `dispatchInput()` 统一兜底。 */
-    private function dispatchInputInner(InputEvent $event, ?float $timestampMs = null): ?CursorShape
-    {
-        // ★ 输入入口也切管线：回调里的 `setState()` 是帧外写，不切会记到
-        //   "上一次跑帧的那个应用"账上 ⇒ 本应用 `markedCount` 不涨 ⇒
-        //   `Frame::needsSettle()` 判"没变" ⇒ 点了没反应且不报错。
-        Pipeline::enter($this->pipeline);
-
-        // ★ 记下"用户动了一下"的时刻 —— `after()` 的基准要取它（见 `$lastInputMs`）。
-        //   放在最前面：失活事件也要记（它同样是"用户动了一下"）。
-        if ($timestampMs !== null) {
-            $this->lastInputMs = $timestampMs;
-        }
-
-        // ★ 点击链：把"第几次点击"标在事件上，供控件判双击。
-        //   只在有时间戳时标：没有时间就没有间隔 ⇒ 保持默认 `1`。
-        //   放在这里而不是路由层：时间是壳给 Application 的，路由层不持钟。
-        if ($event instanceof PointerEvent && $timestampMs !== null) {
-            $event = $this->taps->annotate($event, $timestampMs);
-        }
-
-        // ★ 输入模态（`:focus-visible`）：导航键 ⇒ 显示焦点环；
-        //   指针（点击 / 移动 / 滚轮）⇒ 隐藏。编辑键不改模态 —— 鼠标点进输入框
-        //   再按 Enter / 打字不该凭空冒出蓝框。
-        //   ★ 放在最前面：失活事件不改模态（它不是"用户操作控件"），但它下面会
-        //     提前 return，别让模态逻辑被它跳过。
-        //   ★★ **只在真的翻转时举手**：模态是焦点环目标的另一半
-        //     （`focusRingTarget()` = `keyboardFocusVisible ? focused() : null`），
-        //     而环不经过 `setState` ⇒ 没有脏信号。以前靠 `wantsFrame()` 每轮重问
-        //     兜住；现在变化点自己 `scheduleFrame()`。无脑每次都调就是空喊 ——
-        //     鼠标移动是最高频的事件，那会让帧时钟永不上闸。
-        if ($event instanceof KeyEvent && $event->isFocusNavigation()) {
-            if (!$this->keyboardFocusVisible) {
-                $this->keyboardFocusVisible = true;
-                $this->pipeline->scheduleFrame();
-            }
-        } elseif ($event instanceof PointerEvent || $event instanceof ScrollEvent) {
-            if ($this->keyboardFocusVisible) {
-                $this->keyboardFocusVisible = false;
-                $this->pipeline->scheduleFrame();
-            }
-        }
-
-        // ★ 失活**先于**"未挂载"守卫：窗口可能在拆卸途中失去前台（Alt+Tab 关窗），
-        //   那一刻树可能已经没了，但手势状态仍要清 —— 它不依赖树。
-        // ★ 只收口手势，不关浮层：失焦 ≠ 放弃。
-        if ($event instanceof WindowDeactivatedEvent) {
-            // 释放路径 ③（`InputRouter` 的 `$captureNode` 注释）：指针手势的全部
-            // 收口信号都来自指针自己（`up` / `leave`），而"拖到一半切走"两个都不会来
-            // （系统不发 `WM_MOUSEMOVE`，`WM_LBUTTONUP` 落在别的窗口）
-            // ⇒ 必须靠窗口级信号补这一刀。
-            $this->input->cancelActiveGestures();
-
-            // 点击链同样断：失活期间不会再有"同一串点击"的第二下
-            $this->taps->reset();
-
-            return null;
-        }
-
-        $root = $this->root;
-        $focus = $this->focus;
-
-        if ($root === null || $focus === null) {
-            return null;   // 未挂载：没有树就没有路由
-        }
-
-        // ★ UIA 的"可操作"半边：读屏要求激活一个语义节点。平台把它翻成输入事件
-        //   （`SemanticsInvokeEvent`），与其他事件同队、同轮循环；壳不直接回调。
-        if ($event instanceof SemanticsInvokeEvent) {
-            $this->invokeSemanticsNode($event->index);
-
-            return null;   // 不是指针事件 ⇒ 不改光标
-        }
-
-        // ★ UIA 的"可写"半边：读屏要求把某个语义节点的值改成 X。与 Invoke 同队列，
-        //   区别只在落到 `setSemanticsValue()`（不派发点击）。
-        if ($event instanceof SemanticsSetValueEvent) {
-            $this->setSemanticsValue($event->index, $event->value);
-
-            return null;
-        }
-
-        // ★ UIA 的"可展开"半边：读屏在树行上按 `→` / 自动化调 `ExpandCollapsePattern`。
-        //   与 Invoke 同队列、同轮循环。
-        if ($event instanceof SemanticsExpandEvent) {
-            $this->setSemanticsExpanded($event->index, $event->expand);
-
-            return null;
-        }
-
-        // ★ UIA 的"可滚动"半边：读屏要求把滚动容器滚到某百分比
-        //   （`IScrollProvider`）。与上面三条同队列、同轮循环。
-        if ($event instanceof SemanticsScrollEvent) {
-            $this->setSemanticsScroll($event->index, $event->horizontalPercent, $event->verticalPercent);
-
-            return null;
-        }
-
-        if ($event instanceof ThemeChangedEvent) {
-            // 显式消费，不落 default 丢弃。
-            // ★ 顺序要紧：先钩子、再换主题、再下发 —— 跑完 `theme()` 才是新值。
-            ($this->onSystemThemeChanged)();
-            if ($event->appearance !== null) {
-                $this->scope->setTheme(ThemeData::forAppearance($event->appearance));
-            }
-            $this->applyNewContext();
-
-            return null;
-        }
-
-        return $this->input->dispatch($event, $root, $focus);
-    }
-
-
-    /**
-     * 焦点环的**目标**（`null` = 本帧不画）。
-     *
-     * ★ 一个纯函数收口两处消费者：`paintFocusRing()` 画它、`continueFrame()` 比对它
-     *   决定要不要 `scheduleFrame()`。分开写两份判据会出现"焦点变了但环不该画（指针模态）"
-     *   却仍请求一帧的死循环。
-     */
-    private function focusRingTarget(): ?Element
-    {
-        return $this->keyboardFocusVisible ? $this->focus?->focused() : null;
     }
 
     /**
@@ -1742,7 +1371,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
      */
     private function paintFocusRing(Canvas $canvas): void
     {
-        $focused = $this->focusRingTarget();
+        $focused = $this->interaction->ringTarget();
 
         if ($focused === null) {
             return;
@@ -1758,205 +1387,6 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
             $canvas,
             Paint::stroke($this->theme()->color(ColorToken::Accent), 2.0),
         );
-    }
-
-    /**
-     * 绑定 / 解绑这个窗口的录制器（`null` = 解绑）。
-     *
-     * ★ 只改"这个窗口归谁记账"，不动 `Recorder::current()`：帧内的当前录制器由
-     *   {@see \Drift\App\Application::frame()} 压栈决定，帧外那个是进程默认值。
-     *   两件事混在一起写，就会出现"绑定顺手改全局"的副作用 —— 那等于把这次修复
-     *   又变回进程单例。
-     *
-     * @internal 由 `Application::setDebugRecorder()` 转发（调试会话专用）
-     */
-    public function setDebugRecorder(?Recorder $recorder): void
-    {
-        $this->debugRecorder = $recorder;
-    }
-
-    /** 这个窗口**绑定**的录制器（不走"借无主的"那条兜底）。 */
-    public function boundRecorder(): ?Recorder
-    {
-        return $this->debugRecorder;
-    }
-
-    /**
-     * 这一帧该用哪一份录制器（`null` = 这一帧不录）。
-     *
-     * 自己的优先；没有自己的就只能借**无主**的那一份（测试 / bench 手工装的）。
-     * 有主的一律不借：那是另一个窗口的证据，借到了就是静默串证据。
-     */
-    public function frameRecorder(): ?Recorder
-    {
-        return $this->debugRecorder ?? Recorder::unowned();
-    }
-
-    /**
-     * 设置调试叠加层的目标（`null` = 清除）。
-     *
-     * ★ 只改"下一帧画什么"：不标脏、不重建、不重排。高亮不是状态变更，它不该让
-     *   settle 跑一遍 —— 想让它上屏靠的是 `frame()` 里的 `paintRequested`，
-     *   不是 `setState()`。
-     * ★ 同值早退 + 排一帧：高亮恰恰发生在"页面已经稳定、没人会再标脏"的时候，
-     *   不主动请求就永远画不出来。
-     *
-     * @internal 由 `Application::setDebugHighlight()` 转发（调试会话专用）
-     */
-    public function setDebugHighlight(?Element $element): void
-    {
-        if ($this->debugHighlight === $element) {
-            return;
-        }
-
-        $this->debugHighlight = $element;
-        $this->pipeline->scheduleFrame();
-    }
-
-    /**
-     * 拾取模式开/关。与高亮同一条纪律：叠加层绕过 `setState`，不排帧就不会重画，
-     * HUD 上的 `PICK` 会等到下一次真实输入才出现。
-     */
-    public function setDebugPickArmed(bool $armed): void
-    {
-        if ($this->debugPickArmed === $armed) {
-            return;
-        }
-
-        $this->debugPickArmed = $armed;
-        $this->pipeline->scheduleFrame();
-    }
-
-    public function debugPickArmed(): bool
-    {
-        return $this->debugPickArmed;
-    }
-
-    /**
-     * 帧出口的快照：`endFrame()` 之前**唯一**能取像素的时刻（画布随后被释放）。
-     *
-     * 调用方保证它落在任何调试标记之前：快照回答"应用长什么样"，不回答"调试器
-     * 刚才点了谁"（A81）。帧号取录制器的号而不是 `frameSerial` —— 观察者要拿它去
-     * 和 `boxes?frame=N` 配对，两个计数器各走一条线，混用就是"图与框差一帧"。
-     */
-    private function capturePainted(Canvas $canvas): void
-    {
-        if ($this->frameObserver === null) {
-            return;
-        }
-
-        ($this->frameObserver)($canvas, $this->debugRecorder?->frameId() ?? 0);
-    }
-
-    /**
-     * 调试叠加：高亮与检查器层的绘制出口，**只上屏、不进快照**。
-     *
-     * 压在所有内容之上，也包括焦点环。旧顺序是"高亮在下、焦点环在上"（理由：更短暂、
-     * 更该立刻看见的在上）；快照纪律要求焦点环随内容先画，两者换位后重叠时
-     * "当前调试目标"优先 —— 这个取舍是有意的，不是漏改。
-     *
-     * ★ 高亮**不改结构**：不标脏、不重建、不重排，只是在已经画好的画布上多一圈
-     *   描边。所以它进不了 `Digest::ofFrame()`（`rebuilt` / `causes` / `stages` /
-     *   `skip` 都不该变），"高亮真的上了屏"只能由像素或下面这笔记账来证明。
-     *
-     * @param bool $record 这一帧是不是录制中的正常帧（决定要不要把"叠加已上屏"报给录制器）
-     */
-    private function paintDebugOverlay(Canvas $canvas, ?Element $highlight, bool $record = true): void
-    {
-        // 检查器层先画：它是**填充**（四层盒、全体边界），高亮是**描边**，
-        // 描边压在上面才看得见"选中的是哪个"。反过来会让 2px 主框被色块盖住。
-        // 它自己回答画没画（可能开着但一个盒都不在视口里），壳不替它猜 ——
-        // 一层一个布尔，正是 A51 说的"别再各加一组字段"。
-        $drewInspect = $this->debugOverlay !== null && ($this->debugOverlay)($canvas) === true;
-
-        $drewHighlight = false;
-
-        if ($highlight !== null) {
-            $box = $highlight->effectiveBox();
-            // 已卸载 / 没有尺寸 ⇒ 这一帧画不出来。**不报**给录制器：让
-            // `overlayDrawn()` 停在上一次成功那一帧，读者才分得清"请求了"与"上屏了"。
-            if ($box !== null && $box->hasSize()) {
-                $box->paintOutline(
-                    $canvas,
-                    Paint::stroke($this->theme()->color(ColorToken::Warning), 2.0),
-                );
-                $drewHighlight = true;
-            }
-        }
-
-        if ($record && $this->devFacts !== null) {
-            if ($drewHighlight) {
-                $this->devFacts['overlays']['highlight'] = true;
-            }
-            if ($drewInspect) {
-                $this->devFacts['overlays']['inspect'] = true;
-            }
-        }
-    }
-
-    /**
-     * 挂/摘帧出口观察者（`null` = 摘）。见 {@see self::$frameObserver}。
-     *
-     * ★ 不写 `paintRequested`：观察者多一个，帧就该多画一帧 —— 那会让"打开调试视图"
-     *   改变应用的帧节奏，而这套系统所有证据都建立在"观察不改变被测对象"上。
-     *   静止的应用画面本来就不变，复用它最后一帧即可。
-     *
-     * @param null|\Closure(Canvas, int): void $observer
-     * @internal 由 `Application::setFrameObserver()` 转发（调试会话专用）
-     */
-    public function setFrameObserver(?\Closure $observer): void
-    {
-        $this->frameObserver = $observer;
-    }
-
-    /**
-     * 装/摘检查器叠加层（`null` = 摘）。
-     *
-     * ★ 装/摘都**请求一帧**：叠加层绕过 `setState`，树与浮层都没变时 `Frame::run()`
-     *   整帧跳过，表现就是"装了但屏幕上什么都没有"（A51 的原坑）。
-     * ★ 闭包返回"这一帧画了东西吗"，只用于记账，不参与绘制决策 —— 壳不替策略层
-     *   判断"开着但没东西可画"（选中已卸载、盒全在视口外、所有层都关了）。
-     *
-     * @param null|\Closure(Canvas): bool $painter
-     * @internal 由 `Application::setDebugOverlay()` 转发（调试会话专用）
-     */
-    public function setDebugOverlay(?\Closure $painter): void
-    {
-        $this->debugOverlay = $painter;
-        ++$this->debugOverlayVersion;
-        $this->pipeline->scheduleFrame();
-    }
-
-    /**
-     * 叠加层的输入变了（开关、选中），要再画一帧。
-     *
-     * ★ 与 {@see self::requestPaint()} 分工：那是画面通道"补第一张图"的一次性请求，
-     *   语义是"树没变也画一遍"；这里是"叠加层自己该重画了"。混用之后
-     *   "这一帧是谁要的"就重新变成一句猜。
-     * ★ 没装时早退：版本号空涨会让 `paintRequested` 恒真，把静止的应用打回满帧。
-     */
-    public function requestOverlayRepaint(): void
-    {
-        if ($this->debugOverlay === null) {
-            return;
-        }
-
-        ++$this->debugOverlayVersion;
-        $this->pipeline->scheduleFrame();
-    }
-
-    /**
-     * 请求画一帧（一次性）。给画面通道在"应用已经静止"时补上第一张图。
-     *
-     * ★ 不打破"观察不改变被测对象"：它不改树、不改布局、不产生任何证据，
-     *   只让本来就存在的这一帧真的走一遍绘制。帧**号**会 +1，所以调用方必须在
-     *   取到图之后重新读帧号，不能拿调用前的号去配对。
-     *
-     * @internal 调试观察者专用
-     */
-    public function requestPaint(): void
-    {
-        $this->paintOnDemand = true;
     }
 
     /**
@@ -2082,124 +1512,27 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         return $this->root?->effectiveBox();
     }
     // ------------------------------------------------------------------
-    // 浮层 API 委托壳：实现在 {@see OverlayManager}，API 位置不动 —— 调用方照旧按 Application 调。
-    // 内部调用点（帧循环 / hover 回调 / 失活收口）直调片，不经这些壳。
+    // 浮层域：整域一个口子。门面的转发与各片都直取片本体，壳不再逐方法代答 ——
+    // 加一个浮层能力只改 `OverlayManager` 与 `Application` 两处，不是三处。
     // ------------------------------------------------------------------
 
     /**
-     * 打开浮层面板（第二棵根渲染树）。
+     * 浮层片的本体（栈 / 菜单 / 模态 / 通知 / 控件面板都在里面）。
      *
-     * @param float|null $atX 指针位置（客户区坐标）；给了 ⇒ 弹在这一点（右键菜单）。
-     *                        不下传则按 `$anchor` 的盒落位（菜单栏下拉）。
+     * @internal 片间与门面的唯一口子，不是应用扩展点
      */
-    public function showMenu(
-        Widget $panel,
-        ?Element $anchor = null,
-        ?float $atX = null,
-        ?float $atY = null,
-    ): void {
-        $this->overlayHost->showMenu($panel, $anchor, $atX, $atY);
-    }
-
-    /** 关掉菜单 / 下拉（已关 ⇒ 无事发生；幂等）。模态 / 通知 / 提示不动。 */
-    public function closeMenu(): void
+    public function overlayManager(): OverlayManager
     {
-        $this->overlayHost->closeMenu();
-    }
-
-    /** 清空所有浮层（含模态 / 通知 / 提示）。 */
-    public function closeAllOverlays(): void
-    {
-        $this->overlayHost->closeAllOverlays();
-    }
-
-    /** 弹一条底部通知：第一条立即显示，后面的排队（FIFO）。 */
-    public function showSnackbar(Snackbar $snackbar): void
-    {
-        $this->overlayHost->showSnackbar($snackbar);
-    }
-
-    /** 收掉当前这条通知（有排队 ⇒ 立刻上队首那条）。幂等。 */
-    public function dismissSnackbar(): void
-    {
-        $this->overlayHost->dismissSnackbar();
-    }
-
-    /** 当前是否有通知在显示（测试 / devtools） */
-    public function hasSnackbar(): bool
-    {
-        return $this->overlayHost->hasSnackbar();
-    }
-
-    /** 排队等待的通知条数（测试 / devtools） */
-    public function snackbarQueueLength(): int
-    {
-        return $this->overlayHost->snackbarQueueLength();
-    }
-
-    /** 当前通知的条目（测试 / devtools 读参数用） */
-    public function snackbarEntry(): ?OverlayEntry
-    {
-        return $this->overlayHost->snackbarEntry();
-    }
-
-    /** 浮层栈的只读视图 —— 测试 / devtools 的正式入口。 */
-    public function overlays(): OverlayView
-    {
-        return $this->overlayHost->overlays();
+        return $this->overlayHost;
     }
 
     /**
-     * 轻量弹出层是否开着（菜单 / 下拉 / 右键菜单）。
+     * 调试装饰片的本体（高亮 / 检查器叠加 / 帧出口快照 / 录制器绑定）。
      *
-     * 模态有遮罩 ⇒ 不算：混答会让"菜单开着就别响应某快捷键"的判断撒谎。
+     * @internal 片间与门面的唯一口子，不是应用扩展点
      */
-    public function isMenuOpen(): bool
+    public function debug(): DebugRuntime
     {
-        return $this->overlayHost->isMenuOpen();
-    }
-
-    /** 打开模态 —— 与菜单共用同一个浮层槽位。 */
-    public function showModal(Modal $modal): void
-    {
-        $this->overlayHost->showModal($modal);
-    }
-
-    /** 关掉模态（幂等；没开 ⇒ 无事发生）。 */
-    public function closeModal(): void
-    {
-        $this->overlayHost->closeModal();
-    }
-
-    /**
-     * 按条目关浮层 —— `InputRouter` / `OverlayLayout` 两片的契约口子。
-     *
-     * @internal
-     */
-    public function dismissOverlay(OverlayEntry $e): void
-    {
-        $this->overlayHost->dismissOverlay($e);
-    }
-
-    /** 模态是否开着（测试 / devtools / 快捷键门控） */
-    public function isModalOpen(): bool
-    {
-        return $this->overlayHost->isModalOpen();
-    }
-
-    /** 当前模态（测试 / devtools / 应用读 `dismissible`） */
-    public function modal(): ?Modal
-    {
-        return $this->overlayHost->modal();
-    }
-
-    /**
-     * 开 / 关控件声明的面板（W8-2 Select）—— `InputRouter` 的通用缝。
-     *
-     * @internal 片间契约口子，不是应用扩展点
-     */
-    public function toggleWidgetPanel(Element $anchor, \Closure $factory): void
-    {
-        $this->overlayHost->toggleWidgetPanel($anchor, $factory);
+        return $this->debug;
     }
 }

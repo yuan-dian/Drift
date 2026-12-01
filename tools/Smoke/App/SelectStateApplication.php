@@ -82,6 +82,20 @@ final class SelectStateApplication extends Application
         return $out;
     }
 
+    /** 触发框当前文字（主树里第一个 `Button`；`null` = 还没建出来） */
+    public function triggerLabel(): ?string
+    {
+        $label = null;
+        $this->walkPanel($this->root(), function (Element $e) use (&$label): void {
+            $w = $e->widget();
+            if ($label === null && $w instanceof \Drift\Widget\Button) {
+                $label = $w->label();
+            }
+        });
+
+        return $label;
+    }
+
     private function walkPanel(?Element $root, callable $visit): void
     {
         if ($root === null) {
@@ -116,6 +130,9 @@ final class SelectStateHostState extends State
     /** 选项表的就绪度（三态互斥，2026-10-24 收成 `OptionStatus`） */
     public OptionStatus $status;
 
+    /** 受控值（改它走 `setValue()`，与真应用同一条 `setState` 路径） */
+    public string $value = '310000';
+
     /** @var list<Option> */
     public array $options = [];
 
@@ -133,7 +150,7 @@ final class SelectStateHostState extends State
     public function build(BuildContext $ctx): Widget
     {
         return Select::make($this->options)
-            ->value('310000')
+            ->value($this->value)
             ->status($this->status)
             ->onOpen(function (): void {
                 $this->setState(function (): void {
@@ -152,6 +169,14 @@ final class SelectStateHostState extends State
     {
         $this->setState(function () use ($status): void {
             $this->status = $status;
+        });
+    }
+
+    /** 换受控值（应用侧改值 ⇒ 面板只能靠 `overlaySignature()` 跟上） */
+    public function setValue(string $value): void
+    {
+        $this->setState(function () use ($value): void {
+            $this->value = $value;
         });
     }
 
