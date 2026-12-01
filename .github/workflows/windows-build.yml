@@ -397,9 +397,6 @@ jobs:
 
       - name: Probe window
         shell: pwsh
-        env:
-          # 托管 runner 冷盘扫字体目录比首帧慢，0.6s 会抓到白窗；只放宽等待，判据不变
-          DRIFT_PROBE_SETTLE: '5'
         run: |
           $target = '${{ inputs.target || 'hello' }}'
           if ($target -eq 'dev') {
@@ -410,6 +407,29 @@ jobs:
             python tools/probe-window.py $target
           }
           if ($LASTEXITCODE -ne 0) { throw 'probe-window failed' }
+
+      # 白窗若复现：一次 run 就要分清「字没画」还是「画了没抓到」。
+      # 默认探针里已带 PrintWindow 对照抓图；这里再跑一次禁用包内字体的同机对照。
+      - name: Diagnose blank window
+        if: failure() && inputs.target != 'dev'
+        shell: pwsh
+        run: |
+          $target = '${{ inputs.target || 'hello' }}'
+          Write-Host '=== 字体候选目录 ==='
+          foreach ($d in @('fonts', 'cpp/fonts')) {
+            if (Test-Path $d) {
+              Get-ChildItem -File $d | ForEach-Object { Write-Host "  $($_.FullName) $($_.Length)" }
+            } else { Write-Host "  $d 不存在" }
+          }
+          Write-Host '=== PHPRC ==='
+          if ($env:PHPRC -and (Test-Path $env:PHPRC)) {
+            Get-Content $env:PHPRC | Select-String -Pattern 'mbstring|extension'
+          } else { Write-Host "  PHPRC 不可用: $env:PHPRC" }
+          Write-Host '=== 对照探针：禁用包内字体 ==='
+          if (-not (Test-Path "$target.exe")) { Write-Host '  产物不存在，跳过对照'; return }
+          $env:DRIFT_PROBE_ENV_JSON = '{"DRIFT_DISABLE_BUNDLED_FONTS":"1"}'
+          python tools/probe-window.py $target
+          Write-Host "对照退出码: $LASTEXITCODE"
 
       # 默认包不带字体，必须单独验一次系统字体路径；屏蔽包内字体后 cwd 兜底
       # 也不会命中仓库 cpp/fonts，探针只能靠系统字体画出文字。

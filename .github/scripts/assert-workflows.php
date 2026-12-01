@@ -172,12 +172,15 @@ $transitiveDlls = [
     'gmp-10.dll', 'mpfr-6.dll', 'libmpdec-4.0.1.dll', 'libmpdec++-4.0.1.dll',
     'libcrypto-3-x64.dll', 'libssl-3-x64.dll', 'libssh2.dll', 'nghttp2.dll', 'brotlidec.dll', 'brotlicommon.dll',
 ];
+$probeDiag = driftWorkflowSection($build, '- name: Diagnose blank window', '- name: Probe window (system fonts)');
+if (!str_contains($probeDiag, 'if: failure()')) {
+    fail('白窗诊断必须只在失败时跑 —— 平常不该多花一次探针');
+}
+if (!str_contains($probeDiag, 'DRIFT_DISABLE_BUNDLED_FONTS')) {
+    fail('白窗诊断缺禁用包内字体对照 —— 分不清没画还是没抓到');
+}
 $packAot = driftWorkflowSection($build, '- name: Pack AOT runtime', '- name: Upload AOT artifacts');
 $packDev = driftWorkflowSection($build, '- name: Pack dev shell', '- name: Upload dev shell to Release');
-$probeDefault = driftWorkflowSection($build, '- name: Probe window', '- name: Probe window (system fonts)');
-if (!str_contains($probeDefault, "DRIFT_PROBE_SETTLE: '5'")) {
-    fail('默认 Probe window 没放宽首帧等待 —— 托管 runner 冷盘会抓到白窗，伪红成产品缺陷');
-}
 if ($packAot === '') {
     fail('windows-build.yml 缺 Pack AOT runtime 段 —— 产物退回裸 exe + 构建机绝对路径 php.ini，用户双击必挂');
 }

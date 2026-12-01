@@ -77,6 +77,39 @@ TITLES = {
 }
 
 
+def grab_alt(hwnd):
+    """白窗时备用抓图：`PrintWindow(PW_RENDERFULLCONTENT)`，只用于诊断。
+
+    BitBlt(GetDC) 读的是窗口 GDI 表面；DWM 合成路径下可能全白，即便画面真的画出来了。
+    两路抓图对照才能在一次 CI run 里分清「没画」与「画了没抓到」。
+    """
+    from probe_win import BITMAPINFOHEADER, client_size, gdi32, user32
+
+    user32.PrintWindow.argtypes = [wintypes.HWND, wintypes.HDC, wintypes.UINT]
+    user32.PrintWindow.restype = wintypes.BOOL
+    w, h = client_size(hwnd)
+    hdc = user32.GetDC(hwnd)
+    mem = gdi32.CreateCompatibleDC(hdc)
+    bmp = gdi32.CreateCompatibleBitmap(hdc, w, h)
+    old = gdi32.SelectObject(mem, bmp)
+    try:
+        ok = bool(user32.PrintWindow(hwnd, mem, 2))
+        bi = BITMAPINFOHEADER()
+        bi.biSize = ctypes.sizeof(bi)
+        bi.biWidth = w
+        bi.biHeight = -h
+        bi.biPlanes = 1
+        bi.biBitCount = 32
+        buf = ctypes.create_string_buffer(w * h * 4)
+        gdi32.GetDIBits(mem, bmp, 0, h, buf, ctypes.byref(bi), 0)
+        return w, h, buf.raw, ok
+    finally:
+        gdi32.SelectObject(mem, old)
+        gdi32.DeleteObject(bmp)
+        gdi32.DeleteDC(mem)
+        user32.ReleaseDC(hwnd, hdc)
+
+
 def dpr_of(hwnd) -> float:
     """该窗口所在显示器的缩放（96dpi = 1.0）；查不到按 1.0 算，判据容差会兜住。"""
     try:
@@ -156,6 +189,19 @@ def main() -> int:
             print(f"    rgb({r},{g},{b}) x {n}")
         check("③ 客户区有内容（不是一张白纸）", stats["ok"],
               f"{stats['ratio'] * 100:.1f}%，{stats['colors']} 色")
+        if not stats["ok"]:
+            print("  === 白窗诊断（只读，不改判据） ===")
+            for d in (os.path.join(os.getcwd(), "fonts"),
+                      os.path.join(os.getcwd(), "cpp", "fonts"),
+                      os.path.join(ROOT, "cpp", "fonts")):
+                files = [f for f in os.listdir(d) if f.lower().endswith((".ttf", ".ttc"))] if os.path.isdir(d) else []
+                print(f"    字体目录 {d}: {files or '无'}")
+            try:
+                aw, ah, adata, ok = grab_alt(hwnd)
+                alt = content_stats(adata, aw, ah)
+                print(f"    PrintWindow: ok={ok} 非白像素={alt['nonwhite']} 色数={alt['colors']}")
+            except Exception as exc:   # noqa: BLE001 —— 诊断失败也要留痕
+                print(f"    PrintWindow 失败：{type(exc).__name__}: {exc}")
 
         # ④ DPI 感知级别
         try:
