@@ -45,9 +45,6 @@ final class Paint
         if ($style === PaintStyle::Stroke && $strokeWidth <= 0.0) {
             Errors::report('Paint：描边宽度必须为正，收到 ' . (string) $strokeWidth);
         }
-        if ($gradient !== null && $style === PaintStyle::Stroke) {
-            Errors::report('Paint：渐变描边暂不支持（P3 Extended 层只做实色描边），请用实色画笔');
-        }
     }
 
     public static function fill(Color $color): self

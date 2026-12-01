@@ -278,6 +278,107 @@ final class BoxStyleTest extends SmokeTestCase
         );
     }
 
+    /**
+     * 边框渐变落到 `borderPaint()`：源、宽度、base 色三件都对。
+     *
+     * ★ base 色取 `borderColor`（设了的话），不是渐变首色 —— 它只参与
+     *   "能不能走不透明快路"的 alpha 判断，拿错了画面看不出来（同底色那一条）。
+     */
+    public function testBorderGradientReachesThePaint(): void
+    {
+        $gradient = Gradient::horizontal([Color::fromRgb(255, 0, 0), Color::fromRgb(0, 0, 255)]);
+        $color = Color::fromRgb(0, 255, 0);
+        $style = BoxStyle::none()
+            ->withBorder($color, 2.0)
+            ->withBorderGradient($gradient, 4.0);
+
+        $paint = $style->borderPaint(100.0, 50.0);
+
+        check(
+            'BoxStyle · 边框渐变进画笔（描边 + 有渐变 + 宽度取声明值）',
+            $paint !== null
+            && $paint->isStroke()
+            && $paint->hasGradient()
+            && $paint->strokeWidth === 4.0,
+            $paint === null ? 'paint=null' : 'w=' . (string) $paint->strokeWidth . ' grad=' . self::tf($paint->hasGradient()),
+        );
+        check(
+            'BoxStyle · 渐变边框的 base 色是 borderColor（不是首色标）',
+            $paint !== null && $paint->color->equals($color),
+            $paint === null ? 'paint=null' : self::rgba($paint->color),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 只声明渐变不声明实色：`hasBorder()` 必须为真，base 取首色标。
+     *
+     * `hasBorder()` 原先写"有颜色且有宽度" ⇒ 这条静默无边框，且 `isBlank()` 也认不出来。
+     */
+    public function testBorderGradientAloneCountsAsBorder(): void
+    {
+        $first = Color::fromRgb(255, 0, 0);
+        $style = BoxStyle::none()->withBorderGradient(
+            Gradient::horizontal([$first, Color::fromRgb(0, 0, 255)]),
+            3.0,
+        );
+
+        $paint = $style->borderPaint(80.0, 40.0);
+
+        check(
+            'BoxStyle · 只有渐变也算有边框（hasBorder 真、isBlank 假）',
+            $style->hasBorder() && !$style->isBlank(),
+            'hasBorder=' . self::tf($style->hasBorder()) . ' isBlank=' . self::tf($style->isBlank()),
+        );
+        check(
+            'BoxStyle · 只有渐变时 base 取首色标',
+            $paint !== null && $paint->color->equals($first) && $paint->hasGradient(),
+            $paint === null ? 'paint=null' : self::rgba($paint->color),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * `mergedOver()`：边框是**一组**，整组取用户或整组取主题。
+     *
+     * ★ 拆开取会拼出"用户颜色 + 主题宽度"这种谁都没声明过的样式 ——
+     *   而逐字段手写时 `AppBar` 连 `borderDash` 都漏了（静默丢能力）。
+     */
+    public function testMergedOverTakesBorderAsOneGroup(): void
+    {
+        $dash = new DashPattern(6.0, 4.0, 0.0);
+        $theme = BoxStyle::none()
+            ->withBackground(Color::fromRgb(255, 255, 255))
+            ->withBorder(Color::fromRgb(1, 2, 3), 2.0)
+            ->withBorderDash($dash);
+
+        // 只给了颜色、没给宽度 ⇒ 不算有边框 ⇒ 整组取主题
+        $onlyColor = BoxStyle::none()->withBorder(Color::fromRgb(9, 9, 9), 0.0)->mergedOver($theme);
+        check(
+            'BoxStyle · 只设颜色不设宽度 ⇒ 边框整组取主题（含虚线图案）',
+            $onlyColor->borderColor !== null
+            && $onlyColor->borderColor->equals(Color::fromRgb(1, 2, 3))
+            && $onlyColor->borderWidth === 2.0
+            && $onlyColor->borderDash === $dash,
+            'w=' . (string) $onlyColor->borderWidth . ' dash=' . ($onlyColor->borderDash === null ? 'null' : 'set'),
+        );
+
+        // 用户设了完整边框 ⇒ 整组取用户（主题的虚线不该漏进来）
+        $full = BoxStyle::none()->withBorder(Color::fromRgb(9, 9, 9), 5.0)->mergedOver($theme);
+        check(
+            'BoxStyle · 用户设了边框 ⇒ 整组取用户（不继承主题虚线）',
+            $full->borderColor !== null
+            && $full->borderColor->equals(Color::fromRgb(9, 9, 9))
+            && $full->borderWidth === 5.0
+            && $full->borderDash === null,
+            'w=' . (string) $full->borderWidth . ' dash=' . ($full->borderDash === null ? 'null' : 'set'),
+        );
+
+        $this->flushChecks();
+    }
+
     private static function rgba(Color $c): string
     {
         return sprintf('rgba(%d,%d,%d,%d)', $c->r, $c->g, $c->b, $c->a);

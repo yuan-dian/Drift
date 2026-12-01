@@ -319,18 +319,8 @@ class Button extends RenderBoxWidget implements Activatable
         };
 
         $userBox = $this->mods()->boxStyle();
-        if ($userBox === null) {
-            return $themeBox;
-        }
 
-        // 实色用 `??` 而非 `hasBackground() ?`：只设渐变时 background 为 null，取主题色当 base。
-        return new BoxStyle(
-            $userBox->background ?? $themeBox->background,
-            $userBox->hasBorder() ? $userBox->borderColor : $themeBox->borderColor,
-            $userBox->hasBorder() ? $userBox->borderWidth : $themeBox->borderWidth,
-            $userBox->radius > 0.0 ? $userBox->radius : $themeBox->radius,
-            $userBox->backgroundGradient ?? $themeBox->backgroundGradient,
-        );
+        return $userBox === null ? $themeBox : $userBox->mergedOver($themeBox);
     }
 
     /** 变体 → 前景色（标签与图标共用；强调底上用画布色 ⇒ 明暗自适应） */

@@ -30,6 +30,11 @@ final readonly class BoxStyle
          * ★ 真机（Skia）画真虚线，软光栅降级为实线 ⇒ 效果只能真机看图验，golden 抓不到。
          */
         public ?DashPattern $borderDash = null,
+        /**
+         * 边框渐变（盒内比例坐标，与 `backgroundGradient` 同口径）。与 `borderColor` 并存时渐变赢。
+         * 拆两个字段而不是联合类型：理由同 `backgroundGradient`（tpc 下联合退化成 `php::Var`）。
+         */
+        public ?Gradient $borderGradient = null,
     ) {
     }
 
@@ -44,13 +49,13 @@ final readonly class BoxStyle
      */
     public function withBackground(Color $color): self
     {
-        return new self($color, $this->borderColor, $this->borderWidth, $this->radius, $this->backgroundGradient, $this->borderDash);
+        return new self($color, $this->borderColor, $this->borderWidth, $this->radius, $this->backgroundGradient, $this->borderDash, $this->borderGradient);
     }
 
     /** 底色换成渐变（`Gradient::vertical()` 这类盒内比例的形态） */
     public function withBackgroundGradient(Gradient $gradient): self
     {
-        return new self($this->background, $this->borderColor, $this->borderWidth, $this->radius, $gradient, $this->borderDash);
+        return new self($this->background, $this->borderColor, $this->borderWidth, $this->radius, $gradient, $this->borderDash, $this->borderGradient);
     }
 
     /** 清掉渐变（若有实色底，它重新生效） */
@@ -60,17 +65,38 @@ final readonly class BoxStyle
             return $this;
         }
 
-        return new self($this->background, $this->borderColor, $this->borderWidth, $this->radius, null, $this->borderDash);
+        return new self($this->background, $this->borderColor, $this->borderWidth, $this->radius, null, $this->borderDash, $this->borderGradient);
     }
 
     public function withBorder(Color $color, float $width): self
     {
-        return new self($this->background, $color, $width, $this->radius, $this->backgroundGradient, $this->borderDash);
+        return new self($this->background, $color, $width, $this->radius, $this->backgroundGradient, $this->borderDash, $this->borderGradient);
+    }
+
+    /**
+     * 边框换成渐变（盒内比例坐标，与 `backgroundGradient` 同口径）。
+     *
+     * 与 `withBorder()` 的关系：渐变赢（`borderPaint()` 先看渐变），实色只在
+     * 渐变被清掉后回画面 —— 传 `null` 可无损回退。
+     */
+    public function withBorderGradient(?Gradient $gradient, float $width): self
+    {
+        return new self($this->background, $this->borderColor, $width, $this->radius, $this->backgroundGradient, $this->borderDash, $gradient);
+    }
+
+    /** 清掉边框渐变（回退到 `withBorder()` 设的实色，若有） */
+    public function withoutBorderGradient(): self
+    {
+        if ($this->borderGradient === null) {
+            return $this;
+        }
+
+        return new self($this->background, $this->borderColor, $this->borderWidth, $this->radius, $this->backgroundGradient, $this->borderDash, null);
     }
 
     public function withRadius(float $radius): self
     {
-        return new self($this->background, $this->borderColor, $this->borderWidth, $radius, $this->backgroundGradient, $this->borderDash);
+        return new self($this->background, $this->borderColor, $this->borderWidth, $radius, $this->backgroundGradient, $this->borderDash, $this->borderGradient);
     }
 
     /**
@@ -82,7 +108,7 @@ final readonly class BoxStyle
      */
     public function withBorderDash(?DashPattern $dash): self
     {
-        return new self($this->background, $this->borderColor, $this->borderWidth, $this->radius, $this->backgroundGradient, $dash);
+        return new self($this->background, $this->borderColor, $this->borderWidth, $this->radius, $this->backgroundGradient, $dash, $this->borderGradient);
     }
 
     /** 有底（实色或渐变）—— 判据统一在这里，画的地方不用各写一遍 */
@@ -93,7 +119,8 @@ final readonly class BoxStyle
 
     public function hasBorder(): bool
     {
-        return $this->borderColor !== null && $this->borderWidth > 0.0;
+        return $this->borderWidth > 0.0
+            && ($this->borderColor !== null || $this->borderGradient !== null);
     }
 
     /** 什么也不画 ⇒ 渲染层可以整个跳过（零成本路径） */
@@ -116,6 +143,7 @@ final readonly class BoxStyle
         return $this->background === null
             && $this->backgroundGradient === null
             && $this->borderColor === null
+            && $this->borderGradient === null
             && $this->radius === 0.0
             // ★ 只设了虚线也算"设过"：它确实会改变画面（一旦有边框），
             //   漏这一项 ⇒ `->borderDash(...)` 被当成"没声明"、静默丢掉。
@@ -145,11 +173,65 @@ final readonly class BoxStyle
         return null;
     }
 
+    /**
+     * 边框的画笔（渐变比例坐标在这里按盒尺寸落成绝对像素）。
+     *
+     * 与 `backgroundPaint()` 同一个理由：收口一处，加渐变时不会漏某个 chrome。
+     * 只有渐变时 base color 取第一个色标（alpha 参与不透明快路径）。
+     * `null` = 没有边框。
+     */
+    public function borderPaint(float $width, float $height): ?Paint
+    {
+        if (!$this->hasBorder()) {
+            return null;
+        }
+
+        $gradient = $this->borderGradient;
+        $color = $this->borderColor;
+        if ($color === null) {
+            if ($gradient === null) {
+                return null; // hasBorder() 已挡，防御
+            }
+            $color = $gradient->colors[0];
+        }
+
+        $paint = Paint::stroke($color, $this->borderWidth);
+        if ($gradient !== null) {
+            $paint = $paint->withGradient($gradient->resolvedTo($width, $height));
+        }
+
+        return $this->borderDash !== null ? $paint->withDash($this->borderDash) : $paint;
+    }
+
+    /**
+     * 用户盒叠在主题盒上：用户设了的整组赢，没设的取主题。
+     *
+     * 收成一个方法：逐字段手写时每加一个字段要改所有调用点，漏一处静默丢能力
+     * （`AppBar` 的 `borderDash` 就这么丢的）。边框四件（色 / 宽 / 图案 / 渐变）
+     * 整组取一边 —— 只设颜色不设宽度时不该和主题宽度拼成一半。
+     * `radius` 的哨兵是 0 而不是 `null`（历史口径）。
+     */
+    public function mergedOver(BoxStyle $theme): self
+    {
+        $border = $this->hasBorder();
+
+        return new self(
+            $this->background ?? $theme->background,
+            $border ? $this->borderColor : $theme->borderColor,
+            $border ? $this->borderWidth : $theme->borderWidth,
+            $this->radius > 0.0 ? $this->radius : $theme->radius,
+            $this->backgroundGradient ?? $theme->backgroundGradient,
+            $border ? $this->borderDash : $theme->borderDash,
+            $border ? $this->borderGradient : $theme->borderGradient,
+        );
+    }
+
     public function equals(BoxStyle $other): bool
     {
         return $this->sameColor($this->background, $other->background)
             && $this->sameColor($this->borderColor, $other->borderColor)
             && $this->borderWidth === $other->borderWidth
+            && $this->borderGradient == $other->borderGradient
             && $this->radius === $other->radius
             // 渐变是值对象 ⇒ `==`（同构不同实例仍是"同一样式"）
             && $this->backgroundGradient == $other->backgroundGradient

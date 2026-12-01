@@ -26,12 +26,9 @@ final class BoxChrome
             $canvas->drawRect($rect, $background, $r);
         }
 
-        if ($style->borderColor !== null && $style->borderWidth > 0.0) {
-            $stroke = Paint::stroke($style->borderColor, $style->borderWidth);
-            if ($style->borderDash !== null) {
-                $stroke = $stroke->withDash($style->borderDash);
-            }
-            $canvas->drawRect($rect, $stroke, $r);
+        $border = $style->borderPaint($rect->width, $rect->height);
+        if ($border !== null) {
+            $canvas->drawRect($rect, $border, $r);
         }
     }
 }

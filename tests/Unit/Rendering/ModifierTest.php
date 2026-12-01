@@ -78,6 +78,14 @@ final class ModifierTest extends SmokeTestCase
                 false,
                 Modifier::DIFF_VISUAL,
             ],
+            'withBorderGradient' => [
+                static fn(): Modifier => (new Modifier())->withBorderGradient(
+                    Gradient::vertical([Color::white(), Color::black()]),
+                    1.0,
+                ),
+                false,
+                Modifier::DIFF_VISUAL,
+            ],
             'withRadius' => [static fn(): Modifier => (new Modifier())->withRadius(4.0), false, Modifier::DIFF_VISUAL],
             'withShadow' => [static fn(): Modifier => (new Modifier())->withShadow(0.5), false, Modifier::DIFF_VISUAL],
             'withCompose' => [static fn(): Modifier => (new Modifier())->withCompose(0.5, 1.0, 1.0), false, Modifier::DIFF_VISUAL],

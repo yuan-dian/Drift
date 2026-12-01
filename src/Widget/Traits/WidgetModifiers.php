@@ -195,6 +195,21 @@ trait WidgetModifiers
         return $this;
     }
 
+    /**
+     * 边框换成一个渐变（盒内比例，与 `gradient()` 同口径）。
+     * 与 `border($c, $w)` 同时声明时画渐变；`borderGradient(null)` 清掉它，实色才算数。
+     * `@api`
+     */
+    public function borderGradient(?Gradient $gradient, float $width = 1.0): static
+    {
+        $this->mutate();
+        $this->mods = $gradient === null
+            ? $this->mods->withoutBorderGradient()
+            : $this->mods->withBorderGradient($gradient, $width);
+
+        return $this;
+    }
+
     public function radius(float $radius): static
     {
         $this->mutate();
