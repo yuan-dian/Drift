@@ -6,6 +6,7 @@ namespace Drift\Dev\Tests\Unit\Text;
 use Drift\Geometry\Scale;
 use Drift\Text\Paragraph;
 use Drift\Text\TextStyle;
+use Drift\Text\Utf8;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -66,6 +67,54 @@ final class ParagraphGeometryTest extends TestCase
             0.001,
             '末尾插入点 = 末行内容右缘',
         );
+    }
+
+    /**
+     * 行首禁则不能被行首空白"穿透"。
+     *
+     * ★ `"中 ！"` 里断点若落在空格前，`trimWhitespace()` 会吃掉下一行的行首空格，
+     *   于是 ！ 真的落到行首 —— 而 `canBreakBetween()` 只看相邻一对，看不到空格后面。
+     *   这条例据用 `caretX()` 断言"叹号前面还留着字"，比断言具体行号抗字体度量变化。
+     */
+    public function testWhitespaceCannotSmuggleForbiddenPunctuationToLineStart(): void
+    {
+        $text = '中中中 ！中中中';
+        $p = $this->para($text, 16.0);
+
+        self::assertGreaterThan(1, $p->lineCount(), '窄宽度下必须真的折行');
+        $line = $p->lineIndexAt(10); // U+FF01 的字节偏移
+        self::assertGreaterThan(
+            $p->lineRect($line)->left,
+            $p->caretX(10),
+            '全角叹号不能被行首空白推到行首',
+        );
+    }
+
+    /**
+     * 行尾禁则不能被行尾空白"穿透"——上一条的对称面。
+     *
+     * ★ `"（ 中中中"` 里 `（` 与空格之间按 `NO_LINE_END` 不可断，但空格与 `中` 之间
+     *   可断；断点落在空格后时 `trimWhitespace()` 会把空格吃掉，于是 `（` 真的落成
+     *   第一行行尾。这条直接断言每行的最后一个可见码位不是开标点（A106 复审）。
+     */
+    public function testWhitespaceCannotSmuggleForbiddenPunctuationToLineEnd(): void
+    {
+        $text = '（ 中中中中';
+        $p = $this->para($text, 20.0);
+
+        self::assertGreaterThan(1, $p->lineCount(), '窄宽度下必须真的折行');
+        foreach ($p->lines as $index => $line) {
+            $slice = \substr($text, $line->textStart, $line->textLength);
+            $chars = Utf8::decode($slice);
+            if ($chars === []) {
+                continue;
+            }
+            $last = $chars[\count($chars) - 1][0];
+            self::assertTrue(
+                Utf8::canBreakBetween($last, 0x4E2D),
+                \sprintf('第 %d 行以 U+%04X 收尾，开标点不能落行尾', $index, $last),
+            );
+        }
     }
 
     /** 行内单调：偏移越大，x 不减小 */

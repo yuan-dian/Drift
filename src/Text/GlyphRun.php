@@ -96,27 +96,6 @@ final readonly class GlyphRun
         return $this->glyphs === [];
     }
 
-    /** 字节偏移 → 该 run 内的字形下标（-1 = 不在此 run） */
-    public function indexOfCluster(int $byteOffset): int
-    {
-        foreach ($this->glyphs as $index => $glyph) {
-            if ($glyph->cluster === $byteOffset) {
-                return $index;
-            }
-        }
-        return -1;
-    }
-
-    public function advanceTo(int $glyphIndex): float
-    {
-        $total = 0.0;
-        $limit = min($glyphIndex, count($this->glyphs));
-        for ($i = 0; $i < $limit; $i++) {
-            $total += $this->glyphs[$i]->advance;
-        }
-        return $total;
-    }
-
     public function equals(GlyphRun $other): bool
     {
         return $this->width === $other->width

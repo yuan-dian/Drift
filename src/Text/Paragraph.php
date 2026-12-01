@@ -29,7 +29,8 @@ final readonly class Paragraph
 
     /**
      * 缓存键：`(text, style, maxWidth, scale)`。
-     * 静态版给 `TextMetricsProvider` 用（它排版前就要算键），算法只此一处。
+     * `TextMetricsProvider` 排版前就要算键，所以只暴露静态版 —— 结果对象的实例
+     * 缓存键没有消费者，留着只会多一处"看起来能用"的承诺（A106 复审）。
      */
     public static function keyFor(string $text, TextStyle $style, float $maxWidth, Scale $scale): string
     {
@@ -39,11 +40,6 @@ final readonly class Paragraph
             (string) $maxWidth,
             (string) $scale->dpr,
         ]));
-    }
-
-    public function cacheKey(Scale $scale): string
-    {
-        return self::keyFor($this->text, $this->style, $this->maxWidth, $scale);
     }
 
     /**

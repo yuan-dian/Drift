@@ -233,7 +233,8 @@ final class TextLayout
             }
 
             if ($index + 1 < $count
-                && Utf8::canBreakBetween($codepoint, $flat[$index + 1]['g']->codepoint)) {
+                && Utf8::canBreakBetween($codepoint, $flat[$index + 1]['g']->codepoint)
+                && !self::leavesForbiddenBoundary($flat, $index + 1)) {
                 $lastBreak = $index + 1;
             }
 
@@ -243,6 +244,44 @@ final class TextLayout
         $lines[] = [$lineStart, $count];
 
         return $this->trimWhitespace($lines, $flat);
+    }
+
+    /**
+     * 在 `$breakIndex` 处断行，会不会让禁则标点露到**行首或行尾**？
+     *
+     * ★ `trimWhitespace()` 会吃掉行首与行尾空白，于是"中 + 空格 + ！"会把 ！ 推到
+     *   下行行首，"（ + 空格 + 中"会把（留在上行行尾。两侧都要按**trim 之后真正
+     *   相邻**的码位复核禁则。`canBreakBetween()` 只认传入的相邻一对，看不到空白
+     *   后面，所以补眼放在持有整段字形的断行循环里，而不是改那个纯谓词（A106 复审）。
+     *
+     * @param list<array{g: Glyph, r: GlyphRun}> $flat
+     */
+    private static function leavesForbiddenBoundary(array $flat, int $breakIndex): bool
+    {
+        $count = \count($flat);
+        if ($breakIndex <= 0 || $breakIndex >= $count) {
+            return false;
+        }
+
+        // 上一行的最后一个可见码位：从断点前一位起吃掉会被 trim 的行尾空白
+        $beforeIndex = $breakIndex - 1;
+        while ($beforeIndex >= 0 && Utf8::isWhitespace($flat[$beforeIndex]['g']->codepoint)) {
+            $beforeIndex--;
+        }
+        // 下一行的第一个可见码位：从断点起吃掉会被 trim 的行首空白
+        $afterIndex = $breakIndex;
+        while ($afterIndex < $count && Utf8::isWhitespace($flat[$afterIndex]['g']->codepoint)) {
+            $afterIndex++;
+        }
+        // 一侧全是空白 ⇒ trim 后没有可见码位可露禁则
+        if ($beforeIndex < 0 || $afterIndex >= $count) {
+            return false;
+        }
+
+        return !Utf8::allowsLineBoundary(
+            $flat[$beforeIndex]['g']->codepoint,
+            $flat[$afterIndex]['g']->codepoint,
+        );
     }
 
     /**
@@ -352,7 +391,7 @@ final class TextLayout
             $style,
             $width,
             $start,
-            $last->cluster + strlen(Utf8::encode($last->codepoint)) - $start,
+            $last->cluster + Utf8::byteLength($last->codepoint) - $start,
             $argb,
             $tag,
             $underline,
@@ -371,7 +410,7 @@ final class TextLayout
             $style,
             $advance + $style->letterSpacing,
             $cluster,
-            strlen(Utf8::encode(self::ELLIPSIS))
+            Utf8::byteLength(self::ELLIPSIS)
         );
     }
 
