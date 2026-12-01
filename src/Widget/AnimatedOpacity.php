@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Widget;
 
 use Drift\Errors;
+use Drift\Layout\RenderAnimatedProxy;
 
 /**
  * **隐式动画**的不透明度：只写目标值，值变了它自己滑过去。
@@ -52,6 +53,8 @@ final class AnimatedOpacity extends StatefulWidget
     /**
      * 趋近半衰期（毫秒）：每过这么久，离目标的**剩余距离**减半。
      *
+     * ★ **引用** `RenderAnimatedProxy` 的那个数，不抄一份：隐式动画只有一条节奏，
+     *   两个数会漂成"这个控件比那个慢一点"，而那种漂移不报错、也没人去查。
      * ★ **故意不是 `AnimatedValue` 的默认 55ms**。55 是给"跟手的滚动"定的
      *   （滚轮/滚动条淡出必须一停就到位），用在隐式动画上太快：1.0 → 0.25
      *   只要 0.37s，而且前 100ms 就走完 2/3，肉眼读成"一帧跳过去"，于是
@@ -63,7 +66,7 @@ final class AnimatedOpacity extends StatefulWidget
      *
      * ★ 别把它挪进 `AnimatedValue` 的默认值：那会同时把滚动拖慢三倍。
      */
-    public const float HALF_LIFE_MS = 150.0;
+    public const float HALF_LIFE_MS = RenderAnimatedProxy::HALF_LIFE_MS;
 
     private function __construct(
         private readonly float $target,

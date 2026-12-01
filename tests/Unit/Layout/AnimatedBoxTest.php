@@ -11,7 +11,6 @@ use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
 use Drift\Layout\RenderAnimatedProxy;
 use Drift\Widget\AnimatedBox;
-use Drift\Widget\AnimatedOpacity;
 use Drift\Widget\Element;
 use Drift\Widget\SizedBox;
 use Drift\Widget\Widget;
@@ -200,23 +199,6 @@ final class AnimatedBoxTest extends SmokeTestCase
         check(
             'AnimatedBox · 只改 disabled：不起斜坡 ⇒ tick 立刻 false',
             $box->tickAnimations(1000.0) === false,
-        );
-
-        $this->flushChecks();
-    }
-
-    /**
-     * 隐式动画只有**一条**节奏：两个控件各自持一份常量，值必须相同。
-     *
-     * ★ 抄成两个数不难，难的是"改了一个忘了另一个"—— 现象是"这个控件比那个慢一点"，
-     *   不报错，也没人会去查。这条就是那个漂移的闸（与版本锚点的判据同形）。
-     */
-    public function testBothImplicitAnimationsShareOneRhythm(): void
-    {
-        check(
-            'AnimatedBox · 与 `AnimatedOpacity` 同一个半衰期（改一个必须改另一个）',
-            RenderAnimatedProxy::HALF_LIFE_MS === AnimatedOpacity::HALF_LIFE_MS,
-            \sprintf('RenderAnimatedProxy=%.1f AnimatedOpacity=%.1f', RenderAnimatedProxy::HALF_LIFE_MS, AnimatedOpacity::HALF_LIFE_MS),
         );
 
         $this->flushChecks();

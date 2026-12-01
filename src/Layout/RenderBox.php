@@ -58,7 +58,11 @@ abstract class RenderBox extends RenderObject
      *   `setCompose()` 写下的动画量与 `setRepaintBoundary()` 那类运行期字段打回声明值
      *   —— 一次无关的父层重建就能让动画闪一下。两条快路：同一实例（`Modifier::empty()`
      *   让没碰过修饰的控件恒为同一对象，热路径上的大头）、值等价（`diff() === 0`）。
-     * ★ 声明真变了才重投影：合成维回到声明值，几何变标重排，纯绘制变推重画。
+     * ★ 声明真变了才重投影：合成维回到声明值，几何变标重排，绘制变推重画。
+     * ★★ 合成维**单独**变时这里不再多走一遍：`applyCompose()` 已经失效外层边界并
+     *   举手要帧，而 `pushLayer(alpha)` / `translate` 在 `paintOrReplay()` **之外**
+     *   现算 ⇒ 本盒缓存里没有它们，`markPaintChanged()` 那次失效纯属把可重放的
+     *   命令流丢掉重录（改一次透明度付两遍祖先遍历 + 两次 `bumpPaintEpoch()`）。
      */
     public function setMods(Modifier $mods): void
     {
@@ -66,7 +70,7 @@ abstract class RenderBox extends RenderObject
             return;
         }
 
-        // 一趟比较同时给出两维：几何变了必须重排（重排必然重画 ⇒ 绘制维不必再比）。
+        // 一趟比较同时给出三维：几何变了必须重排（重排必然重画 ⇒ 另外两维不必再比）。
         $diff = $this->mods === null ? Modifier::DIFF_GEOMETRY : $mods->diff($this->mods);
 
         // 值没变：换掉实例引用（后续帧的身份比较照样命中），盒字段一个都不重写。
@@ -94,10 +98,11 @@ abstract class RenderBox extends RenderObject
 
         if ($diff === Modifier::DIFF_GEOMETRY) {
             $this->markNeedsLayout();
-        } elseif ($diff === Modifier::DIFF_VISUAL) {
+        } elseif (($diff & Modifier::DIFF_VISUAL) !== 0) {
             // 视觉维录进命令流 ⇒ 必须失效边界，只标帧会重放旧像素
             $this->markPaintChanged();
         }
+        // 合成维单独变 ⇒ 到此为止：`applyCompose()` 已失效外层边界并要过帧。
     }
 
     /**

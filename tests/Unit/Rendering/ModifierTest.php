@@ -51,8 +51,10 @@ final class ModifierTest extends SmokeTestCase
      * ★ 期望值**一律 `false`** —— 没有例外（原来 `withRepaintBoundary` 那一行是
      *   `true`，S1 补字段后改回 `false`，见类注释）。
      * ★ 第三列是**归类判据**：`diff()` 说"几何变了"的会被 `RenderBox::setMods()`
-     *   转成"重排"，说"只有绘制变了"的只推一次重画。归错组的后果是**多排一次**
-     *   （安全方向）或**漏排**（画面停住且不报错）—— 后者只有这张表能挡住。
+     *   转成"重排"，说"绘制变了"的推一次重画，说"只有合成变了"的**什么都不做**
+     *   （`applyCompose()` 在分支之前已经失效外层边界并要过帧）。归错组的后果是
+     *   **多排一次**（安全方向）、**漏排**（画面停住且不报错）或**白丢一次可重放的
+     *   命令流**（改透明度等于每帧重录整棵子树）—— 最后一种只有这张表能挡住。
      *
      * @return array<string, array{0: callable(): Modifier, 1: bool, 2: int}>
      */
@@ -88,9 +90,9 @@ final class ModifierTest extends SmokeTestCase
             ],
             'withRadius' => [static fn(): Modifier => (new Modifier())->withRadius(4.0), false, Modifier::DIFF_VISUAL],
             'withShadow' => [static fn(): Modifier => (new Modifier())->withShadow(0.5), false, Modifier::DIFF_VISUAL],
-            'withCompose' => [static fn(): Modifier => (new Modifier())->withCompose(0.5, 1.0, 1.0), false, Modifier::DIFF_VISUAL],
-            'withOpacity' => [static fn(): Modifier => (new Modifier())->withOpacity(0.5), false, Modifier::DIFF_VISUAL],
-            'withTranslate' => [static fn(): Modifier => (new Modifier())->withTranslate(1.0, 1.0), false, Modifier::DIFF_VISUAL],
+            'withCompose' => [static fn(): Modifier => (new Modifier())->withCompose(0.5, 1.0, 1.0), false, Modifier::DIFF_COMPOSE],
+            'withOpacity' => [static fn(): Modifier => (new Modifier())->withOpacity(0.5), false, Modifier::DIFF_COMPOSE],
+            'withTranslate' => [static fn(): Modifier => (new Modifier())->withTranslate(1.0, 1.0), false, Modifier::DIFF_COMPOSE],
             'withClip' => [static fn(): Modifier => (new Modifier())->withClip(true), false, Modifier::DIFF_VISUAL],
             'withDisabled' => [static fn(): Modifier => (new Modifier())->withDisabled(true), false, Modifier::DIFF_VISUAL],
             'withGrow' => [static fn(): Modifier => (new Modifier())->withGrow(1), false, Modifier::DIFF_GEOMETRY],
@@ -201,9 +203,51 @@ final class ModifierTest extends SmokeTestCase
         }
 
         check(
-            'Modifier · diff() 的几何 / 绘制归类与表一致（双向）',
+            'Modifier · diff() 的几何 / 绘制 / 合成归类与表一致（双向）',
             $wrong === [],
             \implode('；', $wrong)
+        );
+    }
+
+    /**
+     * 绘制维与合成维可以**同时**变 ⇒ 掩码两位都在。
+     *
+     * ★ 挡的是"把三维修成优先级阶梯"：阶梯只能报一个，报绘制就丢了合成。今天
+     *   无害（`applyCompose()` 无条件先跑过），但那是消费者的巧合，不是 `diff()`
+     *   的语义 —— 合成维将来要自己的动作时，阶梯会让它静默漏。
+     */
+    public function testVisualAndComposeCanBothBeSet(): void
+    {
+        $a = new Modifier();
+        $b = $a->withFill(Color::fromRgb(1, 2, 3))->withOpacity(0.5);
+
+        check(
+            'Modifier · 绘制 + 合成同时变 ⇒ 两位都在',
+            $b->diff($a) === (Modifier::DIFF_VISUAL | Modifier::DIFF_COMPOSE)
+                && $a->diff($b) === (Modifier::DIFF_VISUAL | Modifier::DIFF_COMPOSE),
+            'diff=' . $b->diff($a) . ' / ' . $a->diff($b)
+        );
+    }
+
+    /**
+     * 几何维短路：几何 + 合成 + 绘制一起变 ⇒ 只报 `DIFF_GEOMETRY` 一位。
+     *
+     * ★ 这是**有意的信息丢失**，不是漏比：重排必然重画，且 `setMods()` 在分支
+     *   **之前**就无条件 `applyCompose()` ⇒ 另外两维的动作都被包含。代价是"几何
+     *   变时 `diff()` 不回答绘制变没变" —— 今天没有这样的消费者。钉住它是为了
+     *   让"哪天有人想改短路"必须先把这条判据连同理由一起改掉。
+     */
+    public function testGeometryShortCircuitsTheOtherDimensions(): void
+    {
+        $a = new Modifier();
+        $b = $a->withPadding(1.0, 1.0, 1.0, 1.0)
+            ->withOpacity(0.5)
+            ->withFill(Color::fromRgb(1, 2, 3));
+
+        check(
+            'Modifier · 几何变时短路，只报几何维',
+            $b->diff($a) === Modifier::DIFF_GEOMETRY,
+            'diff=' . $b->diff($a)
         );
     }
 
