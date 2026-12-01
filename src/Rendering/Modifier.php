@@ -610,6 +610,68 @@ final class Modifier
         return $this->diff($other) === 0;
     }
 
+    /**
+     * 两个修饰之间的插值（隐式动画的唯一算式，`RenderAnimatedProxy` 每帧调）。
+     *
+     * ★ **以 `$to` 为底 `clone`，只覆盖可插值的字段** ⇒ 新增字段默认取目标值
+     *   （不插值），不会像"逐字段列举"那样静默丢一维。
+     * ★ `NAN`（未设尺寸 / 比例）没有数值可插 ⇒ 取目标：从"自然尺寸"到"定值"
+     *   是**跳**不是长。要它长就给两端都定值。
+     * ★ 渐变 / 虚线 / `transform` 没有中间态 ⇒ 取目标（图案插值等于编一个谁都没
+     *   声明过的图案）。底色 / 边框色走 `BoxStyle::lerp()`，那边把 `null` 当全透明。
+     * ★ `inset` / 弹性意图 / `disabled` 一类是**意图**不是观感，取目标 —— 让
+     *   `disabled` 慢慢生效是错的行为，不是少的动画。
+     *
+     * @api
+     */
+    public static function lerp(Modifier $from, Modifier $to, float $t): self
+    {
+        if ($t >= 1.0) {
+            return $to;   // 收口帧精确落到目标，不留浮点尾巴
+        }
+
+        $m = clone $to;
+
+        $m->padLeft = self::mix($from->padLeft, $to->padLeft, $t);
+        $m->padTop = self::mix($from->padTop, $to->padTop, $t);
+        $m->padRight = self::mix($from->padRight, $to->padRight, $t);
+        $m->padBottom = self::mix($from->padBottom, $to->padBottom, $t);
+
+        if (!\is_nan($from->width) && !\is_nan($to->width)) {
+            $m->width = self::mix($from->width, $to->width, $t);
+        }
+        if (!\is_nan($from->height) && !\is_nan($to->height)) {
+            $m->height = self::mix($from->height, $to->height, $t);
+        }
+        if (!\is_nan($from->aspect) && !\is_nan($to->aspect)) {
+            $m->aspect = self::mix($from->aspect, $to->aspect, $t);
+        }
+
+        $alignFrom = $from->align;
+        $alignTo = $to->align;
+        if ($alignFrom !== null && $alignTo !== null) {
+            $m->align = new Alignment(
+                self::mix($alignFrom->x, $alignTo->x, $t),
+                self::mix($alignFrom->y, $alignTo->y, $t),
+            );
+        }
+
+        $m->style = BoxStyle::lerp($from->style, $to->style, $t);
+        $m->shadow = self::mix($from->shadow, $to->shadow, $t);
+
+        $m->opacity = self::mix($from->opacity, $to->opacity, $t);
+        $m->translateX = self::mix($from->translateX, $to->translateX, $t);
+        $m->translateY = self::mix($from->translateY, $to->translateY, $t);
+
+        return $m;
+    }
+
+    /** 线性插值；`$t` 超出 `0..1` 不夹取（调用方只喂 `0..1`，夹一次等于白算） */
+    private static function mix(float $a, float $b, float $t): float
+    {
+        return $a + ($b - $a) * $t;
+    }
+
     /** NAN 视为相等（语义是"没设"），其余严格比较 */
     private static function sameFloat(float $a, float $b): bool
     {

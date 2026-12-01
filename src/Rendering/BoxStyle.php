@@ -226,6 +226,41 @@ final readonly class BoxStyle
         );
     }
 
+    /**
+     * 两份样式的插值（`Modifier::lerp()` 唯一消费者）。
+     *
+     * ★ `null` 底 / 边按**全透明**插值 ⇒ 底色能淡入淡出，而不是"到点才跳出来"。
+     * ★ 渐变 / 虚线**不插值**：图案没有中间态，插出来的东西谁都没声明过 ⇒ 取目标。
+     *
+     * @api
+     */
+    public static function lerp(self $from, self $to, float $t): self
+    {
+        if ($t >= 1.0) {
+            return $to;
+        }
+
+        return new self(
+            self::mixColor($from->background, $to->background, $t),
+            self::mixColor($from->borderColor, $to->borderColor, $t),
+            $from->borderWidth + ($to->borderWidth - $from->borderWidth) * $t,
+            $from->radius + ($to->radius - $from->radius) * $t,
+            $to->backgroundGradient,
+            $to->borderDash,
+            $to->borderGradient,
+        );
+    }
+
+    /** `null` 当全透明：两端都空 ⇒ 仍空（不白造一个透明色对象） */
+    private static function mixColor(?Color $a, ?Color $b, float $t): ?Color
+    {
+        if ($a === null && $b === null) {
+            return null;
+        }
+
+        return Color::lerp($a ?? Color::transparent(), $b ?? Color::transparent(), $t);
+    }
+
     public function equals(BoxStyle $other): bool
     {
         return $this->sameColor($this->background, $other->background)
