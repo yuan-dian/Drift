@@ -273,4 +273,54 @@ final class OverlayStackTest extends SmokeTestCase
             $app->focusedForTest() === null ? '焦点被清空' : '焦点在别处',
         );
     }
+
+    /**
+     * 浮层栈增删必须**帧外叫醒帧时钟**。
+     *
+     * ★ 这类变更是树外的：主树三条登记位一条都不动，也不经过 `setState` ——
+     *   没有任何泵会顺带消费它。写侧不举手就一帧都排不出来，屏幕停在"面板还没
+     *   出现"或"关掉了还留着"，直到下一次 hover 顺手重绘才补上（最难复现的一类）。
+     * ★ 判据必须是 `wantsFrame()`，不能是"下一帧画了没有"：测试自己会调 `frame()`，
+     *   那一帧无条件跑，画了也不证明有人排过帧（第一版写成 `paintRunCount()` 就是这样
+     *   假绿的 —— 变异删掉举手，断言照样全过）。
+     */
+    public function testOverlayPushAndRemoveArmAFrame(): void
+    {
+        [$app, , $tight] = self::boot();
+        $app->frame(16.0, $tight);
+        check(
+            '浮层栈 · 静止的树不欠帧（基准）',
+            !$app->wantsFrame(),
+            'wantsFrame=true ⇒ 基准不成立，后面两条无从判起',
+        );
+
+        // `FlatBox` 不可聚焦 ⇒ 开面板不顺带改焦点，把变量压到"只有栈变了"。
+        $app->openPanel(FlatBox::make(80.0, 30.0));
+        check(
+            '浮层栈 · 入栈 ⇒ 排一帧让它上屏',
+            $app->wantsFrame(),
+            'wantsFrame=false ⇒ 面板要等到下一次输入才出现',
+        );
+
+        $app->frame(32.0, $tight);
+        check(
+            '浮层栈 · 画成即清位 ⇒ 不欠帧（登记不许自我续命）',
+            !$app->wantsFrame(),
+            'wantsFrame=true ⇒ 静止的应用被一次开关打回满帧',
+        );
+
+        $app->closeMenu();
+        check(
+            '浮层栈 · 出栈 ⇒ 同样要排帧（关面板 = 主树毫无变化）',
+            $app->wantsFrame(),
+            'wantsFrame=false ⇒ 面板残留在屏幕上',
+        );
+
+        $app->frame(48.0, $tight);
+        check(
+            '浮层栈 · 出栈那一帧画成后也不欠帧',
+            !$app->wantsFrame(),
+            'wantsFrame=true ⇒ 关闭一次就永久空转',
+        );
+    }
 }

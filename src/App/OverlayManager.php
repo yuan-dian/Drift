@@ -452,6 +452,9 @@ final class OverlayManager
         }
 
         $this->overlays->push($e);
+        // 栈变了但主树没变 ⇒ 主树的登记位一条都不动，也没有 `setState` 会顺带消费它。
+        // 不举手就一帧都排不出来，面板要等到下一次输入才出现。
+        $this->host->pipeline()->markNeedsComposite();
     }
 
     /** 精确移除一个浮层条目并卸载它的树 */
@@ -461,6 +464,8 @@ final class OverlayManager
 
         $e->element?->unmount();
         $this->overlays->remove($e);
+        // 关掉之后主树可能毫无变化（关模态 = 只有遮罩消失）⇒ 同样要举手，否则残留。
+        $this->host->pipeline()->markNeedsComposite();
 
         // 关掉浮层后焦点回到打开它之前的节点（焦点回锚）。
         // 锚点已离线（被这次关闭带走）⇒ 什么都不做，让下一帧 `collect()` 清空焦点；

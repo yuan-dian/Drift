@@ -204,29 +204,64 @@ final class FrameTest extends SmokeTestCase
     }
 
     /**
-     * 应用级叠加（焦点环 / 面板落后）—— **不经过树**，`Frame` 看不见。
+     * 树外合成（焦点环 / 调试叠加 / 浮层增删）—— **不经过树**，`Frame` 看不见。
      *
-     * ★ 这是"树判据"的边界：`paintRequested` 是唯一由外面说进来的信号。
-     *   没有它，键盘 Tab 换焦点后环要等下一次鼠标移动（真机现象，
-     *   `wantsFrame()` 第七判据的原始动机），而 N1 会把它变成"永远不出现"。
+     * ★ 这是"树判据"的边界：`markNeedsComposite()` 是唯一由外面说进来的信号。
+     *   没有它，键盘 Tab 换焦点后环要等下一次鼠标移动（真机现象，`wantsFrame()`
+     *   第七判据的原始动机），而 N1 会把它变成"永远不出现"。
+     * ★ 登记制之前这里是 `run()` 的第六个布尔参数；现在写侧举手、画成清位。
      */
-    public function testPaintRequestedForcesPaint(): void
+    public function testCompositeRegistrationForcesPaint(): void
     {
         $surface = new SvgSurface();
         $surface->resize(200, 100, 1.0);
         $el = Text::make('a')->createElement();
         $el->mount(null, smokeContext());
-        $frame = new Frame($surface);
+        $pipeline = new Pipeline();
+        $frame = new Frame($surface, $pipeline);
         $tight = BoxConstraints::tight(new Size(200.0, 100.0));
         $frame->run($el, $tight, 0.0);
 
         $drawn = $surface->frameCount();
-        $painted = $frame->run($el, $tight, 16.0, [], null, true);
-
+        $pipeline->markNeedsComposite();
+        $painted = $frame->run($el, $tight, 16.0);
         check(
-            'paintRequested ⇒ 树没变也必须画（应用级叠加的唯一入口）',
+            '树外登记 ⇒ 树没变也必须画（应用级叠加的唯一入口）',
             $painted && $surface->frameCount() === $drawn + 1,
             'painted=' . var_export($painted, true) . ' drawn=' . ($surface->frameCount() - $drawn),
+        );
+
+        // 画成即清位：不清的话登记制退化成"每帧都画"，静止的应用空转烧 CPU。
+        $skipped = $frame->run($el, $tight, 32.0);
+        check(
+            '画成即清位 ⇒ 下一帧整段跳过（登记不许自我续命）',
+            $skipped === false && $surface->frameCount() === $drawn + 1,
+            'skipped=' . var_export($skipped, true) . ' frames=' . $surface->frameCount(),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * `Frame` 只做编排：`last*` 观测位全部删掉（A107 的验收项）。
+     *
+     * ★ 结构判据。只要还有人往 `Frame` 加 `lastXxx` 做比对，"新增一个失效源就要回来
+     *   改读侧"这条路就又回来了 —— 而它每次都要人记得，漏一次就是静默漏画一帧。
+     *   登记制下失效由写侧举手，读侧只问"有没有人举手"。
+     */
+    public function testFrameHoldsNoObservationFields(): void
+    {
+        $left = [];
+        foreach ((new \ReflectionClass(Frame::class))->getProperties() as $property) {
+            if (\str_starts_with($property->getName(), 'last')) {
+                $left[] = $property->getName();
+            }
+        }
+
+        check(
+            'Frame · 没有 last* 观测位（失效靠写侧登记，不靠读侧比对）',
+            $left === [],
+            'still=' . \implode(',', $left),
         );
 
         $this->flushChecks();

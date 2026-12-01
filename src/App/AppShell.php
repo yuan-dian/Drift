@@ -623,12 +623,14 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         // 本帧要不要画：`Frame` 只看树，看不见应用级叠加。取跑帧前的目标 ——
         // paint 只会画跑帧前那个环 / 那份叠加目标。
         //
-        // ★ 高亮必须并进这一条判据。只把它交给 `afterPaint` 而不管 `paintRequested`，
+        // ★ 高亮必须并进这一条判据。只把它交给 `afterPaint` 而不管登记位，
         //   表现是"设了高亮但屏幕上什么都没有"：`Frame` 发现树没变就整帧跳过，
         //   闭包根本不跑。
         $ringBefore = $this->interaction->ringTarget();
         $overlayBefore = $this->debug->target();
-        $paintRequested = $this->overlayPaintPending($ringBefore, $overlayBefore);
+        if ($this->overlayPaintPending($ringBefore, $overlayBefore)) {
+            $this->pipeline->markNeedsComposite();
+        }
 
         // 窗口帧：约束来自客户区，"内容比窗口大"是合法状态 ⇒ C5/C6 降级为裁剪 + diagnostic，
         // 不中止进程。直接调 `Frame::run()` 的测试仍按严格口径，写错布局照样红。
@@ -639,7 +641,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
             $this->paintFocusRing($canvas);
             $this->debug->capture($canvas);
             $this->noteOverlayDrawn($this->debug->paint($canvas, $overlayBefore));
-        }, $paintRequested));
+        }));
 
         // 真的上屏才记账；跳过或 paint 抛异常 ⇒ 不记账 ⇒ 下一帧继续请求。
         if ($painted) {

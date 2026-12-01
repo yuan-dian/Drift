@@ -163,10 +163,18 @@ final class SnackbarTest extends SmokeTestCase
 
         $app->frame(11000.0, $c);
         $app->push(Snackbar::make('错误：保存失败')->duration(0));
+        // ★ 判"不会自己消失"要看到期时刻，不能拿 `wantsFrame()` 当代理：推一条新通知
+        //   本身就该排一帧（否则它要等到下一次输入才出现），那一帧与"有没有定时器"无关。
         check(
-            'Snackbar · duration=0 ⇒ 不排定时器（wantsFrame 为假 = 不会自己消失）',
-            $app->hasSnackbar() && !$app->wantsFrame(),
-            'has=' . ($app->hasSnackbar() ? 'yes' : 'no') . ' wantsFrame=' . ($app->wantsFrame() ? 'true' : 'false'),
+            'Snackbar · duration=0 ⇒ 不排定时器（没有到期时刻 = 不会自己消失）',
+            $app->hasSnackbar() && $app->nextDeadlineMs() === null,
+            'has=' . ($app->hasSnackbar() ? 'yes' : 'no')
+                . ' deadline=' . \var_export($app->nextDeadlineMs(), true),
+        );
+        check(
+            'Snackbar · 推一条新通知 ⇒ 排一帧让它上屏（树外合成登记）',
+            $app->wantsFrame(),
+            'wantsFrame=false ⇒ 通知要等到下一次输入才出现',
         );
 
         $app->frame(999999.0, $c);
@@ -174,6 +182,11 @@ final class SnackbarTest extends SmokeTestCase
             'Snackbar · 反例：duration=0 跑满任意时长仍在',
             $app->hasSnackbar() && $app->snackText() === '错误：保存失败',
             'has=' . ($app->hasSnackbar() ? 'yes' : 'no'),
+        );
+        check(
+            'Snackbar · 画成之后不再欠帧（登记位已清，不许自我续命）',
+            !$app->wantsFrame(),
+            'wantsFrame=true ⇒ 静止的应用被一条通知打回满帧',
         );
     }
 
