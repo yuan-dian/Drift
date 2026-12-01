@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Layout;
 
+use Drift\Errors;
 use Drift\Geometry\Axis;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
@@ -11,13 +12,16 @@ use Drift\Rendering\Canvas;
 /**
  * 流式换行盒：放不下的子自动掉到下一行。
  *
- * ★ 每个子只 `layout()` 一次：子拿到的约束直接来自父、与分几行无关 ⇒
- *   子的尺寸不依赖容器高度 ⇒ 没有"分行 ↔ 容器高度"的迭代环。
- * ★ `Stretch` 故意不支持（响亮失败，不静默退化成 `Start`）：行高来自子、
- *   子又要按行高排，正是那个环。
- * ★ 交叉轴超上界响亮失败（行数由内容决定），要滚动就包 `ScrollView`。
- * ★ 主轴内禀取"一行全排"（max-content）；min-content 未支持，
- *   父按内禀给宽时结果偏宽，但会被 `constrain()` 夹回。
+ * ★ **分行只做一次**：子拿到的约束直接来自父、与分几行无关 ⇒ 子的尺寸不依赖
+ *   容器高度 ⇒ 没有"分行 ↔ 容器高度"的迭代环。
+ * ★ `Stretch` 是分行**之后**的行内第二遍，不参与分行：行高 = 该行最高子，
+ *   把更矮的拉到行高之后 `max` 不变 ⇒ 一步收敛的不动点，不是迭代。已经等于
+ *   行高的子不重排，常见形态（同行等高）第二遍代价为零。
+ * ★ 交叉轴超上界**静默裁剪**（行数由内容决定，与 `RenderFlex` 的交叉轴同口径），
+ *   要滚动就包 `ScrollView`。
+ * ★ 两级交叉轴对齐：`alignment` 拉行内子、`runAlignment(Stretch)` 把余量均分给各行；
+ *   行高是分行的输出、定位的输入，两条语义不共用分支（无余量时后者退化为 Start）。
+ * ★ 主轴内禀取"一行全排"（max-content）；min-content 不做（无最小宽消费者）。
  *
  * @api
  */
@@ -58,11 +62,9 @@ final class RenderWrap extends RenderBox implements ChildContainer
             ? new BoxConstraints(0.0, $mainLimit, 0.0, $crossLimit)
             : new BoxConstraints(0.0, $crossLimit, 0.0, $mainLimit);
 
-        // ── ② 分行（每个子只在这里 layout 一次）─────────────────────
-        // 三张标量平行数组（而非"每行一个数组"）：AOT 下混合结构会被推成
+        // ── ② 分行（每个子在这里 layout 一次；`Stretch` 可能再来一次，见 ③）──
+        // 两张标量平行数组（而非"每行一个数组"）：AOT 下混合结构会被推成
         // `php::Var`，而行是热路径。行 = `$this->kids[$from .. 下一行的 from)`。
-        /** @var list<float> $runMain 每行占的主轴长度 */
-        $runMain = [];
         /** @var list<float> $runCross 每行的交叉轴尺寸（= 该行最高子项） */
         $runCross = [];
         /** @var list<int> $runFrom 每行第一个子在 `$this->kids` 里的下标 */
@@ -94,7 +96,6 @@ final class RenderWrap extends RenderBox implements ChildContainer
             }
 
             if ($curMain + $this->spacing + $m > $mainLimit + self::EPS) {
-                $runMain[] = $curMain;
                 $runCross[] = $curCross;
                 $runFrom[] = $curFrom;
 
@@ -112,34 +113,108 @@ final class RenderWrap extends RenderBox implements ChildContainer
         }
 
         if (\count($this->kids) > $curFrom) {
-            $runMain[] = $curMain;
             $runCross[] = $curCross;
             $runFrom[] = $curFrom;
         }
 
-        // ── ③ 本盒尺寸：主轴取最宽的那行，交叉轴是各行之和 ────────────
-        $runs = \count($runMain);
-        $boxMain = 0.0;
+        $runs = \count($runFrom);
+
+        // ── ③ 交叉轴：分行给出自然行高，`runAlignment` 定最终行高 ──────
+        // `Stretch` 把盒高余量按行分掉：前 N−1 行各拿 share，最后一行吸收余数。
+        // 每行都加 share 会留浮点尾差 ⇒ 最后一行起点偏 1ulp、行高之和也不等于盒高。
         $crossSum = 0.0;
         for ($i = 0; $i < $runs; ++$i) {
-            if ($runMain[$i] > $boxMain) {
-                $boxMain = $runMain[$i];
-            }
             $crossSum += $runCross[$i];
         }
         if ($runs > 1) {
             $crossSum += $this->runSpacing * ($runs - 1);
         }
 
+        $crossMin = $horizontal ? $constraints->minHeight : $constraints->minWidth;
+        $crossMax = $horizontal ? $constraints->maxHeight : $constraints->maxWidth;
+        $boxCross = min(max($crossSum, $crossMin), $crossMax);   // 与 constrain() 同式，两轴独立
+        $slack = $boxCross - $crossSum;
+        if ($slack < 0.0) {
+            $slack = 0.0;
+        }
+
+        // 无余量（交叉轴无界 / 内容已填满）⇒ 退化为 Start，与 CSS `align-content: stretch` 同口径
+        if ($this->runAlignment === FlexAlign::Stretch && $runs > 0 && $slack > 0.0) {
+            $share = $slack / $runs;
+            $given = 0.0;
+            for ($i = 0; $i < $runs; ++$i) {
+                $add = $i + 1 === $runs ? $slack - $given : $share;
+                $runCross[$i] += $add;
+                $given += $add;
+            }
+            $crossSum = $boxCross;
+        }
+
+        // ── ④ 行内拉伸（只有 `alignment=Stretch`）：按**最终**行高排一次 ──
+        // 紧交叉轴 = 行高 ⇒ 行高不变（max 是不动点）；主轴约束与 ② 一致 ⇒ 不改分行。
+        // 交叉轴无界也能拉伸：行高来自子项而非父。
+        if ($this->alignment === FlexAlign::Stretch) {
+            for ($i = 0; $i < $runs; ++$i) {
+                $from = $runFrom[$i];
+                $to = $i + 1 < $runs ? $runFrom[$i + 1] : \count($this->kids);
+                $lineCross = $runCross[$i];
+
+                $tight = $horizontal
+                    ? new BoxConstraints(0.0, $mainLimit, $lineCross, $lineCross)
+                    : new BoxConstraints($lineCross, $lineCross, 0.0, $mainLimit);
+
+                for ($j = $from; $j < $to; ++$j) {
+                    $kid = $this->kids[$j];
+                    $size = $kid->size();
+                    if ($size === null) {
+                        continue;
+                    }
+                    $c = $horizontal ? $size->height : $size->width;
+                    if ($c >= $lineCross - self::EPS) {
+                        continue;   // 已经是本行最高 ⇒ 拉不出区别
+                    }
+                    $kid->layout($tight);
+                }
+            }
+        }
+
+        // ── ⑤ 本盒尺寸：主轴按**拉伸后**的真实尺寸重算（交叉轴定死会反推主轴）──
+        $boxMain = 0.0;
+        for ($i = 0; $i < $runs; ++$i) {
+            $from = $runFrom[$i];
+            $to = $i + 1 < $runs ? $runFrom[$i + 1] : \count($this->kids);
+
+            $runMain = 0.0;
+            for ($j = $from; $j < $to; ++$j) {
+                if ($j > $from) {
+                    $runMain += $this->spacing;
+                }
+                $size = $this->kids[$j]->size();
+                if ($size !== null) {
+                    $runMain += $horizontal ? $size->width : $size->height;
+                }
+            }
+
+            if ($runMain > $boxMain) {
+                $boxMain = $runMain;
+            }
+        }
+
+        // ★ 只有拉伸能让"行宽 > 可用宽"：分行时按拉伸前的宽度算，反推把它撑破了
+        //   ⇒ 分行决策已不成立。静默重叠 / 静默裁剪都不可接受，响亮失败。
+        if ($boxMain > $mainLimit + LayoutTolerance::EPSILON) {
+            $this->reportStretchOverflow($boxMain, $mainLimit);
+        }
+
         $measured = $horizontal
             ? new Size($boxMain, $crossSum)
             : new Size($crossSum, $boxMain);
-        // ★ 交叉轴超上界 ⇒ 交给基类 ⑥ 的 C6 响亮报（与 `RenderFlex` 的 Report 同口径）
         $box = $constraints->constrain($measured);
 
-        // ── ④ 定位 ─────────────────────────────────────────────────
+        // ── ⑥ 定位 ─────────────────────────────────────────────────
         // 整块在交叉轴上的分布：按**夹取之后**的盒尺寸算余量（与 `RenderFlex` 的
         //   交叉轴居中同一条纪律：拿父的上限算会把子推出盒外）。
+        //   `Stretch` 已在 ③ 把余量分给各行 ⇒ 这里 slack 为 0，不再整体偏移。
         $boxCross = $horizontal ? $box->height : $box->width;
         $slack = $boxCross - $crossSum;
         if ($slack < 0.0) {
@@ -172,9 +247,9 @@ final class RenderWrap extends RenderBox implements ChildContainer
                     $free = 0.0;
                 }
                 $offset = match ($this->alignment) {
-                    FlexAlign::Center => $free / 2.0,
-                    FlexAlign::End    => $free,
-                    default           => 0.0,
+                    FlexAlign::Center  => $free / 2.0,
+                    FlexAlign::End     => $free,
+                    default            => 0.0,   // `Start` 与 `Stretch`（已拉满，无余量）
                 };
 
                 if ($horizontal) {
@@ -207,6 +282,35 @@ final class RenderWrap extends RenderBox implements ChildContainer
     }
 
     // ── 内部 ────────────────────────────────────────────────────────
+
+    /**
+     * 拉伸把一行撑宽了 ⇒ 分行决策已不成立。
+     *
+     * 只可能由"主轴尺寸随交叉轴变化"的子项造成（`aspect` 修饰：交叉轴定死后反推主轴）。
+     * 窗口帧里降级为裁剪 + 留痕（客户区是用户的），纯布局里中止。
+     */
+    private function reportStretchOverflow(float $need, float $available): void
+    {
+        $body = \sprintf(
+            '%s 放不下：拉伸后有子项的主轴尺寸变大了（交叉轴定死后主轴被反推，'
+                . '如 `aspect` 修饰），本行共需 %.1f，可用 %.1f（差 %.1f）。',
+            static::class,
+            $need,
+            $available,
+            $need - $available,
+        );
+
+        if (LayoutTolerance::$windowDriven) {
+            LayoutTolerance::clipped(static::class . ':stretch', $body
+                . "\n" . '超出部分已裁掉。这不是崩溃：把窗口拖大即可恢复完整显示。');
+
+            return;
+        }
+
+        Errors::report($body
+            . "\n" . '修法：① 去掉该子项的宽高比 / 定死主轴的修饰；'
+            . '② 或改用 `Row`（它先定主轴、再拉伸交叉轴，不会反推）。');
+    }
 
     /**
      * 主轴内禀 = **一行全排**（Σ子 + `spacing`）。

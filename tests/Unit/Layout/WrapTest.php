@@ -24,8 +24,10 @@ use Drift\Widget\Wrap;
  * **不成立**（见 `RenderWrap` 类注）—— 子的约束两个数都来自父、与"分几行"无关
  * ⇒ 没有循环依赖 ⇒ **每个子只 layout 一次**。前提被证伪，否决就该推翻。
  *
- * ★ 所以这组判据里有一条专门钉"**不迭代**"：任何一个子被 layout 两次都会红。
- *   它是"这个实现没有退化成两遍"的守卫，不是性能装饰。
+ * ★ 所以这组判据里有一条专门钉"**分行只做一次**"：默认对齐下任何一个子被 layout
+ *   两次都会红。`Stretch` 是**分行之后**的行内第二遍（行高 = 该行最高子，拉完
+ *   `max` 不变 ⇒ 一步收敛），它的判据另算，且只允许"比行高矮的子"被排第二遍。
+ *   它是"这个实现没有退化成迭代"的守卫，不是性能装饰。
  *
  * ## 三条语义（每条都有反例）
  *
@@ -183,7 +185,135 @@ final class WrapTest extends SmokeTestCase
     }
 
     /**
-     * 判据 5：整块在交叉轴上的分布（`runAlignment`）—— 只在盒子比内容高时有区别。
+     * 判据 5：`Stretch` 让每个子拉满**本行**行高（不是盒高，也不是全表统一）。
+     *
+     * 四个 40 宽、高 20/40/20/30、可用宽 100 ⇒ 两行各两个（80 ≤ 100）：
+     * 行高 40 / 30 ⇒ 高变成 40,40,30,30；盒 80 × (40 + 30) = 80 × 70。
+     *
+     * ★ 第二行行高 30 ≠ 第一行 40 —— "全表统一取最高"会得到四个 40，被这条抓住。
+     * ★ `layoutCalls` 钉住"只重排需要拉伸的"：40 高那个本来就在行高上，不该排第二遍。
+     * ★ 行高没变 ⇒ 盒高仍是 40 + 30：拉伸若参与了分行，这里会变成 80。
+     */
+    public function testStretchFillsEachRunToItsTallest(): void
+    {
+        $a = new LayoutCountBox(new Size(40.0, 20.0));
+        $b = new LayoutCountBox(new Size(40.0, 40.0));
+        $c = new LayoutCountBox(new Size(40.0, 20.0));
+        $d = new LayoutCountBox(new Size(40.0, 30.0));
+
+        $wrap = new RenderWrap(Axis::Horizontal, 0.0, 0.0, FlexAlign::Stretch);
+        $wrap->addChild($a);
+        $wrap->addChild($b);
+        $wrap->addChild($c);
+        $wrap->addChild($d);
+        $size = $wrap->layout(BoxConstraints::loose(new Size(100.0, 300.0)));
+
+        check(
+            'Wrap Stretch · 每行按**本行**最高子拉伸（40, 40, 30, 30）',
+            $a->size()?->height === 40.0 && $b->size()?->height === 40.0
+                && $c->size()?->height === 30.0 && $d->size()?->height === 30.0,
+            \sprintf(
+                '实际 %.1f / %.1f / %.1f / %.1f',
+                $a->size()?->height ?? -1.0,
+                $b->size()?->height ?? -1.0,
+                $c->size()?->height ?? -1.0,
+                $d->size()?->height ?? -1.0,
+            ),
+        );
+        check(
+            'Wrap Stretch · 行高不变 ⇒ 盒 80 × 70（分行决策没被拉伸改掉）',
+            $size->width === 80.0 && $size->height === 70.0,
+            \sprintf('实际 %.1f × %.1f', $size->width, $size->height),
+        );
+        check(
+            'Wrap Stretch · 只有比行高矮的子被排第二遍（已满高的只排一次）',
+            $a->layoutCalls === 2 && $b->layoutCalls === 1
+                && $c->layoutCalls === 2 && $d->layoutCalls === 1,
+            \sprintf('实际 %d / %d / %d / %d', $a->layoutCalls, $b->layoutCalls, $c->layoutCalls, $d->layoutCalls),
+        );
+        check(
+            'Wrap Stretch · 拉伸后行内交叉轴偏移归零（不是 Center / End 的残留）',
+            $a->offsetY() === 0.0 && $c->offsetY() === 40.0,
+            \sprintf('实际 %.1f / %.1f', $a->offsetY(), $c->offsetY()),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 判据 6：`Stretch` 在**交叉轴无界**时照样成立 —— 行高来自子项，不是来自父。
+     *
+     * ★ 与 `RenderFlex` 的关键差别：那边交叉轴无界时 `Stretch` 只能退化成 `Start`
+     *   （拉不满空气）；这边行高 = 本行最高子，永远是有限值 ⇒ 退化不该发生。
+     */
+    public function testStretchWorksWithUnboundedCross(): void
+    {
+        $a = new LayoutCountBox(new Size(40.0, 20.0));
+        $b = new LayoutCountBox(new Size(40.0, 40.0));
+
+        $wrap = new RenderWrap(Axis::Horizontal, 0.0, 0.0, FlexAlign::Stretch);
+        $wrap->addChild($a);
+        $wrap->addChild($b);
+        $wrap->layout(BoxConstraints::loose(new Size(100.0, \INF)));
+
+        check(
+            'Wrap Stretch · 交叉轴无界也能拉伸（行高来自子项，不是父）',
+            $a->size()?->height === 40.0,
+            \sprintf('实际 %.1f', $a->size()?->height ?? -1.0),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 判据 7：竖直方向拉伸的是**宽**（交叉轴转置）—— 与判据 5 是同一套算术的转置。
+     *
+     * ★ 没有这条，`$horizontal` 那个三元写反只在竖排暴露（而竖排零用法）。
+     */
+    public function testVerticalStretchFillsTheColumnWidth(): void
+    {
+        $a = new LayoutCountBox(new Size(20.0, 40.0));
+        $b = new LayoutCountBox(new Size(40.0, 40.0));
+
+        $wrap = new RenderWrap(Axis::Vertical, 0.0, 0.0, FlexAlign::Stretch);
+        $wrap->addChild($a);
+        $wrap->addChild($b);
+        $wrap->layout(BoxConstraints::loose(new Size(300.0, 100.0)));
+
+        check(
+            'Wrap Stretch · 竖排拉的是宽（20 → 40，本列最宽）',
+            $a->size()?->width === 40.0 && $b->size()?->width === 40.0,
+            \sprintf(
+                '实际 %.1f / %.1f',
+                $a->size()?->width ?? -1.0,
+                $b->size()?->width ?? -1.0,
+            ),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 判据 8：Widget 层的 `alignment(Stretch)` 真的到了渲染盒（不是只存在字段里）。
+     *
+     * ★ 这条守的是"控件把枚举透传下去"那一跳：`createRenderObject()` 少传一个参数，
+     *   上面的裸盒判据全绿、真实应用全不拉伸。
+     */
+    public function testWidgetStretchReachesTheBox(): void
+    {
+        $wrap = self::wrapBox([
+            SizedBox::make()->size(40.0, 20.0),
+            SizedBox::make()->size(40.0, 40.0),
+        ], 0.0, 0.0, FlexAlign::Stretch);
+        $wrap->layout(BoxConstraints::loose(new Size(90.0, 300.0)));
+
+        expectBox($wrap->children()[0] ?? null, 0.0, 0.0, 40.0, 40.0, 'Wrap Stretch · 控件层透传：矮的拉到本行 40 高');
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 判据 9：整块在交叉轴上的分布（`runAlignment`）—— 只在盒子比内容高时有区别。
      *
      * ★ 用 tight(100×100) 造出 52 的余量 ⇒ `End` 时第一行从 y=52 开始
      *   （"从 0 开始"会被这条抓住）。
@@ -204,7 +334,7 @@ final class WrapTest extends SmokeTestCase
     }
 
     /**
-     * 判据 6：竖直方向（`Axis::Vertical`）—— 按高换行、往右换列。
+     * 判据 10：竖直方向（`Axis::Vertical`）—— 按高换行、往右换列。
      *
      * ★ 与判据 1 是同一套算术的**转置**：40 高的块 × 3、可用高 50 ⇒ 第一列 1 个、
      *   第二列 1 个…（40+40 > 50）。盒 = 宽(40+40+40? 不对) —— 竖排时主轴是高。
@@ -226,7 +356,7 @@ final class WrapTest extends SmokeTestCase
     }
 
     /**
-     * 判据 7：**每个子只 layout 一次**（"没有退化成两遍"的守卫）。
+     * 判据 11：默认对齐下**每个子只 layout 一次**（"分行没退化成迭代"的守卫）。
      *
      * ★ 这条是本轮推翻 `04` §4.4 的**核心证据**：它一旦红，说明实现里长出了迭代。
      */
@@ -252,7 +382,7 @@ final class WrapTest extends SmokeTestCase
     }
 
     /**
-     * 判据 8：内禀值按**一行**给（max-content）：主轴 = Σ + 间距、交叉轴 = max。
+     * 判据 12：内禀值按**一行**给（max-content）：主轴 = Σ + 间距、交叉轴 = max。
      *
      * ★ 这条钉的是**口径**，不是"越大越好"：min-content（最宽子项）也是合法答案，
      *   但本仓每轴只有一个内禀 ⇒ 必须选一个并写死。见 `RenderWrap` 类注的边界。
@@ -281,7 +411,7 @@ final class WrapTest extends SmokeTestCase
     }
 
     /**
-     * 判据 9：命中跟着换行走（**画在哪就点得到哪**）。
+     * 判据 13：命中跟着换行走（**画在哪就点得到哪**）。
      *
      * ★ 与定位那条同理：偏移只写进 `setOffset()` 时这条"看着必然"，但它抓的是
      *   "分行算对了、偏移算错"（画在第二行、命中算在第一行）。
@@ -307,6 +437,125 @@ final class WrapTest extends SmokeTestCase
                 && ($wrap->hitTest(95.0, 5.0) ?? null) !== ($kids[0] ?? null),
             '实际 ' . (($wrap->hitTest(95.0, 5.0) ?? null) === ($kids[0] ?? null) ? '命中了第一个（错）' : '未命中子项'),
         );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 判据 14：`runAlignment(Stretch)` 把余量按行均分（CSS `align-content: stretch`）。
+     *
+     * 三个 40×20、可用 100×100 ⇒ 两行、自然高 40、余量 60 ⇒ 每行 +30。
+     * ★ 两条断言各守一种变异：整体居中时第一行起点变 30（第二行仍是 50），
+     *   完全没均分时第二行起点仍是 20（第一行仍是 0）—— 只留一条会假绿。
+     */
+    public function testRunAlignmentStretchSharesSlackBetweenRuns(): void
+    {
+        $wrap = self::wrapBox([
+            SizedBox::make()->size(40.0, 20.0),
+            SizedBox::make()->size(40.0, 20.0),
+            SizedBox::make()->size(40.0, 20.0),
+        ], 0.0, 0.0, null, FlexAlign::Stretch);
+        $wrap->layout(BoxConstraints::tight(new Size(100.0, 100.0)));
+
+        $kids = $wrap->children();
+        expectBox($kids[0] ?? null, 0.0, 0.0, 40.0, 20.0, 'Wrap · runStretch：第一行仍在 y=0（整体居中会从 30 起）');
+        expectBox($kids[1] ?? null, 40.0, 0.0, 40.0, 20.0, 'Wrap · runStretch：第二子同行');
+        expectBox($kids[2] ?? null, 0.0, 50.0, 40.0, 20.0, 'Wrap · runStretch：第二行从 y=50 起');
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 判据 15：两级 `Stretch` 同时给时，行内按**均分后**的行高拉，不是自然行高。
+     *
+     * 两行高 40/20、盒高 100 ⇒ 余量 40 ⇒ 最终行高 60/40 ⇒ 子高 60/60/40。
+     * ★ 若沿 A113 的老位置先按自然行高拉、再均分 ⇒ 子高 40/40/20，这条会红。
+     */
+    public function testRunStretchUsesFinalHeightForRowStretch(): void
+    {
+        $a = new LayoutCountBox(new Size(40.0, 20.0));
+        $b = new LayoutCountBox(new Size(40.0, 40.0));
+        $c = new LayoutCountBox(new Size(40.0, 20.0));
+
+        $wrap = new RenderWrap(Axis::Horizontal, 0.0, 0.0, FlexAlign::Stretch, FlexAlign::Stretch);
+        $wrap->addChild($a);
+        $wrap->addChild($b);
+        $wrap->addChild($c);
+        $wrap->layout(BoxConstraints::tight(new Size(100.0, 100.0)));
+
+        check(
+            'Wrap · runStretch + rowStretch：子拉到最终行高 60/60/40（不是自然行高 40/40/20）',
+            $a->size()?->height === 60.0 && $b->size()?->height === 60.0
+                && $c->size()?->height === 40.0,
+            \sprintf(
+                '实际 %.1f / %.1f / %.1f',
+                $a->size()?->height ?? -1.0,
+                $b->size()?->height ?? -1.0,
+                $c->size()?->height ?? -1.0,
+            ),
+        );
+        check(
+            'Wrap · runStretch + rowStretch：第二行起点 = 第一行最终高 60',
+            $c->offsetY() === 60.0,
+            \sprintf('实际 %.1f', $c->offsetY()),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 判据 16：`runSpacing` 算在余量里，不参与均分。
+     *
+     * 两个 40×20、宽 50 ⇒ 各占一行；自然高 20+8+20 = 48、盒高 100 ⇒ 余量 52
+     * ⇒ 每行 +26 ⇒ 行高 46/46、第二行起点 46+8 = 54。
+     */
+    public function testRunStretchKeepsRunSpacingOutOfTheShare(): void
+    {
+        $wrap = self::wrapBox([
+            SizedBox::make()->size(40.0, 20.0),
+            SizedBox::make()->size(40.0, 20.0),
+        ], 0.0, 8.0, null, FlexAlign::Stretch);
+        $wrap->layout(BoxConstraints::tight(new Size(50.0, 100.0)));
+
+        expectBox($wrap->children()[1] ?? null, 0.0, 54.0, 40.0, 20.0, 'Wrap · runStretch：行距不参与均分，第二行 y = 46+8 = 54');
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 判据 17：没余量时静默退化为 `Start`（交叉轴无界 / 内容已填满）。
+     *
+     * ★ 这是 CSS `align-content: stretch` 的口径，不是"不支持"：松约束下盒高就是
+     *   内容高 40，若拿父上限 300 当余量，盒子会被撑到 300 —— 不报错，只是错。
+     */
+    public function testRunStretchDegradesWithoutSlack(): void
+    {
+        $wrap = self::wrapBox([
+            SizedBox::make()->size(40.0, 20.0),
+            SizedBox::make()->size(40.0, 20.0),
+            SizedBox::make()->size(40.0, 20.0),
+        ], 0.0, 0.0, null, FlexAlign::Stretch);
+        $wrap->layout(BoxConstraints::loose(new Size(100.0, 300.0)));
+
+        expectBox($wrap, 0.0, 0.0, 80.0, 40.0, 'Wrap · runStretch 无余量：盒高仍是内容高 40');
+        expectBox($wrap->children()[0] ?? null, 0.0, 0.0, 40.0, 20.0, 'Wrap · runStretch 无余量：第一行仍在 y=0');
+        expectBox($wrap->children()[2] ?? null, 0.0, 20.0, 40.0, 20.0, 'Wrap · runStretch 无余量：第二行仍在 y=20');
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 判据 18：竖排的余量在**宽**上均分 —— 与判据 14 是同一套算术的转置。
+     */
+    public function testRunStretchWorksWithVerticalDirection(): void
+    {
+        $wrap = self::wrapBox([
+            SizedBox::make()->size(20.0, 40.0),
+            SizedBox::make()->size(20.0, 40.0),
+        ], 0.0, 0.0, null, FlexAlign::Stretch, Axis::Vertical);
+        $wrap->layout(BoxConstraints::tight(new Size(100.0, 50.0)));
+
+        expectBox($wrap->children()[1] ?? null, 50.0, 0.0, 20.0, 40.0, 'Wrap · 竖排 runStretch：两列自然宽 40、余量 60 ⇒ 第二列从 x=50 起');
 
         $this->flushChecks();
     }

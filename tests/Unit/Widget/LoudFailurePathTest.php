@@ -47,7 +47,6 @@ final class LoudFailurePathTest extends SmokeTestCase
         return [
             'mod-grow-negative' => ['mod-grow-negative', 'grow 份额不能为负'],
             'mod-opacity-range' => ['mod-opacity-range', 'opacity 应在'],
-            'wrap-stretch'      => ['wrap-stretch', '尚未实现'],
         ];
     }
 

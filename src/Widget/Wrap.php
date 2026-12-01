@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace Drift\Widget;
 
-use Drift\Errors;
 use Drift\Geometry\Axis;
 use Drift\Layout\FlexAlign;
 use Drift\Layout\RenderBox;
@@ -15,9 +14,9 @@ use Drift\Layout\RenderWrap;
  * ★ `Row` / `Grid` 一行放几个由应用决定，`Wrap` 量完才知道（贪心累加，装不下就断行）。
  *   子项数量运行时才知道且必须自动换行时只能用 `Wrap`（标签云 / 自适应工具栏）。
  *
- * ★ 不做 `Stretch`（响亮失败）：同一行子项取该行最高值与"行高来自子"互为前提，
- *   需要第二遍布局。收到 `Stretch` 是 Fatal + 修法，不静默当 `Start`。
- *   `Start` / `Center` / `End` 都可用，且不引入迭代。
+ * ★ `alignment(Stretch)` ⇒ 每个子拉满**本行**行高（行高 = 该行最高子，拉伸前后
+ *   不变 ⇒ 一步收敛，不是迭代）。已经等于行高的子不重排。
+ *   `runAlignment(Stretch)` ⇒ 把盒子多出的高度按行均分。两者可同时给、互不覆盖。
  *
  * ★ 结构节点，不是 `BoxWidget`：样式由 `Widget` 基类的修饰字段提供。
  *
@@ -74,21 +73,24 @@ final class Wrap extends MultiChildRenderObjectWidget
         return $this;
     }
 
-    /** 行内子项在交叉轴上的对齐；`Stretch` 会 Fatal（需要第二遍布局）。 */
+    /** 行内子项在交叉轴上的对齐；`Stretch` ⇒ 拉满本行行高。 */
     public function alignment(FlexAlign $value): static
     {
         $this->mutate();
-        $this->rejectStretch($value, 'alignment');
         $this->align = $value;
 
         return $this;
     }
 
-    /** 整块（所有行）在交叉轴上的分布（盒子比内容高时才有区别）；`Stretch` 会 Fatal。 */
+    /**
+     * 整块（所有行）在交叉轴上的分布（盒子比内容高时才有区别）。
+     *
+     * ★ `Stretch` = 把余量按行均分（CSS `align-content: stretch`）；没余量时退化为
+     *   `Start`。与 `alignment(Stretch)` 是两件事：那个拉行内子，这个撑行高。
+     */
     public function runAlignment(FlexAlign $value): static
     {
         $this->mutate();
-        $this->rejectStretch($value, 'runAlignment');
         $this->runAlign = $value;
 
         return $this;
@@ -103,19 +105,5 @@ final class Wrap extends MultiChildRenderObjectWidget
     public function kidList(): array
     {
         return $this->kids;
-    }
-
-    /** `Stretch` 需要第二遍布局：响亮失败并给修法，不静默退化成 `Start`。 */
-    private function rejectStretch(FlexAlign $value, string $setter): void
-    {
-        if ($value === FlexAlign::Stretch) {
-            Errors::report(\sprintf(
-                'Wrap::%s(FlexAlign::Stretch) 尚未实现：它要求"同一行的子项都取本行最高值"，'
-                    . '而"行高来自子项"与"子项按行高排"互为前提 ⇒ 需要第二遍 layout'
-                    . '（正是 `04` §4.4 拒绝 Wrap 时担心的那个迭代）。'
-                    . "\n" . '修法：① 用 Center / End；② 或给子项显式定高（`->boxSize(null, 32.0)`）。',
-                $setter,
-            ));
-        }
     }
 }

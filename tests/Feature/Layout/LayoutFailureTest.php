@@ -6,7 +6,8 @@ namespace Drift\Dev\Tests\Feature\Layout;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 
 /**
- * 布局的**失败路径**：五条"该响亮失败"的约束违反（§13.1 的 C5 / C6 与 G2）。
+ * 布局的**失败路径**：该响亮失败的约束违反（§13.1 的 C5 / C6 与 G2），以及
+ * 按层分的宽容（同一个溢出在窗口帧里只裁剪、不中止）。
  *
  * ## 为什么必须起子进程
  *
@@ -123,6 +124,34 @@ final class LayoutFailureTest extends SmokeTestCase
             '窗口帧 · C6 裁剪也留了诊断（不是静默裁掉）',
             \str_contains($out, 'clipped-c6 diag=1'),
             $out,
+        );
+    }
+
+    /**
+     * `Wrap::alignment(Stretch)` 的**唯一**失败路径：拉伸给的是紧交叉轴，主轴尺寸
+     * 随交叉轴变化的子项（`aspect` 修饰）被反推变宽 ⇒ 这一行比分行时宽。
+     *
+     * ★ 这条不是"溢出兜底"，而是"**分行决策已不成立**"的响亮失败：分行按拉伸前的
+     *   宽度算，拉伸后行变宽 ⇒ 静默排会重叠。消息必须点出**成因**（反推）与修法，
+     *   否则用户只看到"放不下 120 / 100"，会去缩子项而不是去掉宽高比。
+     */
+    public function testStretchOverflowNamesItsCause(): void
+    {
+        $log = $this->logPath();
+        fresh($log);
+        [$code, $out] = runFatalCase('wrap-stretch-main-grows', $log);
+
+        check(
+            'Wrap Stretch · 拉伸把行撑破 ⇒ 退出码 = 3（不静默重叠）',
+            $code === 3,
+            '实际 ' . $code . ' / ' . $out,
+        );
+        check(
+            'Wrap Stretch · 消息点出成因（反推）与修法（去掉宽高比 / 改用 Row）',
+            \str_contains(logText($log), '反推')
+                && \str_contains(logText($log), 'aspect')
+                && \str_contains(logText($log), 'Row'),
+            '日志：' . \trim(logText($log)),
         );
     }
 

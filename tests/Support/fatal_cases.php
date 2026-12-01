@@ -46,6 +46,7 @@ use Drift\Dev\Smoke\App\TfApplication;
 use Drift\Dev\Smoke\Commands\EchoCommands;
 use Drift\Dev\Smoke\ErrorBoundary\BoomPage;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
+use Drift\Dev\Smoke\Layout\CrossDrivenBox;
 use Drift\Dev\Smoke\Layout\OversizeBox;
 use Drift\Dev\Smoke\Layout\SolidBox;
 use Drift\Dev\Smoke\LeafProbe;
@@ -56,6 +57,7 @@ use Drift\Dev\Smoke\State\DoubleMountPage;
 use Drift\Dev\Smoke\State\FakeStore;
 use Drift\Dev\Smoke\State\LoopPage;
 use Drift\Errors;
+use Drift\Geometry\Axis;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\EdgeInsets;
 use Drift\Geometry\Matrix2D;
@@ -70,6 +72,7 @@ use Drift\Layout\RenderBox;
 use Drift\Layout\RenderDock;
 use Drift\Layout\RenderFlex;
 use Drift\Layout\RenderProxy;
+use Drift\Layout\RenderWrap;
 use Drift\Logging\PatternFormatter;
 use Drift\Platform\Win32\Win32WindowHost;
 use Drift\Platform\WindowMaterial;
@@ -100,7 +103,6 @@ use Drift\Widget\TextField;
 use Drift\Widget\TreeNode;
 use Drift\Widget\TreeView;
 use Drift\Widget\Widget;
-use Drift\Widget\Wrap;
 use Drift\Widget\YearMonth;
 
 $case = '';
@@ -215,12 +217,6 @@ $cases = [
 
     'mod-opacity-range' => static function (): void {
         Text::make('x')->opacity(1.5);
-    },
-
-    // `Wrap` 的 `Stretch`：**尚未实现**（需要第二遍布局），必须写明理由与修法
-    //   —— 不给"静默退化成 Start"这个默认值。
-    'wrap-stretch' => static function (): void {
-        Wrap::make()->alignment(FlexAlign::Stretch);
     },
 
     // 修饰落在**不产盒**的控件上（arch-v2 `02` §11.7）：`TextField` 是
@@ -378,6 +374,16 @@ $cases = [
         $column->addChild(new SolidBox(new Size(10.0, 40.0), 10.0, 40.0));
         $column->addChild(new SolidBox(new Size(10.0, 40.0), 10.0, 40.0));
         $column->layout(BoxConstraints::tight(new Size(10.0, 50.0)));
+    },
+
+    // 拉伸给的是紧交叉轴 ⇒ 主轴尺寸随交叉轴变化的子项被反推变宽（`aspect` 修饰的
+    //   求解口径）⇒ 这一行比分行时宽 ⇒ 分行决策已不成立。静默重叠 / 静默裁剪都
+    //   不可接受，必须响亮失败并说清成因。
+    'wrap-stretch-main-grows' => static function (): void {
+        $wrap = new RenderWrap(Axis::Horizontal, 0.0, 0.0, FlexAlign::Stretch);
+        $wrap->addChild(new CrossDrivenBox(new Size(30.0, 20.0), 2.0));
+        $wrap->addChild(new SolidBox(new Size(40.0, 40.0), 40.0, 40.0));
+        $wrap->layout(BoxConstraints::loose(new Size(100.0, 300.0)));
     },
 
     // ★★ **窗口帧**里的同一个溢出：**不许中止**，只裁剪 + 留一条 diagnostic。
