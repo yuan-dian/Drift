@@ -67,20 +67,20 @@ final class PointerCaptureTest extends SmokeTestCase
         [$app] = self::boot();
         $anchor = self::button($app, 'lab.anchor');
         [$cx, $cy] = self::bottomCenter($app);
-        $app->capturePointer($anchor);
+        $app->input()->capturePointer($anchor);
 
         $app->pointerLog = [];
         $app->dispatchInput(PointerEvent::move($cx + 5.0, $cy + 5.0));
         check(
             '指针捕获 · 捕获期 move 落在别的控件上 ⇒ 仍归捕获者（不做命中测试）',
-            $app->pointerLog === ['move'] && $app->captureNode() === $anchor,
+            $app->pointerLog === ['move'] && $app->input()->captureNode() === $anchor,
             'log=' . implode(',', $app->pointerLog),
         );
 
         $app->dispatchInput(PointerEvent::up($cx + 5.0, $cy + 5.0));
         check(
             '指针捕获 · 抬起 ⇒ 自动释放（不释放就是"事件永远发给死节点"）',
-            $app->captureNode() === null && $app->pointerLog === ['move', 'up'],
+            $app->input()->captureNode() === null && $app->pointerLog === ['move', 'up'],
             'log=' . implode(',', $app->pointerLog),
         );
 
@@ -98,7 +98,7 @@ final class PointerCaptureTest extends SmokeTestCase
         [$app, , $tight] = self::boot();
         $anchor = self::button($app, 'lab.anchor');
         [$cx, $cy] = self::bottomCenter($app);
-        $app->capturePointer($anchor);
+        $app->input()->capturePointer($anchor);
         $app->openPanel(FlatBox::make(40.0, 20.0), $anchor);
         $app->frame(16.0, $tight);
 
@@ -106,8 +106,8 @@ final class PointerCaptureTest extends SmokeTestCase
         $app->dispatchInput(PointerEvent::down($cx + 5.0, $cy + 5.0));
         check(
             '指针捕获 · 捕获中点浮层外 ⇒ 释放捕获 + 关浮层（浮层优先，down 不转发给捕获者）',
-            $app->captureNode() === null && $app->overlays()->count() === 0 && $app->pointerLog === [],
-            'cap=' . ($app->captureNode() === null ? 'null' : 'set')
+            $app->input()->captureNode() === null && $app->overlays()->count() === 0 && $app->pointerLog === [],
+            'cap=' . ($app->input()->captureNode() === null ? 'null' : 'set')
             . ' depth=' . $app->overlays()->count()
             . ' log=' . implode(',', $app->pointerLog),
         );
@@ -116,7 +116,7 @@ final class PointerCaptureTest extends SmokeTestCase
     public function testUnmountedCaptureNodeReleasesWithDiagnostic(): void
     {
         [$app, , $tight] = self::boot();
-        $app->capturePointer(self::button($app, 'lab.anchor'));
+        $app->input()->capturePointer(self::button($app, 'lab.anchor'));
         // ★ DIAGNOSTIC **不落盘**（只进进程内环形缓冲）⇒ 读 `recentDiagnostics()`，
         //   读日志文件永远是空的（这条差点写成假绿）。先清空，否则别处留下的
         //   同名诊断会让这条恒真。
@@ -133,8 +133,8 @@ final class PointerCaptureTest extends SmokeTestCase
         }
         check(
             '指针捕获 · 捕获者卸载 ⇒ 自动释放并报 DIAGNOSTIC（不静默冻住）',
-            $app->captureNode() === null && $found,
-            'cap=' . ($app->captureNode() === null ? 'null' : 'set') . ' diag=' . ($found ? 'yes' : 'no'),
+            $app->input()->captureNode() === null && $found,
+            'cap=' . ($app->input()->captureNode() === null ? 'null' : 'set') . ' diag=' . ($found ? 'yes' : 'no'),
         );
     }
 
@@ -142,15 +142,15 @@ final class PointerCaptureTest extends SmokeTestCase
     {
         [$app] = self::boot();
         [$cx, $cy] = self::bottomCenter($app);
-        $app->capturePointer(self::button($app, 'lab.anchor'));
+        $app->input()->capturePointer(self::button($app, 'lab.anchor'));
 
         $app->pointerLog = [];
         $app->dispatchInput(PointerEvent::move($cx + 5.0, $cy + 5.0));
         $app->dispatchInput(new WindowDeactivatedEvent());
         check(
             '窗口失活 · 捕获被释放（否则回到窗口后只有那个节点收事件）',
-            $app->captureNode() === null && $app->pointerLog === ['move'],
-            'cap=' . ($app->captureNode() === null ? 'null' : 'set') . ' log=' . implode(',', $app->pointerLog),
+            $app->input()->captureNode() === null && $app->pointerLog === ['move'],
+            'cap=' . ($app->input()->captureNode() === null ? 'null' : 'set') . ' log=' . implode(',', $app->pointerLog),
         );
 
         $app->pointerLog = [];
@@ -196,8 +196,8 @@ final class PointerCaptureTest extends SmokeTestCase
         }
         check(
             '窗口失活 · 幂等，且未挂载时也安全（分支在"未挂载"守卫之前）',
-            $app->captureNode() === null && $app->overlays()->count() === $depth && $detachedOk,
-            'cap=' . ($app->captureNode() === null ? 'null' : 'set')
+            $app->input()->captureNode() === null && $app->overlays()->count() === $depth && $detachedOk,
+            'cap=' . ($app->input()->captureNode() === null ? 'null' : 'set')
             . ' depth=' . $app->overlays()->count()
             . ' detached=' . ($detachedOk ? 'ok' : 'threw'),
         );

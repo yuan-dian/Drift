@@ -125,8 +125,8 @@ final class PipelineIsolationTest extends SmokeTestCase
         );
         check(
             'D3 · A 的帧确实跑过（`frameCount` 不受 settle 整段跳过影响）',
-            $a->frameCount() > 1,
-            'A frameCount=' . $a->frameCount(),
+            $a->frameStats()->frames > 1,
+            'A frameCount=' . $a->frameStats()->frames,
         );
 
         $this->flushChecks();

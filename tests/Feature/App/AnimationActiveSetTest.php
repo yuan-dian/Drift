@@ -61,17 +61,17 @@ final class AnimationActiveSetTest extends SmokeTestCase
         $app->attach(new SurfaceProbe(), $c);
 
         // attach 那帧会做一次全树发现（首帧没有表），之后表是空的
-        $afterAttach = $app->animationVisits();
+        $afterAttach = $app->frameStats()->animationVisits;
         for ($i = 1; $i <= 3; $i++) {
             $app->frame((float) ($i * 16), $c);
         }
 
         check(
             '动效活跃表 · 空转帧一个节点都不访问（不再 O(树)）',
-            $app->animationVisits() === $afterAttach,
-            sprintf('attach 后 %d，3 帧后 %d', $afterAttach, $app->animationVisits()),
+            $app->frameStats()->animationVisits === $afterAttach,
+            sprintf('attach 后 %d，3 帧后 %d', $afterAttach, $app->frameStats()->animationVisits),
         );
-        check('动效活跃表 · 空转帧活跃表为空', $app->activeAnimationCount() === 0);
+        check('动效活跃表 · 空转帧活跃表为空', $app->frameStats()->activeAnimations === 0);
     }
 
     // ② 一个动画 ⇒ 每帧只访问一个节点
@@ -81,15 +81,15 @@ final class AnimationActiveSetTest extends SmokeTestCase
         $c = self::bounds();
         $app->attach(new SurfaceProbe(), $c);
 
-        $before = $app->animationVisits();
+        $before = $app->frameStats()->animationVisits;
         $app->frame(16.0, $c);
 
         check(
             '动效活跃表 · 一个 Spinner 在跑 ⇒ 一帧只访问一个节点',
-            $app->animationVisits() - $before === 1,
-            (string) ($app->animationVisits() - $before),
+            $app->frameStats()->animationVisits - $before === 1,
+            (string) ($app->frameStats()->animationVisits - $before),
         );
-        check('动效活跃表 · 活跃表里只有一个', $app->activeAnimationCount() === 1);
+        check('动效活跃表 · 活跃表里只有一个', $app->frameStats()->activeAnimations === 1);
     }
 
     // ③ 起步 / 停 / 再起步
@@ -100,7 +100,7 @@ final class AnimationActiveSetTest extends SmokeTestCase
         $app->attach(new SurfaceProbe(), $c);
         $state = PulseState::$last;
 
-        check('动效活跃表 · 静止时不在表里', $app->activeAnimationCount() === 0);
+        check('动效活跃表 · 静止时不在表里', $app->frameStats()->activeAnimations === 0);
 
         for ($i = 1; $i <= 3; $i++) {
             $app->frame((float) ($i * 16), $c);
@@ -111,12 +111,12 @@ final class AnimationActiveSetTest extends SmokeTestCase
         $state->start();
         $app->frame(64.0, $c);
         check('动效活跃表 · 起步后被 tick 了', $state->value > 0.0, (string) $state->value);
-        check('动效活跃表 · 起步后进了活跃表', $app->activeAnimationCount() === 1);
+        check('动效活跃表 · 起步后进了活跃表', $app->frameStats()->activeAnimations === 1);
 
         // 停：`tickFrame()` 返回 false ⇒ 出表
         $state->halt();
         $app->frame(80.0, $c);
-        check('动效活跃表 · 停下即出表', $app->activeAnimationCount() === 0);
+        check('动效活跃表 · 停下即出表', $app->frameStats()->activeAnimations === 0);
 
         // 再起步：出表之后必须能重新进来（标记位不能卡在 true）
         $state->start();
@@ -165,7 +165,7 @@ final class AnimationActiveSetTest extends SmokeTestCase
             $state->anim?->value() === 1.0,
             var_export($state->anim?->value(), true),
         );
-        check('动效活跃表 · 收口后活跃表清空', $app->activeAnimationCount() === 0);
+        check('动效活跃表 · 收口后活跃表清空', $app->frameStats()->activeAnimations === 0);
     }
 
     /**

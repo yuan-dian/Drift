@@ -57,7 +57,7 @@ final class OverlayPolicyTest extends TestCase
     }
 
     #[Test]
-    public function 预设的七位组合被钉死(): void
+    public function testPresetBitCombinationsArePinned(): void
     {
         $order = '拦层外 / 遮罩 / 点外关 / Esc关 / 困焦点 / 参与命中 / 回锚';
 
@@ -67,7 +67,7 @@ final class OverlayPolicyTest extends TestCase
     }
 
     #[Test]
-    public function 提示与通知只差参与命中这一位(): void
+    public function testTooltipAndSnackbarDifferOnlyInHitBit(): void
     {
         // 这是 TooltipTest 反例对照的前提：两条策略的差异必须只剩被测变量。
         $tooltip = self::flags(OverlayPolicy::tooltip());
@@ -84,7 +84,7 @@ final class OverlayPolicyTest extends TestCase
     }
 
     #[Test]
-    public function 模态只有用户可关那两位跟着dismissible走(): void
+    public function testModalDismissibleBitsFollowTheFlag(): void
     {
         $on = self::flags(OverlayPolicy::modal(true));
         $off = self::flags(OverlayPolicy::modal(false));
@@ -100,7 +100,7 @@ final class OverlayPolicyTest extends TestCase
     }
 
     #[Test]
-    public function 轻量弹出层只认拦层外且无遮罩(): void
+    public function testLightPanelOnlyBlocksOutsideWithoutScrim(): void
     {
         self::assertTrue(OverlayPolicy::popup()->isLightPopup());
 
@@ -111,7 +111,7 @@ final class OverlayPolicyTest extends TestCase
     }
 
     #[Test]
-    public function 去掉指针拦截只改那一位(): void
+    public function testRemovingPointerBlockTouchesOneBit(): void
     {
         $popup = OverlayPolicy::popup();
         $through = $popup->withoutPointerBarrier();

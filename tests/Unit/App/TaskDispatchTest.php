@@ -15,7 +15,7 @@ use PHPUnit\Framework\TestCase;
 final class TaskDispatchTest extends TestCase
 {
     #[Test]
-    public function 同步策略在当前栈跑任务本体(): void
+    public function testSyncStrategyRunsJobBodyOnCurrentStack(): void
     {
         $job = new class implements Job {
             public bool $ran = false;
@@ -37,7 +37,7 @@ final class TaskDispatchTest extends TestCase
     }
 
     #[Test]
-    public function 同步策略把抛错落成拒绝(): void
+    public function testSyncStrategyTurnsThrowIntoRejection(): void
     {
         $job = new class implements Job {
             public function run(): mixed
@@ -55,7 +55,7 @@ final class TaskDispatchTest extends TestCase
     }
 
     #[Test]
-    public function 拒绝策略不跑任务本体(): void
+    public function testRejectStrategyNeverRunsJobBody(): void
     {
         $job = new class implements Job {
             public bool $ran = false;
@@ -78,7 +78,7 @@ final class TaskDispatchTest extends TestCase
     }
 
     #[Test]
-    public function 后台策略只交给端口一次(): void
+    public function testBackgroundStrategyHandsToPortOnce(): void
     {
         $host = new RecordingTaskHost();
         $job = new class implements Job {
@@ -99,7 +99,7 @@ final class TaskDispatchTest extends TestCase
     }
 
     #[Test]
-    public function 作用域把三态翻成显式策略(): void
+    public function testScopeMapsThreeStatesToExplicitStrategies(): void
     {
         $scope = AppScope::make();
         $default = $scope->dispatch();
@@ -121,7 +121,7 @@ final class TaskDispatchTest extends TestCase
 
     /** 查询面之外，三态在**提交行为**上真的不同 —— 前者是给调用点决策用的，后者是契约。 */
     #[Test]
-    public function 三态的提交行为各不相同(): void
+    public function testThreeStatesSubmitDifferently(): void
     {
         $job = new class implements Job {
             public function run(): mixed

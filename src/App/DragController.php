@@ -11,7 +11,7 @@ use Drift\Widget\Element;
  * 应用内拖放的状态机（零平台端口）：begin → hoverTo → drop / cancel。
  *
  * ★ 与焦点链同源：拖动目标靠命中的 Element，命中测试住 `FocusManager` ⇒ 本类只做
- *   状态与通知，指针坐标 → Element 的反查由 `Application` 做。
+ *   状态与通知，指针坐标 → Element 的反查由 `InputRouter` 做（它是唯一驱动者）。
  * ★ `PointerEvent` 四相位经 `InputRouter` 驱动：down 记阈值起点（按下 ≠ 拖动）、
  *   move 过阈值才 begin、up 放下、leave 取消（无 SetCapture：拖出窗口即取消）。
  *
@@ -26,7 +26,11 @@ final class DragController
     /** 当前悬停的 `DragTarget` 声明者（`null` = 不在任何目标上） */
     private ?Element $hover = null;
 
-    public function begin(Draggable $draggable, ?Element $source = null): void
+    /**
+     * 起拖。`$source` 是命中链上找到的 `Draggable` 声明者 —— **必填**：
+     * 允许省略就等于允许"不知道从哪拖起来的"拖动，那是第二个真相源。
+     */
+    public function begin(Draggable $draggable, Element $source): void
     {
         $this->dragging = $draggable;
         $this->source = $source;

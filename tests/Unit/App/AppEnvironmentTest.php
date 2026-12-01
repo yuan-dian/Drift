@@ -44,10 +44,12 @@ final class AppEnvironmentTest extends SmokeTestCase
         );
 
         // 只暴露环境能力；宿主/帧内方法一个都不能漏进门面。
-        foreach (['frame', 'attach', 'input', 'dispatch', 'showSnackbar', 'after'] as $leak) {
-            check("门面不暴露 {$leak}", !\in_array($leak, $methods, true));
+        foreach (['frame', 'attach', 'input', 'dispatch', 'pipeline', 'root'] as $leak) {
+            check("门面不暴露宿主方法 {$leak}", !\in_array($leak, $methods, true));
         }
-        foreach (['notify', 'delay', 'cancelDelay', 'showModal', 'closeModal'] as $cap) {
+        // ★ 词汇必须与 `Application` 一致（同能力同名）：名字不同不等于归属不同，
+        //   两套名字会让调用点靠猜。
+        foreach (['showSnackbar', 'dismissSnackbar', 'after', 'cancelAfter', 'showModal', 'closeModal'] as $cap) {
             check("门面暴露能力 {$cap}", \in_array($cap, $methods, true));
         }
         $this->flushChecks();
@@ -56,8 +58,8 @@ final class AppEnvironmentTest extends SmokeTestCase
     public function testNotifyViaFacadeReachesApplication(): void
     {
         $app = $this->app();
-        $app->environment()->notify(Snackbar::make('门面通知'));
-        check('门面 notify 到达 Application 的通知槽', $app->hasSnackbar());
+        $app->environment()->showSnackbar(Snackbar::make('门面通知'));
+        check('门面 showSnackbar 到达 Application 的通知槽', $app->hasSnackbar());
         $app->environment()->dismissSnackbar();
         check('门面 dismiss 同源收掉', !$app->hasSnackbar());
         $this->flushChecks();
@@ -77,10 +79,10 @@ final class AppEnvironmentTest extends SmokeTestCase
     {
         $app = $this->app();
         $fired = false;
-        $id = $app->environment()->delay(500, static function () use (&$fired): void {
+        $id = $app->environment()->after(500, static function () use (&$fired): void {
             $fired = true;
         });
-        $app->environment()->cancelDelay($id);
+        $app->environment()->cancelAfter($id);
 
         $app->frame(2000.0, BoxConstraints::loose(new Size(320.0, 400.0)));
         check('门面 delay 排的定时器可被门面取消', !$fired);

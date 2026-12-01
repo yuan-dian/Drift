@@ -64,7 +64,7 @@ final class AppEnvironment implements Environment
 
     // ── 浮层 ────────────────────────────────────────────────────────────
 
-    public function notify(Snackbar $snackbar): void
+    public function showSnackbar(Snackbar $snackbar): void
     {
         $this->overlay->showSnackbar($snackbar);
     }
@@ -113,12 +113,12 @@ final class AppEnvironment implements Environment
     // ── 定时器 ──────────────────────────────────────────────────────────
 
     /** @param \Closure(): void $callback */
-    public function delay(int $milliseconds, \Closure $callback): int
+    public function after(int $milliseconds, \Closure $callback): int
     {
         return $this->pumps->after($milliseconds, $callback);
     }
 
-    public function cancelDelay(int $id): void
+    public function cancelAfter(int $id): void
     {
         $this->pumps->cancelAfter($id);
     }

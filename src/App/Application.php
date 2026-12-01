@@ -23,7 +23,6 @@ use Drift\Rendering\RenderSurface;
 use Drift\Text\TextMetricsProvider;
 use Drift\Theme\ThemeData;
 use Drift\Widget\BuildContext;
-use Drift\Widget\Drag\Draggable;
 use Drift\Widget\Element;
 use Drift\Widget\Modal;
 use Drift\Widget\Snackbar;
@@ -37,7 +36,7 @@ use Drift\Widget\Widget;
  *
  * @api
  */
-abstract class Application implements ApplicationHost
+abstract class Application implements ApplicationHost, FrameDriver
 {
     /** 一帧预算（毫秒，60fps）。用途是回答“超了先砍谁”，不是 CPU 分配表。 */
     public const float BUDGET_MS = 16.7;
@@ -338,7 +337,7 @@ abstract class Application implements ApplicationHost
                 $aborted = false;
             } finally {
                 $recorder->endFrame(
-                    $this->shell->frameFacts(),
+                    $this->shell->frameStats()->facts,
                     (\hrtime(true) - $t0) / 1e6,
                     $this->root(),
                     $aborted,
@@ -490,16 +489,17 @@ abstract class Application implements ApplicationHost
         return $this->shell->nextDeadlineMs();
     }
 
-    /** 本应用一共跑过多少帧。 */
-    public function frameCount(): int
-    {
-        return $this->shell->frameCount();
-    }
 
     /** 本应用的帧管线。 */
     public function pipeline(): Pipeline
     {
         return $this->shell->pipeline();
+    }
+
+    /** 一帧的完整事实（一次取快照，见 `FrameStats`）。 */
+    public function frameStats(): FrameStats
+    {
+        return $this->shell->frameStats();
     }
 
     /** 记一次帧耗时。 */
@@ -508,83 +508,53 @@ abstract class Application implements ApplicationHost
         $this->shell->noteFrameCost($milliseconds);
     }
 
-    /** 是否处于超预算状态。 */
-    public function overBudget(): bool
-    {
-        return $this->shell->overBudget();
-    }
 
-    /** 最近一帧的耗时（毫秒）。 */
-    public function frameCostMs(): float
-    {
-        return $this->shell->frameCostMs();
-    }
 
-    /** 观测到的最差一帧（毫秒）。 */
-    public function worstFrameMs(): float
-    {
-        return $this->shell->worstFrameMs();
-    }
 
-    /** 被跳过的零视口帧数。 */
-    public function zeroViewportFrames(): int
-    {
-        return $this->shell->zeroViewportFrames();
-    }
 
     /** 注入语义树消费者；不注入 ⇒ 不建语义树。 */
     public function setSemanticsSink(callable $sink): void
     {
-        $this->shell->setSemanticsSink($sink);
+        $this->shell->semantics()->setSink($sink);
     }
 
     /** 现建语义树给 dev 内省（A77）；与 UIA 推送同口径，不进每帧、不进证据。 */
     public function semanticsTree(): SemanticsTree
     {
-        return $this->shell->semanticsTree();
+        return $this->shell->semantics()->tree();
     }
 
     /** 按语义节点索引激活一次。 */
     public function invokeSemanticsNode(int $index): bool
     {
-        return $this->shell->invokeSemanticsNode($index);
+        return $this->shell->semantics()->invoke($index);
     }
 
     /** 按语义节点索引写入一个值。 */
     public function setSemanticsValue(int $index, string $value): bool
     {
-        return $this->shell->setSemanticsValue($index, $value);
+        return $this->shell->semantics()->setValue($index, $value);
     }
 
     /** 按语义节点索引展开 / 折叠一行。 */
     public function setSemanticsExpanded(int $index, bool $expand): bool
     {
-        return $this->shell->setSemanticsExpanded($index, $expand);
+        return $this->shell->semantics()->setExpanded($index, $expand);
     }
 
     /** 按语义节点索引把滚动容器滚到某百分比（两轴，`-1` = 该轴不动）。 */
     public function setSemanticsScroll(int $index, float $horizontalPercent, float $verticalPercent): bool
     {
-        return $this->shell->setSemanticsScroll($index, $horizontalPercent, $verticalPercent);
+        return $this->shell->semantics()->setScroll($index, $horizontalPercent, $verticalPercent);
     }
 
     /** 上次语义推送的档位。 */
     public function semanticsMode(): string
     {
-        return $this->shell->semanticsMode();
+        return $this->shell->semantics()->mode();
     }
 
-    /** 累计访问过的节点数。 */
-    public function animationVisits(): int
-    {
-        return $this->shell->animationVisits();
-    }
 
-    /** 当前活跃动画节点数。 */
-    public function activeAnimationCount(): int
-    {
-        return $this->shell->activeAnimationCount();
-    }
 
     /** 非阻塞 I/O 轮询器（`null` = 未挂载）。 */
     public function io(): ?IoPoller
@@ -592,23 +562,18 @@ abstract class Application implements ApplicationHost
         return $this->shell->io();
     }
 
-    /** 捕获指针。 */
-    public function capturePointer(Element $node): void
+    /**
+     * 输入路由（命中链 / 指针捕获 / 拖动相位）。
+     *
+     * @internal 控件与测试用；应用业务代码不该碰
+     */
+    public function input(): InputRouter
     {
-        $this->shell->capturePointer($node);
+        return $this->shell->input();
     }
 
-    /** 释放指针捕获。 */
-    public function releasePointer(): void
-    {
-        $this->shell->releasePointer();
-    }
 
-    /** 当前捕获者（测试 / devtools）。 */
-    public function captureNode(): ?Element
-    {
-        return $this->shell->captureNode();
-    }
+
 
     /**
      * 窗口级事件（失活 / 主题）—— 平台循环在派发输入之前调，不进命中链。
@@ -638,34 +603,17 @@ abstract class Application implements ApplicationHost
         $this->shell->register($name, $handler);
     }
 
-    /** 拖动状态机。 */
+    /**
+     * 拖动状态机（读面：`isDragging()` / `active()` / `source()` / `hoverTarget()`）。
+     *
+     * ★ 没有 `beginDrag()` / `updateDrag()` 这类直调入口：拖动是**指针手势**，
+     *   相位只由 `dispatchInput()` 里的 `down` / `move` / `up` / `leave` 推进。
+     *   程序化起拖会造出第二套"拖动源是谁"的答案（命中链上的声明者 vs `lastHit()`），
+     *   两者迟早不一致 —— 需要拖动的地方一律声明 `Draggable`。
+     */
     public function drag(): DragController
     {
         return $this->shell->drag();
-    }
-
-    /** 开始拖动。 */
-    public function beginDrag(Draggable $draggable): bool
-    {
-        return $this->shell->beginDrag($draggable);
-    }
-
-    /** 指针移动：刷新悬停目标。 */
-    public function updateDrag(float $x, float $y): void
-    {
-        $this->shell->updateDrag($x, $y);
-    }
-
-    /** 放下：命中 `DragTarget` ⇒ 交出负载。 */
-    public function dropDrag(): bool
-    {
-        return $this->shell->dropDrag();
-    }
-
-    /** 取消拖动。 */
-    public function cancelDrag(): void
-    {
-        $this->shell->cancelDrag();
     }
 
     /** 测试：把根盒拿出来做几何断言。 */

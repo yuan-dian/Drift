@@ -18,7 +18,6 @@ use Drift\Layout\RenderBox;
 use Drift\Layout\RenderObject;
 use Drift\Widget\Activatable;
 use Drift\Widget\ActivationContext;
-use Drift\Widget\Drag\Draggable;
 use Drift\Widget\Element;
 
 /**
@@ -819,26 +818,23 @@ final class InputRouter
         return $this->captureNode;
     }
 
-    // ── 应用内拖放：声明住 Widget，状态机住这里 ──────────────────────
+    // ── 应用内拖放：声明住 Widget，状态机住 `DragController` ──────────
+    //
+    // ★ 三个相位方法全是 **private**：拖动是指针手势，只能由 `dispatchPointer()`
+    //   推进。以前它们是 public 的，壳上还有 `beginDrag()` 一类的直调入口，于是
+    //   "拖动源是谁"有两个答案 —— 一条是命中链上找到的声明者（精确），一条是
+    //   `focus()->lastHit()`（猜的）。同一个概念两套规则，迟早不一致。
 
     /**
-     * 拖动状态机。`down` 在 `Draggable` 上记阈值起点（按下 ≠ 拖动），`move` 过阈值才 `begin`。
+     * 拖动状态机（读面）。`down` 在 `Draggable` 上开竞技场，`move` 过阈值才 `begin`。
      */
     public function drag(): DragController
     {
         return $this->drag ??= new DragController();
     }
 
-    /** 开始拖动（源 = 最近命中的 Element；命中处须有 `Draggable` 声明） */
-    public function beginDrag(Draggable $draggable): bool
-    {
-        $this->drag()->begin($draggable, $this->host->focus()?->lastHit());
-
-        return true;
-    }
-
     /** 指针移动：刷新悬停目标（**目标变化才通知** `onHover`） */
-    public function updateDrag(float $x, float $y): void
+    private function updateDrag(float $x, float $y): void
     {
         $root = $this->host->root();
         $focus = $this->host->focus();
@@ -858,13 +854,13 @@ final class InputRouter
      *
      * @return bool 是否被接收
      */
-    public function dropDrag(): bool
+    private function dropDrag(): bool
     {
         return $this->drag?->drop() ?? false;
     }
 
     /** 取消拖动（ESC 也会 cancel —— 见 `dispatch()` 的 ESC 分支） */
-    public function cancelDrag(): void
+    private function cancelDrag(): void
     {
         $this->drag?->cancel();
     }

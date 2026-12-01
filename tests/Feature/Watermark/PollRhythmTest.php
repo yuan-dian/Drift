@@ -61,7 +61,7 @@ final class PollRhythmTest extends TestCase
     }
 
     #[Test]
-    public function 未完的查询会按固定间隔排下一拍(): void
+    public function testUnfinishedPollSchedulesNextTickAtFixedInterval(): void
     {
         [$store, $host, $timers] = $this->running(pending: 2);
 
@@ -79,7 +79,7 @@ final class PollRhythmTest extends TestCase
     }
 
     #[Test]
-    public function 终结的查询不再排期也不再提交任务(): void
+    public function testTerminalPollSchedulesNothingAndSubmitsNothing(): void
     {
         [$store, $host, $timers] = $this->running(pending: 1);
 
@@ -97,7 +97,7 @@ final class PollRhythmTest extends TestCase
     }
 
     #[Test]
-    public function 手动停止后已排的那一拍作废(): void
+    public function testManualStopVoidsAlreadyScheduledTick(): void
     {
         [$store, $host, $timers] = $this->running(pending: 5);
 
@@ -126,7 +126,7 @@ final class PollRhythmTest extends TestCase
      * 且界面必须回到可操作态（不能永远显示"正在查询结果…"）。
      */
     #[Test]
-    public function 没有scheduler时只查一次而不假装在轮询(): void
+    public function testWithoutSchedulerPollsOnceWithoutPretending(): void
     {
         [$store, $host] = $this->running(pending: 3, withScheduler: false);
 

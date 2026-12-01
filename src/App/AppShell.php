@@ -14,7 +14,6 @@ use Drift\Geometry\BoxConstraints;
 use Drift\Input\AcceleratorTable;
 use Drift\Input\CursorShape;
 use Drift\Input\InputEvent;
-use Drift\Input\SemanticsTree;
 use Drift\Input\ThemeChangedEvent;
 use Drift\Input\WindowDeactivatedEvent;
 use Drift\Platform\Clipboard;
@@ -31,7 +30,6 @@ use Drift\Text\TextMetricsProvider;
 use Drift\Widget\Scrollable;
 use Drift\Theme\ThemeData;
 use Drift\Widget\BuildContext;
-use Drift\Widget\Drag\Draggable;
 use Drift\Widget\Element;
 use Drift\Widget\FocusHost;
 use Drift\Widget\Modal;
@@ -928,21 +926,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         return $this->pumps->nextDeadlineMs();
     }
 
-    /**
-     * 本应用一共跑过多少帧（含 `attach()` 的那一帧）。
-     *
-     * @internal 量具：静态树下 paint 整段跳过，"跑帧"≠"画帧"，故需数帧本身。
-     */
-    public function frameCount(): int
-    {
-        return $this->frameSerial;
-    }
 
-    /** 本帧事实（段名 / 跳过标记）；没开录制时为空数组。 */
-    public function frameFacts(): array
-    {
-        return $this->devFacts ?? [];
-    }
 
     /**
      * 本应用的帧管线。
@@ -952,6 +936,27 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     public function pipeline(): Pipeline
     {
         return $this->pipeline;
+    }
+
+    /**
+     * 一帧的完整事实（一次取快照）。
+     *
+     * 分八次读会拿到不同帧的数 —— 耗时只有帧结束才知道。
+     *
+     * @internal 诊断读面；应用侧用 `Application::frameStats()`
+     */
+    public function frameStats(): FrameStats
+    {
+        return new FrameStats(
+            $this->frameSerial,
+            $this->frameCostMs,
+            $this->worstFrameMs,
+            $this->overBudget,
+            $this->zeroViewportFrames,
+            $this->animationVisits,
+            \count($this->activeTicks),
+            $this->devFacts ?? [],
+        );
     }
 
     /** 记一次帧耗时（诊断 / 语义推送节流的输入） */
@@ -994,33 +999,9 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         }
     }
 
-    /** 是否处于超预算状态（devtools / 夹具也读它） */
-    public function overBudget(): bool
-    {
-        return $this->overBudget;
-    }
 
-    /** 最近一帧的耗时（毫秒；0 = 还没量过） */
-    public function frameCostMs(): float
-    {
-        return $this->frameCostMs;
-    }
 
-    /** 观测到的最差一帧（毫秒） */
-    public function worstFrameMs(): float
-    {
-        return $this->worstFrameMs;
-    }
 
-    /**
-     * 被跳过的零视口帧数。
-     *
-     * @internal 夹具用它证明"那一帧确实被跳过了"，而不是"恰好没崩"。
-     */
-    public function zeroViewportFrames(): int
-    {
-        return $this->zeroViewportFrames;
-    }
 
     /** 耗时预算分组拼成一行（诊断文案用；数字的唯一来源是 {@see Application::STAGE_BUDGET_MS}） */
     private static function stageBudgetText(): string
@@ -1033,16 +1014,14 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         return implode(' / ', $parts);
     }
 
-    /** 注入语义树消费者（组合根接到 `WindowHost::pushSemantics()`）。不注入 ⇒ 不建语义树。 */
-    public function setSemanticsSink(callable $sink): void
+    /**
+     * 语义片的本体（UIA 推送 / 动作回写 / 档位）。
+     *
+     * @internal 片间与门面的唯一口子，不是应用扩展点
+     */
+    public function semantics(): SemanticsRuntime
     {
-        $this->semantics->setSink($sink);
-    }
-
-    /** 现建一棵语义树给 dev 内省：与 UIA 推送同一口径，但不挂 sink、不进每帧。 */
-    public function semanticsTree(): SemanticsTree
-    {
-        return $this->semantics->tree();
+        return $this->semantics;
     }
 
     /** @internal 语义片的宿主口子：帧内是否还有动画在跑 */
@@ -1054,32 +1033,6 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     public function isOverBudget(): bool
     {
         return $this->overBudget;
-    }
-
-    public function invokeSemanticsNode(int $index): bool
-    {
-        return $this->semantics->invoke($index);
-    }
-
-    public function setSemanticsValue(int $index, string $value): bool
-    {
-        return $this->semantics->setValue($index, $value);
-    }
-
-    public function setSemanticsScroll(int $index, float $horizontalPercent, float $verticalPercent): bool
-    {
-        return $this->semantics->setScroll($index, $horizontalPercent, $verticalPercent);
-    }
-
-    public function setSemanticsExpanded(int $index, bool $expand): bool
-    {
-        return $this->semantics->setExpanded($index, $expand);
-    }
-
-    /** @internal 夹具 / devtools：上次推送用的是哪一档（`full` / `coalesce` / `none`） */
-    public function semanticsMode(): string
-    {
-        return $this->semantics->mode();
     }
 
     /**
@@ -1234,25 +1187,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         return $more;
     }
 
-    /**
-     * 累计访问过的节点数（测试断言"这一帧只碰了几个节点"）。
-     *
-     * @internal
-     */
-    public function animationVisits(): int
-    {
-        return $this->animationVisits;
-    }
 
-    /**
-     * 当前活跃表里有几个节点。
-     *
-     * @internal 夹具 / devtools
-     */
-    public function activeAnimationCount(): int
-    {
-        return \count($this->activeTicks);
-    }
 
     /** 非阻塞 I/O 轮询器（`null` = 未挂载）。 */
     public function io(): ?IoPoller
@@ -1261,29 +1196,17 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     }
 
     /**
-     * 捕获指针：从这个节点起的指针事件只发给它，不再命中测试。
+     * 输入路由的本体（命中链 / 指针捕获 / 拖动相位）。
      *
-     * ★ 没有引用计数，后一次覆盖前一次：当前平台是单指针（`PointerEvent` 无
-     *   pointerId），同时按住两个控件只能靠两根手指。多指时改为 `array<int, Element>`，
-     *   判据是事件带 id。
-     * ★ 释放有四条路（见 `InputRouter::$captureNode`），少一条就是死节点收事件。
+     * @internal 片间与门面的唯一口子，不是应用扩展点
      */
-    public function capturePointer(Element $node): void
+    public function input(): InputRouter
     {
-        $this->input->capturePointer($node);
+        return $this->input;
     }
 
-    /** 释放指针捕获（幂等；没捕获 ⇒ 无事发生）。 */
-    public function releasePointer(): void
-    {
-        $this->input->releasePointer();
-    }
 
-    /** @internal 当前捕获者（测试 / devtools）—— 委托 `InputRouter` */
-    public function captureNode(): ?Element
-    {
-        return $this->input->captureNode();
-    }
+
 
     /**
      * 窗口级事件（失活 / 主题）：不进命中链、不产生光标。
@@ -1456,49 +1379,20 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         $this->router->on($name, $handler);
     }
 
-    // ── 应用内拖放：声明住 Widget，状态机住 InputRouter ────────
+    // ── 应用内拖放：声明住 Widget，相位推进住 `InputRouter` ────────
 
     /**
-     * 拖动状态机 —— 委托 `InputRouter`。
+     * 拖动状态机（读面：`isDragging()` / `active()` / `source()` / `hoverTarget()`）。
      *
-     * ★ 指针序列：`down` 记阈值起点（按下 ≠ 拖动），`move` 过 `DRAG_THRESHOLD`
-     *   才开始，`up` 放下，`leave` / ESC 取消。宿主与测试经这四个壳入口直调。
+     * ★ 相位推进只有一条路：指针序列。`down` 记阈值起点（按下 ≠ 拖动），`move` 过
+     *   `DRAG_THRESHOLD` 才 `begin`，`up` 放下，`leave` / ESC 取消 —— 全在
+     *   `InputRouter::dispatchPointer()` 里。壳与门面**不提供** `beginDrag()` 这类
+     *   直调入口：多一个入口就多一套"拖动源是谁"的答案（一条是命中链上的声明者，
+     *   另一条是 `lastHit()` 猜的），两条迟早不一致。
      */
     public function drag(): DragController
     {
         return $this->input->drag();
-    }
-
-    /**
-     * @internal 开始拖动（源 = 最近命中的 Element；命中处须有 `Draggable` 声明）
-     */
-    public function beginDrag(Draggable $draggable): bool
-    {
-        return $this->input->beginDrag($draggable);
-    }
-
-    /**
-     * @internal 指针移动：刷新悬停目标（**目标变化才通知** `onHover`）
-     */
-    public function updateDrag(float $x, float $y): void
-    {
-        $this->input->updateDrag($x, $y);
-    }
-
-    /**
-     * @internal 放下：命中 `DragTarget` ⇒ 交出负载。
-     *
-     * @return bool 是否被接收
-     */
-    public function dropDrag(): bool
-    {
-        return $this->input->dropDrag();
-    }
-
-    /** @internal 取消拖动（ESC 也会cancel —— 见 `dispatchInput()`） */
-    public function cancelDrag(): void
-    {
-        $this->input->cancelDrag();
     }
 
 

@@ -51,7 +51,7 @@ final class FakeEnvironment implements Environment
 
     // ── 浮层 ────────────────────────────────────────────────────────────
 
-    public function notify(Snackbar $snackbar): void
+    public function showSnackbar(Snackbar $snackbar): void
     {
         $this->notified[] = $snackbar;
     }
@@ -87,14 +87,14 @@ final class FakeEnvironment implements Environment
 
     // ── 定时器 ──────────────────────────────────────────────────────────
 
-    public function delay(int $milliseconds, \Closure $callback): int
+    public function after(int $milliseconds, \Closure $callback): int
     {
         $this->ticks[] = [$milliseconds, $callback];
 
         return \count($this->ticks);
     }
 
-    public function cancelDelay(int $id): void
+    public function cancelAfter(int $id): void
     {
         $this->cancelled[] = (string) $id;
     }

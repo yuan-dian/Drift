@@ -204,6 +204,46 @@ final class FrameScheduleTest extends SmokeTestCase
         $this->flushChecks();
     }
 
+    /**
+     * 模态**没翻转**的导航键不排帧 —— 键盘态下反复按方向键不该空转。
+     *
+     * ★ 焦点环的举手点有两处（模态翻转 / 焦点变化），两处都必须"只在真变时举手"。
+     *   模态那处写成无脑 `scheduleFrame()` 时，功能判据全绿，只有这条能抓住：
+     *   键盘操作时按住方向键 = 每次按键都排一帧，帧时钟永不上闸。
+     */
+    public function testRepeatedNavigationKeyDoesNotArmTheClock(): void
+    {
+        $app = new class extends Application {
+            public function buildRoot(): Widget
+            {
+                return Column::make()->children([Button::make('唯一')]);
+            }
+        };
+        $app->attach(new SurfaceProbe(), self::constraints());
+        $app->frame(0.0, self::constraints());
+
+        // 第一次：模态翻到键盘 + 焦点落到唯一控件
+        $app->dispatchInput(KeyEvent::down(KeyChord::tab()));
+        $app->frame(16.0, self::constraints());
+
+        check(
+            'D1 · 单控件页第一次 Tab 之后落闸（前置）',
+            $app->wantsFrame() === false,
+            'wantsFrame=true ⇒ 前置不成立',
+        );
+
+        // 第二次：模态已是键盘、焦点没得换 ⇒ 两处都不该举手
+        $app->dispatchInput(KeyEvent::down(KeyChord::tab()));
+
+        check(
+            'D1 · 模态未翻转且焦点未变 ⇒ 不排帧（按住导航键不空转）',
+            $app->wantsFrame() === false,
+            'wantsFrame=true ⇒ 模态那处写成了无脑 scheduleFrame()',
+        );
+
+        $this->flushChecks();
+    }
+
     /** 两档的等待时长不同：一次性欠账 `0`，节奏档 = 帧间隔 */
     public function testWaitDurationDistinguishesTheTwoTiers(): void
     {

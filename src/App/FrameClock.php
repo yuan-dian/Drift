@@ -60,7 +60,7 @@ final class FrameClock
      *        ★ 这段必须**从间隔里剔除**：用户在原生对话框里停留的时间全被算进两帧间隔，
      *        不剔就会"每次弹框白弹一个错误框"。剔除只对模态生效：慢处理器/慢帧照样报。
      */
-    public function advance(Application $app, float $timestampMs, BoxConstraints $constraints, float $suspendedMs = 0.0): void
+    public function advance(FrameDriver $app, float $timestampMs, BoxConstraints $constraints, float $suspendedMs = 0.0): void
     {
         // 只在"上一轮是按帧节奏等的"时候量间隔：`-1`（无限等）与
         // `> FRAME_MS`（等到一个定时器）都不算卡 —— 那是我们要的等待。
@@ -98,7 +98,7 @@ final class FrameClock
      * ★ `0` 与 `> 0` 的分界不是"有没有活"，而是"**这笔活是不是只欠一次**"：
      *   `0` 意味着"能跑多快跑多快"——本仓没有 vsync，会空转到 300fps 烧 CPU。
      */
-    public function nextWaitMs(Application $app, float $nowMs): float
+    public function nextWaitMs(FrameDriver $app, float $nowMs): float
     {
         $pending = $app->wantsFrame();
         $due = $app->nextDeadlineMs();

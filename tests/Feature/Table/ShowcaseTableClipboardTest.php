@@ -85,7 +85,7 @@ final class ShowcaseTableClipboardTest extends SmokeTestCase
     }
 
     #[Test]
-    public function 注入门面时CtrlC把选区写进剪贴板(): void
+    public function testInjectedClipboardWritesSelectionOnCtrlC(): void
     {
         $env = new FakeEnvironment();
         [$app] = $this->mount($env);
@@ -117,7 +117,7 @@ final class ShowcaseTableClipboardTest extends SmokeTestCase
     }
 
     #[Test]
-    public function 注入门面时CtrlX写剪贴板并只清可编辑格(): void
+    public function testInjectedClipboardCutsOnlyEditableCellsOnCtrlX(): void
     {
         $env = new FakeEnvironment();
         [$app, $page] = $this->mount($env);
@@ -154,7 +154,7 @@ final class ShowcaseTableClipboardTest extends SmokeTestCase
     }
 
     #[Test]
-    public function 注入门面时CtrlV按列序偏移写回可编辑列(): void
+    public function testInjectedClipboardPastesByColumnOffsetOnCtrlV(): void
     {
         $env = new FakeEnvironment();
         // 两列块 + 光标在 ID 列 ⇒ 块第 2 格才落到 name（块左上角跟着光标列走）。
@@ -181,7 +181,7 @@ final class ShowcaseTableClipboardTest extends SmokeTestCase
 
     /** 光标在可编辑列 ⇒ 偏移 0，块第一格就是新名字（最常用的那条路）。 */
     #[Test]
-    public function 光标在可编辑列时块第一格写回(): void
+    public function testPasteLandsOnFirstCellWhenCaretInEditableColumn(): void
     {
         $env = new FakeEnvironment();
         [$app, $page] = $this->mount($env, "甲\n乙");
@@ -204,7 +204,7 @@ final class ShowcaseTableClipboardTest extends SmokeTestCase
     }
 
     #[Test]
-    public function 组合根工厂注入门面而默认构造不注入(): void
+    public function testCompositionRootInjectsClipboardWhileDefaultDoesNot(): void
     {
         $factories = (new ShowcaseApplication())->pageFactories();
         $make = $factories[TablePage::class] ?? null;

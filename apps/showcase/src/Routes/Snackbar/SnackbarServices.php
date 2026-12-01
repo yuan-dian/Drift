@@ -22,6 +22,6 @@ final readonly class SnackbarServices
 
     public function notify(Snackbar $snackbar): void
     {
-        $this->env->notify($snackbar);
+        $this->env->showSnackbar($snackbar);
     }
 }

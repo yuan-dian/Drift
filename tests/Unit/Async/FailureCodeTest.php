@@ -28,7 +28,7 @@ use PHPUnit\Framework\TestCase;
 final class FailureCodeTest extends TestCase
 {
     #[Test]
-    public function 四个稳定code形态统一且互不相同(): void
+    public function testFourStableCodesAreUniformAndDistinct(): void
     {
         $codes = [
             Failure::CODE_TIMEOUT,
@@ -67,7 +67,7 @@ final class FailureCodeTest extends TestCase
     }
 
     #[Test]
-    public function 进程池的拒收带job_rejected(): void
+    public function testProcessPoolRejectionCarriesJobRejected(): void
     {
         // 不真起 worker：`submit()` 在"不是 NamedJob"这一步就落到 `$failed` 队列，
         // 结算在 `drain()` 里（与真任务失败同一时序 —— 不能当场 reject）。

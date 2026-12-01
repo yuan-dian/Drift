@@ -15,7 +15,7 @@ use PHPUnit\Framework\TestCase;
 final class InputChainOrderTest extends TestCase
 {
     #[Test]
-    public function 六环按契约顺序派发(): void
+    public function testSixRingsDispatchInContractOrder(): void
     {
         $src = (string) file_get_contents(__DIR__ . '/../../../src/App/InputRouter.php');
         $from = strpos($src, 'public function dispatch(');

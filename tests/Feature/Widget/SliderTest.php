@@ -227,8 +227,8 @@ final class SliderTest extends SmokeTestCase
         $app->dispatchInput(PointerEvent::down($ax + $this->pad + 0.75 * $this->inner, $ay + $this->wantH / 2.0));
         check(
             'Slider · 按下 3/4 处 ⇒ onChanged(75) 且指针被捕获（ownsPress 生效）',
-            \count($app->events) === 1 && \abs($app->events[0][1] - 75.0) < 0.01 && $app->captureNode() === $elA,
-            \json_encode($app->events) . ' captured=' . ($app->captureNode() === $elA ? 'yes' : 'no'),
+            \count($app->events) === 1 && \abs($app->events[0][1] - 75.0) < 0.01 && $app->input()->captureNode() === $elA,
+            \json_encode($app->events) . ' captured=' . ($app->input()->captureNode() === $elA ? 'yes' : 'no'),
         );
         $app->dispatchInput(PointerEvent::move($ax + $this->pad, $ay + $this->wantH / 2.0));
         check(
@@ -239,8 +239,8 @@ final class SliderTest extends SmokeTestCase
         $app->dispatchInput(PointerEvent::up($ax + $this->pad, $ay + $this->wantH / 2.0));
         check(
             'Slider · up ⇒ 捕获释放（不释放就是"事件永远发给死节点"）',
-            $app->captureNode() === null && \count($app->events) === 2,
-            'captured=' . \var_export($app->captureNode(), true),
+            $app->input()->captureNode() === null && \count($app->events) === 2,
+            'captured=' . \var_export($app->input()->captureNode(), true),
         );
 
         // 反例：值已在端点，再点同一点 ⇒ 不回调（同位置不产生无意义的 setState）
@@ -266,8 +266,8 @@ final class SliderTest extends SmokeTestCase
         //   根本收不到事件（2026-10-29 收敛前是"收到但自己 return null"）。
         check(
             'Slider · 禁用：按下不回调、不产生指针捕获（InputRouter 在 down 就吞掉）',
-            \count($app->events) === $beforeC && $app->captureNode() === null,
-            'events=' . \count($app->events) . ' captured=' . \var_export($app->captureNode() !== null, true),
+            \count($app->events) === $beforeC && $app->input()->captureNode() === null,
+            'events=' . \count($app->events) . ' captured=' . \var_export($app->input()->captureNode() !== null, true),
         );
         $app->dispatchInput(PointerEvent::up($cx + $this->pad + 0.5 * $this->inner, $cy + $this->wantH / 2.0));
 

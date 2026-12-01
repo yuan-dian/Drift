@@ -113,7 +113,7 @@ final class ComboBoxPage extends ShowcasePage
             $this->remoteStatus = OptionStatus::loading();
         });
 
-        $this->env->delay(400, function () use ($attempt): void {
+        $this->env->after(400, function () use ($attempt): void {
             $this->deliver($attempt);
         });
     }

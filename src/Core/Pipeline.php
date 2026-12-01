@@ -401,7 +401,7 @@ final class Pipeline
     }
 
     /** @internal 夹具用：待入表的节点必须被消费干净 */
-    public function activeAnimationCount(): int
+    public function pendingAnimationCount(): int
     {
         return \count($this->activeAnimations);
     }
