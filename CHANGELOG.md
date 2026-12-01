@@ -6,7 +6,7 @@
 ## 版本号规范
 
 **唯一真相源是根目录 [`VERSION`](VERSION) 与 [`DEPS_VERSION`](DEPS_VERSION)**，格式与
-升级流程见 [README「版本号」](README.md)，派生副本由 `tools/gen-version.php` 生成、
+升级流程见[依赖与发布](docs/guides/dependencies-and-release.md#版本锚点文件与生成物)，派生副本由 `tools/gen-version.php` 生成、
 `tools/version.php --check` 判据。本节只记约定，不另存一份版本值。
 
 - 格式：`v<major>.<minor>.<patch>`，可带 `-preview.<N>` 后缀（`VERSION` 里不带 `v` 前缀）。
