@@ -58,6 +58,15 @@ final class HelloApplication extends Application
 
 ## 快速开始
 
+### 获取框架源码
+
+dev 壳自带运行时与扩展，跑业务只需框架源码 + 任意 PHP 8.4 CLI；`cpp/`、Skia 与构建工具链只在 AOT 发布时需要（见路 B）。两种方式都能拿到源码：
+
+- **完整仓库**（含 `apps/` 示例与工具脚本）：`git clone https://github.com/yuan-dian/Drift.git`
+- **作为库装进自己的项目**：`composer require yuan-dian/drift`，包页见 [Packagist](https://packagist.org/packages/yuan-dian/drift)（`v0.1.0` / PHP >= 8.4）
+
+用现成壳前 checkout 与壳同 tag（当前 `v0.1.0`），或按路 A 加 `--prebuilt`。作为库引入时项目根不是 Drift 包目录，接壳要给 `--project` + `--entry`，写法见[快速开始](docs/start/quickstart.md#路-a-dev-壳改-php-不重编译)。
+
 ### 路 A：开发态（改 PHP 自动重启，免本地构建链）
 
 > Windows 10/11 x64。壳由 CI 在产品版本 `v*` 流水线里构建并随 Release 发布，本地不用装 MSVC / tpc / PHPX / Skia。
