@@ -89,6 +89,92 @@ final class TextDraftTest extends TestCase
         self::assertSame(0, $draft->caretOffset());
     }
 
+    /**
+     * `snap` / `previousBoundary` / `nextBoundary` 是 O(1) 字节局部扫描（A106），
+     * 而 `boundaries()` 是全串解码的**参照定义** —— 两者必须逐值等价。
+     *
+     * ★ 判据对着参照算，不重复实现的算法：否则"两边一起错"照样全绿。
+     * ★ 输入含孤立续字节（`A\x80`）与截断序列：那种串上"是续字节"不足以判断
+     *   "是边界"，只有拿参照比才咬得住。
+     */
+    public function testBoundaryNavigationMatchesReferenceOnEveryOffset(): void
+    {
+        $samples = [
+            '',
+            'a',
+            'abc',
+            '中文',
+            'a中b',
+            '🙂x',
+            "A\x80",
+            "\xE4\xBD",
+            "A\xE4\xBD",
+            "A\x80B",
+            '中a文b',
+        ];
+
+        foreach ($samples as $text) {
+            $bounds = (new TextDraft($text))->boundaries();
+            $length = \strlen($text);
+
+            for ($offset = -2; $offset <= $length + 2; $offset++) {
+                $clamped = \max(0, \min($length, $offset));
+
+                // 参照：不大于 $clamped 的最近边界
+                $snapExpected = 0;
+                foreach ($bounds as $bound) {
+                    if ($bound <= $clamped) {
+                        $snapExpected = $bound;
+                    }
+                }
+
+                $draft = new TextDraft($text);
+                $draft->moveCaret($offset);
+                self::assertSame($snapExpected, $draft->caretOffset(), \sprintf('snap(%d) on %s', $offset, \bin2hex($text)));
+
+                // previousBoundary：严格小于插入符的最近边界
+                $draft->moveCaret($length);
+                $previousExpected = 0;
+                foreach ($bounds as $bound) {
+                    if ($bound < $length) {
+                        $previousExpected = $bound;
+                    }
+                }
+                if ($length > 0) {
+                    self::assertSame($previousExpected, $draft->previousBoundary(), \sprintf('previousBoundary on %s', \bin2hex($text)));
+                }
+
+                // nextBoundary：严格大于插入符的最近边界（末尾 ⇒ len）
+                $nextExpected = $length;
+                foreach ($bounds as $bound) {
+                    if ($bound > $clamped) {
+                        $nextExpected = $bound;
+                        break;
+                    }
+                }
+                $draft->moveCaret($offset);
+                self::assertSame($nextExpected, $draft->nextBoundary(), \sprintf('nextBoundary(%d) on %s', $offset, \bin2hex($text)));
+            }
+        }
+    }
+
+    /**
+     * 退格只删一个码位、绝不劈开多字节字符 —— 大缓冲区下也成立。
+     *
+     * ★ 旧实现每次按键解码整串找边界（32 KB 退格 14.2 ms），改成 O(1) 后这条
+     *   判据守着"快路径没有顺手改错吸附口径"。
+     */
+    public function testDeleteBackwardOnLargeBufferStillRemovesOneCodePoint(): void
+    {
+        $text = \str_repeat('中文abc', 2000) . '中';
+        $draft = new TextDraft($text);
+        $draft->moveCaretToEnd();
+
+        self::assertSame(TextChange::Text, $draft->deleteBackward());
+        self::assertSame(\substr($text, 0, -3), $draft->text(), '删掉的必须是最后一个完整的“中”');
+        self::assertSame(\strlen($text) - 3, $draft->caretOffset());
+    }
+
     public function testMoveToSamePositionIsNone(): void
     {
         $draft = new TextDraft('abc');

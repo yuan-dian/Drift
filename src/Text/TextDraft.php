@@ -441,33 +441,31 @@ final class TextDraft
      *
      * 不能写成 moveCaret($caret - 1)：字节差 1 可能落多字节字符中间，吸附会吸回原地
      * （按了没反应）。向左必须自己找上一个边界。
+     *
+     * ★ **O(1)**：`Utf8::boundaryBefore()` 按字节局部回退（合法 UTF-8 最多 3 步）。
+     *   旧实现走 `boundaries()`，即解码整串再线性扫 —— 而"插入符前一个字符"只取决于
+     *   插入符前 4 个字节。32 KB 文本区实测一次退格 14.2 ms，单按键吃光整帧预算（A106）。
      */
     public function previousBoundary(): int
     {
-        $previous = 0;
-        foreach ($this->boundaries() as $bound) {
-            if ($bound >= $this->caret) {
-                break;
-            }
-            $previous = $bound;
-        }
-
-        return $previous;
+        return Utf8::boundaryBefore($this->buffer, $this->caret - 1);
     }
 
-    /** 插入符后一个字符边界（末尾 = 已在最后） */
+    /** 插入符后一个字符边界（末尾 = 已在最后）—— 同样 O(1)，见 `previousBoundary()` */
     public function nextBoundary(): int
     {
-        foreach ($this->boundaries() as $bound) {
-            if ($bound > $this->caret) {
-                return $bound;
-            }
-        }
-
-        return \strlen($this->buffer);
+        return Utf8::boundaryAfter($this->buffer, $this->caret);
     }
 
-    /** @return list<int> 所有合法插入点的字节偏移（含 0 与末尾），升序 */
+    /**
+     * 所有合法插入点的字节偏移（含 0 与末尾），升序。
+     *
+     * ★ 这是"字符边界"的**参照定义**：`snap()` / `previousBoundary()` / `nextBoundary()`
+     *   为了 O(1) 不再走它，改走 `Utf8::boundaryBefore()` / `boundaryAfter()`；
+     *   两者逐值等价由 `TextDraftTest` 穷举钉住。别在热路径里调它。
+     *
+     * @return list<int>
+     */
     public function boundaries(): array
     {
         $bounds = [0];
@@ -535,26 +533,15 @@ final class TextDraft
         return \substr($text, 0, $codepoints[$available][1]);
     }
 
-    /** 把任意字节偏移夹进 [0, len] 并吸附到不大于它的最近字符边界 */
+    /**
+     * 把任意字节偏移夹进 [0, len] 并吸附到不大于它的最近字符边界。
+     *
+     * ★ **O(1)**：夹取与吸附都在 `Utf8::boundaryBefore()` 里一次做完，
+     *   不解码整串（A106）。`snap()` 在每次改文本 / 移光标时都调，是编辑热路径。
+     */
     private function snap(int $offset): int
     {
-        $limit = \strlen($this->buffer);
-        if ($offset < 0) {
-            $offset = 0;
-        }
-        if ($offset > $limit) {
-            $offset = $limit;
-        }
-
-        $snapped = 0;
-        foreach ($this->boundaries() as $bound) {
-            if ($bound > $offset) {
-                break;
-            }
-            $snapped = $bound;
-        }
-
-        return $snapped;
+        return Utf8::boundaryBefore($this->buffer, $offset);
     }
 
     /** 选区两端归位到插入符（"折叠"只有这一种写法，三处调用共用） */

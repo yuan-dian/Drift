@@ -118,6 +118,27 @@
 
 ### 已实现
 
+- **UTF-8 底座修三处结构性缺口**：`decode()` 不再伪造码位 —— 截断的 `\xF0` 以前解出
+  `U+0000`、`\xED\xA0\x80` 解出代理区 `U+D800`、`\xF5\x80\x80\x80` 解出 `U+140000`，
+  现在一律 `U+FFFD`，也不再每次吐一条 `Uninitialized string offset`。字符边界从
+  「解码整串再线性扫」改成 O(1) 字节原语（`Utf8::boundaryBefore()` / `boundaryAfter()`），
+  32 KB 文本区一次退格 14.2 ms → 1.8 µs、一次按键 7.8 ms → 1.8 µs。`length()` 在合法串上
+  改用 `mb_strlen`（117–175×，畸形串仍自己数，否则 `ED A0 80` 会被算成 3 个字符），
+  `decode()` 在合法 UTF-8 上走 `mb_convert_encoding` 批量转换
+  （CJK 2.3×），畸形串才落回手写路径（`mbstring` 的替换符是进程级全局设置，不能依赖）。
+  禁则表 `in_array()` → `isset()`（1.8×）。复审又补四处：断行选点时跳过尾部空白看下一个
+  非空白码位，避免 `trimWhitespace()` 把"！"推到行首；`isCjk/isWide` 补 CJK 扩展区
+  （0x20000–0x323AF）与 emoji 宽码位、`isWhitespace` 补 U+2028/2029；`encode()/byteLength()`
+  对代理区 / 超范围 / 负数抛 `InvalidArgumentException`；`decodeAt()` 非法首字节早退。
+  第二轮复审再修两处：码位下限的移位公式 `1 << (6 * (declared - 1))` 是错的（正确指数
+  7/11/16 不等差），会把畸形串里夹的合法 emoji / U+0800 起静默变成 `U+FFFD`，改为显式
+  `match` 表；禁则空白穿透的对称面也修了 —— `trimWhitespace()` 吃掉行尾空白后"（"会
+  落成上一行行尾，现在按 trim 后真正相邻的两个码位双向复核（共用 `Utf8::allowsLineBoundary()`）。
+  新判据 `Utf8Test` 穷举 65 792 个 1–2 字节串验证边界原语与 `decode()` 逐值等价，
+  另加"畸形前缀 + 合法边界字符"7 例与行首 / 行尾两侧禁则判据；18 组变异全部咬红。
+  顺带删掉零消费者成员 `GlyphRun::indexOfCluster()` / `advanceTo()` 与
+  `Paragraph::cacheKey()` 实例方法。裁决 A106。
+
 - **语义 / 交互字段从 `Widget` 基类收进值对象**：12 个 `sem*` 私有字段 → `SemanticsSpec`、
   13 个交互槽 → `InteractionSpec`，基类字段 31 → 8；`Text` 单实例实测 674 → 352 字节。
   fluent 写侧一个都没删、签名不变，只把读侧 25 个 `@internal` getter（`semanticsRole()` /
