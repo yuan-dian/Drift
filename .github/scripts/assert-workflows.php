@@ -649,6 +649,24 @@ foreach ($bridgeProjects as $name => $text) {
         }
     }
 }
+// 多组合根应用（bin/<os>/Bootstrap.php 声明同一个类）必须在 sources 里按 OS 选，
+// 整目录扫会在翻译期 Duplicate class —— Windows 门被新加的 X11 组合根撞挂过一次。
+// 从目录反推，加平台时只要加 bin/<os>/ 与对应条件项，守卫自动覆盖。
+$osOfBin = ['win32' => 'Windows', 'x11' => 'Linux', 'macos' => 'Darwin'];
+foreach (glob($root . '/apps/*/bin/*/Bootstrap.php') as $bootstrap) {
+    $app = basename(dirname($bootstrap, 3));
+    $dir = basename(dirname($bootstrap));
+    if (count(glob($root . '/apps/' . $app . '/bin/*/Bootstrap.php')) < 2) {
+        continue;
+    }
+    $projText = (string) @file_get_contents($root . '/apps/' . $app . '/project.yml');
+    if (preg_match('/^\s*-\s+\.\s*$/m', $projText) === 1) {
+        fail("{$app} 有多个组合根却整目录扫 sources（`- .`）—— 同名类翻译期 Duplicate");
+    }
+    if (isset($osOfBin[$dir]) && !hasConditionalSource($projText, 'bin/' . $dir, "PHP_OS_FAMILY == '{$osOfBin[$dir]}'")) {
+        fail("{$app} 缺 bin/{$dir} 条件 sources —— 多组合根必须按 OS 选");
+    }
+}
 if (hasIgnoreEntry($linuxProjYml, 'src/Platform/X11')) {
     fail('probes/linux_x11/project.yml 不能 ignore X11 平台实现 —— 本平台的实现必须编进去');
 }

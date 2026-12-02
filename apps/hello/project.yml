@@ -39,14 +39,21 @@ info:
 include: ../../build/base.yml
 
 # ── 源码（路径相对**本文件所在目录**）──
-#   `.`             本应用全部：main.php（全局 main()）+ src/ + bin/win32/
-#   `../../src`     Drift 框架（bin 模式 = 整程序 AOT，框架随应用一起编译进 exe）
-#   cpp-src/core + skia 共用；win32/x11 桥按 OS 条件引入，避免两套 stub 同名冲突
+#   main.php + src/ 共享应用代码；bin/<os>/ 组合根按 OS 条件引入。
+# ★ bin 必须按 OS 选而不是整目录扫：两个组合根都声明 `App\Hello\Bootstrap`，
+#   同时进 sources 会在翻译期报 Duplicate class（CI 上 Windows 门就这么挂过）。
+#   这与 cpp 桥两套 stub 同名的处理是同一个手法。
+#   `../../src` 是 Drift 框架（bin 模式整程序 AOT，随应用一起编进 exe）。
 #
 # ★ `sources` 留在各应用文件里而不是 base：tpc 的 YAML **list 型项是整体替换**
 #   （不是追加），放 base 里会被子文件顶掉 —— 而这里每项都含各应用自己的相对路径。
 sources:
-  - .
+  - main.php
+  - src
+  - path: bin/win32
+    if: PHP_OS_FAMILY == 'Windows'
+  - path: bin/x11
+    if: PHP_OS_FAMILY == 'Linux'
   - ../../src
   - ../../cpp-src/core
   - ../../cpp-src/skia
