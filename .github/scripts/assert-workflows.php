@@ -605,17 +605,52 @@ function hasConditionalSource(string $text, string $path, string $condition): bo
     return preg_match($pattern, $text) === 1;
 }
 
+/**
+ * 工程文件 + 它 include 的链：`ignore` 可能写在 base 里。
+ * include 的基准是**被包含文件所在目录**，所以递归按目录推进。
+ */
+function withIncludes(string $root, string $relative, string $text, int $depth = 0): string
+{
+    if ($depth > 5 || preg_match('/^include:\s+(\S+)\s*$/m', $text, $m) !== 1) {
+        return $text;
+    }
+    $dir = dirname($relative);
+    $next = ($dir === '.' ? '' : $dir . '/') . $m[1];
+    $included = (string) @file_get_contents($root . '/' . $next);
+    if ($included === '') {
+        return $text;
+    }
+
+    return $text . "\n" . withIncludes($root, $next, $included, $depth + 1);
+}
+
+/**
+ * 框架源码在 sources 里的前缀（`../../` / `../` / `vendor/yuan-dian/drift/`）。
+ * 示例走 Composer 布局、`dev/` 与 `probes/` 仍用相对路径 ⇒ 反推而非写死。
+ */
+function frameworkPrefix(string $text): ?string
+{
+    $pattern = '/^\s*-\s+((?:\.\.\/)+|vendor\/yuan-dian\/drift\/)src\s*$/m';
+
+    return preg_match($pattern, $text, $m) === 1 ? $m[1] : null;
+}
+
 $baseYml = (string) @file_get_contents($root . '/build/base.yml');
 $linuxProjYml = (string) @file_get_contents($root . '/probes/linux_x11/project.yml');
 $linuxBuildSh = (string) @file_get_contents($root . '/probes/linux_x11/build.sh');
 
-// ★ deps 产物下限必须与链接清单对账，不能写死数字：deps-v1 时 win 有 24 个
-//   .lib，minLibs 写成 20；deps-v2 裁掉 9 个开关后真编只剩 13 个，CI 直接报
-//   "只有 13 个 *.lib，少于 20" 而 pack 失败 —— 那是发布链的硬阻塞，包根本
-//   发不出来。真正的下界是 base.yml 实际链接的 skia .lib 数（12）；少一个就
-//   链接不过，多出来的是构建附带产物。让 Platforms.php 的 win minLibs 跟着
-//   链接清单走，两边漂了就红，不再拍脑袋。
-preg_match_all('#cpp/skia/out/Release-x64/([A-Za-z0-9_]+)\.lib#', $baseYml, $linkedLibs);
+// ★ 下界必须与链接清单对账：写死数字会在 deps 裁剪后卡死发布链（踩过）。
+// ★ 库名只写在 `ld-flags:` 段，必须限定段内匹配 —— `link-libs:` 还有 14 条系统库。
+$ldFlagsBlock = '';
+if (preg_match('/^ld-flags:\n(.*?)(?=^\S)/ms', $baseYml, $ldBlock) === 1) {
+    $ldFlagsBlock = $ldBlock[1];
+}
+preg_match_all('/^\s+-\s+([A-Za-z0-9_]+)\.lib\s*$/m', $ldFlagsBlock, $linkedLibs);
+// ★ 路径不许回到 ld-flags：写回相对路径，应用搬出框架仓就 C1083/LNK2019。
+//   这条放在计数之前 —— 全路径不匹配上面的裸库名正则，先报的会是 minLibs 不一致。
+if (str_contains($ldFlagsBlock, 'cpp/skia')) {
+    fail('build/base.yml 的 ld-flags 又写了 Skia 路径 —— 只许写库名，目录走 drift-build 的 -L');
+}
 $winLinkedCount = count(array_unique($linkedLibs[1] ?? []));
 $platformsPhp = (string) @file_get_contents($root . '/tools/Deps/Platforms.php');
 if ($winLinkedCount < 1 || !preg_match("/'minLibs'\s*=>\s*(\d+)/", $platformsPhp, $mm)) {
@@ -625,12 +660,21 @@ if ((int) $mm[1] !== $winLinkedCount) {
     fail('Platforms.php 的 win minLibs=' . $mm[1] . ' 与 build/base.yml 实际链接的 '
         . $winLinkedCount . ' 个 skia .lib 不一致 —— 写死的下界会随裁剪漂移，卡死 deps 发布');
 }
-// ★ deps-v2 产物不再有独立 harfbuzz.lib / jsonreader.lib（PDF/skshaper 裁剪后
-//   并进 skia.lib / 只被 fuzz 引用）。链接清单再列它们就是 LNK1181，踩过一次：
-//   真编 13 库无这俩，AOT 卡在 harness 链接、跑不到真机门。反向锚点守住不回归。
+// ★ deps-v2 不再产出独立 harfbuzz.lib / jsonreader.lib，再列就是 LNK1181（踩过）。
 foreach (['harfbuzz.lib', 'jsonreader.lib'] as $ghostLib) {
-    if (str_contains($baseYml, 'out/Release-x64/' . $ghostLib)) {
+    if (in_array($ghostLib, $linkedLibs[1] ?? [], true)) {
         fail('build/base.yml 又链接了 ' . $ghostLib . ' —— deps-v2 不产出该独立库，会 LNK1181');
+    }
+}
+// ★ 库名与目录是两半，drift-build 必须真的把 Skia 根传下去。
+$driftBuildPhp = (string) @file_get_contents($root . '/tools/drift-build.php');
+foreach ([
+    ["getenv('DRIFT_SKIA_HOME')", 'drift-build 必须从 DRIFT_SKIA_HOME 定位 Skia 根'],
+    ["return ['-I', \$real, '-L', \$real . '/out/Release-x64'];", 'drift-build 必须把 Skia 根以 -I / -L 传给 tpc'],
+    ['...skiaArgs($root),', 'drift-build 的 tpc 命令行必须带上 Skia 定位参数'],
+] as [$needle, $why]) {
+    if (!str_contains($driftBuildPhp, $needle)) {
+        fail('tools/drift-build.php：' . $why);
     }
 }
 
@@ -653,25 +697,61 @@ foreach ($bridgeProjects as $name => $text) {
                 fail("{$name} 还在 ignore C++ 桥 {$path} —— 两套 stub 同名，必须在 sources 里按 OS 选");
             }
         }
-        if (!hasIgnoreEntry($text, '../../src/Platform/X11')) {
+        if (!hasIgnoreEntry($text, 'vendor/yuan-dian/drift/src/Platform/X11')) {
             fail('build/base.yml 未 ignore X11 PHP 平台实现 —— Windows 产物会把 X11 类全量编进去');
+        }
+        // base.yml 被各应用共享，路径必须相对**框架包**；写 ../.. 只在示例住在框架仓时成立。
+        if (preg_match('/^\s*-\s+\.\.\/\.\.\//m', $text) === 1) {
+            fail('build/base.yml 出现 ../.. 路径 —— 它被各应用共享，只能写 vendor/yuan-dian/drift/...');
         }
         continue;
     }
-    if (preg_match('/^\s*-\s+\.\.\/\.\.\/cpp-src\s*$/m', $text) === 1) {
-        fail("{$name} 仍在 sources 里整目录扫 ../../cpp-src —— 两套 stub 会混编");
+    if (preg_match('/^\s*-\s+\S*cpp-src\s*$/m', $text) === 1) {
+        fail("{$name} 仍在 sources 里整目录扫 cpp-src —— 两套 stub 会混编");
     }
-    $cppPrefix = $name === 'dev/project.yml' ? '../' : '../../';
+    $cppPrefix = frameworkPrefix($text) ?? ($name === 'dev/project.yml' ? '../' : '../../');
+    // 示例即真实应用：框架必须从各自的 vendor/ 取，写 ../.. 只在仓库内成立。
+    if (str_starts_with($name, 'examples/') && $cppPrefix !== 'vendor/yuan-dian/drift/') {
+        fail("{$name} 的框架 sources 必须走 vendor/yuan-dian/drift/...（示例要能搬出仓库）");
+    }
     if (!hasConditionalSource($text, $cppPrefix . 'cpp-src/win32', "PHP_OS_FAMILY == 'Windows'")) {
         fail("{$name} 缺 Windows 条件 sources（cpp-src/win32）");
     }
     if (!hasConditionalSource($text, $cppPrefix . 'cpp-src/x11', "PHP_OS_FAMILY == 'Linux'")) {
         fail("{$name} 缺 Linux 条件 sources（cpp-src/x11）");
     }
-    foreach ([$cppPrefix . 'src/Platform/X11', $cppPrefix . 'cpp-src/x11', $cppPrefix . 'cpp-src/win32'] as $path) {
-        if (hasIgnoreEntry($text, $path)) {
-            fail("{$name} 还在 ignore {$path} —— C++ 桥靠条件 sources，PHP 平台排除归 base.yml");
+    $effective = withIncludes($root, $name, $text);
+    foreach ([$cppPrefix . 'cpp-src/x11', $cppPrefix . 'cpp-src/win32'] as $path) {
+        if (hasIgnoreEntry($effective, $path)) {
+            fail("{$name} 还在 ignore {$path} —— C++ 桥靠条件 sources");
         }
+    }
+    // PHP 平台排除：`build/base.yml` 只覆盖它自己的前缀（`vendor/...`）。仓库内的工程
+    // （`dev/`、`probes/`）走相对路径，必须在自己的链上排除，否则 Windows 产物混入 X11 类。
+    $x11 = $cppPrefix . 'src/Platform/X11';
+    if ($cppPrefix === 'vendor/yuan-dian/drift/') {
+        if (hasIgnoreEntry($text, $x11)) {
+            fail("{$name} 重复 ignore {$x11} —— 该条已在 build/base.yml");
+        }
+    } elseif (!hasIgnoreEntry($effective, $x11)) {
+        fail("{$name} 未 ignore {$x11} —— Windows 产物会把 X11 类全量编进去");
+    }
+}
+// 应用要能脱离本仓构建：① `vendor/bin/drift` 由根清单的 bin 声明产出；
+// ② dev 家族没有 vendor，靠 dev/base.yml 把框架包内路径换回仓库相对路径。
+$rootComposer = json_decode((string) @file_get_contents($root . '/composer.json'), true);
+if (!in_array('bin/drift', (array) ($rootComposer['bin'] ?? []), true)) {
+    fail('composer.json 未声明 bin/drift —— 装进应用的依赖拿不到 vendor/bin/drift');
+}
+$devBase = (string) @file_get_contents($root . '/dev/base.yml');
+foreach (['resource:', 'icon:', 'manifest:', 'ignore:'] as $key) {
+    if (!str_contains($devBase, $key)) {
+        fail("dev/base.yml 未覆盖 {$key} —— dev 家族没有 vendor，会解析到不存在的框架包内路径");
+    }
+}
+foreach (['dev/project.yml' => 'base.yml', 'dev/bench/project.yml' => '../base.yml', 'dev/pacing/project.yml' => '../base.yml'] as $name => $include) {
+    if (preg_match('/^include:\s+' . preg_quote($include, '/') . '\s*$/m', (string) @file_get_contents($root . '/' . $name)) !== 1) {
+        fail("{$name} 未 include {$include} —— 会绕过 dev 家族的路径覆盖");
     }
 }
 // 多组合根应用（bin/<os>/Bootstrap.php 声明同一个类）必须在 sources 里按 OS 选，

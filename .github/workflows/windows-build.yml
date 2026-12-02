@@ -169,6 +169,17 @@ jobs:
         shell: pwsh
         run: composer install --prefer-dist --no-progress
 
+      # 示例就是真实应用：框架走各自的 vendor/，而 vendor 不入库 ⇒ 构建前先装。
+      - name: Composer install (examples)
+        shell: pwsh
+        run: |
+          Get-ChildItem examples -Directory | ForEach-Object {
+            if (Test-Path (Join-Path $_.FullName 'composer.json')) {
+              composer install --working-dir=$($_.FullName) --prefer-dist --no-progress
+              if ($LASTEXITCODE -ne 0) { throw "composer install failed: $($_.Name)" }
+            }
+          }
+
       - name: Cache PHP development package
         id: cache-php-devel
         uses: actions/cache/restore@v4

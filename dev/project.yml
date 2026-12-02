@@ -11,7 +11,7 @@ name: dev
 version: 0.1.0
 
 resource:
-  # dev 壳在 dev/ 根，比 examples/<app> 浅一层；base 的 ../../assets 不适用，单独覆盖图标。
+  # 开发壳在 dev/ 根，比 bench/pacing 浅一层；dev/base.yml 的 ../../assets 不适用。
   icon: ../assets/Drift-app-icon.ico
   version-info:
     internal-name: dev
@@ -24,9 +24,9 @@ info:
   Author: Drift
   Description: 开发态壳 —— 桥接静态编译，业务 PHP 运行期动态加载
 
-include: ../build/base.yml
+include: base.yml
 
-# dev 壳比示例浅一层，base 里的 ../../build/app.manifest 不适用。
+# 同上：dev/base.yml 的 ../../build/app.manifest 对本文件不适用。
 manifest: ../build/app.manifest
 
 sources:

@@ -74,8 +74,11 @@ function usage(): never
 
       用法： php tools/drift-build.php [应用名或工程路径] [--full]
 
-      应用名    ⇒ `examples/<名字>/project.yml` 或 `dev/<名字>/project.yml`（默认 hello）
+      应用名    ⇒ `examples/<名字>/project.yml` 或 `dev/<名字>/project.yml`
       工程路径  ⇒ 目录或 `.yml`（`probes/io_pool`；约定目录名 == `name:`）
+      省略      ⇒ 当前目录有 `project.yml` 就编它，否则 `hello`
+
+      ★ 产物落在工程所在目录；工程在本仓内时落仓库根。
 
       --full       给 tpc 传 `--force`，重新翻译全部源码（怀疑产物 stale 时用）
       --help       本帮助
@@ -88,9 +91,50 @@ function usage(): never
 
     ★ 环境变量：DRIFT_TPC_ENTRY / DRIFT_MSVC / DRIFT_KITS /
       DRIFT_SDK_VERSION / DRIFT_PHPX_HOME 换机器时覆盖。
+      DRIFT_SKIA_HOME 指向 Skia 包（默认 `<框架根>/cpp/skia`），只影响 `-I` / `-L`。
 
     TXT);
     exit(0);
+}
+
+/**
+ * Skia 根目录 → 追加到 tpc 命令行的 `-I` / `-L`。
+ *
+ * 为什么不写在 yml 里：`cxx-flags` / `ld-flags` 原样拼进命令行、不做路径解析
+ * （`Translator.php:4698`）⇒ 写在那里只能相对 cwd，而 cwd 是本脚本钉的仓库根。
+ * 应用住在框架仓里时一切正常，搬到别处立刻 C1083 + LNK2019。
+ * `-I` / `-L` 可重复且收绝对路径（`Translator.php:630/656`），是唯一能带定位的通道。
+ *
+ * 缺失必须响亮失败：静默跳过会变成链接期几十条 LNK2019，或编出一个没链 Skia 的 exe。
+ * 名字复用 `DRIFT_SKIA_HOME`（Linux 探针已在用），不另起 `DRIFT_SKIA_DIR`。
+ *
+ * @return list<string>
+ */
+function skiaArgs(string $root): array
+{
+    $configured = getenv('DRIFT_SKIA_HOME');
+    $home = is_string($configured) && trim($configured) !== ''
+        ? trim($configured)
+        : $root . '/cpp/skia';
+
+    $real = realpath($home);
+    if ($real === false || !is_dir($real)) {
+        fail("找不到 Skia 根目录：{$home}\n"
+            . "  ⇒ 跑 `php tools/fetch-deps.php` 取回依赖包，或设 DRIFT_SKIA_HOME 指向已解包的目录");
+    }
+
+    $header = $real . '/include/core/SkCanvas.h';
+    $lib = $real . '/out/Release-x64/skia.lib';
+    if (!is_file($header)) {
+        fail("Skia 目录不完整：{$real} 缺 include/core/SkCanvas.h（是不是指到了 Linux 产物？）");
+    }
+    if (!is_file($lib)) {
+        fail("Skia 目录不完整：{$real} 缺 out/Release-x64/skia.lib（是不是指到了 Linux 产物？）");
+    }
+
+    fwrite(STDOUT, "[drift-build] Skia ：{$real}\n");
+
+    return ['-I', $real, '-L', $real . '/out/Release-x64'];
 }
 
 // ────────────────────────────────────────────────────────────── 参数 ──
@@ -118,7 +162,10 @@ for ($i = 0; $i < count($argvRest); $i++) {
     $target = $arg;
 }
 
-$target ??= 'hello';
+// 不给参数时优先当前目录：应用根下有 project.yml 就编它（真实应用的用法），
+// 否则回落到示例 hello（在仓库根敲命令时的习惯用法）。
+$cwd = (string) getcwd();
+$target ??= is_file($cwd . '/project.yml') ? $cwd : 'hello';
 
 // ──────────────────────────────────────────────────────── 工程与产物 ──
 //
@@ -136,7 +183,7 @@ $looksLikePath = str_contains($target, '/') || str_contains($target, '\\')
 if ($looksLikePath) {
     $project = $target;
     if (!str_starts_with($project, '/') && preg_match('#^[A-Za-z]:#', $project) !== 1) {
-        $project = $root . '/' . $project;   // 相对仓库根（与"从仓库根调用"的约定一致）
+        $project = $root . '/' . $project;   // 相对仓库根
     }
     if (is_dir($project)) {
         $project .= '/project.yml';
@@ -161,7 +208,11 @@ if ($looksLikePath) {
     $project = "{$root}/{$relative}/project.yml";
 }
 
-$exe = "{$root}/{$app}.exe";
+// 产物落在**工程所在目录**；工程在本仓内时落仓库根（探针与既有脚本都按这个位置找）。
+// tpc 把 exe 与 `/MAP` 写在 cwd ⇒ cwd 必须跟着这个决定走。
+$projectDir = dirname($project);
+$outRoot = str_starts_with($projectDir, $root) ? $root : $projectDir;
+$exe = "{$outRoot}/{$app}.exe";
 
 // ───────────────────────────────────────────────────────────── 环境 ──
 
@@ -188,10 +239,12 @@ if ($prepared->envPruned !== []) {
 // ★ `-m` / `-O` / `-j` 全部由 project.yml（或它 include 的 base.yml）决定：
 //   `mode: bin`、`job: 16` 等就在那里。命令行再追加一份不是"显式"，是覆盖 ——
 //   改 yml 不生效，且这里曾把并发钉成 1，让全量构建从分钟级拖到十分钟级。
+//   例外是 `-I` / `-L`：它们不是编译策略，是"外部包在哪"（见 skiaArgs）。
 $command = [
     PHP_BINARY,
     $prepared->tpcEntry,
     '--project', $project,
+    ...skiaArgs($root),
 ];
 if ($full) {
     $command[] = '--force';
@@ -203,7 +256,7 @@ $shown = array_map(
     $command,
 );
 fwrite(STDOUT, '[drift-build] argv：' . implode(' ', $shown) . "\n");
-fwrite(STDOUT, "[drift-build] cwd ：{$root}\n");
+fwrite(STDOUT, "[drift-build] cwd ：{$outRoot}\n");
 
 // ★ 先删旧产物：否则"tpc 失败 + 上一轮的 exe 还在"会被下面的判据读成成功
 //   （判据是 exit==0 **且** exe 存在，两个条件都必要）。
@@ -221,7 +274,7 @@ $process = proc_open(
     $command,
     [0 => ['file', 'nul', 'r'], 1 => STDOUT, 2 => STDERR],
     $pipes,
-    $root,
+    $outRoot,
     $prepared->env,
     ['bypass_shell' => true],
 );
@@ -242,4 +295,4 @@ fwrite(STDOUT, sprintf(
     microtime(true) - $started,
 ));
 
-distributeRuntime($root, $prepared->distRoot);
+distributeRuntime($outRoot, $prepared->distRoot);

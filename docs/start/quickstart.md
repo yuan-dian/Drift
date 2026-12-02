@@ -18,7 +18,7 @@
 - 仓库根那份 `php.ini` 是**运行态**配置，dev 壳与探针读它；构建另需 `php.exe` 同目录有一份发行版 ini，脚本会复制到 `_build/ini/` 并用 `PHPRC` 指过去。发行版 ini 保持 `opcache.enable_cli=0`，避免「改了代码却没重编」的静默假绿。
 - 真机探针用 Python 3，依赖仅标准库；重新生成字模才需要额外图像库。
 
-档 A 的工具脚本直接读 `composer.json` 的 psr-4，不需要 `composer install`；但单元测试需要 PHPUnit，缺失时对应步骤会明确记为未通过，不会伪装成全绿。
+档 A 的工具脚本要先 `composer install`（`tools/autoload.php` 引导 `vendor/autoload.php`），只有 `fetch-deps` / `pack-deps` 例外；单元测试另需 PHPUnit，缺失时对应步骤会明确记为未通过，不会伪装成全绿。
 
 ## doctor：环境体检
 

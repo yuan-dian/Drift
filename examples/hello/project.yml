@@ -2,27 +2,23 @@
 # examples/hello/project.yml —— §19 M1 的出口判据：一个窗口画出「Hello Drift」
 # ═══════════════════════════════════════════════════════════════════════════
 #
-# ★★ 调用约定：**从仓库根调用**（`cd <repo-root> && tpc examples/hello/project.yml -O2 -m bin`）。
-#   三条理由与 GUI 仓 `apps/demo/project.yml` 逐条相同：
-#     ① `cxx-flags` / `ld-flags` **不经过** tpc 的路径解析（直接拼进命令行）⇒
-#        它们相对的是**编译进程的 cwd**，不是本文件所在目录；
-#     ② 输出 exe 落在 **cwd**（`name:` 只决定文件名）⇒ 落仓库根，双击即用；
+# ★★ 调用约定：**从应用根调用**（`cd examples/hello && ../../bin/drift build`，或装好的
+#   应用里 `vendor/bin/drift build`）。产物落工程所在目录（工程在本仓内时落仓库根）。
+#     ① `cxx-flags` / `ld-flags` **不经过** tpc 的路径解析（原样拼进命令行）⇒ 它们相对的是
+#        **编译进程的 cwd**。外部包（Skia）的定位因此由 `drift-build` 用 `-I` / `-L` 传；
+#     ② 输出 exe 落在 **cwd**（`name:` 只决定文件名）；
 #     ③ 运行期资源若用相对路径，也是相对 cwd 找的。
-#   ⇒ 反之，**被 tpc 解析的路径**（`sources` / `build-dir`）一律以**本文件所在目录**
-#     为基准 ⇒ 必须写 `../../` 前缀。
+#   ⇒ 反之，**被 tpc 解析的路径**（`sources` / `resource` / `manifest` / `ignore`）一律以
+#     **本文件所在目录**为基准。
 #
-# ★ 编译参数（`no-console` / `cxx-std` / flags / libs / `ignore` / `build-dir`）
-#   **2026-10-16 抽到 `../../build/base.yml`**（§4.6）—— 抽的时机是"第二个应用
-#   `examples/users` 落地时"（本文件早先的注释就这么写着），因为那时才知道哪些项真的共享。
-#   本文件只留**本应用独有**的：名字 / 版本 / 描述 / 源码集。
-#   ★ 读者注意：GUI 仓的注释说"tpc 的 YAML 没有 include（被静默忽略）"—— 那是**旧版本**
-#     的经验；当前 `tpc.exe` 里含 `ProjectYamlLoader` 的 include 实现与循环检测，
-#     已实测可用（两个应用都构出来了）。
+# ★ 编译参数（`no-console` / `cxx-std` / flags / libs / `ignore` / `build-dir`）在
+#   `vendor/yuan-dian/drift/build/base.yml`（§4.6），本文件只留**本应用独有**的：
+#   名字 / 版本 / 描述 / 源码集。框架走 Composer，所以 sources 与 base 都用 vendor 路径。
 
 name: hello
 version: 0.1.0
 
-# PE 属性页里的四项（其余三项在 build/base.yml 的 resource.version-info）。
+# PE 属性页里的四项（其余三项在 base.yml 的 resource.version-info）。
 # ★ file-version 与上面的 version 是两处真相，改版本时一起改。
 resource:
   version-info:
@@ -36,14 +32,14 @@ info:
   Author: Drift
   Description: Drift 框架 M1 出口判据 —— 一个窗口画出「Hello Drift」（§19）
 
-include: ../../build/base.yml
+include: vendor/yuan-dian/drift/build/base.yml
 
 # ── 源码（路径相对**本文件所在目录**）──
 #   main.php + src/ 共享应用代码；bin/<os>/ 组合根按 OS 条件引入。
 # ★ bin 必须按 OS 选而不是整目录扫：两个组合根都声明 `App\Hello\Bootstrap`，
 #   同时进 sources 会在翻译期报 Duplicate class（CI 上 Windows 门就这么挂过）。
 #   这与 cpp 桥两套 stub 同名的处理是同一个手法。
-#   `../../src` 是 Drift 框架（bin 模式整程序 AOT，随应用一起编进 exe）。
+#   `vendor/yuan-dian/drift/src` 是 Drift 框架（bin 模式整程序 AOT，随应用一起编进 exe）。
 #
 # ★ `sources` 留在各应用文件里而不是 base：tpc 的 YAML **list 型项是整体替换**
 #   （不是追加），放 base 里会被子文件顶掉 —— 而这里每项都含各应用自己的相对路径。
@@ -54,10 +50,10 @@ sources:
     if: PHP_OS_FAMILY == 'Windows'
   - path: bin/x11
     if: PHP_OS_FAMILY == 'Linux'
-  - ../../src
-  - ../../cpp-src/core
-  - ../../cpp-src/skia
-  - path: ../../cpp-src/win32
+  - vendor/yuan-dian/drift/src
+  - vendor/yuan-dian/drift/cpp-src/core
+  - vendor/yuan-dian/drift/cpp-src/skia
+  - path: vendor/yuan-dian/drift/cpp-src/win32
     if: PHP_OS_FAMILY == 'Windows'
-  - path: ../../cpp-src/x11
+  - path: vendor/yuan-dian/drift/cpp-src/x11
     if: PHP_OS_FAMILY == 'Linux'

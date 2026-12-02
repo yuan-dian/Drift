@@ -3,13 +3,13 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Lint;
 
-use RuntimeException;
+use Drift\Dev\Psr4Table;
 
 /**
  * 仓库快照：文件表 + 符号表 + PSR-4 前缀表。
  *
- * 前缀表直接读 composer.json —— 它在本项目里的首要身份就是「物理边界表」（§4.1），
- * 所以 lint 与装载器读同一份数据，边界只有一个来源。
+ * 前缀表由 `Psr4Table` 聚合（根清单 + 各示例清单）—— lint 与装载器读同一份数据，
+ * 边界只有一个来源。
  */
 final class Project
 {
@@ -240,8 +240,12 @@ final class Project
     private static function phpFiles(string $dir): array
     {
         $found = [];
+        // `vendor/` 是 `composer install` 的产物（第三方代码），不进符号表、不按本仓纪律判。
         $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS)
+            new \RecursiveCallbackFilterIterator(
+                new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+                static fn(\SplFileInfo $item): bool => !($item->isDir() && $item->getFilename() === 'vendor')
+            )
         );
         foreach ($iterator as $item) {
             if ($item->isFile() && $item->getExtension() === 'php') {
@@ -255,18 +259,6 @@ final class Project
     /** @return array<string, string> 目录（带尾斜杠）=> 命名空间前缀 */
     private static function readPrefixes(string $root): array
     {
-        $path = $root . '/composer.json';
-        if (!is_file($path)) {
-            throw new RuntimeException('composer.json 缺失 —— 物理边界表（§4.1）无从读取');
-        }
-        $config = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
-
-        $map = [];
-        foreach ($config['autoload']['psr-4'] ?? [] as $prefix => $dirs) {
-            foreach ((array) $dirs as $dir) {
-                $map[trim($dir, '/') . '/'] = rtrim($prefix, '\\');
-            }
-        }
-        return $map;
+        return Psr4Table::byDirectory($root);
     }
 }

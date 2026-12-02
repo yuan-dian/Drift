@@ -32,6 +32,9 @@
   "require": {
     "php": ">=8.4"
   },
+  "bin": [
+    "bin/drift"
+  ],
   "require-dev": {
     "phpunit/phpunit": "^10.4"
   },
@@ -40,32 +43,7 @@
       "Drift\\DevTools\\": "devtools/",
       "Drift\\": "src/",
       "Drift\\Dev\\": "tools/",
-      "Drift\\Dev\\Tests\\": "tests/",
-      "App\\Hello\\": [
-        "examples/hello/src/",
-        "examples/hello/bin/win32/",
-        "examples/hello/bin/macos/"
-      ],
-      "App\\Users\\": [
-        "examples/users/src/",
-        "examples/users/bin/win32/",
-        "examples/users/bin/macos/"
-      ],
-      "App\\Showcase\\": [
-        "examples/showcase/src/",
-        "examples/showcase/bin/win32/",
-        "examples/showcase/bin/macos/"
-      ],
-      "App\\Tutorial\\": [
-        "examples/tutorial/src/",
-        "examples/tutorial/bin/win32/",
-        "examples/tutorial/bin/macos/"
-      ],
-      "App\\Watermark\\": [
-        "examples/watermark/src/",
-        "examples/watermark/bin/win32/",
-        "examples/watermark/bin/macos/"
-      ]
+      "Drift\\Dev\\Tests\\": "tests/"
     }
   },
   "scripts": {

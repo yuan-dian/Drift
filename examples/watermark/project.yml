@@ -2,8 +2,8 @@
 # examples/watermark/project.yml —— 第一个**真实业务闭环**（复刻 原参考实现）
 # ═══════════════════════════════════════════════════════════════════════════
 #
-# ★★ 调用约定与 `examples/users/project.yml` 逐条相同（**从仓库根调用**；被 tpc 解析的
-#   路径以本文件所在目录为基准 ⇒ 写 `../../` 前缀）。
+# ★★ 调用约定与 `examples/users/project.yml` 逐条相同（**从应用根调用**；被 tpc 解析的
+#   路径以本文件所在目录为基准 ⇒ 写 `vendor/yuan-dian/drift/` 前缀）。
 #
 # ★ 本应用的定位与 `examples/showcase` / `examples/users` 不同：那两个是**能力目录**，
 #   这个是**一条业务链**（选图 → 传 OSS → 建任务 → 轮询 → 出图）。它存在的理由
@@ -24,16 +24,16 @@ info:
   Author: Drift
   Description: 真实业务闭环 —— OSS 直传 + 异步任务 + 结果轮询（复刻 原参考实现）
 
-include: ../../build/base.yml
+include: vendor/yuan-dian/drift/build/base.yml
 
 sources:
   - .
-  - ../../src
-  - ../../cpp-src/core
-  - ../../cpp-src/skia
-  - path: ../../cpp-src/win32
+  - vendor/yuan-dian/drift/src
+  - vendor/yuan-dian/drift/cpp-src/core
+  - vendor/yuan-dian/drift/cpp-src/skia
+  - path: vendor/yuan-dian/drift/cpp-src/win32
     if: PHP_OS_FAMILY == 'Windows'
-  - path: ../../cpp-src/x11
+  - path: vendor/yuan-dian/drift/cpp-src/x11
     if: PHP_OS_FAMILY == 'Linux'
 
 # ★ `tests/` 必须排除（理由同 `examples/users/project.yml`：夹具要写顶层 `return`，

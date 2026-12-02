@@ -40,6 +40,16 @@ $args = array_slice($argv, 1);
 $name = $args[0] ?? 'help';
 $rest = array_slice($args, 1);
 
+// `drift build` 省略目标时编「调用者所在目录」的应用：子进程的 cwd 被钉在仓库根
+// （见下方 proc_open），不显式传下去它只看得见 examples/ 与 dev/。仓库根调用是
+// 习惯用法，仍回落到示例 hello。
+if ($name === 'build' && $rest === []) {
+    $caller = (string) getcwd();
+    if ($caller !== '' && realpath($caller) !== realpath($root) && is_file($caller . '/project.yml')) {
+        $rest = [$caller];
+    }
+}
+
 /** @return list<string> */
 $build = static function (string $script, array $rest, string $root): array {
     // 调试出口搬进了 devtools/bin/，工具链本体仍在 tools/；这里按前缀分流。

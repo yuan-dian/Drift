@@ -28,6 +28,20 @@
   依赖旧 `apps/` 路径的脚本、文档或本地分支需要同步迁移。命名空间不变，Composer 的
   PSR-4 路径已更新。
 
+- **示例改为 Composer 工程布局**：根 `composer.json` 的 `autoload.psr-4` 只留框架前缀
+  （`Drift\` / `Drift\Dev\` / `Drift\DevTools\` / `Drift\Dev\Tests\`），五个示例各自带
+  `composer.json`（`type: project` + path repository）声明自己的 `App\*`，`project.yml`
+  用 `vendor/yuan-dian/drift/...` 引用框架。`tools/Psr4Table.php` 把两边聚合成一张表供
+  装载器 / lint / 路由清单共用；`tools/autoload.php` 改为引导 `vendor/autoload.php`，
+  工具脚本因此需要 `composer install`（`fetch-deps` / `pack-deps` 除外）。根清单新增
+  `bin: [bin/drift]`，装进应用的依赖可拿到 `vendor/bin/drift`，`drift build` 省略目标
+  时编当前目录的应用。
+
+- **Skia 定位退出编译配置**：`build/base.yml` 不再写 `/I"cpp/skia"` 与 `.lib` 全路径
+  （它们只能相对 cwd，应用搬出框架仓即 C1083/LNK2019），改由 `drift-build` 按
+  `DRIFT_SKIA_HOME`（默认 `<仓库根>/cpp/skia`）追加 `-I` / `-L`，`ld-flags` 只留库名。
+  `dev/` 家族没有 vendor，由新增的 `dev/base.yml` 把框架包内路径换回仓库相对路径。
+
 - **帧诊断与指针捕获从门面收回各自的归属（A111）**：`Application` 与 `AppShell` 上按字段
   平铺的十个方法删除。帧诊断（`frameCount` / `frameCostMs` / `worstFrameMs` / `overBudget` /
   `zeroViewportFrames` / `animationVisits` / `activeAnimationCount`）收成一次快照

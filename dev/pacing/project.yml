@@ -19,7 +19,7 @@ info:
   Author: Drift
   Description: 帧节奏量具 —— 真窗口上量 waitEvents() 的间隔分布
 
-include: ../../build/base.yml
+include: ../base.yml
 
 sources:
   - .

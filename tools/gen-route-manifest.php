@@ -9,10 +9,12 @@ declare(strict_types=1);
  *   php tools/gen-route-manifest.php <app> --check    # 只检查是否过期
  *   php tools/gen-route-manifest.php --selftest
  *
- * 应用根与命名空间从 composer.json 的 autoload.psr-4 推导，不内置应用名。
- * AOT 不扫目录，清单必须是编译期可见的常量数组；扫描只认 `src/Pages/*.php` 一层。
- * 顺序沿用现有清单，新页按类名追加，删页自动移除；`verify` 的 sceneset step 盯漂移。
+ * 应用根与命名空间从 `Psr4Table` 聚合的 PSR-4 表推导（根 + 各示例自己的清单），
+ * 不内置应用名。AOT 不扫目录，清单必须是编译期可见的常量数组；扫描只认
+ * `src/Pages/*.php` 一层。顺序沿用现有清单，新页按类名追加，删页自动移除。
  */
+
+require_once __DIR__ . '/Psr4Table.php';
 
 /** @return list<string> */
 function route_manifest_order(array $scanned, array $existing): array
@@ -175,8 +177,7 @@ if ($appRoot === false) {
     \fwrite(STDERR, "找不到应用目录：{$appDir}\n");
     exit(2);
 }
-$composer = \json_decode((string) \file_get_contents($root . '/composer.json'), true);
-$psr4 = $composer['autoload']['psr-4'] ?? [];
+$psr4 = \Drift\Dev\Psr4Table::prefixes($root);
 $namespace = route_manifest_namespace($psr4, $appRoot, $root);
 if ($namespace === null) {
     \fwrite(STDERR, "composer.json 没有把 {$appDir}/src 映射到命名空间\n");

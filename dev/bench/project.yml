@@ -28,7 +28,7 @@ info:
   Author: Drift
   Description: v7 阶段 0 微基准 —— M1 toObject / M2 mixed 装箱 / M3 阶段耗时（25 §3）
 
-include: ../../build/base.yml
+include: ../base.yml
 
 # ── 源码（路径相对**本文件所在目录**）──
 #   `.`                  main.php（全局 main()）+ src/（三个基准）

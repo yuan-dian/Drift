@@ -6,6 +6,8 @@
 !/build/base.yml
 !/build/app.manifest
 /examples/*/build/
+/examples/*/vendor/
+/examples/*/composer.lock
 /dev/build/
 /dev/*/build/
 *.exe

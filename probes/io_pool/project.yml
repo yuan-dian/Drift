@@ -36,14 +36,26 @@ include: ../../build/base.yml
 #     前面的证据必须已经在盘上（`probes/taskhost_thread` 的教训）。
 no-console: false
 
-# 与 base.yml 的 version-info 递归合并（map 合并、标量覆盖）
+# 与 base.yml 的 version-info 递归合并（map 合并、标量覆盖）。
+# ★ 图标与清单要单独覆盖：base.yml 写的是**框架包内**路径（示例走 Composer 布局），
+#   探针没有 vendor ⇒ 换回仓库相对形式。`ignore` 是 list、整体替换，所以整张重写。
 resource:
+  icon: ../../assets/Drift-app-icon.ico
   version-info:
     internal-name: io_pool
     original-filename: io_pool.exe
     file-version: 0.1.0
     product-version: 0.1.0
     file-description: Drift IO pool probe
+
+manifest: ../../build/app.manifest
+
+ignore:
+  - build
+  - tests
+  - mock-server.php
+  - vendor
+  - ../../src/Platform/X11
 
 # ★ list 型项**整体替换**（不是追加）⇒ 必须在这里写全，base.yml 里没有 `sources`。
 sources:
