@@ -59,6 +59,25 @@ final class FocusManager
     private array $collectedRoots = [];
 
     /**
+     * `盒 → Element` 索引，按 `(内容版本, 根)` 缓存 —— `elementAt()` 的唯一数据源。
+     *
+     * ★ 必须缓存：`elementAt()` 是 move 分支每帧都走的路（悬停），而全树重建映射
+     *   实测 0.4ms / 2000 元素。悬停态**不住 Element**（推给盒的 `hoverProgress`）
+     *   ⇒ 整段悬停里内容版本号不动 ⇒ 缓存必中。
+     * ★ 版本号一变整体作废：留着会指向已卸载的根。
+     * ★ 按根分开存：主树与每层浮层是各自的树，合成一张表会互相覆盖。
+     *
+     * @var array<int, array<int, Element>> 根 `spl_object_id` ⇒ [盒 `spl_object_id` ⇒ Element]
+     */
+    private array $ownersByRoot = [];
+
+    /** `$ownersByRoot` 建时的内容版本号（`-1` = 还没建过） */
+    private int $ownerVersion = -1;
+
+    /** 映射重建次数（判据读缓存命中率，`@internal`） */
+    private int $ownerMapBuilds = 0;
+
+    /**
      * 上次 `collect()` 实际收的根（陷阱生效时是 `$scope`，否则是全部根）。
      * 只有一件事用它：焦点为空时翻页键要有个滚动目标 —— 见 `pageScroll()`。
      *
@@ -928,10 +947,10 @@ final class FocusManager
      * chrome 类（`RenderMenuItem`）自绘子内容 ⇒ 最深命中盒常常没有 Element 拥有它，
      * 此时必须沿**渲染树**上溯到第一个"有 Element 的盒"，否则菜单项点了永远落不了焦点。
      */
-    private function elementForBox(Element $element, RenderBox $box): ?Element
+    private function elementForBox(Element $root, RenderBox $box): ?Element
     {
         // 映射只收在 Element 一处：焦点与调试点选若各写一遍，包装层归属会分叉。
-        $owners = Element::boxOwners([$element]);
+        $owners = $this->ownersOf($root);
 
         for ($node = $box; $node !== null; $node = $node->parent()) {
             $id = spl_object_id($node);
@@ -941,6 +960,34 @@ final class FocusManager
         }
 
         return null;
+    }
+
+    /**
+     * 取（必要时重建）某根的 `盒 → Element` 索引。见 `$ownersByRoot` 的缓存理由。
+     *
+     * @return array<int, Element>
+     */
+    private function ownersOf(Element $root): array
+    {
+        $version = Pipeline::current()->contentVersion();
+        if ($version !== $this->ownerVersion) {
+            $this->ownerVersion = $version;
+            $this->ownersByRoot = [];
+        }
+
+        $id = spl_object_id($root);
+        if (!isset($this->ownersByRoot[$id])) {
+            ++$this->ownerMapBuilds;
+            $this->ownersByRoot[$id] = Element::boxOwners([$root]);
+        }
+
+        return $this->ownersByRoot[$id];
+    }
+
+    /** 映射重建次数（判据读：悬停稳态下必须停在 1） @internal */
+    public function ownerMapBuilds(): int
+    {
+        return $this->ownerMapBuilds;
     }
 
     private function enter(?Element $element): void
