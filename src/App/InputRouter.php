@@ -244,10 +244,10 @@ final class InputRouter
         // ── 浮层栈 ───────────────────────────────────────────────
         // 循环而不是单次：右键点层外要"关掉这张再看下面"，关掉之后必须重新问。
         // 每轮至少摘掉一层 ⇒ 必然终止。
-        $hit = $this->overlayHost->hitAt($event->x, $event->y);
-        while ($hit !== null) {
-            if ($hit->box !== null) {
-                return $this->dispatchInsideOverlay($hit->entry, $hit->box, $event, $focus);
+        $overlayHit = $this->overlayHost->hitAt($event->x, $event->y);
+        while ($overlayHit !== null) {
+            if ($overlayHit->box !== null) {
+                return $this->dispatchInsideOverlay($overlayHit->entry, $overlayHit->box, $event, $focus);
             }
 
             // ── 点在这一层的拦截区（层外）────────────────────────
@@ -264,12 +264,12 @@ final class InputRouter
             //   "右键换一处 = 关旧菜单 + 在新位置开菜单"，一次点击完成。
             //   主键仍然吞掉：左键点外是"取消"，不该顺手点到下面的控件。
             if (!$event->isPrimary()) {
-                if (!$hit->entry->policy->dismissesOnTapOutside()) {
+                if (!$overlayHit->entry->policy->dismissesOnTapOutside()) {
                     return null;   // "不关"不等于"放行"：关不掉就吞掉
                 }
 
-                $this->overlayHost->dismissOverlay($hit->entry);
-                $hit = $this->overlayHost->hitAt($event->x, $event->y);
+                $this->overlayHost->dismissOverlay($overlayHit->entry);
+                $overlayHit = $this->overlayHost->hitAt($event->x, $event->y);
 
                 continue;
             }
@@ -277,8 +277,8 @@ final class InputRouter
             $this->releasePointer();   // 浮层优先于捕获
 
             // 点浮层外 ⇒ 关且**吞掉该次按下**（不穿透）
-            if ($hit->entry->policy->dismissesOnTapOutside()) {
-                $this->overlayHost->dismissOverlay($hit->entry);
+            if ($overlayHit->entry->policy->dismissesOnTapOutside()) {
+                $this->overlayHost->dismissOverlay($overlayHit->entry);
             }
 
             return null;
