@@ -34,7 +34,6 @@ final class TapTrackerTest extends TestCase
 
         self::assertSame(1, $first->clickCount);
         self::assertSame(2, $second->clickCount);
-        self::assertTrue($second->isDoubleClick());
     }
 
     /**
@@ -95,9 +94,8 @@ final class TapTrackerTest extends TestCase
         $taps->annotate(self::tap(10.0, 10.0), self::BASE_MS + 100.0);
         $third = $taps->annotate(self::tap(10.0, 10.0), self::BASE_MS + 200.0);
 
+        // ★ "第三下"必须与"双击"（`clickCount === 2`）分得开：否则全选 / 选段会退化成进编辑
         self::assertSame(3, $third->clickCount);
-        // ★ "第三下"不是"双击"：`isDoubleClick()` 只认 2，否则全选/选段会退化成进编辑
-        self::assertFalse($third->isDoubleClick());
     }
 
     public function testOnlyDownIsAnnotated(): void

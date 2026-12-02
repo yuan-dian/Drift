@@ -235,6 +235,43 @@ final class TextAreaTest extends SmokeTestCase
     }
 
     /**
+     * `Ctrl+Home` / `Ctrl+End` 一步到**文档**两端，与无修饰的 `Home`/`End` 分开。
+     *
+     * ★ 多行框的 `interceptKey()` 排在 `TextKeymap` 之前，按"键名"匹配 `Home`/`End`
+     *   ⇒ `Ctrl+Home` 会被它当成行首吃掉，`TextKeymap` 里那四条映射永远不生效。
+     *   这条判据专抓这一层：`Home` 到行首（4），`Ctrl+Home` 必须到全文首（0）。
+     * ★ 只测单行框抓不到它 —— 单行没有 `TextAreaState`，那层拦截根本不存在。
+     */
+    public function testCtrlHomeAndEndSkipTheLineEdgeTrap(): void
+    {
+        [$state] = $this->mount("abc\ndefgh");
+        $state->beginEditing();
+        $state->moveCaret(7);   // 第二行中间
+
+        $state->handleKey(KeyEvent::down(KeyChord::ctrl('Home')));
+        $docStart = $state->caretOffset();
+
+        $state->moveCaret(5);
+        $state->handleKey(KeyEvent::down(KeyChord::ctrl('End')));
+        $docEnd = $state->caretOffset();
+
+        $state->moveCaret(7);
+        $state->handleKey(KeyEvent::down(KeyChord::make('Home', ctrl: true, shift: true)));
+        $selStart = $state->selectionStart();
+        $selEnd = $state->selectionEnd();
+
+        check('TextArea · Ctrl+Home 一步到全文首（不被行首拦截吃掉）', $docStart === 0, "offset={$docStart}");
+        check('TextArea · Ctrl+End 一步到全文末', $docEnd === \strlen("abc\ndefgh"), "offset={$docEnd}");
+        check(
+            'TextArea · Ctrl+Shift+Home 扩选到全文首（活动端留在插入符）',
+            $selStart === 0 && $selEnd === 7,
+            "sel=[{$selStart},{$selEnd}]",
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
      * 内容超视口 ⇒ 能滚；插入符跑到末尾 ⇒ 自动跟到可见区。
      *
      * ★ 这是"多行框能不能用"的分界：不能滚就是"打字打到看不见"。

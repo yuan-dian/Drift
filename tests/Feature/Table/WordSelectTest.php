@@ -94,7 +94,7 @@ final class WordSelectTest extends SmokeTestCase
     /**
      * 三击 ⇒ 整段（单行编辑器里就是整串 `用户 1`）。
      *
-     * ★ 这条同时证明"三击没有被 `isDoubleClick()`（`=== 2`）吃掉"：旧实现里第三下
+     * ★ 这条同时证明"三击没有被双击分支（`clickCount === 2`）吃掉"：旧实现里第三下
      *   什么都不做、也没有选区 —— 不是"选错"，是**彻底没有反应**。
      */
     public function testTripleClickSelectsWholeCell(): void

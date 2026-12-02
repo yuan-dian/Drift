@@ -223,13 +223,13 @@ protected:
 // 复用输入路由的唯一路径；按角色写分支必然漏，"读屏点"与"鼠标点"不一致也很难测出来。
 class InvokeAdapter : public ComTearOff<InvokeAdapter, IInvokeProvider> {
 public:
-    explicit InvokeAdapter(WindowSlot &slot, HWND hwnd, int index) : m_slot(slot), m_hwnd(hwnd), m_index(index) {}
+    explicit InvokeAdapter(WindowSlot &slot, HWND hwnd, int index) : m_slot(slot), m_hwnd(hwnd), m_index(index), m_id(slot.uiaIdAt(index)) {}
     STDMETHOD(Invoke)() override {
         // ★ 只投消息，**不**在这里进 PHP（理由见 `kMsgUiaInvoke` 的注释）：
         //   这是跨进程 COM 回调，重入 PHP 会让进程静默消失。
         // ★ 投给**自己窗口**（不是"主窗"）：多窗口时读屏激活必须落到被激活的那棵树。
         if (m_hwnd != NULL) {
-            PostMessageW(m_hwnd, kMsgUiaInvoke, (WPARAM)m_index, 0);
+            PostMessageW(m_hwnd, kMsgUiaInvoke, (WPARAM)m_id, 0);
         }
         return S_OK;
     }
@@ -238,6 +238,7 @@ private:
     WindowSlot &m_slot;
     HWND m_hwnd;
     int m_index;
+    long long m_id;   // 构造时捕获的节点 id（动作回传它，不回传下标）
 };
 
 /**
@@ -247,16 +248,16 @@ private:
  */
 class SelectionItemAdapter : public ComTearOff<SelectionItemAdapter, ISelectionItemProvider> {
 public:
-    explicit SelectionItemAdapter(WindowSlot &slot, HWND hwnd, int index) : m_slot(slot), m_hwnd(hwnd), m_index(index) {}
+    explicit SelectionItemAdapter(WindowSlot &slot, HWND hwnd, int index) : m_slot(slot), m_hwnd(hwnd), m_index(index), m_id(slot.uiaIdAt(index)) {}
     STDMETHOD(Select)() override {
         if (m_hwnd != NULL) {
-            PostMessageW(m_hwnd, kMsgUiaInvoke, (WPARAM)m_index, 0);
+            PostMessageW(m_hwnd, kMsgUiaInvoke, (WPARAM)m_id, 0);
         }
         return S_OK;
     }
     STDMETHOD(AddToSelection)() override {
         if (m_hwnd != NULL) {
-            PostMessageW(m_hwnd, kMsgUiaInvoke, (WPARAM)m_index, 0);
+            PostMessageW(m_hwnd, kMsgUiaInvoke, (WPARAM)m_id, 0);
         }
         return S_OK;
     }
@@ -281,6 +282,7 @@ private:
     WindowSlot &m_slot;
     HWND m_hwnd;
     int m_index;
+    long long m_id;   // 构造时捕获的节点 id（动作回传它，不回传下标）
 };
 
 /**
@@ -289,7 +291,7 @@ private:
  */
 class SelectionAdapter : public ComTearOff<SelectionAdapter, ISelectionProvider> {
 public:
-    explicit SelectionAdapter(WindowSlot &slot, int index) : m_slot(slot), m_index(index) {}
+    explicit SelectionAdapter(WindowSlot &slot, int index) : m_slot(slot), m_index(index), m_id(slot.uiaIdAt(index)) {}
     STDMETHOD(GetSelection)(SAFEARRAY **ret) override;
     STDMETHOD(get_CanSelectMultiple)(BOOL *ret) override {
         if (ret == nullptr) return E_INVALIDARG;
@@ -305,6 +307,7 @@ public:
 private:
     WindowSlot &m_slot;
     int m_index;
+    long long m_id;   // 构造时捕获的节点 id（动作回传它，不回传下标）
 };
 
 /**
@@ -314,16 +317,16 @@ private:
  */
 class ExpandCollapseAdapter : public ComTearOff<ExpandCollapseAdapter, IExpandCollapseProvider> {
 public:
-    explicit ExpandCollapseAdapter(WindowSlot &slot, HWND hwnd, int index) : m_slot(slot), m_hwnd(hwnd), m_index(index) {}
+    explicit ExpandCollapseAdapter(WindowSlot &slot, HWND hwnd, int index) : m_slot(slot), m_hwnd(hwnd), m_index(index), m_id(slot.uiaIdAt(index)) {}
     STDMETHOD(Expand)() override {
         if (m_hwnd != NULL) {
-            PostMessageW(m_hwnd, kMsgUiaExpand, (WPARAM)m_index, (LPARAM)1);
+            PostMessageW(m_hwnd, kMsgUiaExpand, (WPARAM)m_id, (LPARAM)1);
         }
         return S_OK;
     }
     STDMETHOD(Collapse)() override {
         if (m_hwnd != NULL) {
-            PostMessageW(m_hwnd, kMsgUiaExpand, (WPARAM)m_index, (LPARAM)0);
+            PostMessageW(m_hwnd, kMsgUiaExpand, (WPARAM)m_id, (LPARAM)0);
         }
         return S_OK;
     }
@@ -345,6 +348,7 @@ private:
     WindowSlot &m_slot;
     HWND m_hwnd;
     int m_index;
+    long long m_id;   // 构造时捕获的节点 id（动作回传它，不回传下标）
 };
 
 // ── 值型 Pattern 的只读半边（§4.4 提交 1）──────────────────────────
@@ -354,14 +358,14 @@ private:
 // ★ 数据全部来自 `m_slot.uiaNodes[m_index]`，与 Invoke 同源，不另存状态。
 class ValueAdapter : public ComTearOff<ValueAdapter, IValueProvider> {
 public:
-    explicit ValueAdapter(WindowSlot &slot, HWND hwnd, int index) : m_slot(slot), m_hwnd(hwnd), m_index(index) {}
+    explicit ValueAdapter(WindowSlot &slot, HWND hwnd, int index) : m_slot(slot), m_hwnd(hwnd), m_index(index), m_id(slot.uiaIdAt(index)) {}
     STDMETHOD(SetValue)(LPCWSTR value) override {
         // 转投窗口线程（与 Invoke 同一理由：COM RPC 线程里不能进 PHP）。
         // 字符串载荷用 `new std::wstring` 过消息 —— lParam 只能传整数；
         // WndProc 取走后 delete（所有权一次转移）。应用层是否接受由
         // `SemanticsValueEditable::setSemanticsValue()` 回答。
         if (m_hwnd != NULL) {
-            PostMessageW(m_hwnd, kMsgUiaSetValue, (WPARAM)m_index,
+            PostMessageW(m_hwnd, kMsgUiaSetValue, (WPARAM)m_id,
                          (LPARAM)new std::wstring(value != nullptr ? value : L""));
         }
         return S_OK;
@@ -389,17 +393,18 @@ private:
     WindowSlot &m_slot;
     HWND m_hwnd;
     int m_index;
+    long long m_id;   // 构造时捕获的节点 id（动作回传它，不回传下标）
 };
 
 class ToggleAdapter : public ComTearOff<ToggleAdapter, IToggleProvider> {
 public:
-    explicit ToggleAdapter(WindowSlot &slot, HWND hwnd, int index) : m_slot(slot), m_hwnd(hwnd), m_index(index) {}
+    explicit ToggleAdapter(WindowSlot &slot, HWND hwnd, int index) : m_slot(slot), m_hwnd(hwnd), m_index(index), m_id(slot.uiaIdAt(index)) {}
     STDMETHOD(Toggle)() override {
         // 复用 Invoke 的转投（§4.4 提交 2）：Checkbox 的 activate 语义就是"换值"，
         // ⇒ "读屏 Toggle"与"鼠标点击"走同一条 `Activatable::activate()`。
         // 零新消息、零新事件。
         if (m_hwnd != NULL) {
-            PostMessageW(m_hwnd, kMsgUiaInvoke, (WPARAM)m_index, 0);
+            PostMessageW(m_hwnd, kMsgUiaInvoke, (WPARAM)m_id, 0);
         }
         return S_OK;
     }
@@ -418,18 +423,19 @@ private:
     WindowSlot &m_slot;
     HWND m_hwnd;
     int m_index;
+    long long m_id;   // 构造时捕获的节点 id（动作回传它，不回传下标）
 };
 
 class RangeAdapter : public ComTearOff<RangeAdapter, IRangeValueProvider> {
 public:
-    explicit RangeAdapter(WindowSlot &slot, HWND hwnd, int index) : m_slot(slot), m_hwnd(hwnd), m_index(index) {}
+    explicit RangeAdapter(WindowSlot &slot, HWND hwnd, int index) : m_slot(slot), m_hwnd(hwnd), m_index(index), m_id(slot.uiaIdAt(index)) {}
     STDMETHOD(SetValue)(double value) override {
         // 与 ValueAdapter 同一条转投；double 先格式化成串（`%.17g` 能无损往返），
         // 由 `Slider::setSemanticsValue()` 解析后走 `emit()`（夹区间 + 只在变化时回调）。
         if (m_hwnd != NULL) {
             wchar_t buf[64];
             swprintf_s(buf, 64, L"%.17g", value);
-            PostMessageW(m_hwnd, kMsgUiaSetValue, (WPARAM)m_index,
+            PostMessageW(m_hwnd, kMsgUiaSetValue, (WPARAM)m_id,
                          (LPARAM)new std::wstring(buf));
         }
         return S_OK;
@@ -488,6 +494,7 @@ private:
     WindowSlot &m_slot;
     HWND m_hwnd;
     int m_index;
+    long long m_id;   // 构造时捕获的节点 id（动作回传它，不回传下标）
 };
 
 /**
@@ -500,7 +507,7 @@ private:
  */
 class ScrollAdapter : public ComTearOff<ScrollAdapter, IScrollProvider> {
 public:
-    explicit ScrollAdapter(WindowSlot &slot, HWND hwnd, int index) : m_slot(slot), m_hwnd(hwnd), m_index(index) {}
+    explicit ScrollAdapter(WindowSlot &slot, HWND hwnd, int index) : m_slot(slot), m_hwnd(hwnd), m_index(index), m_id(slot.uiaIdAt(index)) {}
     STDMETHOD(get_HorizontallyScrollable)(BOOL *ret) override {
         if (ret == nullptr) return E_INVALIDARG;
         *ret = scrollableOn(node(), 1) ? TRUE : FALSE;
@@ -580,13 +587,14 @@ private:
     }
     void post(double h, double v) {
         if (m_hwnd != NULL) {
-            PostMessageW(m_hwnd, kMsgUiaScroll, (WPARAM)m_index,
+            PostMessageW(m_hwnd, kMsgUiaScroll, (WPARAM)m_id,
                          (LPARAM)new std::pair<double, double>(h, v));
         }
     }
     WindowSlot &m_slot;
     HWND m_hwnd;
     int m_index;
+    long long m_id;   // 构造时捕获的节点 id（动作回传它，不回传下标）
 };
 
 class CProvider : public IRawElementProviderFragmentRoot {

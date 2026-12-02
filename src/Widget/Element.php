@@ -96,6 +96,19 @@ abstract class Element
      */
     public int $debugSession = 0;
 
+    /**
+     * 语义节点 id（`0` = 还没分配）。
+     *
+     * ★ 与 {@see $debugId} 同一类东西，用途却相反：那个只在一个录制会话里有效、
+     *   每会话从 1 重发（重放判据要它确定）；这个是**给平台的动作地址**，必须
+     *   全局单调、永不复用 —— 复用会让读屏攥着的旧 id 命中新控件。
+     * ★ 号由 {@see SemanticsBuilder} 发，且只在控件声明了语义时才发：不接语义的
+     *   应用一个号都不该发出去。
+     *
+     * @internal
+     */
+    public int $semanticsId = 0;
+
     public function __construct(Widget $widget)
     {
         $this->widget = $widget;

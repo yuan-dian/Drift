@@ -25,6 +25,9 @@ struct UiaNode {
     std::wstring name;
     // §66 节点身份（PHP `Widget::identity()`）：只按索引比会在滚动 / 排序后误报「选中变了」
     std::wstring key;
+    // 节点稳定 id（PHP `Element::$semanticsId`）：**动作按它寻址**，不按下标 ——
+    //   下标会随增删漂移，而客户端手里的 provider 可能比这份快照活得久。
+    long long id = 0;
     long controlType = UIA_CustomControlTypeId;
     int parent = -1;   // 父节点索引（本槽的 uiaNodes），-1 = 顶层（父是窗口根）
     bool focused = false;
@@ -143,4 +146,15 @@ struct WindowSlot {
     int lastFocusIdx = -2;       // 上次 push 的焦点节点索引（-2 = 未初始化）
     int lastNodeCount = -1;      // 上次 push 的节点数（结构变化事件用）
     drift::win32::uia::CProvider *uiaProvider = nullptr;
+
+    /**
+     * 第 `index` 个节点的**稳定 id**（越界 ⇒ 0）。
+     *
+     * ★ 只在 adapter **构造时**读一次：那一刻下标还是客户端看到的那一代。动作
+     *   （Invoke / SetValue / ...）回传的是这个 id，不是下标 —— 到了动作时下标
+     *   可能已经指到别的节点了。
+     */
+    long long uiaIdAt(int index) const {
+        return (index >= 0 && index < (int)uiaNodes.size()) ? uiaNodes[index].id : 0;
+    }
 };

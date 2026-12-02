@@ -1454,24 +1454,24 @@ Array toArray(const PendingEvent &event) {
 
         case kEvUiaInvoke:
             out.set("type", "uia-invoke");
-            out.set("idx", (Int)event.a);
+            out.set("id", (Int)event.a);
             break;
 
         case kEvUiaSetValue:
             out.set("type", "uia-set-value");
-            out.set("idx", (Int)event.a);
+            out.set("id", (Int)event.a);
             out.set("value", String(event.text));
             break;
 
         case kEvUiaExpand:
             out.set("type", "uia-expand");
-            out.set("idx", (Int)event.a);
+            out.set("id", (Int)event.a);
             out.set("expand", (bool)(event.b != 0));
             break;
 
         case kEvUiaScroll:
             out.set("type", "uia-scroll");
-            out.set("idx", (Int)event.a);
+            out.set("id", (Int)event.a);
             // "h,v" 两轴目标百分比（-1 = 该轴不动），PHP 侧 explode 还原
             out.set("scroll", String(event.text));
             break;
@@ -2794,6 +2794,7 @@ void php_drift_win_uia_push(Int hwnd, Array nodes) {
         }
         Array a = v;
         UiaNode node;
+        node.id = (long long)a.get("id").toInt();
         node.name = toWide(String(std::string(a.get("name").toCString())));
         node.key = toWide(String(std::string(a.get("key").toCString())));
         node.controlType = driftUiaControlTypeFor(std::string(a.get("role").toCString()));

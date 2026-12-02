@@ -19,12 +19,12 @@ namespace Drift\Input;
 final readonly class SemanticsScrollEvent implements InputEvent
 {
     /**
-     * @param int $index 语义节点索引
+     * @param int $id 语义节点 id（口径见 `SemanticsInvokeEvent`）
      * @param float $horizontalPercent 水平目标百分比（`-1` = 不动）
      * @param float $verticalPercent 垂直目标百分比（`-1` = 不动）
      */
     public function __construct(
-        public int $index,
+        public int $id,
         public float $horizontalPercent,
         public float $verticalPercent,
     ) {

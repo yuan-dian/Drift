@@ -322,4 +322,39 @@ final class TextKeymapTest extends TestCase
         self::assertSame(TextChange::None, TextKeymap::apply($draft, KeyEvent::down(KeyChord::backspace())));
         self::assertSame(TextChange::None, TextKeymap::apply($draft, KeyEvent::down(KeyChord::home())));
     }
+
+    /**
+     * `Ctrl+Home` / `Ctrl+End` 是**文档**两端，不是行两端。
+     *
+     * ★ 缺了它们的现象不是"按了没反应"：`TextKeymap` 返回 `null` ⇒ 按键静默穿过
+     *   编辑器落到应用加速键上（与 `Ctrl+Z` 那条同族）。而无修饰的 `Home`/`End`
+     *   已经有答案，两者必须能分开 —— 判据落在**落点**上而不是"返回非 null"。
+     */
+    public function testCtrlHomeAndEndGoToDocumentEdges(): void
+    {
+        $draft = self::atEnd("abc\ndefgh");
+        TextKeymap::apply($draft, KeyEvent::down(KeyChord::ctrl('Home')));
+        self::assertSame(0, $draft->caretOffset(), 'Ctrl+Home 到全文首');
+
+        $draft = new TextDraft("abc\ndefgh");
+        TextKeymap::apply($draft, KeyEvent::down(KeyChord::ctrl('End')));
+        self::assertSame(\strlen("abc\ndefgh"), $draft->caretOffset(), 'Ctrl+End 到全文末');
+    }
+
+    /** `Ctrl+Shift+Home` / `Ctrl+Shift+End`：从插入符扩选到文档两端 */
+    public function testCtrlShiftHomeAndEndExtendToDocumentEdges(): void
+    {
+        $text = "abc\ndefgh";
+        $draft = new TextDraft($text);
+        $draft->moveCaret(5);   // 第二行中间
+        TextKeymap::apply($draft, KeyEvent::down(KeyChord::make('Home', ctrl: true, shift: true)));
+        self::assertSame(0, $draft->selectionStart(), 'Ctrl+Shift+Home 选区起点 = 全文首');
+        self::assertSame(5, $draft->selectionEnd(), '活动端留在插入符处');
+
+        $draft = new TextDraft($text);
+        $draft->moveCaret(5);
+        TextKeymap::apply($draft, KeyEvent::down(KeyChord::make('End', ctrl: true, shift: true)));
+        self::assertSame(5, $draft->selectionStart(), 'Ctrl+Shift+End 选区起点 = 原插入符');
+        self::assertSame(\strlen($text), $draft->selectionEnd(), '活动端 = 全文末');
+    }
 }

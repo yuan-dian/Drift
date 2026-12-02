@@ -3751,15 +3751,19 @@ check('examples/showcase · closeModal 关掉（闭环，不残留）', !$sc2App
 $invApp = new NavApplication();
 $invApp->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(320.0, 240.0)));
 $invTree = SemanticsBuilder::build($invApp->rootElement(), null);
-$invIdx = $invTree->findByRoleAndName(SemanticsRole::Button->value, '取消');
+$invId = $invTree->node($invTree->findByRoleAndName(SemanticsRole::Button->value, '取消'))->id;
 check(
-    '语义激活 · 按节点索引点中「取消」⇒ onPressed 被调（Invoke 走合成 tap）',
-    $invIdx >= 0 && $invApp->invokeSemanticsNode($invIdx) === true && $invApp->pressed === ['cancelled'],
-    'idx=' . $invIdx . ' pressed=' . implode(',', $invApp->pressed),
+    '语义激活 · 按节点 id 点中「取消」⇒ onPressed 被调（Invoke 走合成 tap）',
+    $invId > 0 && $invApp->invokeSemanticsNode($invId) === true && $invApp->pressed === ['cancelled'],
+    'id=' . $invId . ' pressed=' . implode(',', $invApp->pressed),
 );
+// ★ 反例用**不存在的 id**（`0` / 负数 / 越界）：三条都必须 false。id 是发号器发的
+//   单调值，越界不再有"下标"含义 —— 找不到就是找不到，不猜一个近的。
 check(
-    '语义激活 · 越界索引 ⇒ false（壳据此回 UIA_E_ELEMENTNOTAVAILABLE，不能假装成功）',
-    $invApp->invokeSemanticsNode(-1) === false && $invApp->invokeSemanticsNode(9999) === false,
+    '语义激活 · 不存在的 id ⇒ false（壳据此回 UIA_E_ELEMENTNOTAVAILABLE，不能假装成功）',
+    $invApp->invokeSemanticsNode(0) === false
+        && $invApp->invokeSemanticsNode(-1) === false
+        && $invApp->invokeSemanticsNode(9999) === false,
     'ok',
 );
 // ★ 事件缝本身：壳把 UIA `Invoke` 翻成 `SemanticsInvokeEvent` 塞进输入队列，
@@ -3768,13 +3772,13 @@ check(
 //   `else` 兜底吞掉）也只有真机才发现，而真机现象是"命令执行了、画面不动"。
 $invEvtApp = new NavApplication();
 $invEvtApp->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(320.0, 240.0)));
-$invEvtIdx = SemanticsBuilder::build($invEvtApp->rootElement(), null)
-    ->findByRoleAndName(SemanticsRole::Button->value, '取消');
-$invEvtApp->dispatchInput(new SemanticsInvokeEvent($invEvtIdx));
+$invEvtTree = SemanticsBuilder::build($invEvtApp->rootElement(), null);
+$invEvtId = $invEvtTree->node($invEvtTree->findByRoleAndName(SemanticsRole::Button->value, '取消'))->id;
+$invEvtApp->dispatchInput(new SemanticsInvokeEvent($invEvtId));
 check(
     '语义激活 · SemanticsInvokeEvent 经 dispatchInput 落地（壳的接缝，不是框架内部直调）',
-    $invEvtIdx >= 0 && $invEvtApp->pressed === ['cancelled'],
-    'idx=' . $invEvtIdx . ' pressed=' . implode(',', $invEvtApp->pressed),
+    $invEvtId > 0 && $invEvtApp->pressed === ['cancelled'],
+    'id=' . $invEvtId . ' pressed=' . implode(',', $invEvtApp->pressed),
 );
 
 // —— 语义写值（§4.4 提交 2 = UIA `ValuePattern` / `RangeValuePattern` 的 PHP 侧）
@@ -3783,51 +3787,53 @@ check(
 //   ★ 反例两条：受控但没人接 onChanged（TfApplication）⇒ false；越界 ⇒ false。
 $svApp = new SemValueApplication();
 $svApp->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(320.0, 240.0)));
-$svIdx = SemanticsBuilder::build($svApp->rootElement(), null)
-    ->findByRoleAndName(SemanticsRole::TextField->value, '搜索');
+$svTree = SemanticsBuilder::build($svApp->rootElement(), null);
+$svId = $svTree->node($svTree->findByRoleAndName(SemanticsRole::TextField->value, '搜索'))->id;
 check(
-    '语义写值 · TextField 按节点索引 ⇒ onChanged 收到新值（ValuePattern 回写路径）',
-    $svIdx >= 0 && $svApp->setSemanticsValue($svIdx, 'hi') === true && $svApp->got === 'hi',
-    'idx=' . $svIdx . ' got=' . var_export($svApp->got, true),
+    '语义写值 · TextField 按节点 id ⇒ onChanged 收到新值（ValuePattern 回写路径）',
+    $svId > 0 && $svApp->setSemanticsValue($svId, 'hi') === true && $svApp->got === 'hi',
+    'id=' . $svId . ' got=' . var_export($svApp->got, true),
 );
 check(
-    '语义写值 · 越界索引 ⇒ false（壳据此回 UIA_E_ELEMENTNOTAVAILABLE，不假装成功）',
-    $svApp->setSemanticsValue(-1, 'x') === false && $svApp->setSemanticsValue(9999, 'x') === false,
+    '语义写值 · 不存在的 id ⇒ false（壳据此回 UIA_E_ELEMENTNOTAVAILABLE，不假装成功）',
+    $svApp->setSemanticsValue(0, 'x') === false
+        && $svApp->setSemanticsValue(-1, 'x') === false
+        && $svApp->setSemanticsValue(9999, 'x') === false,
     'ok',
 );
 $tfNoCb = new TfApplication();
 $tfNoCb->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(320.0, 240.0)));
-$tfNoCbIdx = SemanticsBuilder::build($tfNoCb->rootElement(), null)
-    ->findByRole(SemanticsRole::TextField->value);
+$tfNoCbTree = SemanticsBuilder::build($tfNoCb->rootElement(), null);
+$tfNoCbId = $tfNoCbTree->node($tfNoCbTree->findByRole(SemanticsRole::TextField->value))->id;
 check(
     '语义写值 · TextField 没接 onChanged ⇒ false（受控值没人接，不假装写成功）',
-    $tfNoCbIdx >= 0 && $tfNoCb->setSemanticsValue($tfNoCbIdx, 'x') === false,
-    'idx=' . $tfNoCbIdx,
+    $tfNoCbId > 0 && $tfNoCb->setSemanticsValue($tfNoCbId, 'x') === false,
+    'id=' . $tfNoCbId,
 );
 // 事件接缝：壳把 UIA `SetValue` 翻成 `SemanticsSetValueEvent`，`dispatchInput` 必须接住。
 // 少了本条，接缝断了（事件被 `dispatch()` 兜底吞掉）也只有真机才发现。
 $svEvtApp = new SemValueApplication();
 $svEvtApp->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(320.0, 240.0)));
-$svEvtIdx = SemanticsBuilder::build($svEvtApp->rootElement(), null)
-    ->findByRoleAndName(SemanticsRole::TextField->value, '搜索');
-$svEvtApp->dispatchInput(new SemanticsSetValueEvent($svEvtIdx, '派发来的'));
+$svEvtTree = SemanticsBuilder::build($svEvtApp->rootElement(), null);
+$svEvtId = $svEvtTree->node($svEvtTree->findByRoleAndName(SemanticsRole::TextField->value, '搜索'))->id;
+$svEvtApp->dispatchInput(new SemanticsSetValueEvent($svEvtId, '派发来的'));
 check(
     '语义写值 · SemanticsSetValueEvent 经 dispatchInput 落地（壳的接缝）',
-    $svEvtIdx >= 0 && $svEvtApp->got === '派发来的',
-    'idx=' . $svEvtIdx . ' got=' . var_export($svEvtApp->got, true),
+    $svEvtId > 0 && $svEvtApp->got === '派发来的',
+    'id=' . $svEvtId . ' got=' . var_export($svEvtApp->got, true),
 );
 
 // Slider 的 Application 层：与 TextField 同一条 `SemanticsValueEditable` 路，
-// 但回写走 `emit()`（夹区间）。这条同时证明"按节点索引找到的就是 Slider 本身"。
+// 但回写走 `emit()`（夹区间）。这条同时证明"按节点 id 找到的就是 Slider 本身"。
 $slSvApp = new SliderApplication();
 $slSvApp->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(320.0, 400.0)));
-$slSvIdx = SemanticsBuilder::build($slSvApp->root(), null)
-    ->findByRole(SemanticsRole::Slider->value);
+$slSvTree = SemanticsBuilder::build($slSvApp->root(), null);
+$slSvId = $slSvTree->node($slSvTree->findByRole(SemanticsRole::Slider->value))->id;
 check(
-    '语义写值 · Slider 按节点索引 ⇒ onChanged(77)（RangeValuePattern 回写路径）',
-    $slSvIdx >= 0 && $slSvApp->setSemanticsValue($slSvIdx, '77') === true
+    '语义写值 · Slider 按节点 id ⇒ onChanged(77)（RangeValuePattern 回写路径）',
+    $slSvId > 0 && $slSvApp->setSemanticsValue($slSvId, '77') === true
         && $slSvApp->events === [['a', 77.0]],
-    'idx=' . $slSvIdx . ' events=' . json_encode($slSvApp->events),
+    'id=' . $slSvId . ' events=' . json_encode($slSvApp->events),
 );
 
 // ── 交互状态层 hover / 指针按下激活 / Activatable 能力 已迁出 ────────────────
