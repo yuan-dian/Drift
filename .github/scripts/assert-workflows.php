@@ -406,9 +406,9 @@ if (!str_contains($verify, 'assert-workflows.php')) {
 // Linux 门：工具链必须钉死到本地验证过的 commit，且必须真跑端到端脚本（不是只编一下）。
 $linuxAnchors = [
     'repository: swoole/typephp' => 'TypePHP 必须取官方源，不用 fork',
-    'ref: c5599c5c9e8597e7124dd79db94739cabe39c526' => 'TypePHP 工具链必须钉 commit',
+    'ref: ${{ env.TPC_REF }}' => 'TypePHP 工具链必须钉 commit',
     'repository: swoole/phpx' => 'PHPX 必须取官方源，不用 fork',
-    'ref: 90e6d22a9c3f4d5dbd2c75d62e90bf5adfe58c89' => 'PHPX 工具链必须钉 commit',
+    'ref: ${{ env.PHPX_REF }}' => 'PHPX 工具链必须钉 commit',
     'raw.githubusercontent.com/swoole/typephp/' => 'patch 必须取自官方源同 commit，不能夹带 fork 副本',
     'phpts: ts' => '必须装 ZTS PHP（AOT 需要 Embed SAPI）',
     'runs-on: ubuntu-24.04' => '镜像必须与本地 GCC 同代（22.04 是 GCC 11 且已弃用）',
@@ -433,6 +433,30 @@ foreach ($linuxAnchors as $needle => $label) {
         fail('linux-build.yml 缺环节：' . $label . '（' . $needle . '）');
     }
 }
+
+// 两岸工具链 pin：40 位 commit、不写死在 ref、两平台同批。升级 pin 不该改判据。
+$toolchainPins = [];
+foreach (['windows-build.yml' => $build, 'linux-build.yml' => $linux] as $name => $text) {
+    foreach (['TPC_REF', 'PHPX_REF'] as $key) {
+        if (preg_match('/^\s*' . $key . ':\s*([0-9a-f]{40})\s*$/m', $text, $m) !== 1) {
+            fail("{$name} 的 {$key} 必须是 40 位 commit pin —— 漂移的 master 等于 CI 输入不可复现");
+        }
+        $toolchainPins[$key][$name] = $m[1];
+        if (preg_match('/^\s*ref:\s*\$\{\{\s*env\.' . $key . '\s*\}\}\s*$/m', $text) !== 1) {
+            fail("{$name} 的 {$key} 没有被 checkout ref 引用 —— pin 了但没消费等于没 pin");
+        }
+    }
+}
+foreach ($toolchainPins as $key => $byName) {
+    if (count(array_unique($byName)) !== 1) {
+        fail("{$key} 两平台不一致：" . json_encode($byName) . ' —— 同源码在不同编译器上验，判据不可比');
+    }
+}
+if (!str_contains($stripComments($linux), 'raw.githubusercontent.com/swoole/typephp/${{ env.TPC_REF }}/')) {
+    fail('linux-build.yml 的 patch 没跟 TPC_REF 同 commit —— patch 与工具链跨批会编译失败');
+}
+fwrite(STDOUT, "  ok     两岸工具链同 pin：40 位 commit + ref 引用 + patch 同批\n");
+
 // ★ 双矩阵反向判据（与 Windows 侧同形）：写死版本或 fail-fast 都会让"测了两个版本"变成假象。
 $linuxLive = $stripComments($linux);
 if (str_contains($linuxLive, "php-version: '8.4'") || str_contains($linuxLive, "php-version: '8.5'")) {
@@ -647,6 +671,24 @@ foreach ($bridgeProjects as $name => $text) {
         if (hasIgnoreEntry($text, $path)) {
             fail("{$name} 还在 ignore {$path} —— C++ 桥靠条件 sources，PHP 平台排除归 base.yml");
         }
+    }
+}
+// 多组合根应用（bin/<os>/Bootstrap.php 声明同一个类）必须在 sources 里按 OS 选，
+// 整目录扫会在翻译期 Duplicate class —— Windows 门被新加的 X11 组合根撞挂过一次。
+// 从目录反推，加平台时只要加 bin/<os>/ 与对应条件项，守卫自动覆盖。
+$osOfBin = ['win32' => 'Windows', 'x11' => 'Linux', 'macos' => 'Darwin'];
+foreach (glob($root . '/apps/*/bin/*/Bootstrap.php') as $bootstrap) {
+    $app = basename(dirname($bootstrap, 3));
+    $dir = basename(dirname($bootstrap));
+    if (count(glob($root . '/apps/' . $app . '/bin/*/Bootstrap.php')) < 2) {
+        continue;
+    }
+    $projText = (string) @file_get_contents($root . '/apps/' . $app . '/project.yml');
+    if (preg_match('/^\s*-\s+\.\s*$/m', $projText) === 1) {
+        fail("{$app} 有多个组合根却整目录扫 sources（`- .`）—— 同名类翻译期 Duplicate");
+    }
+    if (isset($osOfBin[$dir]) && !hasConditionalSource($projText, 'bin/' . $dir, "PHP_OS_FAMILY == '{$osOfBin[$dir]}'")) {
+        fail("{$app} 缺 bin/{$dir} 条件 sources —— 多组合根必须按 OS 选");
     }
 }
 if (hasIgnoreEntry($linuxProjYml, 'src/Platform/X11')) {
@@ -1045,7 +1087,19 @@ if (!str_contains($dBody, 'push(new WindowDeactivatedEvent())')
 if (!str_contains($x11PresentCc, 'ev.focus.detail != NOTIFY_INFERIOR')) {
     fail('桥的 FocusOut detail 过滤被删 —— 窗口内部焦点移动会误触发失活');
 }
-fwrite(STDOUT, '  ok     X11 窗口失活 deactivate：' . count($x11DeactivateAnchors) . " 个链路环节 + 过滤反向判据\n");
+// 反向锚点 3：失活是窗口级事件，EventLoop 在 dispatchInput 之前就分流了
+// （handleSystemEvent 返回 true ⇒ continue）。打标若挂在 dispatchInput 里就永远调不到，
+// 而"字符串存在"那两条锚点仍全绿 —— CI 上表现为 FocusOut 注入成功却判"链断"。
+$hBeg = strpos($linuxMainPhp, 'function handleSystemEvent(');
+$hEnd = $hBeg === false ? false : strpos($linuxMainPhp, "\n    }", $hBeg);
+$hBody = ($hBeg !== false && $hEnd !== false)
+    ? substr($linuxMainPhp, $hBeg, $hEnd - $hBeg)
+    : '';
+if (!str_contains($hBody, 'WindowDeactivatedEvent')
+    || !str_contains($hBody, '[EVENT] deactivate received')) {
+    fail('probe 的失活打标不在 handleSystemEvent —— 窗口级事件被 EventLoop 提前分流，dispatchInput 收不到');
+}
+fwrite(STDOUT, '  ok     X11 窗口失活 deactivate：' . count($x11DeactivateAnchors) . " 个链路环节 + 3 个反向判据\n");
 
 // ── X11 剪贴板：xclip 子进程 + UTF8_STRING + 有界超时 + 同步三件套 ────
 // 剪贴板是 X11 上最容易"看起来有、实际读不到"的壳服务：owner 异步 selection
@@ -1351,3 +1405,61 @@ if (str_contains($routeCatalogPhp, 'isSubclassOf(State::class)')) {
     fail('RouteCatalog 退回宽判据 —— 任意 State 都能贴 #[Route]，页面身份在类型系统里消失');
 }
 fwrite(STDOUT, '  ok     Route 架构：注解即导航/反射/reducer 可选/命名解耦：' . count($routeAnchors) . " 个链路环节 + 6 条反向判据\n");
+
+// ── 应用真机门：两岸同编 apps/hello、同一份判据 ──────────────────────
+// 应用门回答"应用能不能真跑"，桥门回答"平台能力有没有断"——两件事不能互相
+// 替代，所以 Linux 门两道都要有。只守字符串不够：判据必须真的从共享契约来，
+// 否则又会出现打标漂移那类"锚点在、入口错"的假绿。
+$appContract = (string) @file_get_contents($root . '/tools/probe_app_contract.py');
+$probeWindow = (string) @file_get_contents($root . '/tools/probe-window.py');
+$probeX11 = (string) @file_get_contents($root . '/tools/probe-x11.py');
+$appGateSh = (string) @file_get_contents($root . '/probes/linux_x11/app-gate.sh');
+$helloX11Project = (string) @file_get_contents($root . '/apps/hello/project.linux.yml');
+$helloX11Bootstrap = (string) @file_get_contents($root . '/apps/hello/bin/x11/Bootstrap.php');
+$appGateAnchors = [
+    // 共享契约：公共判据只有一份，平台项按观测字段动态编号
+    [$appContract, 'def judge(observed: dict, check)', '共享契约没有 judge() —— 两岸判据会各自漂移'],
+    [$appContract, '关窗后退出码 == 0', '共享契约丢了退出码判据 —— shutdown 段崩了也全绿'],
+    [$appContract, 'if "backend" in observed', '共享契约没接平台特有项 —— 加平台时又得复制判据'],
+    // Windows 侧：接入共享契约（而不是自己再写五条）
+    [$probeWindow, 'from probe_app_contract import judge', 'Windows 门没调共享契约 —— 两岸判据分家'],
+    [$probeWindow, 'judge(observed, check)', 'Windows 门采集了观测却没判'],
+    [$build, 'python tools/probe-window.py', 'Windows 门没跑应用探针'],
+    // Linux 侧：编真实示例应用，不是探针夹具
+    [$helloX11Bootstrap, 'new X11Platform()', 'X11 组合根没换平台实现'],
+    [$helloX11Project, 'app/bin/win32', 'Linux 工程没排除 win32 组合根 —— 两套 Bootstrap 同名冲突'],
+    [$appGateSh, 'project.linux.yml', '应用门没编 hello 的 Linux 工程'],
+    [$appGateSh, 'tools/probe-x11.py', '应用门没跑判据'],
+    [$probeX11, 'from probe_app_contract import judge', 'X11 探针没调共享契约 —— 两岸判据分家'],
+    [$probeX11, 'judge(observed, check)', 'X11 探针采集了观测却没判'],
+    [$linux, 'bash probes/linux_x11/app-gate.sh', 'Linux 门没跑应用门 —— 仍是只验桥、不验交付物'],
+    [$linux, 'bash probes/linux_x11/build.sh', 'Linux 门丢了桥门 —— 应用能跑不等于平台能力没断'],
+    // 应用门的源码改动必须能触发对应门
+    [$linux, "- 'apps/hello/**'", 'Linux 门没监听 apps/hello —— 改应用不触发门'],
+    [$linux, "- 'tools/probe_app_contract.py'", 'Linux 门没监听共享契约 —— 改判据不触发门'],
+];
+foreach ($appGateAnchors as [$text, $needle, $label]) {
+    if (!str_contains($text, $needle)) {
+        fail('应用门同构断裂：' . $label . '（' . $needle . '）');
+    }
+}
+// 反向锚点 1：判据不许退化成硬编码五条 —— 平台项必须按观测字段来。
+if (preg_match('/check\([\'"]①[^)]*\)[\s\S]{0,400}check\([\'"]②[^)]*\)[\s\S]{0,400}check\([\'"]③[^)]*\)[\s\S]{0,400}check\([\'"]⑤/', $probeWindow)) {
+    fail('Windows 门又长出自己的硬编码判据 —— 平台特有项应交给共享契约动态编号');
+}
+// 反向锚点 2：Skia 后端不许只观测不判 —— 软光栅兜底会让"Skia 门"恒绿。
+$judgeBeg = strpos($appContract, 'def judge(');
+$judgeBody = $judgeBeg === false ? '' : substr($appContract, $judgeBeg);
+if (!str_contains($judgeBody, 'observed["backend"] == "skia"')) {
+    fail('共享契约没判 backend == skia —— 产物退回软光栅时应用照样画，门却全绿');
+}
+// 反向锚点 3：抓图通道不许再交换一次 R/B —— XImage 的小端布局已是 probe_pixels
+// 吃的 DIB BGRA 序。历史上桥把 B 写进 R 位段造成色偏；抓图若跟着交换会两次取反，
+// 让"内容判据"读到的颜色与真实画面相反。
+if (!str_contains($probeX11, 'r_mask == 0xFF0000 and b_mask == 0xFF')) {
+    fail('X11 抓图脚本缺 masks 自证 —— 通道口径一漂移，像素判据会读到假颜色');
+}
+if (preg_match('/bytes\(\(b2, b1, b0/', $probeX11)) {
+    fail('X11 抓图又交换 R/B —— 已按 masks 自证过是 BGRA，再交换等于两次取反');
+}
+fwrite(STDOUT, '  ok     应用真机门同构：' . count($appGateAnchors) . " 个链路环节 + 3 个反向判据\n");
