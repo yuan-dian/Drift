@@ -12,6 +12,11 @@ on:
       - 'cpp-src/x11/**'
       - 'cpp-src/skia/**'
       - 'probes/linux_x11/**'
+      - 'apps/hello/**'
+      - 'tools/probe_app_contract.py'
+      - 'tools/probe-x11.py'
+      - 'tools/probe_check.py'
+      - 'tools/probe_pixels.py'
       - '.github/workflows/linux-build.yml'
   pull_request:
     paths:
@@ -19,6 +24,11 @@ on:
       - 'cpp-src/x11/**'
       - 'cpp-src/skia/**'
       - 'probes/linux_x11/**'
+      - 'apps/hello/**'
+      - 'tools/probe_app_contract.py'
+      - 'tools/probe-x11.py'
+      - 'tools/probe_check.py'
+      - 'tools/probe_pixels.py'
       - '.github/workflows/linux-build.yml'
   workflow_dispatch:
     inputs:
@@ -37,6 +47,9 @@ concurrency:
 env:
   COMPOSER_NO_INTERACTION: 1
   COMPOSER_PROCESS_TIMEOUT: 0
+  # 与 Windows 门同批：本机全量 AOT 验过的 tpc + 同批 phpx；pin 住保证 CI 输入可复现。
+  TPC_REF: d4d48cd9ccc5c0d291ff4fb4224560e3cdb6b632
+  PHPX_REF: a8e438379f859a43fc736c503eb9acc768202996
 
 jobs:
   x11-e2e:
@@ -59,20 +72,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # 官方 swoole 源，不用 fork：本地验证过的两个 commit 都在官方仓库里，
-      # 其中 90e6d22 就是官方 phpx 的 master HEAD。ref 不动，只换 owner，零行为漂移。
       - name: Checkout pinned TypePHP
         uses: actions/checkout@v4
         with:
           repository: swoole/typephp
-          ref: c5599c5c9e8597e7124dd79db94739cabe39c526
+          ref: ${{ env.TPC_REF }}
           path: third_party/typephp
 
       - name: Checkout pinned PHPX
         uses: actions/checkout@v4
         with:
           repository: swoole/phpx
-          ref: 90e6d22a9c3f4d5dbd2c75d62e90bf5adfe58c89
+          ref: ${{ env.PHPX_REF }}
           path: third_party/phpx
 
       - name: Setup PHP ${{ matrix.php }} ZTS
@@ -102,7 +113,7 @@ jobs:
         run: |
           include_dir="$(php-config --include-dir)"
           if grep -Fq 'char *base = ecalloc(' "${include_dir}/ext/hash/php_hash.h"; then
-            curl -fsSL https://raw.githubusercontent.com/swoole/typephp/c5599c5c9e8597e7124dd79db94739cabe39c526/.github/patches/php-hash-cxx.patch \
+            curl -fsSL https://raw.githubusercontent.com/swoole/typephp/${{ env.TPC_REF }}/.github/patches/php-hash-cxx.patch \
               | sudo patch --directory="${include_dir}" --strip=1
           fi
 
@@ -231,7 +242,20 @@ jobs:
 
       # 结构判据由 verify.yml 统一跑（这里再跑一遍只是同一判据的第二次执行，
       # 失败信息还得去另一个 job 看）。Linux 门只负责真编译 + 真窗口。
-      - name: X11 end-to-end gate
+      # 应用门与 Windows 门编译对象/判据同源：同一份 apps/hello，同一份
+      # probe_app_contract。桥门（下一步）验的是另一件事——平台能力有没有断。
+      - name: App end-to-end gate (apps/hello)
+        shell: bash
+        env:
+          APP_WS: ${{ runner.temp }}/drift-hello-x11-gate
+        run: |
+          # 应用由 app-gate.sh 自己的 trap 收尸；这里只兜底"脚本超时被杀"的残留。
+          # 按可执行文件名匹配（不是脚本路径），避免匹配到本 bash 的命令行自身。
+          cleanup() { pkill -x hello || true; }
+          trap cleanup EXIT
+          bash probes/linux_x11/app-gate.sh "${APP_WS}"
+
+      - name: X11 bridge gate
         shell: bash
         env:
           # ★ 不能提到 job 级 env：`runner` 上下文在 job 级 env 里不可用，
@@ -257,15 +281,18 @@ jobs:
         shell: bash
         env:
           X11_WS: ${{ runner.temp }}/drift-linux-x11-verify
+          APP_WS: ${{ runner.temp }}/drift-hello-x11-gate
         run: |
-          for f in "${X11_WS}/build.log" "${X11_WS}/run.log" "${X11_WS}/watch.log" "${X11_WS}/gdb.log" /tmp/xvfb.log /tmp/fluxbox.log; do
+          for f in "${APP_WS}/build.log" "${APP_WS}/run.log" \
+                   "${X11_WS}/build.log" "${X11_WS}/run.log" "${X11_WS}/watch.log" "${X11_WS}/gdb.log" \
+                   /tmp/xvfb.log /tmp/fluxbox.log; do
             echo "──── ${f} ────"
             if [ -f "${f}" ]; then tail -60 "${f}"; else echo "(缺失)"; fi
           done
           echo "──── 当前窗口树 ────"
           xwininfo -root -tree -display "${DISPLAY:-:99}" 2>&1 | head -40 || true
           echo "──── 残留进程 ────"
-          pgrep -af 'linux_x11_e2e|Xvfb|fluxbox' || true
+          pgrep -af 'linux_x11_e2e|drift-hello-x11-gate/hello|Xvfb|fluxbox' || true
 
       - name: Upload X11 failure logs
         if: failure()
@@ -276,6 +303,8 @@ jobs:
           path: |
             ${{ runner.temp }}/drift-linux-x11-verify/*.log
             ${{ runner.temp }}/drift-linux-x11-verify/project.yml
+            ${{ runner.temp }}/drift-hello-x11-gate/*.log
+            ${{ runner.temp }}/drift-hello-x11-gate/project.yml
             /tmp/xvfb.log
             /tmp/fluxbox.log
           if-no-files-found: ignore

@@ -57,8 +57,9 @@ concurrency:
 env:
   COMPOSER_NO_INTERACTION: 1
   COMPOSER_PROCESS_TIMEOUT: 0
-  # 本机全量 AOT 验过的编译器版本，含 Drift 要求的最低编译期修复基线。
-  TPC_REF: 41d91fe69d2f7ec99dffe252a95244793000c6d2
+  # 本机全量 AOT 验过的 tpc + 同批 phpx；pin 住保证 CI 输入可复现。
+  TPC_REF: d4d48cd9ccc5c0d291ff4fb4224560e3cdb6b632
+  PHPX_REF: a8e438379f859a43fc736c503eb9acc768202996
   DRIFT_TPC_ENTRY: ${{ github.workspace }}\third_party\typephp\bin\tpc.php
   DRIFT_PHPX_HOME: ${{ github.workspace }}\third_party\phpx
 
@@ -160,7 +161,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: swoole/phpx
-          ref: master
+          ref: ${{ env.PHPX_REF }}
           path: third_party/phpx
 
       - name: Install compiler dependencies

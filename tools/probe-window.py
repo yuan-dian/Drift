@@ -39,6 +39,7 @@ import shutil
 import sys
 from ctypes import wintypes
 
+from probe_app_contract import judge
 from probe_pixels import content_stats
 from probe_check import check, run
 from probe_win import ROOT, App, grab, grab_client
@@ -162,24 +163,14 @@ def main() -> int:
         hwnd = win.hwnd
         print(f"hwnd = {hwnd}  标题 = {title!r}")
 
-        # ① 窗口（`App.__enter__` 已经等到了；这里只是把它变成一条判据）
-        check("① 窗口出来了，标题对得上", bool(hwnd), f"hwnd={hwnd}")
-
-        w, h = win.size()
-        want_w, want_h = LOGICAL.get(app, (w, h))
+        # 采集（本文件与 probe_win 负责），判定统一交给 probe_app_contract。
+        cw, ch = win.size()
+        want_w, want_h = LOGICAL.get(app, (cw, ch))
         dpr = dpr_of(hwnd)
-        # 允许 2px 误差：客户区尺寸由系统按 dpr 取整，不是我们算的
-        size_ok = abs(w - want_w * dpr) <= 2 and abs(h - want_h * dpr) <= 2
-        check("② 客户区尺寸 == Bootstrap 声明的逻辑尺寸", size_ok,
-              f"{w}x{h} 期望 {want_w}x{want_h} × {dpr}")
-
-        # ③ 非白像素 + 颜色数：判据收在 probe_pixels，selftest 有白纸/纯色块/hello 反例。
         w, h, stats, source = capture(hwnd)
         print(f"  非白像素 = {stats['nonwhite']} / {w * h}  ({stats['ratio'] * 100:.1f}%)  抓图={source}")
         for (r, g, b), n in sorted(stats["distinct"].items(), key=lambda kv: -kv[1])[:6]:
             print(f"    rgb({r},{g},{b}) x {n}")
-        check("③ 客户区有内容（不是一张白纸）", stats["ok"],
-              f"{stats['ratio'] * 100:.1f}%，{stats['colors']} 色，抓图={source}")
         if not stats["ok"]:
             print("  === 白窗诊断（只读，不改判据） ===")
             for d in (os.path.join(os.getcwd(), "fonts"),
@@ -188,19 +179,20 @@ def main() -> int:
                 files = [f for f in os.listdir(d) if f.lower().endswith((".ttf", ".ttc"))] if os.path.isdir(d) else []
                 print(f"    字体目录 {d}: {files or '无'}")
 
-        # ④ DPI 感知级别
         try:
-            awareness, is_v2 = dpi_awareness(hwnd)
-            names = {0: "UNAWARE", 1: "SYSTEM_AWARE(V1)", 2: "PER_MONITOR_AWARE"}
-            check("④ DPI 感知 == PER_MONITOR_AWARE_V2", awareness == 2 and is_v2,
-                  f"{awareness} ({names.get(awareness, '?')}) V2={is_v2}")
+            dpi = dpi_awareness(hwnd)
         except Exception as exc:   # noqa: BLE001 —— 查不到就是 FAIL
-            check("④ DPI 感知 == PER_MONITOR_AWARE_V2", False, f"查询失败：{exc}")
+            print(f"  DPI 查询失败：{type(exc).__name__}: {exc}")
+            dpi = (0, False)
 
-        # ⑤ 主动关窗后才能看退出码（`with` 退出时还会再关一次，是幂等的）
+        # 主动关窗后才能看退出码（`with` 退出时还会再关一次，是幂等的）。
         win.close()
-        code = win.proc.returncode
-        check("⑤ 关窗后退出码 == 0（shutdown 段没崩）", code == 0, f"code={code}")
+        observed = {
+            "window": hwnd, "size": (cw, ch), "expect_size": (want_w, want_h),
+            "scale": dpr, "stats": stats, "source": source, "dpi": dpi,
+            "exit_code": win.proc.returncode,
+        }
+        judge(observed, check)
 
     return 0
 
