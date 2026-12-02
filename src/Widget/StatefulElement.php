@@ -3,8 +3,6 @@ declare(strict_types=1);
 
 namespace Drift\Widget;
 
-use Drift\Core\Tracker;
-
 /**
  * `StatefulWidget` 的 Element。
  *
@@ -112,22 +110,9 @@ final class StatefulElement extends Element
         }
 
         $state->noteRebuilt();     // 收敛循环的"有没有重建"判据（settle() 用前后差）
-        // enter/leave：标脏检测（E-FLUSH-CYCLE）+ 依赖采集（build 里读的 Cell 记到
-        // 本 State）。只包 build() 不包 updateChildren() —— 子节点有自己的 State。
-        $state->enterBuild();
-        try {
-            Tracker::enter();
-            try {
-                $built = $state->build($this->context);
-            } finally {
-                $read = Tracker::leave();
-            }
-        } finally {
-            $state->leaveBuild();
-        }
-
-        // 先订再挂子层：`updateChildren()` 里子节点 mount 可能同步写格子，晚了会漏一帧
-        $state->syncReactiveDeps($read);
+        // 标记 + 采集 + 订阅由 State 自己配对：只包 build() 不包 updateChildren()
+        // —— 子节点有自己的 State。
+        $built = $state->runBuild($this->context);
 
         $this->updateChildren([$built]);
     }
