@@ -32,7 +32,7 @@ $this->setState(function () use ($index): void { $this->hovered = $index; });
 
 ★ **业务状态不写这个**。界面会读的字段用下一节的 `Cell` + `Bind`：一字段一格、写进去自动通知、读点即订阅。
 
-`Subject` 仍是订阅机制的**基座**：`Cell` 继承它、`AsyncCommand` 继承它，控件内部的信号（`SelectPanelSignal` / `ComboBoxQuery` / `PickerPanelSignal`）也用它。`notifyChanged()` 由应用手动调。`subscribeFor(object $owner, callable $handler)` 按属主订阅，`unsubscribeAllOf()` / `unsubscribeId()` 退订；每个订阅者异常隔离，先记账、通知完再报，避免第一个炸掉后面全收不到。`Subscription` 按自增 id 管理，遍历中退订不出错。
+`Subject` 仍是订阅机制的**基座**：`Cell` 继承它、`AsyncCommand` 继承它，控件内部的信号（`SelectPanelSignal` / `ComboBoxQuery` / `PickerPanelSignal`）也用它。`notifyChanged()` 由应用手动调。`subscribeFor(object $owner, callable $handler)` 里的 `$owner` 只用于诊断（报错点出是谁的回调炸了），退订只有 `Subscription::cancel()` 一条路 —— 没有"按属主整批退"：源上记属主身份就得存强引用（handler 几乎总捕获属主 ⇒ 属主永不回收），存 `WeakMap` 弱标识能做但没必要（那个场景里订阅方本来就拿着这些句柄，袋子在它手上）；整批退用订阅方自己的袋子（`State::$disposers`）。每个订阅者异常隔离，先记账、通知完再报，避免第一个炸掉后面全收不到。`Subscription` 按自增 id 管理，回调里退掉还没轮到的订阅者，它本轮仍会收到（遍历的是快照，与 Flutter `ChangeNotifier` 同此）。
 
 ★ **2026-11-24 起没有"整块广播 + 切片订阅"这条路了**：`SubjectBuilder`（`select` + `builder` 两段闭包，外加一套手工同值门控与抖动检测）已退役 —— `apps/` 里没有使用者，而那三件事 `State` 的依赖采集都在做。所以自造 `Subject` 子类之后，读法只有两种：
 

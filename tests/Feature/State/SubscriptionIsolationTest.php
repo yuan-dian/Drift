@@ -46,10 +46,38 @@ final class SubscriptionIsolationTest extends SmokeTestCase
             check('State · 订阅者异常没有静默（写了 Errors 出口）', str_contains(logText($log), '订阅者异常已隔离'));
             check('State · 异常报的是 Recoverable 级', str_contains(logText($log), 'RECOVERABLE'));
 
-            $iso->unsubscribeAllOf($ownerC);
+            // 快照遍历：回调里退掉**还没轮到的**订阅者，它本轮仍会收到
+            // （Flutter `ChangeNotifier` / Qt 信号同此）。退订生效于下一轮。
+            $sig = new FakeStore();
             $ran = [];
-            $iso->notifyChanged();
-            check('State · unsubscribeAllOf 退掉整个属主的订阅', $ran === ['a', 'b'], '实际 ' . implode(',', $ran));
+            $tail = null;
+            $sig->subscribeFor($ownerA, static function () use (&$ran, &$tail): void {
+                $ran[] = 'a';
+                $tail?->cancel();
+            });
+            $tail = $sig->subscribeFor($ownerB, static function () use (&$ran): void {
+                $ran[] = 'b';
+            });
+
+            $sig->notifyChanged();
+            check('State · 回调里退掉后面的订阅者 ⇒ 本轮仍收到（遍历快照）', $ran === ['a', 'b'], '实际 ' . implode(',', $ran));
+
+            $ran = [];
+            $sig->notifyChanged();
+            check('State · 下一轮不再收到', $ran === ['a'], '实际 ' . implode(',', $ran));
+
+            // cancel() 幂等：回收路径会重复调，第二次必须什么都不做，也不能退到邻居
+            $keep = $sig->subscribeFor($ownerC, static function () use (&$ran): void { $ran[] = 'c'; });
+            $gone = $sig->subscribeFor($ownerC, static function () use (&$ran): void { $ran[] = 'x'; });
+            $gone->cancel();
+            $gone->cancel();
+            $ran = [];
+            $sig->notifyChanged();
+            check(
+                'State · cancel() 幂等，重复退订不波及他人',
+                $keep->isActive() && $ran === ['a', 'c'],
+                '实际 ' . implode(',', $ran)
+            );
         } finally {
             Errors::setDebug($debugWas);
             if (is_file($log)) {
