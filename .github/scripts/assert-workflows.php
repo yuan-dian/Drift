@@ -754,6 +754,34 @@ foreach (['dev/project.yml' => 'base.yml', 'dev/bench/project.yml' => '../base.y
         fail("{$name} 未 include {$include} —— 会绕过 dev 家族的路径覆盖");
     }
 }
+// 工具链（doctor / drift-build / drift-dev）经 `tools/autoload.php` 引导 `<仓库根>/vendor/autoload.php`，
+// 所以调用它们的 job 必须先装**根**依赖（`third_party/typephp`、`examples/*` 那几步不算）。
+// 按 job 分块判，不按整个文件 —— 一份 workflow 里常有多个 runner。
+foreach (glob($root . '/.github/workflows/*.yml') ?: [] as $workflowFile) {
+    $parts = preg_split('/^  ([A-Za-z0-9_-]+):\s*$/m', (string) @file_get_contents($workflowFile), -1, PREG_SPLIT_DELIM_CAPTURE) ?: [];
+    for ($i = 1; $i + 1 < count($parts); $i += 2) {
+        $job = $parts[$i];
+        $body = $parts[$i + 1];
+        if (preg_match('#php tools/(doctor|drift-build|drift-dev)\.php#', $body) !== 1) {
+            continue;
+        }
+        // 根依赖 = 不带 `working-directory:` 也不带 `--working-dir=` 的那一步；
+        // 后两种装的是 `third_party/typephp` 或某个示例，替不了根 vendor。
+        $rootInstall = false;
+        foreach (preg_split('/^      - /m', $body) ?: [] as $step) {
+            if (str_contains($step, 'composer install')
+                && !str_contains($step, 'working-directory:')
+                && !str_contains($step, '--working-dir')
+            ) {
+                $rootInstall = true;
+                break;
+            }
+        }
+        if (!$rootInstall) {
+            fail(basename($workflowFile) . " 的 job `{$job}` 调了工具链却没装根依赖 —— 第一步就死在「缺少 vendor/autoload.php」");
+        }
+    }
+}
 // 多组合根应用（bin/<os>/Bootstrap.php 声明同一个类）必须在 sources 里按 OS 选，
 // 整目录扫会在翻译期 Duplicate class —— Windows 门被新加的 X11 组合根撞挂过一次。
 // 从目录反推，加平台时只要加 bin/<os>/ 与对应条件项，守卫自动覆盖。

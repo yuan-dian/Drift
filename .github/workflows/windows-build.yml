@@ -164,18 +164,27 @@ jobs:
           ref: ${{ env.PHPX_REF }}
           path: third_party/phpx
 
+      # 工具链（doctor / drift-build / drift-dev）都经 `tools/autoload.php` 引导
+      # `<仓库根>/vendor/autoload.php` ⇒ 跑它们之前必须先装根依赖。
+      # `--no-dev` 省掉 PHPUnit：这个 job 只编译与探针，不跑测试（测试在 verify.yml）。
+      - name: Composer install (framework)
+        shell: pwsh
+        run: composer install --prefer-dist --no-progress --no-dev
+
       - name: Install compiler dependencies
         working-directory: third_party/typephp
         shell: pwsh
         run: composer install --prefer-dist --no-progress
 
       # 示例就是真实应用：框架走各自的 vendor/，而 vendor 不入库 ⇒ 构建前先装。
+      # 示例只声明运行期依赖，`--no-dev` 今天不改装什么；写上是为了以后加了
+      # `require-dev` 也不把开发依赖拖进构建。
       - name: Composer install (examples)
         shell: pwsh
         run: |
           Get-ChildItem examples -Directory | ForEach-Object {
             if (Test-Path (Join-Path $_.FullName 'composer.json')) {
-              composer install --working-dir=$($_.FullName) --prefer-dist --no-progress
+              composer install --working-dir=$($_.FullName) --prefer-dist --no-progress --no-dev
               if ($LASTEXITCODE -ne 0) { throw "composer install failed: $($_.Name)" }
             }
           }
