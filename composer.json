@@ -42,29 +42,29 @@
       "Drift\\Dev\\": "tools/",
       "Drift\\Dev\\Tests\\": "tests/",
       "App\\Hello\\": [
-        "apps/hello/src/",
-        "apps/hello/bin/win32/",
-        "apps/hello/bin/macos/"
+        "examples/hello/src/",
+        "examples/hello/bin/win32/",
+        "examples/hello/bin/macos/"
       ],
       "App\\Users\\": [
-        "apps/users/src/",
-        "apps/users/bin/win32/",
-        "apps/users/bin/macos/"
+        "examples/users/src/",
+        "examples/users/bin/win32/",
+        "examples/users/bin/macos/"
       ],
       "App\\Showcase\\": [
-        "apps/showcase/src/",
-        "apps/showcase/bin/win32/",
-        "apps/showcase/bin/macos/"
+        "examples/showcase/src/",
+        "examples/showcase/bin/win32/",
+        "examples/showcase/bin/macos/"
       ],
       "App\\Tutorial\\": [
-        "apps/tutorial/src/",
-        "apps/tutorial/bin/win32/",
-        "apps/tutorial/bin/macos/"
+        "examples/tutorial/src/",
+        "examples/tutorial/bin/win32/",
+        "examples/tutorial/bin/macos/"
       ],
       "App\\Watermark\\": [
-        "apps/watermark/src/",
-        "apps/watermark/bin/win32/",
-        "apps/watermark/bin/macos/"
+        "examples/watermark/src/",
+        "examples/watermark/bin/win32/",
+        "examples/watermark/bin/macos/"
       ]
     }
   },

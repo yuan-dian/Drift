@@ -3258,7 +3258,7 @@ check(
 //   · `tests/Unit/Text/ParagraphGeometryTest.php`（9 用例 / 38 条）—— 正查几何：
 //     硬换行落点 / 软换行末行 / 行内单调 / 每行一段 / 空选区无矩形 / 空行有高度 /
 //     lineIndexAt 边界 / 空文本安全
-//   ★ 真机消费者在 `apps/showcase/src/Pages/FormPage.php`（表单页「多行输入」小节）——
+//   ★ 真机消费者在 `examples/showcase/src/Pages/FormPage.php`（表单页「多行输入」小节）——
 //     §20 纪律 4：没进示例 = 没交付。
 // ── ㉔ 输入层最小集 / 坐标链 / IME 定位 已迁出 ──────────────────────────────
 //   · `tests/Unit/Input/KeyModelTest.php`（11）—— KeyChord 值语义 · F5 · character vs
@@ -3394,7 +3394,7 @@ if (is_file($log)) {
 //     组合节点对渲染树透明 · dpr=2 设备像素翻倍
 //   · `tests/Feature/App/HelloAppTest.php`（7）—— title/挂载/有墨/排满 · --app 出 SVG ·
 //     文本吃画布平移 · 文字真居中（看包围盒而不是墨点数）
-// ── ㊷ apps/tutorial：从零写一个应用（`docs/start/app-anatomy.md` 的配套代码）───────
+// ── ㊷ examples/tutorial：从零写一个应用（`docs/start/app-anatomy.md` 的配套代码）───────
 //
 // ★ 这一节的作用不是"证明 tutorial 能跑"，是**给教程绑一条闸门**：
 //   `docs/start/app-anatomy.md` 讲的那几条（四段结构 / overlayPanel 零接线 / after 要接线）
@@ -3408,14 +3408,14 @@ $tutSurface = new SurfaceProbe();
 $tutSurface->resize(720, 900, 1.0);
 $tutApp->attach($tutSurface, $tutConstraints);
 
-check('apps/tutorial · 应用只写 buildRoot/title（§4.5）', $tutApp->title() === 'Drift 教程');
+check('examples/tutorial · 应用只写 buildRoot/title（§4.5）', $tutApp->title() === 'Drift 教程');
 // ★ 同 `㊷b`：判"四段都排开了"用**命令条数**（四段标题各一条 drawParagraph，实测 19 条），
 //   不用 `inkCount()`（一个墨点就恒真，且 720×900 的扫像素 + 回放要 1.1s）。
 $tutList = $tutSurface->list();
 $tutTextOps = drawOpCount($tutList, DisplayList::OP_DRAW_PARAGRAPH);
 $tutRectOps = drawOpCount($tutList, DisplayList::OP_DRAW_RECT);
 check(
-    'apps/tutorial · 四段都排开了（四段标题各上了一次字，不是静默空白）',
+    'examples/tutorial · 四段都排开了（四段标题各上了一次字，不是静默空白）',
     $tutTextOps >= 4 && $tutRectOps >= 3,
     'drawParagraph ' . $tutTextOps . ' / drawRect ' . $tutRectOps . ' / 命令 ' . $tutList->count() . ' 条'
 );
@@ -3431,7 +3431,7 @@ foreach ($tutTitles as $tutTitle) {
         $tutFound++;
     }
 }
-check('apps/tutorial · 四段标题都在树上', $tutFound === 4, '找到 ' . $tutFound . ' / 4');
+check('examples/tutorial · 四段标题都在树上', $tutFound === 4, '找到 ' . $tutFound . ' / 4');
 
 /** 按控件标签点一下（盒中心）并走一帧；找不到盒 ⇒ 返回 false（断言会因此红） */
 $tutClick = static function (
@@ -3499,7 +3499,7 @@ $tutOverlayHasLabel = static function (Application $app, string $needle): bool {
 
 // ── ② 计数器：点 +1 ⇒ 文本真的变（State + setState 全链）──
 check(
-    'apps/tutorial · ② 计数器初始为 0',
+    'examples/tutorial · ② 计数器初始为 0',
     $tutHasText($tutApp->root(), 'count = 0')
 );
 $tutClicked = $tutClick(
@@ -3508,9 +3508,9 @@ $tutClicked = $tutClick(
     100.0,
     $tutConstraints
 );
-check('apps/tutorial · ② 找得到 +1 按钮并点中（盒中心命中）', $tutClicked);
+check('examples/tutorial · ② 找得到 +1 按钮并点中（盒中心命中）', $tutClicked);
 check(
-    'apps/tutorial · ② 点一次 ⇒ count = 1（setState 帧末统一重建）',
+    'examples/tutorial · ② 点一次 ⇒ count = 1（setState 帧末统一重建）',
     $tutHasText($tutApp->root(), 'count = 1'),
     '树上仍是 ' . ($tutHasText($tutApp->root(), 'count = 0') ? 'count = 0' : '别的值')
 );
@@ -3523,9 +3523,9 @@ $tutOpened = $tutClick(
     200.0,
     $tutConstraints
 );
-check('apps/tutorial · ③ 找得到「选择城市」并点中', $tutOpened);
+check('examples/tutorial · ③ 找得到「选择城市」并点中', $tutOpened);
 check(
-    'apps/tutorial · ③ 激活 ⇒ 浮层多一层（overlayPanel 缝真的通）',
+    'examples/tutorial · ③ 激活 ⇒ 浮层多一层（overlayPanel 缝真的通）',
     $tutApp->overlays()->count() === $tutOverlayBase + 1,
     '层数 ' . (string) $tutApp->overlays()->count() . ' / 基线 ' . (string) $tutOverlayBase
 );
@@ -3533,7 +3533,7 @@ check(
 //   （真机上靠 `panelsLagBehind()` 把帧时钟上膛，用例里得自己多跑一帧）。
 $tutApp->frame(210.0, $tutConstraints);
 check(
-    'apps/tutorial · ③ 浮层里是那三个选项（面板内容真建出来了）',
+    'examples/tutorial · ③ 浮层里是那三个选项（面板内容真建出来了）',
     $tutOverlayHasLabel($tutApp, '上海'),
     '浮层层数 ' . (string) $tutApp->overlays()->count()
 );
@@ -3567,7 +3567,7 @@ $tutClosed = $tutClick(
     220.0,
     $tutConstraints
 );
-check('apps/tutorial · ③ 再激活一次 ⇒ 浮层收回（开/关是同一个入口）', $tutClosed && $tutApp->overlays()->count() === $tutOverlayBase);
+check('examples/tutorial · ③ 再激活一次 ⇒ 浮层收回（开/关是同一个入口）', $tutClosed && $tutApp->overlays()->count() === $tutOverlayBase);
 
 // ── ④ 异步：`after()` 由组合根递下来；700ms 后结果到达 ──
 $tutLoad = $tutClick(
@@ -3576,22 +3576,22 @@ $tutLoad = $tutClick(
     300.0,
     $tutConstraints
 );
-check('apps/tutorial · ④ 找得到「开始加载」并点中', $tutLoad);
+check('examples/tutorial · ④ 找得到「开始加载」并点中', $tutLoad);
 check(
-    'apps/tutorial · ④ 点了 ⇒ 进加载态（loading 一帧都不能少）',
+    'examples/tutorial · ④ 点了 ⇒ 进加载态（loading 一帧都不能少）',
     $tutHasText($tutApp->root(), '加载中')
 );
 check(
-    'apps/tutorial · ④ 还没到点 ⇒ 结果不出现（防"当场触发"）',
+    'examples/tutorial · ④ 还没到点 ⇒ 结果不出现（防"当场触发"）',
     !$tutHasText($tutApp->root(), '结果到了')
 );
 $tutApp->frame(1200.0, $tutConstraints);
 check(
-    'apps/tutorial · ④ 700ms 后 ⇒ 结果到达（after 的回调在 UI 线程 setState）',
+    'examples/tutorial · ④ 700ms 后 ⇒ 结果到达（after 的回调在 UI 线程 setState）',
     $tutHasText($tutApp->root(), '结果到了')
 );
 
-// ── ㊷b apps/showcase：示例台无头挂载（2026-10-25 补的闸门）─────────────────
+// ── ㊷b examples/showcase：示例台无头挂载（2026-10-25 补的闸门）─────────────────
 // ★★ **为什么必须有这一段**：composer.json 早就注册了 `App\Showcase\`，但 smoke
 //   从来没挂过这个应用 ⇒ 应用侧代码是"只有真机能证伪"的盲区。2026-10-25 真机
 //   实测：`ShowcaseRoot` 里写了一个**不存在的** `IconName::Refresh`
@@ -3608,8 +3608,8 @@ $sc2Surface->resize(1920, 1017, 1.0);
 $sc2Constraints = BoxConstraints::loose(new Size(1920.0, 1017.0));
 $sc2App->attach($sc2Surface, $sc2Constraints);
 $sc2App->frame(16.0, $sc2Constraints);
-check('apps/showcase · 应用只写 buildRoot/title/commands（§4.5）', $sc2App->title() === 'Drift 示例台');
-check('apps/showcase · 无平台也能挂载（表面是注入的，§7.2 裁决 4）', $sc2App->root() !== null);
+check('examples/showcase · 应用只写 buildRoot/title/commands（§4.5）', $sc2App->title() === 'Drift 示例台');
+check('examples/showcase · 无平台也能挂载（表面是注入的，§7.2 裁决 4）', $sc2App->root() !== null);
 // ★ 判据是**命令条数**不是像素（2026-10-28）：示例台左导航有 22 项，每项一行字
 //   ⇒ `drawParagraph >= 22` 就是"每一项都上字了"，少画一项就红；而 `inkCount() > 0`
 //   只要有**一个**字就恒真。真像素由 `golden/page` 的 20 张整页基线守着。
@@ -3618,7 +3618,7 @@ $sc2List = $sc2Surface->list();
 $sc2Text = drawOpCount($sc2List, DisplayList::OP_DRAW_PARAGRAPH);
 $sc2Rect = drawOpCount($sc2List, DisplayList::OP_DRAW_RECT);
 check(
-    'apps/showcase · 首屏 22 个导航项都上了字（顶条/侧栏/内容都排开了，不是静默空白）',
+    'examples/showcase · 首屏 22 个导航项都上了字（顶条/侧栏/内容都排开了，不是静默空白）',
     $sc2Text >= 22 && $sc2Rect >= 10,
     'drawParagraph ' . $sc2Text . ' / drawRect ' . $sc2Rect . ' / 命令 ' . $sc2List->count() . ' 条'
 );
@@ -3640,7 +3640,7 @@ findElement(
     }
 );
 check(
-    'apps/showcase · AppBar::actions() 的两个图标按钮在树上（按可访问名）',
+    'examples/showcase · AppBar::actions() 的两个图标按钮在树上（按可访问名）',
     $sc2Actions === 2,
     '找到 ' . $sc2Actions . ' / 2'
 );
@@ -3655,7 +3655,7 @@ foreach ($sc2App->commands() as $sc2Name => $sc2Handler) {
     }
 }
 check(
-    'apps/showcase · showcase.refresh 有注册的 handler（不是死命令）',
+    'examples/showcase · showcase.refresh 有注册的 handler（不是死命令）',
     $sc2HasRefresh,
     'commands=' . implode(',', array_keys(iterator_to_array($sc2App->commands())))
 );
@@ -3670,7 +3670,7 @@ $sc2NavFeedback = static fn (Element $e): bool => $e->widget() instanceof NavBut
     && $e->widget()->label() === '反馈 Feedback';
 $sc2NavEl = findElement($sc2App->root(), $sc2NavFeedback);
 $sc2NavBox = $sc2NavEl?->renderObject();
-check('apps/showcase · 左导航找得到「反馈 Feedback」', $sc2NavBox !== null && $sc2NavBox->size() !== null);
+check('examples/showcase · 左导航找得到「反馈 Feedback」', $sc2NavBox !== null && $sc2NavBox->size() !== null);
 if ($sc2NavBox !== null && $sc2NavBox->size() !== null) {
     [$sc2NavX, $sc2NavY] = boxOrigin($sc2NavBox);
     $sc2NavW = $sc2NavBox->size()->width;
@@ -3679,7 +3679,7 @@ if ($sc2NavBox !== null && $sc2NavBox->size() !== null) {
     $sc2App->frame(102.0, $sc2Constraints);
 }
 check(
-    'apps/showcase · 切到 Feedback 页（标题出现在树上）',
+    'examples/showcase · 切到 Feedback 页（标题出现在树上）',
     $tutHasText($sc2App->root(), '反馈 Feedback')
 );
 $sc2ModalBtn = findElement(
@@ -3687,7 +3687,7 @@ $sc2ModalBtn = findElement(
     static fn (Element $e): bool => $e->widget() instanceof Button && $e->widget()->label() === '打开对话框'
 );
 check(
-    'apps/showcase · Feedback 页有「打开对话框」入口（Modal 有应用侧消费者）',
+    'examples/showcase · Feedback 页有「打开对话框」入口（Modal 有应用侧消费者）',
     $sc2ModalBtn !== null,
 );
 // 端到端：点它 ⇒ `showModal` 闭包被调 ⇒ 模态真的开着
@@ -3702,13 +3702,13 @@ if ($sc2ModalBtn !== null) {
     }
 }
 check(
-    'apps/showcase · 点「打开对话框」⇒ 模态真的开着（组合根接线通）',
+    'examples/showcase · 点「打开对话框」⇒ 模态真的开着（组合根接线通）',
     $sc2App->isModalOpen() && $sc2App->modal()?->showsCloseIcon() === true,
     'open=' . ($sc2App->isModalOpen() ? 'yes' : 'no'),
 );
 // 关掉它（走刚注入的那条 dismiss），验证"开 → 关"闭环
 $sc2App->closeModal();
-check('apps/showcase · closeModal 关掉（闭环，不残留）', !$sc2App->isModalOpen());
+check('examples/showcase · closeModal 关掉（闭环，不残留）', !$sc2App->isModalOpen());
 
 // ── ㉜ 光标形状 / ㉗ Spinner / ㉗b 帧时钟 / ㉗c 有态产盒 已迁出 ─────────────────
 //   · `tests/Feature/Input/CursorShapeTest.php`（15）—— 形状表 = 桥的 ABI / 声明落盒 /
@@ -3954,7 +3954,7 @@ check(
 //     独立成方法后那个前提没了 ⇒ 环从没画出来过时它是恒真的。
 //   ★ 第七判据是**真机现象**（Tab 后环要等下次鼠标移动才出现），smoke 因为显式
 //     跑两帧看不见 ⇒ "跑两帧后像素对"与"框架自己知道该跑一帧"必须分开断言。
-// ── ㉟ apps/users 完整样板（§19 M3 出口判据：§A.2 的完整应用可跑）──
+// ── ㉟ examples/users 完整样板（§19 M3 出口判据：§A.2 的完整应用可跑）──
 
 $usersSurface = new SvgSurface();
 $usersSurface->resize(900, 640, 1.0);
@@ -3963,15 +3963,15 @@ $usersApp = new UsersApplication(new MemoryUserSource());
 $usersApp->attach($usersSurface, $usersTight);
 
 check(
-    'apps/users · 完整应用 attach 后就有盒（§A.2 可跑：值缝+动作缝+多页+表单+加速键）',
+    'examples/users · 完整应用 attach 后就有盒（§A.2 可跑：值缝+动作缝+多页+表单+加速键）',
     $usersApp->root() !== null && $usersApp->rootBox() !== null,
 );
 check(
-    'apps/users · buildRoot 只调一次（框架不重复调；Root 只组合）',
+    'examples/users · buildRoot 只调一次（框架不重复调；Root 只组合）',
     $usersApp->rootBuilds() === 1,
 );
 check(
-    'apps/users · 首屏渲染有墨（chrome 条 + 状态栏 + 列表行）',
+    'examples/users · 首屏渲染有墨（chrome 条 + 状态栏 + 列表行）',
     substr_count($usersSurface->svg(), '<rect') > 50,
 );
 
@@ -3985,13 +3985,13 @@ $usersApp->dispatch('users.refresh');
 //   "完成了没有"由 `AsyncValue` 那四态回答（页面读 `$store->page()->value()` 画
 //   loading / data / error）。⇒ 判据跟着改成诚实形态。
 check(
-    'apps/users · 跨页共享态：刷新 ⇒ 状态栏播报"正在刷新…"（发起，不是完成）',
+    'examples/users · 跨页共享态：刷新 ⇒ 状态栏播报"正在刷新…"（发起，不是完成）',
     $usersApp->appStore()->statusLine() === '正在刷新…',
 );
 $usersApp->dispatch('nav.signup');
-check('apps/users · 跨页共享态：nav.signup ⇒ currentPage=signup', $usersApp->appStore()->currentPage() === 'signup');
+check('examples/users · 跨页共享态：nav.signup ⇒ currentPage=signup', $usersApp->appStore()->currentPage() === 'signup');
 check(
-    'apps/users · 跨页共享态：切页后状态栏仍在（共享态不随页销毁）',
+    'examples/users · 跨页共享态：切页后状态栏仍在（共享态不随页销毁）',
     $usersApp->appStore()->statusLine() === '正在刷新…',
 );
 
@@ -4002,7 +4002,7 @@ $usersApp->frame(8.0, $usersTight);
 $signupFocus = $usersApp->focus()?->focused();
 $signupEditing = $signupFocus instanceof StatefulElement ? $signupFocus->state() : null;
 check(
-    'apps/users · 自动聚焦：进注册页焦点就在姓名框（无需先按 Tab）',
+    'examples/users · 自动聚焦：进注册页焦点就在姓名框（无需先按 Tab）',
     $signupEditing instanceof TextFieldState && $signupEditing->isEditing(),
     'focused=' . ($signupFocus === null ? 'null' : get_class($signupEditing ?? $signupFocus)),
 );
@@ -4013,7 +4013,7 @@ $usersApp->signupForm()->setName('张三');
 $usersApp->signupForm()->setEmail('zhang@example.com');
 $usersApp->dispatchInput(KeyEvent::down(KeyChord::enter()));
 check(
-    'apps/users · Enter 提交：合法表单 ⇒ 校验通过并回跳列表页（与按钮同一条 form.submit）',
+    'examples/users · Enter 提交：合法表单 ⇒ 校验通过并回跳列表页（与按钮同一条 form.submit）',
     $usersApp->appStore()->currentPage() === 'users' && $usersApp->appStore()->statusLine() === '注册成功',
     'page=' . $usersApp->appStore()->currentPage() . ' status=' . $usersApp->appStore()->statusLine(),
 );
@@ -4022,12 +4022,12 @@ check(
 $usersApp->signupForm()->setName('张三');
 $usersApp->signupForm()->setEmail('zhang@example.com');
 check(
-    'apps/users · 局部态：表单字段写入（显式入口 ⇒ 写格子 + 存档 + 清错误一次做完）',
+    'examples/users · 局部态：表单字段写入（显式入口 ⇒ 写格子 + 存档 + 清错误一次做完）',
     $usersApp->signupForm()->name() === '张三' && $usersApp->signupForm()->validate() === true,
 );
 $usersApp->dispatch('form.submit');
 check(
-    'apps/users · 局部态：合法表单 ⇒ 提交成功并回跳列表页（form.submit 走全链）',
+    'examples/users · 局部态：合法表单 ⇒ 提交成功并回跳列表页（form.submit 走全链）',
     $usersApp->appStore()->currentPage() === 'users'
         && $usersApp->appStore()->statusLine() === '注册成功',
 );
@@ -4036,23 +4036,23 @@ $usersApp->frame(12.0, $usersTight);
 $usersApp->signupForm()->setName('');
 $usersApp->dispatch('form.submit');
 check(
-    'apps/users · 局部态：空姓名 ⇒ 校验失败回显到**该字段**（不走 State）',
+    'examples/users · 局部态：空姓名 ⇒ 校验失败回显到**该字段**（不走 State）',
     $usersApp->signupForm()->errorOf('name') === '姓名不能为空',
 );
 
 // ③ 动作缝 · 第三页 + 删除 + 派生缓存失效
 $usersApp->dispatch('nav.settings');
-check('apps/users · 动作缝：nav.settings ⇒ 第三页', $usersApp->appStore()->currentPage() === 'settings');
+check('examples/users · 动作缝：nav.settings ⇒ 第三页', $usersApp->appStore()->currentPage() === 'settings');
 $rowsBefore = count($usersApp->userStore()->rows());
 $usersApp->dispatch('user.del', CommandArg::id(1));
 check(
-    'apps/users · 动作缝：user.del ⇒ 行数减一 + 状态栏播报',
+    'examples/users · 动作缝：user.del ⇒ 行数减一 + 状态栏播报',
     count($usersApp->userStore()->rows()) === $rowsBefore - 1
         && $usersApp->appStore()->statusLine() === '已删除',
 );
 $usersApp->userStore()->setQuery('不存在的名字');
 check(
-    'apps/users · 派生缓存：搜索 ⇒ visible() 变窄（缓存随依赖失效）',
+    'examples/users · 派生缓存：搜索 ⇒ visible() 变窄（缓存随依赖失效）',
     $usersApp->userStore()->visible() === [],
 );
 $usersApp->userStore()->setQuery('');
@@ -4063,7 +4063,7 @@ $usersApp->userStore()->setQuery('');
 $usersApp->signupForm()->setName('');
 $usersApp->dispatchInput(KeyEvent::down(KeyChord::ctrl('S')));
 check(
-    'apps/users · 加速键 Ctrl+S ⇒ form.submit 被派发（焦点链没吃的键落给加速键）',
+    'examples/users · 加速键 Ctrl+S ⇒ form.submit 被派发（焦点链没吃的键落给加速键）',
     $usersApp->signupForm()->errorOf('name') === '姓名不能为空',
 );
 
@@ -4076,17 +4076,17 @@ for ($i = 0; $i < 4; $i++) {
 }
 $usersApp->dispatchInput(KeyEvent::down(KeyChord::enter()));
 check(
-    'apps/users · 菜单标题 Enter ⇒ 浮层打开（opener → showMenu 端到端）',
+    'examples/users · 菜单标题 Enter ⇒ 浮层打开（opener → showMenu 端到端）',
     $usersApp->isMenuOpen(),
 );
 $usersApp->dispatchInput(KeyEvent::down(KeyChord::escape()));
-check('apps/users · ESC 关掉菜单', !$usersApp->isMenuOpen());
+check('examples/users · ESC 关掉菜单', !$usersApp->isMenuOpen());
 
 // ⑦ 帧驱动（宿主每帧调；浮层不开也照常）
 $framesBefore = $usersSurface->frameCount();
 $usersApp->frame(16.0, $usersTight);
 check(
-    'apps/users · frame() 由宿主驱动（表面多一帧）',
+    'examples/users · frame() 由宿主驱动（表面多一帧）',
     $usersSurface->frameCount() === $framesBefore + 1,
 );
 
@@ -4102,7 +4102,7 @@ check(
 //   ⑧ 错误通道（run 抛 ⇒ onError，不调 onDone）。应用层四条在 ㊲。
 //
 // ★ **诚实边界**：端口的**生产消费者**仍是 `HttpUserSource`（§A.2.8，归 M4）；
-//   本段是"端口契约"的判据，`apps/users` 走的是 `MemoryUserSource`（同步）。
+//   本段是"端口契约"的判据，`examples/users` 走的是 `MemoryUserSource`（同步）。
 
 // ★ **统一结算器**（N3）：与 `PumpHost::complete()` 逐字同构 —— 端口层自己搬结果，
 //   不借框架。`Future` 是唯一的结果形状 ⇒ 这里只需 resolve/reject 两个分支。
@@ -4785,7 +4785,7 @@ check('P3 · 崩溃后自动重启并跑完新任务（1+…+4 = 10）', $sink =
 $procHost->shutdown();
 check('P3 · shutdown 之后不再有 worker', !$procHost->isRunning());
 
-// ── ㊶ apps/users 的**真异步取数**（真 HTTP + 真子进程，§17.4.5 的落地）────────
+// ── ㊶ examples/users 的**真异步取数**（真 HTTP + 真子进程，§17.4.5 的落地）────────
 //
 // ★ 这条链就是 M4 `HttpUserSource` 的预演：`UserStore::load()` → `ProcessTaskHost`
 //   → 常驻 worker → **真 HTTP**（`php -S` 的 mock，故意慢 1.2s）→ JSON 回程 → hydrate。
@@ -4878,8 +4878,8 @@ if ($mockReady) {
 
     // ── ㊶c `Drift\App\Io\Http` 的真往返（同一条 mock 后端，不另起服务器）────────
     //
-    // ★ 为什么必须有这一段：`Http` 是**唯一**一条 HTTP 路径（2026-10-31 把 `apps/users`
-    //   与 `apps/showcase` 各自那 30 行 curl 收成一套）。它里面全是 curl 的选项映射
+    // ★ 为什么必须有这一段：`Http` 是**唯一**一条 HTTP 路径（2026-10-31 把 `examples/users`
+    //   与 `examples/showcase` 各自那 30 行 curl 收成一套）。它里面全是 curl 的选项映射
     //   —— 映射错了**不报错**，只是请求发出去的东西不对（body 没带、动词变成 GET、
     //   头没设）。单测 (`tests/Unit/App/HttpTest.php`) 只能判参数面与失败面，
     //   "字节真的发出去了吗"只能靠一条真 socket。
@@ -4945,7 +4945,7 @@ if ($mockReady) {
         'status=' . $redirected->status() . ' url=' . $redirected->url(),
     );
 
-    // ── ㊶d multipart 的真往返（2026-11-02，第一个消费者 `apps/watermark`）────────
+    // ── ㊶d multipart 的真往返（2026-11-02，第一个消费者 `examples/watermark`）────────
     //
     // ★ 为什么单测不够：单测直测 `buildMultipart()` 的字节（结构对不对），但那**证明
     //   不了**这些字节被 curl 原样发出去、也没被 `Content-Type` 覆盖掉。中间隔着一层

@@ -8,8 +8,8 @@
 #   ① N5 的 claim 不是"界面能显示结果"，是"**泵能睡着、还能被叫醒**" —— 这句话的
 #      边界就是 `Win32Platform::waitEvents(-1)` + `drift_io_poll()`，**不需要窗口**。
 #      套一个 `Application` 只会引入布局 / 贴屏 / 主题三个无关变量，失败时还得先排除它们。
-#   ② 不需要新 app 的图标 / manifest / golden ⇒ 不碰 `apps/**` 的闸门
-#      （`AppSubclassCtorParent` 只扫 `apps/`）。
+#   ② 不需要新 app 的图标 / manifest / golden ⇒ 不碰 `examples/**` 的闸门
+#      （`AppSubclassCtorParent` 只扫 `examples/`）。
 #   ③ `smoke` 跑在 `php.exe` 里，`drift_io_*` **根本不存在**（AOT 才有）⇒ 池的判据
 #      只能在 AOT 产物里跑。
 #

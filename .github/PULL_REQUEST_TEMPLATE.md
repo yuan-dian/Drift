@@ -7,7 +7,7 @@
 <!-- 按改动层级勾选；公开 CI 只跑 T0/T1，碰 src/ 或 cpp-src/ 必须自己跑 T2 -->
 
 - [ ] `php bin/drift verify`（必跑）
-- [ ] `php tools/drift-dev.php <app>`（改 apps/*/src/）
+- [ ] `php tools/drift-dev.php <app>`（改 examples/*/src/）
 - [ ] `drift-build --full` + `probe-window`（碰 src/ / cpp-src/）
 - [ ] 新增 / 改动的判据做了变异自检（答得出"什么变异让它报红"）
 

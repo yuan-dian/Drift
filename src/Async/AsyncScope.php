@@ -127,7 +127,7 @@ final class AsyncScope
      * 等一段时间（`await` 的定时器版本）。
      *
      * ★ 轮询类流水线靠它写 `while` 循环，而不是靠外面排定时器 ——
-     *   「每轮只排一个」这类记账就从应用里彻底消失（`apps/watermark` 曾被它咬过两次）。
+     *   「每轮只排一个」这类记账就从应用里彻底消失（`examples/watermark` 曾被它咬过两次）。
      *
      * ★ **必须判返回值**：`false` = 本作用域没有定时器（`task()` 没给第二个参数），
      *   这一次**没有睡**。在 `while` 里忽略它，循环会退化成零延时重试 ——
@@ -147,7 +147,7 @@ final class AsyncScope
         $delay = $this->delay;
         if ($delay === null) {
             // ★ 不报错：能力缺失用返回值表达，交给调用方决定零延时意味着什么
-            //   （`apps/watermark` 的选择是"只查这一次"）。
+            //   （`examples/watermark` 的选择是"只查这一次"）。
             return false;
         }
 
@@ -255,7 +255,7 @@ final class AsyncScope
      * ★ 为什么需要：取消靠往协程里投一次 `AsyncCancelled`，而业务代码为了"这一步
      *   失败不该中断整条流水线"会写 `catch (\Throwable)` —— 那会**把取消一起接住**。
      *   没这道闸，接住之后的 `await()` 又是一个新的让出点 ⇒ 协程永远挂在上面
-     *   （栈泄漏），或者循环继续、又排一个定时器（`apps/watermark` 的现场）。
+     *   （栈泄漏），或者循环继续、又排一个定时器（`examples/watermark` 的现场）。
      * ★ 有了它，取消在**每个让出点**都会被重新检查 —— 这是确定的，不靠试三次。
      *   业务侧仍建议写 `catch (AsyncCancelled $e) { throw $e; }`：那样连"吞掉之后
      *   的几条同步语句"都不跑，也不会把取消误写成一条错误消息。

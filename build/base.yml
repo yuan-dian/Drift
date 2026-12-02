@@ -2,7 +2,7 @@
 # build/base.yml —— 两个应用**共享**的编译参数（§4.6）
 # ═══════════════════════════════════════════════════════════════════════════
 #
-# ★ 何时抽的：`apps/hello` 的 project.yml 早就写明"第二个应用（`apps/users`）
+# ★ 何时抽的：`examples/hello` 的 project.yml 早就写明"第二个应用（`examples/users`）
 #   落地时再抽，那时才知道哪些项真的共享"—— 本文件就是那一刻的产物（2026-10-16）。
 #
 # ★ 两条 tpc 语义（读 `typephp/src/Config/ProjectYamlLoader.php` 核实过）：
@@ -184,26 +184,27 @@ build-dir: build
 # ───────────────────────────────────────────────────────────────────────────
 # 品牌图标（`resource:`）—— 2026-10-26
 #
-# ★ 一处配置、四个应用全生效：`include` 的合并是**递归**的
+# ★ 一处配置、所有工程全生效：`include` 的合并是**递归**的
 #   （`ProjectYamlLoader::mergeConfig` 对非 list 的嵌套 map 递归合并），所以各
 #   应用的 project.yml 只管自己独有的项（name / 版本 / sources），resource 留这里。
 #
 # ★ 路径基准是**各应用 project.yml 所在的目录**，不是本文件目录 —— tpc 把
 #   `resource.icon` 直接拼在 projectDir 后面（`Translator.php:4814`）。所有
-#   include 本文件的应用都在 `apps/<name>/` 同一深度 ⇒ `../../assets/...` 对
-#   全部成立。★ 写错不会静默：编译期报 `Icon file not exists`。
+#   include 本文件的示例与 `dev/bench`、`dev/pacing` 都在两层深 ⇒ `../../assets/...`
+#   成立；`dev/` 根的开发壳浅一层，在 `dev/project.yml` 里单独覆盖为 `../assets/...`。
+#   ★ 写错不会静默：编译期报 `Icon file not exists`。
 #
 # ★ 资源 ID 由 tpc 写死为 `MAINICON` = **101**
 #   （`ResourceFileGenerator::generateHeader`）。壳侧 `drift_win_create()` 按
 #   101 取图标、取不到回落系统默认 —— 两头是同一个约定，换 tpc 时那边要跟着改。
 #
-# ★ `version-info` 只放**四个应用完全相同**的字段，应用独有的四项下沉到各自的
+# ★ `version-info` 只放**各工程完全相同**的字段，应用独有的四项下沉到各自的
 #   project.yml（见下方分段注释）—— tpc 不支持变量插值，这是能做到的最小重复。
 resource:
   icon: ../../assets/Drift-app-icon.ico
 
   # ── 版本信息（PE 属性页）──────────────────────────────────────────────
-  # ★ 放这里的都是**四个应用完全相同**的三项；应用独有的四项
+  # ★ 放这里的都是**各工程完全相同**的三项；应用独有的四项
   #   （internal-name / original-filename / file-description / file-version）
   #   写在各自 project.yml 里，靠递归合并拼起来。
   # ★ tpc **不支持 yml 变量插值**（核过 `ProjectYamlLoader`：没有任何 `${}`

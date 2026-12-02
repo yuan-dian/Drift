@@ -234,7 +234,7 @@ final class CommandGateTest extends TestCase
     /** 菜单/UIA 声明的每个 chord 都必须真绑进键表，否则按了静默无反应。 */
     public function testChordDeclarationsAreBound(): void
     {
-        $apps = glob(dirname(__DIR__, 3) . '/apps/*/src');
+        $apps = glob(dirname(__DIR__, 3) . '/examples/*/src');
         self::assertIsArray($apps);
 
         foreach ($apps as $srcDir) {

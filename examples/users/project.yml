@@ -1,0 +1,53 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# examples/users/project.yml —— §19 M3 的出口判据：§A.2 的完整应用
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# ★★ 调用约定与 `examples/hello/project.yml` 逐条相同（**从仓库根调用**；被 tpc 解析的
+#   路径以本文件所在目录为基准 ⇒ 写 `../../` 前缀）—— 理由见那份文件的文件头。
+#
+# ★ 编译参数全部来自 `../../build/base.yml`（§4.6 的共享 base，2026-10-16 抽）：
+#   `mode: bin` / `platform: win32` / `no-console` / `cxx-std: c++17` / flags / libs /
+#   `ignore: [build]` / `build-dir: build` —— **两个应用当前的编译参数完全相同**，
+#   所以它们配得上一个 base（这也正是"等第二个应用落地再抽"的判据）。
+#   本文件只留本应用独有的：名字 / 版本 / 描述 / 源码集。
+
+name: users
+version: 0.1.0
+
+# PE 属性页里的四项（其余三项在 build/base.yml 的 resource.version-info，
+# 靠 include 的递归合并拼起来）。
+# ★ file-version 与上面的 version 是**两处真相**，改版本时一起改 —— 所以这里
+#   紧挨着放，不留隔断。
+resource:
+  version-info:
+    internal-name: users
+    original-filename: users.exe
+    file-version: 0.1.0
+    product-version: 0.1.0
+    file-description: 用户管理
+
+info:
+  Author: Drift
+  Description: Drift 框架 M3 出口判据 —— §A.2 的完整应用（值缝 / 动作缝 / 多页 / 表单 / 加速键）
+
+include: ../../build/base.yml
+
+# ── 源码（路径相对**本文件所在目录**）──
+#   `.`             本应用全部：main.php（全局 main()）+ src/ + bin/win32/Bootstrap.php
+#   `../../src`     Drift 框架（bin 模式 = 整程序 AOT，框架随应用一起编译进 exe）
+#   cpp-src/core + skia 共用；win32/x11 桥按 OS 条件引入，避免两套 stub 同名冲突
+sources:
+  - .
+  - ../../src
+  - ../../cpp-src/core
+  - ../../cpp-src/skia
+  - path: ../../cpp-src/win32
+    if: PHP_OS_FAMILY == 'Windows'
+  - path: ../../cpp-src/x11
+    if: PHP_OS_FAMILY == 'Linux'
+
+# ★ `tests/` / `mock-server.php` 必须排除：夹具与 mock 后端含顶层 `return`、
+#   `$_SERVER` 分支，而 AOT 编译器没有 `Stmt_Return` / `Stmt_If` 的编译路径
+#   （2026-10-16 / 2026-11-10 实测构建中止）。
+# ★ `ignore` 不在这里重写 —— list 型项是**整体替换**，一写就会顶掉 base 的
+#   `build` + 调试审查面那张表。`build/base.yml` 是唯一声明处。

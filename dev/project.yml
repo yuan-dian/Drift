@@ -1,0 +1,45 @@
+# 开发态 AOT 壳。从仓库根调用：php tools/drift-build.php dev
+#
+# ★ 红线：业务 PHP 一律不进 sources。AOT 注册过的类被动态 require 会 Fatal
+#   「already in use」；绝大多数源码由内嵌 ZendVM 运行期解释。
+# ★ 例外只有下面两个平台回调文件：cpp-src/win32/drift_win32.cc 的 WndProc 以 extern
+#   静态链接 php_drift_resize_hook_pump()，不收进壳就是 LNK2019。它们是链接期契约，
+#   不是业务代码；ResizeHookState 由 AOT 注册后 autoload 不会再加载它。
+# ★ no-console 盖掉 base.yml 的 true：dev 要 stdout/stderr 看热更日志与 Fatal。
+
+name: dev
+version: 0.1.0
+
+resource:
+  # dev 壳在 dev/ 根，比 examples/<app> 浅一层；base 的 ../../assets 不适用，单独覆盖图标。
+  icon: ../assets/Drift-app-icon.ico
+  version-info:
+    internal-name: dev
+    original-filename: dev.exe
+    file-version: 0.1.0
+    product-version: 0.1.0
+    file-description: Drift Dev Shell
+
+info:
+  Author: Drift
+  Description: 开发态壳 —— 桥接静态编译，业务 PHP 运行期动态加载
+
+include: ../build/base.yml
+
+# dev 壳比示例浅一层，base 里的 ../../build/app.manifest 不适用。
+manifest: ../build/app.manifest
+
+sources:
+  - dev-shell.php
+  - ../cpp-src/core
+  - ../cpp-src/skia
+  - path: ../cpp-src/win32
+    if: PHP_OS_FAMILY == 'Windows'
+  - path: ../cpp-src/x11
+    if: PHP_OS_FAMILY == 'Linux'
+  - path: ../src/Platform/Win32/ResizeHook.php
+    if: PHP_OS_FAMILY == 'Windows'
+  - path: ../src/Platform/Win32/ResizeHookState.php
+    if: PHP_OS_FAMILY == 'Windows'
+
+no-console: false

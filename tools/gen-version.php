@@ -5,8 +5,8 @@ declare(strict_types=1);
  * 从 VERSION / DEPS_VERSION 派生所有版本副本，让「改版本」只需动一个文件。
  *
  * TypePHP 上游的 bump commit（7136faf）一次手改 4 行：project.yml 的 version /
- * file-version / product-version + Translator.php 的 VERSION 常量。本仓 8 个
- * app 的 project.yml 也有同样三处，注释里明写「两处真相，改版本时一起改」。
+ * file-version / product-version + Translator.php 的 VERSION 常量。本仓各示例与
+ * 开发工程的 project.yml 也有同样三处，注释里明写「两处真相，改版本时一起改」。
  * 手抄迟早漏一处，且漏了没人知道 —— 所以这里生成，version.php --check 判据。
  *
  * 用法：php tools/gen-version.php [--check]
@@ -14,6 +14,7 @@ declare(strict_types=1);
  */
 
 require __DIR__ . '/version.php';
+require_once __DIR__ . '/ProjectCatalog.php';
 
 $root = dirname(__DIR__);
 $version = driftVersion($root);
@@ -96,9 +97,12 @@ $constPath = $root . '/src/Core/Version.php';
 
 $ok = syncFile($constPath, $class, $checkOnly);
 
-// ── 各应用 project.yml 的三处版本 ──
-$apps = glob($root . '/apps/*/project.yml') ?: [];
-// bench 是量具、不进产品 PE 资源，只有 version:；其余应用三处版本必须齐备。
+// ── 各工程 project.yml 的三处版本 ──
+$apps = [];
+foreach (\Drift\Dev\ProjectCatalog::all($root) as $relative) {
+    $apps[] = $root . '/' . $relative . '/project.yml';
+}
+// bench 是量具、不进产品 PE 资源，只有 version:；其余工程三处版本必须齐备。
 // 只比对替换后文本会发现不了「字段根本不存在」，所以这里显式数一遍。
 $peOptional = ['bench'];
 foreach ($apps as $yml) {
@@ -128,7 +132,7 @@ foreach ($apps as $yml) {
 
 if (!$ok) {
     fwrite(STDERR, "✗ 版本派生副本不一致或缺字段，跑：php tools/gen-version.php\n");
-    fwrite(STDERR, "  （{$constPath} 与 apps/*/project.yml 都是派生产物）\n");
+    fwrite(STDERR, "  （{$constPath} 与各工程 project.yml 都是派生产物）\n");
     exit(1);
 }
 
@@ -138,5 +142,5 @@ if ($checkOnly) {
 }
 
 printf("版本 : %s（PE %s）· %s\n", $version, $peVersion, $depsTag);
-printf("派生 : src/Core/Version.php + %d 份 apps/*/project.yml\n", count($apps));
+printf("派生 : src/Core/Version.php + %d 份 project.yml\n", count($apps));
 echo "改版本：改根目录 VERSION（或 DEPS_VERSION）→ 跑本脚本 → 提交所有派生文件。\n";

@@ -335,7 +335,7 @@ $crossDepsAnchors = [
     'php tools/pack-deps.php --platform=linux-x64' => '合成锁里的 linux-x64 条目',
     'php tools/sync-lock-anchors.php' => '同步 README 两个平台哈希',
     'php tools/gen-version.php' => '同步 DEPS_VERSION 派生产物（漏了 version --check 必红）',
-    'git add deps.lock.json README.md src/Core/Version.php apps/*/project.yml' => '提交派生产物（否则 main 的 DEPS_TAG 永远停旧版）',
+    'git add deps.lock.json README.md src/Core/Version.php examples/*/project.yml dev/*/project.yml dev/project.yml' => '提交派生产物（否则 main 的 DEPS_TAG 永远停旧版）',
     'php tools/version.php --check' => '发布前版本锚点全绿',
     'git tag "$TAG"' => '唯一写 tag 的地方',
     'php tools/release-deps.php' => '统一上传双平台资产',
@@ -636,14 +636,14 @@ foreach (['harfbuzz.lib', 'jsonreader.lib'] as $ghostLib) {
 
 $bridgeProjects = [
     'build/base.yml' => $baseYml,
-    'apps/hello/project.yml' => (string) @file_get_contents($root . '/apps/hello/project.yml'),
-    'apps/showcase/project.yml' => (string) @file_get_contents($root . '/apps/showcase/project.yml'),
-    'apps/tutorial/project.yml' => (string) @file_get_contents($root . '/apps/tutorial/project.yml'),
-    'apps/users/project.yml' => (string) @file_get_contents($root . '/apps/users/project.yml'),
-    'apps/watermark/project.yml' => (string) @file_get_contents($root . '/apps/watermark/project.yml'),
-    'apps/pacing/project.yml' => (string) @file_get_contents($root . '/apps/pacing/project.yml'),
-    'apps/bench/project.yml' => (string) @file_get_contents($root . '/apps/bench/project.yml'),
-    'apps/dev/project.yml' => (string) @file_get_contents($root . '/apps/dev/project.yml'),
+    'examples/hello/project.yml' => (string) @file_get_contents($root . '/examples/hello/project.yml'),
+    'examples/showcase/project.yml' => (string) @file_get_contents($root . '/examples/showcase/project.yml'),
+    'examples/tutorial/project.yml' => (string) @file_get_contents($root . '/examples/tutorial/project.yml'),
+    'examples/users/project.yml' => (string) @file_get_contents($root . '/examples/users/project.yml'),
+    'examples/watermark/project.yml' => (string) @file_get_contents($root . '/examples/watermark/project.yml'),
+    'dev/pacing/project.yml' => (string) @file_get_contents($root . '/dev/pacing/project.yml'),
+    'dev/bench/project.yml' => (string) @file_get_contents($root . '/dev/bench/project.yml'),
+    'dev/project.yml' => (string) @file_get_contents($root . '/dev/project.yml'),
     'probes/io_pool/project.yml' => (string) @file_get_contents($root . '/probes/io_pool/project.yml'),
 ];
 foreach ($bridgeProjects as $name => $text) {
@@ -661,13 +661,14 @@ foreach ($bridgeProjects as $name => $text) {
     if (preg_match('/^\s*-\s+\.\.\/\.\.\/cpp-src\s*$/m', $text) === 1) {
         fail("{$name} 仍在 sources 里整目录扫 ../../cpp-src —— 两套 stub 会混编");
     }
-    if (!hasConditionalSource($text, '../../cpp-src/win32', "PHP_OS_FAMILY == 'Windows'")) {
+    $cppPrefix = $name === 'dev/project.yml' ? '../' : '../../';
+    if (!hasConditionalSource($text, $cppPrefix . 'cpp-src/win32', "PHP_OS_FAMILY == 'Windows'")) {
         fail("{$name} 缺 Windows 条件 sources（cpp-src/win32）");
     }
-    if (!hasConditionalSource($text, '../../cpp-src/x11', "PHP_OS_FAMILY == 'Linux'")) {
+    if (!hasConditionalSource($text, $cppPrefix . 'cpp-src/x11', "PHP_OS_FAMILY == 'Linux'")) {
         fail("{$name} 缺 Linux 条件 sources（cpp-src/x11）");
     }
-    foreach (['../../src/Platform/X11', '../../cpp-src/x11', '../../cpp-src/win32'] as $path) {
+    foreach ([$cppPrefix . 'src/Platform/X11', $cppPrefix . 'cpp-src/x11', $cppPrefix . 'cpp-src/win32'] as $path) {
         if (hasIgnoreEntry($text, $path)) {
             fail("{$name} 还在 ignore {$path} —— C++ 桥靠条件 sources，PHP 平台排除归 base.yml");
         }
@@ -677,13 +678,13 @@ foreach ($bridgeProjects as $name => $text) {
 // 整目录扫会在翻译期 Duplicate class —— Windows 门被新加的 X11 组合根撞挂过一次。
 // 从目录反推，加平台时只要加 bin/<os>/ 与对应条件项，守卫自动覆盖。
 $osOfBin = ['win32' => 'Windows', 'x11' => 'Linux', 'macos' => 'Darwin'];
-foreach (glob($root . '/apps/*/bin/*/Bootstrap.php') as $bootstrap) {
+foreach (glob($root . '/examples/*/bin/*/Bootstrap.php') as $bootstrap) {
     $app = basename(dirname($bootstrap, 3));
     $dir = basename(dirname($bootstrap));
-    if (count(glob($root . '/apps/' . $app . '/bin/*/Bootstrap.php')) < 2) {
+    if (count(glob($root . '/examples/' . $app . '/bin/*/Bootstrap.php')) < 2) {
         continue;
     }
-    $projText = (string) @file_get_contents($root . '/apps/' . $app . '/project.yml');
+    $projText = (string) @file_get_contents($root . '/examples/' . $app . '/project.yml');
     if (preg_match('/^\s*-\s+\.\s*$/m', $projText) === 1) {
         fail("{$app} 有多个组合根却整目录扫 sources（`- .`）—— 同名类翻译期 Duplicate");
     }
@@ -1311,11 +1312,11 @@ $routeCatalogPhp = (string) @file_get_contents($root . '/src/Route/RouteCatalog.
 $routeDescriptorPhp = (string) @file_get_contents($root . '/src/Route/RouteDescriptor.php');
 $reducerStatePhp = (string) @file_get_contents($root . '/src/Reducer/ReducerState.php');
 $reducerViewPhp = (string) @file_get_contents($root . '/src/Reducer/ReducerView.php');
-$snackbarReducerPhp = (string) @file_get_contents($root . '/apps/showcase/src/Routes/SnackbarReducer.php');
-$showcaseRoutesPhp = (string) @file_get_contents($root . '/apps/showcase/src/Routes/ShowcaseRoutes.php');
-$routeManifestPhp = (string) @file_get_contents($root . '/apps/showcase/src/Routes/RouteManifest.php');
-$showcaseRootPhp = (string) @file_get_contents($root . '/apps/showcase/src/ShowcaseRoot.php');
-$snackbarPagePhp = (string) @file_get_contents($root . '/apps/showcase/src/Pages/SnackbarPage.php');
+$snackbarReducerPhp = (string) @file_get_contents($root . '/examples/showcase/src/Routes/SnackbarReducer.php');
+$showcaseRoutesPhp = (string) @file_get_contents($root . '/examples/showcase/src/Routes/ShowcaseRoutes.php');
+$routeManifestPhp = (string) @file_get_contents($root . '/examples/showcase/src/Routes/RouteManifest.php');
+$showcaseRootPhp = (string) @file_get_contents($root . '/examples/showcase/src/ShowcaseRoot.php');
+$snackbarPagePhp = (string) @file_get_contents($root . '/examples/showcase/src/Pages/SnackbarPage.php');
 $routeCatalogTest = (string) @file_get_contents($root . '/tests/Unit/Route/RouteCatalogTest.php');
 $snackbarReducerTest = (string) @file_get_contents($root . '/tests/Unit/App/SnackbarReducerTest.php');
 $snackbarReducerPageTest = (string) @file_get_contents($root . '/tests/Feature/Widget/SnackbarReducerPageTest.php');
@@ -1406,7 +1407,7 @@ if (str_contains($routeCatalogPhp, 'isSubclassOf(State::class)')) {
 }
 fwrite(STDOUT, '  ok     Route 架构：注解即导航/反射/reducer 可选/命名解耦：' . count($routeAnchors) . " 个链路环节 + 6 条反向判据\n");
 
-// ── 应用真机门：两岸同编 apps/hello、同一份判据 ──────────────────────
+// ── 应用真机门：两岸同编 examples/hello、同一份判据 ──────────────────────
 // 应用门回答"应用能不能真跑"，桥门回答"平台能力有没有断"——两件事不能互相
 // 替代，所以 Linux 门两道都要有。只守字符串不够：判据必须真的从共享契约来，
 // 否则又会出现打标漂移那类"锚点在、入口错"的假绿。
@@ -1414,8 +1415,8 @@ $appContract = (string) @file_get_contents($root . '/tools/probe_app_contract.py
 $probeWindow = (string) @file_get_contents($root . '/tools/probe-window.py');
 $probeX11 = (string) @file_get_contents($root . '/tools/probe-x11.py');
 $appGateSh = (string) @file_get_contents($root . '/probes/linux_x11/app-gate.sh');
-$helloX11Project = (string) @file_get_contents($root . '/apps/hello/project.linux.yml');
-$helloX11Bootstrap = (string) @file_get_contents($root . '/apps/hello/bin/x11/Bootstrap.php');
+$helloX11Project = (string) @file_get_contents($root . '/examples/hello/project.linux.yml');
+$helloX11Bootstrap = (string) @file_get_contents($root . '/examples/hello/bin/x11/Bootstrap.php');
 $appGateAnchors = [
     // 共享契约：公共判据只有一份，平台项按观测字段动态编号
     [$appContract, 'def judge(observed: dict, check)', '共享契约没有 judge() —— 两岸判据会各自漂移'],
@@ -1435,7 +1436,7 @@ $appGateAnchors = [
     [$linux, 'bash probes/linux_x11/app-gate.sh', 'Linux 门没跑应用门 —— 仍是只验桥、不验交付物'],
     [$linux, 'bash probes/linux_x11/build.sh', 'Linux 门丢了桥门 —— 应用能跑不等于平台能力没断'],
     // 应用门的源码改动必须能触发对应门
-    [$linux, "- 'apps/hello/**'", 'Linux 门没监听 apps/hello —— 改应用不触发门'],
+    [$linux, "- 'examples/hello/**'", 'Linux 门没监听 examples/hello —— 改应用不触发门'],
     [$linux, "- 'tools/probe_app_contract.py'", 'Linux 门没监听共享契约 —— 改判据不触发门'],
 ];
 foreach ($appGateAnchors as [$text, $needle, $label]) {

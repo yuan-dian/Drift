@@ -42,7 +42,7 @@ DRIFT_DEPS_URL=https://mirror.example.com/drift php tools/fetch-deps.php
 
 派生产物与守门判据：
 
-- `gen-version.php` 生成 `src/Core/Version.php`（`VERSION` / `BASE` / `PREVIEW` / `TAG` / `DEPS_TAG` 常量）与 `apps/*/project.yml` 的版本字段；由 `version --check` + `gen-version --check` 守。
+- `gen-version.php` 生成 `src/Core/Version.php`（`VERSION` / `BASE` / `PREVIEW` / `TAG` / `DEPS_TAG` 常量）与 `examples/*/project.yml` 的版本字段；由 `version --check` + `gen-version --check` 守。
 - `pack-deps.php --platform=<id>` 重写当前平台条目与包内清单、zip 注释里的锚点；deps-v2 的锁由发布编排按 win-x64 → linux-x64 顺序合成，顶层 win-x64 镜像只兼容旧消费点。
 - `release-deps.php` 与 `fetch-deps.php` 默认取的 tag 来自运行时读 `DEPS_VERSION`；前者拒绝 `--tag` 与真相源不一致。
 - `CHANGELOG.md` 的版本小节和 git tag 由人工维护，`version --check` 含 HEAD tag 比对。

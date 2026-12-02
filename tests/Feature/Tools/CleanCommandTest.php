@@ -11,7 +11,7 @@ use PHPUnit\Framework\TestCase;
  *
  * 这条命令一次能删几个 G，所以判据不是"能删"，而是**不该删的没被删**：
  * 无 `--yes` 必须一个字节都不动；`build/base.yml`（构建输入）永远不在清单里；
- * `apps/*\/build` 只在 `--all` 时才算目标。
+ * `examples/<app>/build` 只在 `--all` 时才算目标。
  */
 final class CleanCommandTest extends TestCase
 {
@@ -22,11 +22,11 @@ final class CleanCommandTest extends TestCase
         $this->root = \sys_get_temp_dir() . \DIRECTORY_SEPARATOR . 'drift-clean-' . \bin2hex(\random_bytes(4));
         \mkdir($this->root . '/_build/sub', 0700, true);
         \mkdir($this->root . '/build', 0700, true);
-        \mkdir($this->root . '/apps/demo/build', 0700, true);
+        \mkdir($this->root . '/examples/demo/build', 0700, true);
         \file_put_contents($this->root . '/_build/sub/x.log', 'log');
         \file_put_contents($this->root . '/build/frame.trace.out', 'frames 1');
         \file_put_contents($this->root . '/build/base.yml', 'shared: true');
-        \file_put_contents($this->root . '/apps/demo/build/cache.bin', 'cache');
+        \file_put_contents($this->root . '/examples/demo/build/cache.bin', 'cache');
     }
 
     protected function tearDown(): void
@@ -54,7 +54,7 @@ final class CleanCommandTest extends TestCase
         self::assertDirectoryDoesNotExist($this->root . '/_build');
         self::assertFileDoesNotExist($this->root . '/build/frame.trace.out');
         self::assertFileExists($this->root . '/build/base.yml', 'base.yml 是构建输入，不是产物');
-        self::assertFileExists($this->root . '/apps/demo/build/cache.bin', 'apps 的建缓存要 --all 才动');
+        self::assertFileExists($this->root . '/examples/demo/build/cache.bin', 'apps 的建缓存要 --all 才动');
     }
 
     #[Test]
@@ -63,7 +63,7 @@ final class CleanCommandTest extends TestCase
         [$code, $out] = $this->execTool(['--yes', '--all']);
 
         self::assertSame(0, $code, $out);
-        self::assertDirectoryDoesNotExist($this->root . '/apps/demo/build');
+        self::assertDirectoryDoesNotExist($this->root . '/examples/demo/build');
         self::assertFileExists($this->root . '/build/base.yml');
     }
 

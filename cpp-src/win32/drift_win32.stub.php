@@ -545,7 +545,7 @@ function drift_io_stop(): int {}
  *     不是异常 —— PHP 侧的降级是"1×1 透明占位 + 一条 DIAGNOSTIC"。
  *
  * ★ 为什么在壳里而不是 PHP 里：`PngDecoder` 是纯 PHP 且只认 PNG，而
- *   `apps/watermark` 要显示服务端返回的 JPEG。四条路的取舍见
+ *   `examples/watermark` 要显示服务端返回的 JPEG。四条路的取舍见
  *   `cpp-src/win32/image_decode.h` 的表格。
  *
  * ★ 支持格式取决于系统装了哪些 WIC 解码器（Win10+ 至少 jpg/png/gif/bmp/tiff，

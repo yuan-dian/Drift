@@ -12,7 +12,7 @@
 | `src/<Name>Application.php` | 应用本体：`buildRoot()` / `title()` 等 | 主要写这里 |
 | 仓库根 `composer.json` | PSR-4 登记 `App\<Name>\` | 加一行 |
 
-`apps/` 下每个目录是一个工程，另有一个 `dev/` 是开发态专用壳，不是应用。其余目录分别承担最小窗口、能力示例、完整业务、教学、性能基准与帧节奏等角色。
+`examples/` 下每个目录是一个应用示例；`dev/` 下放开发态壳与量具（`bench`、`pacing`），它们不是应用示例。示例分别承担最小窗口、教学、控件图鉴、完整业务广度与业务深度等角色。
 
 ## main.php：全局 main
 
@@ -41,7 +41,7 @@ namespace {
 
 ```bash
 php tools/drift-build.php hello
-# 等价于：tpc apps/hello/project.yml -O2 -m bin
+# 等价于：tpc examples/hello/project.yml -O2 -m bin
 ```
 
 必须从仓库根调用，原因是两类路径基准不同：

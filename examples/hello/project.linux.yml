@@ -1,0 +1,53 @@
+# examples/hello/project.linux.yml —— Linux/GCC 的示例应用工程（X11 组合根）
+#
+# 与 `project.yml`（Windows/MSVC + build/base.yml）对等：sources 共用应用源码，
+# 差异只在编译器 flags/libs。为什么独立一份：base.yml 是 MSVC 参数（platform: win32），
+# GCC 用不了。官方 qt-taskboard 示例也是每平台一份 project 文件。
+#
+# 路径基准：app-gate.sh 把本文件与源码复制进隔离工作区，$ws 下布局为
+#   app/（main.php + src/ + bin/x11/）  src/（框架）  native/  core/  lib/  cpp/
+# 所以 sources 全部相对 $ws，而不是本文件所在目录。
+
+name: hello
+version: 0.1.0
+info:
+  Author: Drift
+  Description: Hello Drift —— X11 真机门（同一份应用源的 GCC 构建）
+mode: bin
+cxx-std: c++20
+job: 4
+
+cxx-flags:
+  - -Icpp/skia-linux
+
+ld-flags:
+  - -Llib
+  - -Lcpp/skia-linux/out/Release-x64
+  - -lX11
+  - -lfontconfig
+  - -Wl,--start-group
+  - -lskia
+  - -lskcms
+  - -lexpat
+  - -lfreetype2
+  - -lpng
+  - -lz
+  - -ljpeg
+  - -lwebp
+  - -lwuffs
+  - -lbentleyottmann
+  - -Wl,--end-group
+  - -lpthread
+  - -ldl
+  - -lm
+
+sources:
+  - app
+  - native
+  - core
+  - src
+
+ignore:
+  # X11 实现必须留下；Win32 实现不参与 Linux 编译（两套 stub 同名会冲突）。
+  - src/Platform/Win32
+  - app/bin/win32

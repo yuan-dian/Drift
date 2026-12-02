@@ -74,7 +74,7 @@ function usage(): never
 
       用法： php tools/drift-build.php [应用名或工程路径] [--full]
 
-      应用名    ⇒ `apps/<名字>/project.yml`（默认 hello）
+      应用名    ⇒ `examples/<名字>/project.yml` 或 `dev/<名字>/project.yml`（默认 hello）
       工程路径  ⇒ 目录或 `.yml`（`probes/io_pool`；约定目录名 == `name:`）
 
       --full       给 tpc 传 `--force`，重新翻译全部源码（怀疑产物 stale 时用）
@@ -84,7 +84,7 @@ function usage(): never
         本脚本不往 tpc 命令行追加 `-m` / `-O` / `-j`。
 
     ★ 默认走 tpc 的增量（不清缓存、不删 build）。耗时按工程 yml 的并发配置与机器决定；
-      想彻底重建：`--full`，或手动删 `build/` 与 `apps/<app>/build/`。
+      想彻底重建：`--full`，或手动删 `build/` 与工程目录下的 `build/`。
 
     ★ 环境变量：DRIFT_TPC_ENTRY / DRIFT_MSVC / DRIFT_KITS /
       DRIFT_SDK_VERSION / DRIFT_PHPX_HOME 换机器时覆盖。
@@ -154,10 +154,11 @@ if ($looksLikePath) {
     if (preg_match('/^[A-Za-z0-9_-]+$/', $app) !== 1) {
         fail("应用名不合法：{$app}");
     }
-    $project = "{$root}/apps/{$app}/project.yml";
-    if (!is_file($project)) {
-        fail("找不到工程文件：{$project}");
+    $relative = ProjectCatalog::resolve($root, $app);
+    if ($relative === null) {
+        fail("找不到工程文件：{$app}（examples/ 或 dev/ 下没有同名工程）");
     }
+    $project = "{$root}/{$relative}/project.yml";
 }
 
 $exe = "{$root}/{$app}.exe";

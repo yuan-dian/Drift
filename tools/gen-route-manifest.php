@@ -5,7 +5,7 @@ declare(strict_types=1);
  * 从应用页面类的 `#[Route]` 生成 AOT 页清单。
  *
  * 用法：
- *   php tools/gen-route-manifest.php <app>            # 写入，app 可为 showcase 或 apps/showcase
+ *   php tools/gen-route-manifest.php <app>            # 写入，app 可为 showcase 或 examples/showcase
  *   php tools/gen-route-manifest.php <app> --check    # 只检查是否过期
  *   php tools/gen-route-manifest.php --selftest
  *
@@ -136,14 +136,14 @@ $positional = \array_values(\array_filter(
 
 if ($selftest) {
     $psr4 = [
-        'App\\Showcase\\' => ['apps/showcase/src/'],
-        'App\\Users\\' => ['apps/users/src/'],
+        'App\\Showcase\\' => ['examples/showcase/src/'],
+        'App\\Users\\' => ['examples/users/src/'],
         'Drift\\' => ['src/'],
     ];
     $cases = [
-        ['按 composer 映射反查 showcase', route_manifest_namespace($psr4, '/root/apps/showcase', '/root'), 'App\\Showcase\\'],
-        ['按 composer 映射反查 users', route_manifest_namespace($psr4, '/root/apps/users', '/root'), 'App\\Users\\'],
-        ['未知应用不给假命名空间', route_manifest_namespace($psr4, '/root/apps/ghost', '/root'), null],
+        ['按 composer 映射反查 showcase', route_manifest_namespace($psr4, '/root/examples/showcase', '/root'), 'App\\Showcase\\'],
+        ['按 composer 映射反查 users', route_manifest_namespace($psr4, '/root/examples/users', '/root'), 'App\\Users\\'],
+        ['未知应用不给假命名空间', route_manifest_namespace($psr4, '/root/examples/ghost', '/root'), null],
         ['保留现有顺序', route_manifest_order(['BPage', 'APage'], ['BPage', 'APage']), ['BPage', 'APage']],
         ['新页按字典序追加', route_manifest_order(['BPage', 'APage', 'CPage'], ['BPage', 'APage']), ['BPage', 'APage', 'CPage']],
         ['删页自动移除', route_manifest_order(['APage'], ['APage', 'BPage']), ['APage']],
@@ -169,7 +169,7 @@ if (\count($positional) !== 1) {
 
 $root = \dirname(__DIR__);
 $appArg = \str_replace('\\', '/', $positional[0]);
-$appDir = \str_contains($appArg, '/') ? $appArg : 'apps/' . $appArg;
+$appDir = \str_contains($appArg, '/') ? $appArg : 'examples/' . $appArg;
 $appRoot = \realpath($root . '/' . $appDir);
 if ($appRoot === false) {
     \fwrite(STDERR, "找不到应用目录：{$appDir}\n");

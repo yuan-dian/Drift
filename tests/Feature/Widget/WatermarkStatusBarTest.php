@@ -13,7 +13,7 @@ use Drift\Widget\Element;
 use Drift\Widget\Text;
 
 /**
- * 状态栏（`apps/watermark`）—— 订阅责任在框架控件上，应用只排版。
+ * 状态栏（`examples/watermark`）—— 订阅责任在框架控件上，应用只排版。
  *
  * ## 为什么这条测试必须存在
  *

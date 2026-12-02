@@ -16,7 +16,7 @@ use Drift\Dev\Lint\Rule;
  *   `if (WorkerProcess::isWorker()) { ... }` 时开关名仍只有一处，闸门全绿，
  *   但应用又得理解"同一个 exe 跑两种角色"——正是这次收口要消掉的心智负担。
  *
- * 判据：`apps/` 下出现 `WorkerProcess` 标识符（`T_STRING` 与以 `\WorkerProcess`
+ * 判据：`examples/` 下出现 `WorkerProcess` 标识符（`T_STRING` 与以 `\WorkerProcess`
  * 结尾的全限定名）。`use Drift\App\WorkerProcess;` 是 `T_NAME_QUALIFIED`，**不算**
  * —— 光 import 不用没有行为，报它只会逼人改成全限定写法。
  *
@@ -29,8 +29,8 @@ use Drift\Dev\Lint\Rule;
  */
 final class AppWorkerRole implements Rule
 {
-    /** 应用代码根（`apps/` 下的 PHP 文件） */
-    private const APP_PATH = '#^apps/#';
+    /** 应用代码根（`examples/` 下的 PHP 文件） */
+    private const APP_PATH = '#^(?:apps|examples)/#';
 
     private const CLASS_NAME = 'WorkerProcess';
 

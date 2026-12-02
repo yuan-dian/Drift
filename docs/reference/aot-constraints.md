@@ -4,9 +4,9 @@
 
 ## 怎么读这份文档
 
-每一条约束都按同一个顺序展开：先是**编译器事实**，说明生成物或真机里实际发生了什么；再是**代码纪律**，说明在 `src/` 与 `apps/` 里应该怎么写；最后是**否则怎样**，说明违反之后在哪一层暴露、是否会静默。三段分开写，是为了让"知道结论"和"知道为什么"能分别被审查。
+每一条约束都按同一个顺序展开：先是**编译器事实**，说明生成物或真机里实际发生了什么；再是**代码纪律**，说明在 `src/` 与 `examples/` 里应该怎么写；最后是**否则怎样**，说明违反之后在哪一层暴露、是否会静默。三段分开写，是为了让"知道结论"和"知道为什么"能分别被审查。
 
-只写现行有效的约束。已经被解禁或被推翻的旧结论不写成条文，也不复述它曾经是什么。凡涉及分派形态的结论，都会标明口径：`apps/*` 是 `bin` 口径（编译出 exe），`tools/drift-codegen.php` 是 `lib` 口径（SDK 分发）——同一份源码在两种模式下生成物可以不同。
+只写现行有效的约束。已经被解禁或被推翻的旧结论不写成条文，也不复述它曾经是什么。凡涉及分派形态的结论，都会标明口径：`examples/*` 是 `bin` 口径（编译出 exe），`tools/drift-codegen.php` 是 `lib` 口径（SDK 分发）——同一份源码在两种模式下生成物可以不同。
 
 ## 一、类型退化：用具体类型加哨兵
 
@@ -97,7 +97,7 @@
 约束是否有效，按三层验证，判据清单只在 `php bin/drift verify --list`：
 
 - **T0**，纯 PHP：跑 lint 与静态判据，覆盖 `callback-arity`、`attribute-unqualified`、`str-concat-loop`、`int-literal-division` 等可静态判定的纪律。
-- **T1**，dev 壳：`php bin/drift dev <app>`，改 `apps/<app>/src/` 的 PHP 即时生效，能验解释器和壳层逻辑，但验不了 AOT 生成物。真窗口的五条判据（标题 / 客户区尺寸 / 有内容 / DPI 感知 / shutdown 退出码）在这一层就能跑：`verify --device` 的 `window` 档，无 dev.exe 或无桌面会话时如实报"没测到"。
+- **T1**，dev 壳：`php bin/drift dev <app>`，改 `examples/<app>/src/` 的 PHP 即时生效，能验解释器和壳层逻辑，但验不了 AOT 生成物。真窗口的五条判据（标题 / 客户区尺寸 / 有内容 / DPI 感知 / shutdown 退出码）在这一层就能跑：`verify --device` 的 `window` 档，无 dev.exe 或无桌面会话时如实报"没测到"。
 - **T2**，真机 AOT：`php tools/drift-build.php <app> --full` 加真机探针。属性读 arity、`#[Native]` 做节点、继承字段 `private`、`?->` 静默读空、**变量之间的**整数除法截断这些只有 T2 能拦住（常量形态已由 T0 的 `int-literal-division` 拦）。
 
 改 `src/` 或 `cpp-src/` 必须跑 T2 重编译验证。命令入口与分层细节见[命令速查](./cli.md)，测试分层与 CI 见[协作流程](../contributing/workflow.md)。

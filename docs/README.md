@@ -57,7 +57,7 @@
 
 - [裁决索引](decisions/README.md)——现行结论、失效条件；新裁决必须登记，失效条件必须写清。
 - [环境搭建](contributing/setup.md)与[协作流程](contributing/workflow.md)——工具链、验证纪律、提交与发布。
-- [`apps/` 示例总览](../apps/README.md)——示例、教程、样板、bench 四类目录的定位；完整业务闭环看 `apps/watermark`。
+- [`examples/` 示例总览](../examples/README.md)——示例、教程、控件图鉴与完整业务的定位；量具与开发壳见 [`dev/`](../dev/README.md)。
 
 ## 维护纪律
 

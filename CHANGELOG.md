@@ -22,6 +22,12 @@
 
 ### Breaking
 
+- **示例与内部工程分家（A120）**：`apps/` 拆为 `examples/`（hello / tutorial / showcase /
+  users / watermark）与 `dev/`（开发壳 + `bench` + `pacing`）。构建脚本统一通过
+  `tools/ProjectCatalog.php` 解析工程，`php tools/drift-build.php <app>` 仍按名字工作；
+  依赖旧 `apps/` 路径的脚本、文档或本地分支需要同步迁移。命名空间不变，Composer 的
+  PSR-4 路径已更新。
+
 - **帧诊断与指针捕获从门面收回各自的归属（A111）**：`Application` 与 `AppShell` 上按字段
   平铺的十个方法删除。帧诊断（`frameCount` / `frameCostMs` / `worstFrameMs` / `overBudget` /
   `zeroViewportFrames` / `animationVisits` / `activeAnimationCount`）收成一次快照
@@ -97,7 +103,7 @@
 
 - **手写订阅机制退役**：删除 `Drift\State\SubjectBuilder`（335 行：`select` 切片 +
   `builder` + 手工同值门控 + `select/unstable` 抖动检测）与 `Drift\State\SubscribingWidget`
-  （空标记接口）。两者零生产消费者 —— `apps/` 里 2026-11-22 就全迁到了格子 + `Bind`，
+  （空标记接口）。两者零生产消费者 —— `examples/` 里 2026-11-22 就全迁到了格子 + `Bind`，
   只有测试还覆盖着它们。A18 的"整块广播 + 切片订阅"例外条款随之退役：`Subject` 保留为
   基座（`Cell` / `AsyncCommand` 继承它，控件内部信号如 `SelectPanelSignal` 用它），
   但"多字段同频一致快照"目前**没有原语**，真需要时按 A18 的重裁条件做 `Cell` 组合原语。
@@ -350,7 +356,7 @@
   时序分段（DNS / 连接 / TTFB）暂不做：新 `CURLINFO_*` 常量本地无法验 AOT。裁决 A95。
 
 - **`drift clean`：清理构建与调试产物，默认只列不删**：看过清单再加 `--yes`。默认档清
-  `_build/`、`_codegen/`、`.drift/`、`build/*.out`，`--all` 才把 `apps/<name>/build` 与
+  `_build/`、`_codegen/`、`.drift/`、`build/*.out`，`--all` 才把 `examples/<name>/build` 与
   仓库根的 exe / lib / exp / map / obj 一并计入。清单是写死的白名单，`build/base.yml`、
   `build/app.manifest` 这类构建输入永远不在里面。裁决 A85。
 
@@ -425,7 +431,7 @@
     "真卡"与"只是慢"在屏幕上完全一样。根因是 Windows 匿名管道**设不了非阻塞**
     （`stream_set_blocking()` 直接返回 false），读管道会阻塞到 EOF。
   - **停滞看门狗**：判据是「最后一次进展距今」而不是「开工至今」（真全量要 200s+，总超时必误杀）。
-    进展取两处——输出文件变长、`build/` 与 `apps/<app>/build/` 下文件数或 mtime 变化；两者同时静默
+    进展取两处——输出文件变长、`build/` 与 `examples/<app>/build/` 下文件数或 mtime 变化；两者同时静默
     超过 `--stall-timeout`（默认 300s，可用 `DRIFT_BUILD_STALL_TIMEOUT` 覆盖）即判停滞，
     `taskkill /T /F` 清整棵进程树，并给"这是上游 tpc 收尾死锁、直接重跑"的明确错误。
   - **孤儿兜底**：构建 PID 落 `_build/tpc.pid`；父进程被 SIGTERM 直接截断时 shutdown 钩子跑不到，

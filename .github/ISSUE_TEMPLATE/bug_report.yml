@@ -18,7 +18,7 @@ body:
     id: repro
     attributes:
       label: 复现步骤
-      description: 最小可运行代码或 apps/ 里的小应用；贴关键片段而非整仓
+      description: 最小可运行代码或 examples/ 里的小应用；贴关键片段而非整仓
       placeholder: |
         1. php tools/drift-dev.php hello
         2. 点击 …

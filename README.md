@@ -52,8 +52,8 @@ final class HelloApplication extends Application
 }
 ```
 
-- 最小应用见 [`apps/hello`](apps/hello)，从零写起见 [`apps/tutorial`](apps/tutorial)，控件与主题见 [`apps/showcase`](apps/showcase)。
-- 真实业务闭环见 [`apps/watermark`](apps/watermark)：选图 → 上传 → 建任务 → 轮询 → 出图；默认离线 mock，不触网。
+- 最小应用见 [`examples/hello`](examples/hello)，从零写起见 [`examples/tutorial`](examples/tutorial)，控件与主题见 [`examples/showcase`](examples/showcase)。
+- 真实业务闭环见 [`examples/watermark`](examples/watermark)：选图 → 上传 → 建任务 → 轮询 → 出图；默认离线 mock，不触网。
 - 验证入口只有 `php bin/drift verify`；判据清单只在 `--list`，不抄进文档。
 
 ## 快速开始
@@ -62,7 +62,7 @@ final class HelloApplication extends Application
 
 dev 壳自带运行时与扩展，跑业务只需框架源码 + 任意 PHP 8.4 CLI；`cpp/`、Skia 与构建工具链只在 AOT 发布时需要（见路 B）。两种方式都能拿到源码：
 
-- **完整仓库**（含 `apps/` 示例与工具脚本）：`git clone https://github.com/yuan-dian/Drift.git`
+- **完整仓库**（含 `examples/` 示例与工具脚本）：`git clone https://github.com/yuan-dian/Drift.git`
 - **作为库装进自己的项目**：`composer require yuan-dian/drift`，包页见 [Packagist](https://packagist.org/packages/yuan-dian/drift)（`v0.1.0` / PHP >= 8.4）
 
 用现成壳前 checkout 与壳同 tag（当前 `v0.1.0`），或按路 A 加 `--prebuilt`。作为库引入时项目根不是 Drift 包目录，接壳要给 `--project` + `--entry`，写法见[快速开始](docs/start/quickstart.md#路-a-dev-壳改-php-不重编译)。
@@ -91,7 +91,7 @@ php tools/drift-build.php hello         # 首次或输入变化时自动全量
 python tools/probe-window.py hello      # 真窗口：尺寸 / 像素 / DPI / 关窗退出码
 ```
 
-改 `apps/<app>/src/` 的业务 PHP 不必重编译，但发版前仍要跑 T2。工具链组件、路径变量与常见故障见[环境搭建](docs/contributing/setup.md)与[构建排障](docs/guides/build-troubleshooting.md)。
+改 `examples/<app>/src/` 的业务 PHP 不必重编译，但发版前仍要跑 T2。工具链组件、路径变量与常见故障见[环境搭建](docs/contributing/setup.md)与[构建排障](docs/guides/build-troubleshooting.md)。
 
 ### Linux x64（X11）
 
@@ -105,7 +105,7 @@ PHPX_HOME=/path/to/phpx bash probes/linux_x11/build.sh
 
 ### 从零写一个应用
 
-读[应用解剖](docs/start/app-anatomy.md) + [`apps/tutorial`](apps/tutorial)。平台实现不出现在 `Application` 子类里，由组合根注入：Win32 走 `bin/win32/Bootstrap.php`，X11 目前由 `probes/linux_x11/app/main.php` 直接装配。
+读[应用解剖](docs/start/app-anatomy.md) + [`examples/tutorial`](examples/tutorial)。平台实现不出现在 `Application` 子类里，由组合根注入：Win32 走 `bin/win32/Bootstrap.php`，X11 目前由 `probes/linux_x11/app/main.php` 直接装配。
 
 ## 版本与构建环境
 
@@ -159,7 +159,7 @@ dc444fbdfb168832a4b9d890c9e422f3ba18bce35093b304c86fa93a32e6c73c
 
 ## 当前边界
 
-技术预览，Windows x64 完整桌面 + Linux x64/X11 能力子集，API 可能变；能力面已经够写真实业务应用（见 `apps/watermark`）。尚无触控 / 笔、i18n / RTL、统一 `create` 脚手架、第三方组件生态与包管理、安装器 / 签名 / 自动更新；Linux 侧缺口见[平台支持](#平台支持)。缺失项与「有意不为」以[框架概览](docs/start/overview.md)和[裁决索引](docs/decisions/README.md)为准。
+技术预览，Windows x64 完整桌面 + Linux x64/X11 能力子集，API 可能变；能力面已经够写真实业务应用（见 `examples/watermark`）。尚无触控 / 笔、i18n / RTL、统一 `create` 脚手架、第三方组件生态与包管理、安装器 / 签名 / 自动更新；Linux 侧缺口见[平台支持](#平台支持)。缺失项与「有意不为」以[框架概览](docs/start/overview.md)和[裁决索引](docs/decisions/README.md)为准。
 
 ## 参与贡献
 

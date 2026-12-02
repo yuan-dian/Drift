@@ -122,7 +122,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add deps.lock.json README.md src/Core/Version.php apps/*/project.yml
+          git add deps.lock.json README.md src/Core/Version.php examples/*/project.yml dev/*/project.yml dev/project.yml
           if git diff --cached --quiet; then
             echo "::error::pack-deps produced no lock change; nothing to publish"
             exit 1

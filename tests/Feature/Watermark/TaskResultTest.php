@@ -8,7 +8,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
- * `TaskResult`：任务状态的**五态 + 兜底**（`apps/watermark`）。
+ * `TaskResult`：任务状态的**五态 + 兜底**（`examples/watermark`）。
  *
  * ## 钉的是三条"会静默"的语义
  *

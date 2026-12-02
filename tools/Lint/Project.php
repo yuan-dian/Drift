@@ -17,7 +17,7 @@ final class Project
     public const FRAMEWORK_PREFIX = 'Drift\\';
 
     /** 默认扫描根（相对仓库根） */
-    public const DEFAULT_DIRS = ['src', 'devtools', 'tools', 'tests', 'apps'];
+    public const DEFAULT_DIRS = ['src', 'devtools', 'tools', 'tests', 'examples', 'dev'];
 
     /**
      * 工具链目录。工具与测试都跑在 php.exe 里、**永不参与 AOT 编译** ⇒

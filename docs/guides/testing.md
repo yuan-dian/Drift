@@ -64,7 +64,7 @@ DataProvider 的 key 里，那些是给人读的内容，不是标识符。
 - 两个原生整数相除 → 截断而非 PHP 语义；
 - `#[Native]` 做树节点、注解漏写反斜杠、新增类未进全量构建 → 启动即崩或注解没效果。
 
-因此：改 `src/` 或 `cpp-src/` 必须 T2 重编译；改 `apps/<app>/src/` 虽在 dev 壳即时生效，发版前仍要 T2。解释器与 AOT 的几何逐值等价由 `aot-equivalence` 守，解释器与 dev 壳的语义逐值等价由 `dual-mode-equivalence` 守，二者共用 fingerprint 作唯一 expected。完整清单见[AOT 约束与代码纪律](../reference/aot-constraints.md)。
+因此：改 `src/` 或 `cpp-src/` 必须 T2 重编译；改 `examples/<app>/src/` 虽在 dev 壳即时生效，发版前仍要 T2。解释器与 AOT 的几何逐值等价由 `aot-equivalence` 守，解释器与 dev 壳的语义逐值等价由 `dual-mode-equivalence` 守，二者共用 fingerprint 作唯一 expected。完整清单见[AOT 约束与代码纪律](../reference/aot-constraints.md)。
 
 ## CI 矩阵与全量档
 

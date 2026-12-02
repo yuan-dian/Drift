@@ -12,7 +12,7 @@ on:
       - 'cpp-src/x11/**'
       - 'cpp-src/skia/**'
       - 'probes/linux_x11/**'
-      - 'apps/hello/**'
+      - 'examples/hello/**'
       - 'tools/probe_app_contract.py'
       - 'tools/probe-x11.py'
       - 'tools/probe_check.py'
@@ -24,7 +24,7 @@ on:
       - 'cpp-src/x11/**'
       - 'cpp-src/skia/**'
       - 'probes/linux_x11/**'
-      - 'apps/hello/**'
+      - 'examples/hello/**'
       - 'tools/probe_app_contract.py'
       - 'tools/probe-x11.py'
       - 'tools/probe_check.py'
@@ -242,9 +242,9 @@ jobs:
 
       # 结构判据由 verify.yml 统一跑（这里再跑一遍只是同一判据的第二次执行，
       # 失败信息还得去另一个 job 看）。Linux 门只负责真编译 + 真窗口。
-      # 应用门与 Windows 门编译对象/判据同源：同一份 apps/hello，同一份
+      # 应用门与 Windows 门编译对象/判据同源：同一份 examples/hello，同一份
       # probe_app_contract。桥门（下一步）验的是另一件事——平台能力有没有断。
-      - name: App end-to-end gate (apps/hello)
+      - name: App end-to-end gate (examples/hello)
         shell: bash
         env:
           APP_WS: ${{ runner.temp }}/drift-hello-x11-gate

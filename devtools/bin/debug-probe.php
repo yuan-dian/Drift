@@ -21,7 +21,7 @@ declare(strict_types=1);
  *
  * 用法：
  *   php devtools/bin/debug-probe.php --page=table --frames=5 --what=memory
- *   php devtools/bin/debug-probe.php --page=table --frames=5 --what=source --source='apps/showcase/.../TablePage.php:142'
+ *   php devtools/bin/debug-probe.php --page=table --frames=5 --what=source --source='examples/showcase/.../TablePage.php:142'
  *   php devtools/bin/debug-probe.php --page=table --frames=5 --what=memory --json
  *
  * 参数：
