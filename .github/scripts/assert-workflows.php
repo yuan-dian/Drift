@@ -1363,3 +1363,61 @@ if (str_contains($routeCatalogPhp, 'isSubclassOf(State::class)')) {
     fail('RouteCatalog 退回宽判据 —— 任意 State 都能贴 #[Route]，页面身份在类型系统里消失');
 }
 fwrite(STDOUT, '  ok     Route 架构：注解即导航/反射/reducer 可选/命名解耦：' . count($routeAnchors) . " 个链路环节 + 6 条反向判据\n");
+
+// ── 应用真机门：两岸同编 apps/hello、同一份判据 ──────────────────────
+// 应用门回答"应用能不能真跑"，桥门回答"平台能力有没有断"——两件事不能互相
+// 替代，所以 Linux 门两道都要有。只守字符串不够：判据必须真的从共享契约来，
+// 否则又会出现打标漂移那类"锚点在、入口错"的假绿。
+$appContract = (string) @file_get_contents($root . '/tools/probe_app_contract.py');
+$probeWindow = (string) @file_get_contents($root . '/tools/probe-window.py');
+$probeX11 = (string) @file_get_contents($root . '/tools/probe-x11.py');
+$appGateSh = (string) @file_get_contents($root . '/probes/linux_x11/app-gate.sh');
+$helloX11Project = (string) @file_get_contents($root . '/apps/hello/project.linux.yml');
+$helloX11Bootstrap = (string) @file_get_contents($root . '/apps/hello/bin/x11/Bootstrap.php');
+$appGateAnchors = [
+    // 共享契约：公共判据只有一份，平台项按观测字段动态编号
+    [$appContract, 'def judge(observed: dict, check)', '共享契约没有 judge() —— 两岸判据会各自漂移'],
+    [$appContract, '关窗后退出码 == 0', '共享契约丢了退出码判据 —— shutdown 段崩了也全绿'],
+    [$appContract, 'if "backend" in observed', '共享契约没接平台特有项 —— 加平台时又得复制判据'],
+    // Windows 侧：接入共享契约（而不是自己再写五条）
+    [$probeWindow, 'from probe_app_contract import judge', 'Windows 门没调共享契约 —— 两岸判据分家'],
+    [$probeWindow, 'judge(observed, check)', 'Windows 门采集了观测却没判'],
+    [$build, 'python tools/probe-window.py', 'Windows 门没跑应用探针'],
+    // Linux 侧：编真实示例应用，不是探针夹具
+    [$helloX11Bootstrap, 'new X11Platform()', 'X11 组合根没换平台实现'],
+    [$helloX11Project, 'app/bin/win32', 'Linux 工程没排除 win32 组合根 —— 两套 Bootstrap 同名冲突'],
+    [$appGateSh, 'project.linux.yml', '应用门没编 hello 的 Linux 工程'],
+    [$appGateSh, 'tools/probe-x11.py', '应用门没跑判据'],
+    [$probeX11, 'from probe_app_contract import judge', 'X11 探针没调共享契约 —— 两岸判据分家'],
+    [$probeX11, 'judge(observed, check)', 'X11 探针采集了观测却没判'],
+    [$linux, 'bash probes/linux_x11/app-gate.sh', 'Linux 门没跑应用门 —— 仍是只验桥、不验交付物'],
+    [$linux, 'bash probes/linux_x11/build.sh', 'Linux 门丢了桥门 —— 应用能跑不等于平台能力没断'],
+    // 应用门的源码改动必须能触发对应门
+    [$linux, "- 'apps/hello/**'", 'Linux 门没监听 apps/hello —— 改应用不触发门'],
+    [$linux, "- 'tools/probe_app_contract.py'", 'Linux 门没监听共享契约 —— 改判据不触发门'],
+];
+foreach ($appGateAnchors as [$text, $needle, $label]) {
+    if (!str_contains($text, $needle)) {
+        fail('应用门同构断裂：' . $label . '（' . $needle . '）');
+    }
+}
+// 反向锚点 1：判据不许退化成硬编码五条 —— 平台项必须按观测字段来。
+if (preg_match('/check\([\'"]①[^)]*\)[\s\S]{0,400}check\([\'"]②[^)]*\)[\s\S]{0,400}check\([\'"]③[^)]*\)[\s\S]{0,400}check\([\'"]⑤/', $probeWindow)) {
+    fail('Windows 门又长出自己的硬编码判据 —— 平台特有项应交给共享契约动态编号');
+}
+// 反向锚点 2：Skia 后端不许只观测不判 —— 软光栅兜底会让"Skia 门"恒绿。
+$judgeBeg = strpos($appContract, 'def judge(');
+$judgeBody = $judgeBeg === false ? '' : substr($appContract, $judgeBeg);
+if (!str_contains($judgeBody, 'observed["backend"] == "skia"')) {
+    fail('共享契约没判 backend == skia —— 产物退回软光栅时应用照样画，门却全绿');
+}
+// 反向锚点 3：抓图通道不许再交换一次 R/B —— XImage 的小端布局已是 probe_pixels
+// 吃的 DIB BGRA 序。历史上桥把 B 写进 R 位段造成色偏；抓图若跟着交换会两次取反，
+// 让"内容判据"读到的颜色与真实画面相反。
+if (!str_contains($probeX11, 'r_mask == 0xFF0000 and b_mask == 0xFF')) {
+    fail('X11 抓图脚本缺 masks 自证 —— 通道口径一漂移，像素判据会读到假颜色');
+}
+if (preg_match('/bytes\(\(b2, b1, b0/', $probeX11)) {
+    fail('X11 抓图又交换 R/B —— 已按 masks 自证过是 BGRA，再交换等于两次取反');
+}
+fwrite(STDOUT, '  ok     应用真机门同构：' . count($appGateAnchors) . " 个链路环节 + 3 个反向判据\n");
