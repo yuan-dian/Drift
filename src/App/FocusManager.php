@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace Drift\App;
 
-use Drift\Geometry\Axis;
 use Drift\Core\Pipeline;
 use Drift\Input\CursorShape;
 use Drift\Input\FocusNode;
@@ -14,7 +13,6 @@ use Drift\Input\PointerEvent;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderObject;
 use Drift\Widget\Element;
-use Drift\Widget\ScrollMetrics;
 use Drift\Widget\State;
 use Drift\Widget\EditableText;
 use Drift\Widget\States;
@@ -31,18 +29,31 @@ use Drift\Widget\States;
  * ① 的末尾还有两条**默认动作**（都只在链上没人认领键盘时生效，声明了 `keyboard()`
  * 的控件 —— 表 / 下拉 / 滑块 / 富文本 —— 整组按键归它，框架不抢）：
  * 方向键按几何最近者移焦点（`focusDirectional()`）；翻页键滚最近的滚动容器
- * （`pageScroll()`，见那里的裁决）。
+ * （`KeyboardScroll`，见那里的裁决）。
  *
  * @internal
  */
 final class FocusManager
 {
     /**
+     * 翻页键策略（无状态，见 `KeyboardScroll`）。
+     *
+     * ★ 放这儿而不是塞进 `dispatchKey()`：搬出去的是**策略**，"归不归我"仍在本类
+     *   （`$declared`）—— 那个判据一离开焦点链就再也分不出"声明者让位"与"没人认领"。
+     */
+    private KeyboardScroll $keyboardScroll;
+
+    /**
      * 几何导航里"两个候选同分"的判据（逻辑像素）。
      *
      * 不取 0：布局算出来的间距是浮点数，`12.0` 与 `12.000000001` 该算同分。
      */
     private const float SCORE_TIE = 0.5;
+
+    public function __construct()
+    {
+        $this->keyboardScroll = new KeyboardScroll();
+    }
 
     /** @var list<Element> 文档序（深度优先），同容器内按 `focusOrder` 稳定排序 */
     private array $order = [];
@@ -79,7 +90,7 @@ final class FocusManager
 
     /**
      * 上次 `collect()` 实际收的根（陷阱生效时是 `$scope`，否则是全部根）。
-     * 只有一件事用它：焦点为空时翻页键要有个滚动目标 —— 见 `pageScroll()`。
+     * 只有一件事用它：焦点为空时翻页键要有个滚动目标 —— 见 `KeyboardScroll::target()`。
      *
      * @var list<Element>
      */
@@ -384,110 +395,10 @@ final class FocusManager
             return $this->focusDirectional(0, 1);
         }
 
-        return $this->pageScroll($event->chord);
-    }
-
-    /**
-     * 翻页键 → 滚动容器。
-     *
-     * ★ 方向键归焦点（现状不变，改了就是"表里按 ↓ 焦点跑了"），翻页键归滚动：
-     *   翻页键不是焦点导航语义，唯一认领它的 `Table` 排在前面抢不到这里。
-     * ★ 与方向键同一口径：链上有 `keyboard()` 声明者 ⇒ 整组按键归它，框架不抢
-     *   （见 `dispatchKey()` 的 `$declared`）。
-     * ★ 焦点为空也要能翻（长文页没有任何可聚焦项）：取**主视口** —— 收集根里
-     *   视口**面积最大**的那个滚动容器。不能取"树序第一个"：`showcase` 的左侧
-     *   导航本身也是 `ScrollView`，而它在树序里排在内容区前面 ⇒ 翻的是侧栏。
-     *   面积是这里唯一能做主的读数（侧栏是窄条，主内容区总是大的那块），并列时
-     *   先序者胜 ⇒ 确定性仍由树序兜底。陷阱生效时只认陷阱内的根，否则模态背后
-     *   那一页会被 PageDown 滚走。
-     */
-    private function pageScroll(KeyChord $chord): bool
-    {
-        $down = $chord->is(KeyChord::pageDown());
-        $up = $chord->is(KeyChord::pageUp());
-        $home = $chord->is(KeyChord::home());
-        $end = $chord->is(KeyChord::end());
-        if (!$down && !$up && !$home && !$end) {
-            return false;
-        }
-
-        $target = $this->scrollTarget();
-        if ($target === null) {
-            return false;
-        }
-
-        $size = $target->viewportExtent();
-        $page = $target->scrollAxis() === Axis::Vertical ? $size->height : $size->width;
-        if ($page <= 0.0) {
-            return false;   // 装得下 / 盒没挂 ⇒ 没有可翻的内容，不吞键
-        }
-
-        if ($down) {
-            $target->scrollTo($target->offset() + $page);
-        } elseif ($up) {
-            $target->scrollTo($target->offset() - $page);
-        } elseif ($home) {
-            $target->scrollTo(0.0);
-        } else {
-            $target->scrollTo($target->maxOffset());
-        }
-
-        return true;
-    }
-
-    /** 翻页的接收者：焦点所在的最近滚动容器；焦点为空 ⇒ 收集根里视口面积最大的那个 */
-    private function scrollTarget(): ?ScrollMetrics
-    {
-        for ($node = $this->focused; $node !== null; $node = $node->parent()) {
-            $state = States::of($node);
-            if ($state instanceof ScrollMetrics) {
-                return $state;
-            }
-        }
-
-        if ($this->focused !== null) {
-            return null;   // 焦点在但不在滚动容器里 ⇒ 不去猜远处那个（猜到就是"按了别处动了"）
-        }
-
-        $best = null;
-        $bestArea = 0.0;
-        foreach ($this->pageRoots as $root) {
-            $candidate = $this->largestScrollable($root, $bestArea);
-            if ($candidate !== null) {
-                $best = $candidate;
-                $size = $candidate->viewportExtent();
-                $bestArea = $size->width * $size->height;
-            }
-        }
-
-        return $best;
-    }
-
-    /**
-     * 深度优先先序找**面积最大**的滚动容器（严格大于才替换 ⇒ 并列时先序者胜，确定性靠树序）。
-     */
-    private function largestScrollable(Element $element, float $floor): ?ScrollMetrics
-    {
-        $best = null;
-        $state = States::of($element);
-        if ($state instanceof ScrollMetrics) {
-            $size = $state->viewportExtent();
-            if ($size->width * $size->height > $floor) {
-                $best = $state;
-                $floor = $size->width * $size->height;
-            }
-        }
-
-        $element->visitChildren(function (Element $child) use (&$best, &$floor): void {
-            $found = $this->largestScrollable($child, $floor);
-            if ($found !== null) {
-                $best = $found;
-                $size = $found->viewportExtent();
-                $floor = $size->width * $size->height;
-            }
-        });
-
-        return $best;
+        // 翻页键归滚动：策略与找容器的口径都在 `KeyboardScroll`（含"为什么不能搬到
+        // `InputRouter`"的裁决）。这里只剩"归不归我"这一步 —— 上面那个 `$declared`
+        // 是搬不动的：它区分的是"声明者让位"与"没人认领"。
+        return $this->keyboardScroll->handle($event->chord, $this->focused, $this->pageRoots);
     }
 
     /**

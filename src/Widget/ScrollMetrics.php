@@ -49,7 +49,7 @@ interface ScrollMetrics
      * - 翻页键要**主轴那一维**当步长。读盒而不是读 Widget 声明：视口高由布局
      *   决定（`Expanded` / `lines(n)` 都会改它）。
      * - 面积用来在「焦点为空」时认出**主视口**：一页里侧栏往往也是滚动容器，
-     *   但它是窄条（见 `FocusManager::scrollTarget()`）。
+     *   但它是窄条（见 `KeyboardScroll::target()`）。
      * - 盒没挂 ⇒ `Size::zero()`：调用方据此当成"没有可翻的内容"，不吞键。
      */
     public function viewportExtent(): Size;
