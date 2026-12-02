@@ -1045,7 +1045,19 @@ if (!str_contains($dBody, 'push(new WindowDeactivatedEvent())')
 if (!str_contains($x11PresentCc, 'ev.focus.detail != NOTIFY_INFERIOR')) {
     fail('桥的 FocusOut detail 过滤被删 —— 窗口内部焦点移动会误触发失活');
 }
-fwrite(STDOUT, '  ok     X11 窗口失活 deactivate：' . count($x11DeactivateAnchors) . " 个链路环节 + 过滤反向判据\n");
+// 反向锚点 3：失活是窗口级事件，EventLoop 在 dispatchInput 之前就分流了
+// （handleSystemEvent 返回 true ⇒ continue）。打标若挂在 dispatchInput 里就永远调不到，
+// 而"字符串存在"那两条锚点仍全绿 —— CI 上表现为 FocusOut 注入成功却判"链断"。
+$hBeg = strpos($linuxMainPhp, 'function handleSystemEvent(');
+$hEnd = $hBeg === false ? false : strpos($linuxMainPhp, "\n    }", $hBeg);
+$hBody = ($hBeg !== false && $hEnd !== false)
+    ? substr($linuxMainPhp, $hBeg, $hEnd - $hBeg)
+    : '';
+if (!str_contains($hBody, 'WindowDeactivatedEvent')
+    || !str_contains($hBody, '[EVENT] deactivate received')) {
+    fail('probe 的失活打标不在 handleSystemEvent —— 窗口级事件被 EventLoop 提前分流，dispatchInput 收不到');
+}
+fwrite(STDOUT, '  ok     X11 窗口失活 deactivate：' . count($x11DeactivateAnchors) . " 个链路环节 + 3 个反向判据\n");
 
 // ── X11 剪贴板：xclip 子进程 + UTF8_STRING + 有界超时 + 同步三件套 ────
 // 剪贴板是 X11 上最容易"看起来有、实际读不到"的壳服务：owner 异步 selection

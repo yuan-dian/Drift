@@ -57,13 +57,19 @@ final class X11ProbeApplication extends Application
         } elseif ($event instanceof ScrollEvent) {
             echo '[INPUT] scroll delta=' . $event->delta . ' axis='
                 . ($event->axis === Axis::Horizontal ? 'horizontal' : 'vertical') . "\n";
-        } elseif ($event instanceof WindowDeactivatedEvent) {
-            // 窗口失活事件不进命中链，但会经 Application::dispatchInput，
-            // 这里打标让 build.sh 能验「桥 FocusOut → translate → 框架」整条链。
-            echo "[EVENT] deactivate received at frame {$this->frames}\n";
         }
 
         return parent::dispatchInput($event, $timestampMs);
+    }
+
+    /** 窗口级事件在 EventLoop 里先于 `dispatchInput()` 分流，打标必须挂在这里。 */
+    public function handleSystemEvent(InputEvent $event, ?float $timestampMs = null): bool
+    {
+        if ($event instanceof WindowDeactivatedEvent) {
+            echo "[EVENT] deactivate received at frame {$this->frames}\n";
+        }
+
+        return parent::handleSystemEvent($event, $timestampMs);
     }
 
     public function wantsFrame(): bool
