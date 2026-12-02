@@ -152,33 +152,24 @@ final class InputRouter
         }
 
         if ($event instanceof ScrollEvent) {
-            // 滚轮：浮层开着先归浮层（拦层外的层 ⇒ 不穿透滚主树），否则命中链上最近的 ScrollView。
             // 格→像素的换算只在这里发生一次：`$event->delta` 是格，`scrollAt()` 收逻辑像素。
             // 轴由事件带来（壳已把 WM_MOUSEHWHEEL / Shift+竖轮翻成 Horizontal）。
             $px = $event->delta * self::WHEEL_NOTCH_PX;
             $axis = $event->axis;
 
-            for ($i = $this->overlayHost->overlays()->count() - 1; $i >= 0; $i--) {
-                $e = $this->overlayHost->overlays()->at($i);
-                if ($e === null || $e->element === null) {
-                    continue;
+            // 浮层开着先归浮层：层内滚这一层；拦层外的层滚不动（不穿透）。
+            // 提示层不参与命中 ⇒ 这里问不到它，轮子直接穿到主树的视口。
+            $hit = $this->overlayHost->hitAt($event->x, $event->y);
+            if ($hit !== null) {
+                if ($hit->box !== null) {
+                    $this->scrollInput->scrollAt($focus->elementAt($hit->entry->element, $hit->box), $axis, $px);
                 }
 
-                $hit = $focus->hitTest($event->x - $e->x, $event->y - $e->y, $e->element);
-                if ($hit !== null) {
-                    $this->scrollInput->scrollAt($focus->elementAt($e->element, $hit), $axis, $px);
-
-                    return null;
-                }
-
-                if ($e->policy->blocksOutsidePointer()) {
-                    return null; // 浮层开着、轮在浮层外：不穿透
-                }
+                return null;
             }
 
-            $hit = $focus->hitTest($event->x, $event->y, $root);
-            $element = $hit === null ? null : $focus->elementAt($root, $hit);
-            $this->scrollInput->scrollAt($element, $axis, $px);
+            $box = $focus->hitTest($event->x, $event->y, $root);
+            $this->scrollInput->scrollAt($box === null ? null : $focus->elementAt($root, $box), $axis, $px);
 
             return null;
         }
@@ -203,26 +194,18 @@ final class InputRouter
         $x = (float) $event->x;
         $y = (float) $event->y;
 
-        for ($i = $this->overlayHost->overlays()->count() - 1; $i >= 0; $i--) {
-            $e = $this->overlayHost->overlays()->at($i);
-            if ($e === null || $e->element === null) {
-                continue;
+        // 浮层优先、拦层外的层不穿透 —— 与指针 / 滚轮同一套命中规则
+        $hit = $this->overlayHost->hitAt($x, $y);
+        if ($hit !== null) {
+            if ($hit->box !== null) {
+                $this->deliverFilesDropped($focus->elementAt($hit->entry->element, $hit->box), $event);
             }
 
-            $hit = $focus->hitTest($x - $e->x, $y - $e->y, $e->element);
-            if ($hit !== null) {
-                $this->deliverFilesDropped($focus->elementAt($e->element, $hit), $event);
-
-                return;
-            }
-
-            if ($e->policy->blocksOutsidePointer()) {
-                return;
-            }
+            return;
         }
 
-        $hit = $focus->hitTest($x, $y, $root);
-        $this->deliverFilesDropped($hit === null ? null : $focus->elementAt($root, $hit), $event);
+        $box = $focus->hitTest($x, $y, $root);
+        $this->deliverFilesDropped($box === null ? null : $focus->elementAt($root, $box), $event);
     }
 
     /** 沿父链找最近的 `onFilesDropped` 声明者并调一次（异常兜在路由层，不吞泵）。 */
@@ -258,107 +241,47 @@ final class InputRouter
      */
     private function dispatchPointer(PointerEvent $event, Element $root, FocusManager $focus): ?CursorShape
     {
-        // ── 浮层栈：从顶往下逐层问 ─────────────────────────────
-        for ($i = $this->overlayHost->overlays()->count() - 1; $i >= 0; $i--) {
-            $e = $this->overlayHost->overlays()->at($i);
-            if ($e === null || $e->element === null) {
-                continue;
+        // ── 浮层栈 ───────────────────────────────────────────────
+        // 循环而不是单次：右键点层外要"关掉这张再看下面"，关掉之后必须重新问。
+        // 每轮至少摘掉一层 ⇒ 必然终止。
+        $hit = $this->overlayHost->hitAt($event->x, $event->y);
+        while ($hit !== null) {
+            if ($hit->box !== null) {
+                return $this->dispatchInsideOverlay($hit->entry, $hit->box, $event, $focus);
             }
 
-            // 不参与命中的层（Tooltip）整层跳过：既不算命中也不算层外，连拦截都跳过。
-            // 少了这一句，tooltip 一出就抢走锚点的悬停目标 ⇒ 显隐死循环。
-            if (!$e->policy->participatesInHitTest()) {
-                continue;
-            }
-
-            // 浮层局部坐标 = 客户区坐标 − 浮层原点（Frame 画时的 translate）
-            $hit = $focus->hitTest($event->x - $e->x, $event->y - $e->y, $e->element);
-
-            if ($hit !== null) {
-                // 模态：ModalHost 盖满客户区 ⇒ 命中恒非 null；点遮罩 = 关闭意图
-                if ($e->policy->paintsScrim() && !$this->hitsModalPanel($hit)) {
-                    if ($event->isDown()) {
-                        $this->releasePointer();   // 浮层优先于捕获
-
-                        if ($e->policy->dismissesOnTapOutside()) {
-                            $this->overlayHost->dismissOverlay($e);
-                        }
-
-                        return null; // 不可关时同样吞掉（遮罩后面不能动）
-                    }
-
-                    if ($event->isMove() || $event->isLeave()) {
-                        $focus->hoverTo(null);
-                    }
-
-                    return null;
-                }
-
-                if ($event->isDown()) {
-                    // ★ 非主键（中键 / 右键）在面板里**什么都不做**：菜单项是 `Button`，
-                    //   下面的分支会把"按下"当激活 ⇒ 在菜单上右键会**执行那一项**。
-                    //   Windows / WPF / Qt 都不把右键当激活。
-                    if (!$event->isPrimary()) {
-                        return null;
-                    }
-
-                    // 浮层接管这次按下 ⇒ 捕获让位（用户主动点浮层，不该被拖拽者吃掉）。
-                    $this->releasePointer();
-
-                    // 菜单项也是按钮（`MenuItem extends Button`）⇒ 一样要有按下反馈
-                    $focus->pressTo($focus->elementAt($e->element, $hit));
-
-                    // 菜单项（MenuItem extends Button）与根树按钮同规则：焦点落在本次点击上 ⇒
-                    // 立即激活；命令经 dispatch() 分发 ⇒ 与键盘 Enter 完全同路。
-                    if ($focus->focusHit($hit, $e->element)) {
-                        $this->activateFocusedWidget();
-                    }
-                } elseif ($event->isUp()) {
-                    // 浮层里没有拖拽裁决 ⇒ 按下态的寿命就是 down..up
-                    $focus->pressTo(null);
-                } elseif ($event->isMove()) {
-                    // 浮层内悬停：菜单项高亮
-                    $focus->hoverTo($focus->elementAt($e->element, $hit));
-                } elseif ($event->isLeave()) {
-                    $focus->hoverTo(null);
-                    $focus->pressTo(null);
-                }
-
-                return $event->isDown() || $event->isMove() ? $this->cursorFor($hit, $event->x, $event->y) : null;
-            }
-
-            // 点在条目盒外
-            if ($e->policy->blocksOutsidePointer()) {
-                if ($event->isDown()) {
-                    // ★ 右键点面板外：关掉这张、**继续往下派发** —— Windows 的行为是
-                    //   "右键换一处 = 关旧菜单 + 在新位置开菜单"，一次点击完成。
-                    //   主键仍然吞掉：左键点外是"取消"，不该顺手点到下面的控件。
-                    if (!$event->isPrimary()) {
-                        if ($e->policy->dismissesOnTapOutside()) {
-                            $this->overlayHost->dismissOverlay($e);
-                        }
-
-                        continue;
-                    }
-
-                    $this->releasePointer();   // 浮层优先于捕获
-
-                    // 点浮层外 ⇒ 关且**吞掉该次按下**（不穿透）
-                    if ($e->policy->dismissesOnTapOutside()) {
-                        $this->overlayHost->dismissOverlay($e);
-                    }
-
-                    return null;
-                }
-
-                // move/up/leave 在浮层外：不穿透、不关浮层（关只归 down）
+            // ── 点在这一层的拦截区（层外）────────────────────────
+            if (!$event->isDown()) {
+                // move/up/leave 在层外：不穿透、不关浮层（关只归 down）
                 if ($event->isMove() || $event->isLeave()) {
                     $focus->hoverTo(null);
                 }
 
                 return null;
             }
-            // 不拦层外的层（Tooltip / Toast）：继续往下问
+
+            // ★ 右键点面板外：关掉这张、**继续往下派发** —— Windows 的行为是
+            //   "右键换一处 = 关旧菜单 + 在新位置开菜单"，一次点击完成。
+            //   主键仍然吞掉：左键点外是"取消"，不该顺手点到下面的控件。
+            if (!$event->isPrimary()) {
+                if (!$hit->entry->policy->dismissesOnTapOutside()) {
+                    return null;   // "不关"不等于"放行"：关不掉就吞掉
+                }
+
+                $this->overlayHost->dismissOverlay($hit->entry);
+                $hit = $this->overlayHost->hitAt($event->x, $event->y);
+
+                continue;
+            }
+
+            $this->releasePointer();   // 浮层优先于捕获
+
+            // 点浮层外 ⇒ 关且**吞掉该次按下**（不穿透）
+            if ($hit->entry->policy->dismissesOnTapOutside()) {
+                $this->overlayHost->dismissOverlay($hit->entry);
+            }
+
+            return null;
         }
 
         // ── 指针捕获：捕获期**不命中测试** ─────────────────────
@@ -518,6 +441,66 @@ final class InputRouter
         $this->cancelActiveGestures();
 
         return null;
+    }
+
+    /**
+     * 指针落在浮层**层内**：模态遮罩、主键分流、按下态 / 悬停、光标。
+     *
+     * 与主树分支分开是因为规则不同，不是按行数切的：
+     *   · 浮层里没有拖拽裁决 ⇒ 按下态的寿命就是 down..up；
+     *   · 非主键在面板里**什么都不做** —— 菜单项是 `Button`，当成激活会在菜单上
+     *     右键**执行那一项**（Windows / WPF / Qt 都不把右键当激活）。
+     */
+    private function dispatchInsideOverlay(
+        OverlayEntry $e,
+        RenderBox $box,
+        PointerEvent $event,
+        FocusManager $focus,
+    ): ?CursorShape {
+        // 模态：ModalHost 盖满客户区 ⇒ 命中恒非 null；点遮罩 = 关闭意图
+        if ($e->policy->paintsScrim() && !$this->hitsModalPanel($box)) {
+            if ($event->isDown()) {
+                $this->releasePointer();   // 浮层优先于捕获
+
+                if ($e->policy->dismissesOnTapOutside()) {
+                    $this->overlayHost->dismissOverlay($e);
+                }
+
+                return null;   // 不可关时同样吞掉（遮罩后面不能动）
+            }
+
+            if ($event->isMove() || $event->isLeave()) {
+                $focus->hoverTo(null);
+            }
+
+            return null;
+        }
+
+        if ($event->isDown()) {
+            if (!$event->isPrimary()) {
+                return null;
+            }
+
+            // 浮层接管这次按下 ⇒ 捕获让位（用户主动点浮层，不该被拖拽者吃掉）
+            $this->releasePointer();
+
+            // 菜单项也是按钮 ⇒ 一样要有按下反馈
+            $focus->pressTo($focus->elementAt($e->element, $box));
+
+            // 焦点落在本次点击上 ⇒ 立即激活；命令经 dispatch() 分发 ⇒ 与键盘 Enter 同路
+            if ($focus->focusHit($box, $e->element)) {
+                $this->activateFocusedWidget();
+            }
+        } elseif ($event->isUp()) {
+            $focus->pressTo(null);
+        } elseif ($event->isMove()) {
+            $focus->hoverTo($focus->elementAt($e->element, $box));
+        } elseif ($event->isLeave()) {
+            $focus->hoverTo(null);
+            $focus->pressTo(null);
+        }
+
+        return $event->isDown() || $event->isMove() ? $this->cursorFor($box, $event->x, $event->y) : null;
     }
 
     /**

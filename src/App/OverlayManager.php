@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\App;
 
+use Drift\Layout\RenderBox;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Element;
 use Drift\Widget\ErrorBoundary;
@@ -371,6 +372,40 @@ final class OverlayManager
     public function overlays(): OverlayView
     {
         return $this->overlays;
+    }
+
+    /**
+     * 浮层栈命中：客户区坐标 ⇒ 哪一层、哪个盒。三条输入路（指针 / 滚轮 / 文件）共用。
+     *
+     * 两条规则都是浮层自己的事，调用方不该各写一份：
+     *   · `participatesInHitTest()` 为假（提示）⇒ **整层跳过**，既不算命中也不算层外。
+     *     漏了它，提示一出现就抢走锚点的悬停目标 ⇒ 隐藏 ⇒ 再命中锚点 ⇒ 显隐死循环。
+     *   · `blocksOutsidePointer()` 为真 ⇒ 没命中就终止，外面不可穿透。
+     *
+     * 只回答"谁被点到了"，不回答"点到了怎么办" —— 那要看事件类型（按 / 滚 / 拖），
+     * 归 `InputRouter`。判据只读几何与策略，不碰 `FocusManager`：它没有状态，
+     * 此前三处循环把它当依赖纯属借道（`hitTest()` 只是 `effectiveBox()?->hitTest()`）。
+     */
+    public function hitAt(float $x, float $y): ?OverlayHit
+    {
+        for ($i = $this->overlays->count() - 1; $i >= 0; $i--) {
+            $e = $this->overlays->at($i);
+            if ($e === null || $e->element === null || !$e->policy->participatesInHitTest()) {
+                continue;
+            }
+
+            // 层内坐标 = 客户区 − 浮层原点（Frame 画时的 translate）
+            $box = $e->element->effectiveBox()?->hitTest($x - $e->x, $y - $e->y);
+            if ($box !== null) {
+                return new OverlayHit($e, $box);
+            }
+
+            if ($e->policy->blocksOutsidePointer()) {
+                return new OverlayHit($e, null);
+            }
+        }
+
+        return null;
     }
 
     /**
