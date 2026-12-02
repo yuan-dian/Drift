@@ -780,6 +780,13 @@ foreach (glob($root . '/.github/workflows/*.yml') ?: [] as $workflowFile) {
         if (!$rootInstall) {
             fail(basename($workflowFile) . " 的 job `{$job}` 调了工具链却没装根依赖 —— 第一步就死在「缺少 vendor/autoload.php」");
         }
+        // 编译器仓不提交 composer.lock ⇒ 不缓存就是每次全量解析 + 下载（含 dev-master 包），
+        // 而它的 vendor 只由钉住的 TPC_REF 决定 ⇒ 按 ref 缓存即可安全跳过重装。
+        if (preg_match('/working-directory:\s+third_party\/typephp/', $body) === 1
+            && preg_match('/^\s+path:\s+third_party\/typephp\/vendor\s*$/m', $body) !== 1
+        ) {
+            fail(basename($workflowFile) . " 的 job `{$job}` 每次重装编译器依赖 —— 按 TPC_REF 缓存 third_party/typephp/vendor");
+        }
     }
 }
 // 多组合根应用（bin/<os>/Bootstrap.php 声明同一个类）必须在 sources 里按 OS 选，

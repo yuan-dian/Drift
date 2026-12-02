@@ -167,27 +167,42 @@ jobs:
       # 工具链（doctor / drift-build / drift-dev）都经 `tools/autoload.php` 引导
       # `<仓库根>/vendor/autoload.php` ⇒ 跑它们之前必须先装根依赖。
       # `--no-dev` 省掉 PHPUnit：这个 job 只编译与探针，不跑测试（测试在 verify.yml）。
+      # 根包没有运行期依赖，`--no-dev` 后一个包都不装，只剩生成 autoload ⇒ 不值得缓存。
       - name: Composer install (framework)
         shell: pwsh
         run: composer install --prefer-dist --no-progress --no-dev
 
+      # ★ 编译器仓不提交 composer.lock ⇒ 每次 install 都是全量解析 + 下载（含
+      #   `swoole/phpx` 的 dev-master）。按钉住的 TPC_REF 缓存整个 vendor，命中就跳过。
+      #   命中不影响正确性：ref 是钉死的，vendor 内容与那一版一一对应。
+      #   不加 `--no-dev`：那是别人的依赖图，tpc 运行时是否碰到 dev 包不归我们判；
+      #   缓存命中后这一步整个不跑，省下的也只是首次。
+      - name: Cache compiler dependencies
+        id: tpc-vendor
+        uses: actions/cache@v4
+        with:
+          path: third_party/typephp/vendor
+          key: tpc-vendor-${{ runner.os }}-php${{ matrix.php }}-${{ env.TPC_REF }}
+
       - name: Install compiler dependencies
+        if: steps.tpc-vendor.outputs.cache-hit != 'true'
         working-directory: third_party/typephp
         shell: pwsh
         run: composer install --prefer-dist --no-progress
 
       # 示例就是真实应用：框架走各自的 vendor/，而 vendor 不入库 ⇒ 构建前先装。
-      # 示例只声明运行期依赖，`--no-dev` 今天不改装什么；写上是为了以后加了
-      # `require-dev` 也不把开发依赖拖进构建。
-      - name: Composer install (examples)
+      # 只装**本次要编的那个**：本 job 的产出只有一个 exe，其余示例的 vendor 装了也用不上。
+      - name: Composer install (target example)
         shell: pwsh
         run: |
-          Get-ChildItem examples -Directory | ForEach-Object {
-            if (Test-Path (Join-Path $_.FullName 'composer.json')) {
-              composer install --working-dir=$($_.FullName) --prefer-dist --no-progress --no-dev
-              if ($LASTEXITCODE -ne 0) { throw "composer install failed: $($_.Name)" }
-            }
+          $target = '${{ inputs.target || 'hello' }}'
+          $app = Join-Path 'examples' $target
+          if (-not (Test-Path (Join-Path $app 'composer.json'))) {
+            Write-Host "  跳过：$target 不是 Composer 工程（dev 壳 / 探针走仓库相对路径）"
+            return
           }
+          composer install --working-dir=$app --prefer-dist --no-progress --no-dev
+          if ($LASTEXITCODE -ne 0) { throw "composer install failed: $app" }
 
       - name: Cache PHP development package
         id: cache-php-devel
