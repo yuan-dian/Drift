@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace App\Showcase\Stores;
 
-use Drift\State\Effects;
 use Drift\State\Machine;
 use Drift\State\Seq;
 
@@ -27,21 +26,20 @@ final class RemoteSearchStore
 
     public function __construct()
     {
-        $this->machine = new Machine(self::IDLE, static function (mixed $attempt, mixed $event, Seq $seq): Effects {
+        $this->machine = new Machine(self::IDLE, static function (mixed $attempt, mixed $event, Seq $seq): mixed {
             $e = $event;
             if ($e->kind === RemoteSearchEvent::QUERY) {
                 // 每次查询领一个新号 ⇒ 之前的在途答案天然过期。
-                return new Effects($seq->next());
+                return $seq->next();
             }
-            // ★ attempt fence：只有当前在途的那一次才能落地，落地即回 Idle 并发命令。
-            //   比对只在这一处；调用方从"有没有命令"判断是否落地，不再自己比对一遍。
+            // ★ attempt fence：只有当前在途的那一次才能归零。比对只在这一处。
             if ($e->kind === RemoteSearchEvent::ARRIVE
                 && $attempt !== self::IDLE
                 && $e->attempt === $attempt) {
-                return new Effects(self::IDLE, ['land']);
+                return self::IDLE;
             }
 
-            return new Effects($attempt);
+            return $attempt;
         });
     }
 
@@ -53,9 +51,7 @@ final class RemoteSearchStore
      */
     public function query(): int
     {
-        $this->machine->dispatch(RemoteSearchEvent::query());
-
-        return $this->machine->state();
+        return (int) $this->machine->dispatch(RemoteSearchEvent::query());
     }
 
     /**
@@ -65,8 +61,10 @@ final class RemoteSearchStore
      */
     public function arrive(int $attempt): bool
     {
-        $fx = $this->machine->dispatch(RemoteSearchEvent::arrive($attempt));
+        $before = $this->machine->state();
+        $after = $this->machine->dispatch(RemoteSearchEvent::arrive($attempt));
 
-        return $fx->commands !== [];
+        // 落地 = 从"在途"回到 Idle。一直 Idle 时到达不算落地（没有在途查询）。
+        return $before !== self::IDLE && $after === self::IDLE;
     }
 }

@@ -9,9 +9,10 @@ use PHPUnit\Framework\TestCase;
 /**
  * 远程搜索的 attempt 仲裁判据。
  *
- * ★ 三条合起来才排除"永远丢弃"与"永远落地"两种假实现：
- *   当前号落地、过期号丢弃、落地后重复到达仍丢弃。
- * ★ 变异：把 `arrive()` 的号比对去掉 ⇒ 第二条红；把它写成恒 false ⇒ 第一条红。
+ * ★ 四条合起来才排除"永远丢弃"与"永远落地"两种假实现：
+ *   当前号落地、过期号丢弃、落地后重复到达仍丢弃、没发过查询时不落地。
+ * ★ 变异：把 `arrive()` 的号比对去掉 ⇒ 第二条红；写成恒 false ⇒ 第一条红；
+ *   去掉 `$before !== self::IDLE` ⇒ 第四条红（Idle 下"前后都是 Idle"被当成落地）。
  */
 final class RemoteSearchStoreTest extends TestCase
 {
