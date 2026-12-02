@@ -74,9 +74,12 @@ Flutter 明确把这类数据分离：`RenderFlex` 给子节点设 `FlexParentDa
   好处是抽象正交、子盒不背父字段；坏处是 AOT 下多一次对象分配 + 挂接期要处理换父时父数据残留。
 - **方案 B（低风险）**：保留字段，但收敛成一个 `LayoutIntent` 值对象挂在 `RenderBox` 上，
   去掉 9 个散字段，投影一次写完整。语义更清楚，但**没有解决抽象错位**，只是打包。
-- **裁决条件**：先量"每盒 9 个标量字段"与"ParentData 对象分配"在 AOT 下的差。
-  11-04 的归因说分配比算术贵一个数量级 ⇒ 直觉上方案 A 可能**变慢**。
-  没有量具数字前，维持现状是诚实选择；本文不把"像 Flutter"本身当理由。
+- **裁决（2026-12-02，A124）：维持现状，不做 A/B。** 依据现有 AOT 量具：M0 实测 getter
+  净成本 **+24 ns/read**（ParentData 每次读多一层）；M3 实测 27 页里 **layout 只占帧
+  0.3%–1.1%**（每节点 12 ns）；11-04 归因显示每节点小对象分配是 AOT 最贵原语。
+  ⇒ 用一个最贵的原语换 <1% 的收益上限，期望值为负。`Expanded::flex` 也保持 `int`：
+  `0.0 === 0` 为假，放宽会静默改掉全仓 `=== 0` 的 grow/shrink 判定，且无小数比例消费者。
+  失效条件见 A124（真实出现「同一盒被不同父要求不同布局数据」或 layout 占帧 >10% 时重议）。
 
 ## 3. 真正的债：`RenderFlex` 两套分配公式
 
@@ -174,7 +177,7 @@ Drift 在有界主轴且无 shrink 时跳过弹性子的第一遍测量；Flutte
 |---|---|---|---|
 | P0 | 合并 `RenderFlex` 双路径到单一 CSS 口径，删 `$needsNatural` 与"弹性子跳过第一遍" | 中（内部行为等价，需判据确认） | 跑全量 flex 判据 + 27 页 AOT 等价 |
 | P1 | `Expanded::flex(int → float)`，允许正小数份额 | 小（API 放宽） | 与 P0 分开提交 |
-| P2 | 量 AOT 下"9 标量字段 vs ParentData 对象"的成本，再裁决 §2 方案 A/B/维持 | 无（先量） | 用 `probes/frame_tax_aot` 同口径 |
+| P2 | ~~量 9 标量字段 vs ParentData~~ **已裁决（A124）：维持** —— M0 +24ns/read、M3 layout 占帧 0.3–1.1%、分配是最贵原语 | 无（已量） | 现有 bench 数据即可 |
 | 不做 | 增量布局 / `Overflow::Scroll` 自滚 / 拆 `RenderObject` / 拆 `Modifier` | — | 已有裁决或缺证据 |
 
 ## 7. 验证计划（若实施 P0）
@@ -254,7 +257,7 @@ grow / shrink / basis / alignSelf + insetLeft/Top/Right/Bottom = **8 个**父意
 | P0 | 查现有页面有没有 `grow` 与 `shrink` 同层（决定漂移是否已发生） | 新增（上一版没有这一步） |
 | P1 | 补「grow + shrink 混合」判据（先红）→ 统一到起点 0 → 删一条路径 | 从 P0 降级，且顺序改为"判据先行" |
 | P1 | 放宽 `Expanded::flex` 为浮点 | 不变 |
-| P2 | 量 AOT 下 8 字段 vs ParentData 的成本 | 不变 |
+| P2 | ~~量 8 字段 vs ParentData~~ **已裁决（A124）：维持** | 已完成 |
 | 不做 | 增量布局 / 拆 `RenderObject` / 拆 `Modifier` / 删 `Overflow::Scroll` | 不变 |
 
 ### 复核的诚实边界
