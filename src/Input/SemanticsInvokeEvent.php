@@ -11,17 +11,20 @@ namespace Drift\Input;
  * 事件入队后交 `EventLoop`，紧接着 `FrameClock::advance()`，重建当轮落盘。
  *
  * `Application::dispatchInput()` 在节点中心派发合成 tap，读屏点与鼠标点共用一条路。
- * 索引是推给平台的那份语义快照的前序下标；越界 / 零面积 ⇒ 消费方返回 false。
+ *
+ * ★ 节点用 **id** 寻址，不是前序下标：下标会随增删漂移，而平台手里的 provider
+ *   可能比推送快照活得久 —— 那时下标指的是**别的**控件。id 是节点自己的身份
+ *   （单调、不复用），找不到 / 零面积 ⇒ 消费方返回 false，绝不猜一个近的。
  *
  * @api
  */
 final readonly class SemanticsInvokeEvent implements InputEvent
 {
     /**
-     * @param int $index 语义节点索引（`SemanticsTree::toArrays()['nodes']` 的下标）
+     * @param int $id 语义节点 id（`SemanticsTree::toArrays()['nodes'][i]['id']`）
      */
     public function __construct(
-        public int $index,
+        public int $id,
     ) {
     }
 }

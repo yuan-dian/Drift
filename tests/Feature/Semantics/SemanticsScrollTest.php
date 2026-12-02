@@ -144,14 +144,15 @@ final class SemanticsScrollTest extends SmokeTestCase
         });
         $app->frame(0.0, $tight);
 
-        $idx = -1;
-        foreach ($seen as $i => $n) {
+        // ★ 从**载荷**里取 id（不是数组下标）：下标会随增删漂移，平台回的也是 id。
+        $id = 0;
+        foreach ($seen as $n) {
             if (($n['role'] ?? '') === SemanticsRole::Scroll->value) {
-                $idx = $i;
+                $id = (int) ($n['id'] ?? 0);
             }
         }
-        check('滚动语义 · 前置：语义树里有 scroll 节点', $idx >= 0, 'idx=' . $idx);
-        if ($idx < 0) {
+        check('滚动语义 · 前置：语义树里有 scroll 节点', $id > 0, 'id=' . $id);
+        if ($id <= 0) {
             $this->flushChecks();
 
             return;
@@ -160,13 +161,13 @@ final class SemanticsScrollTest extends SmokeTestCase
         $max = $ctrl->maxOffset();
         check(
             '滚动语义 · setSemanticsScroll(纵 50%) ⇒ offset=max/2',
-            $app->setSemanticsScroll($idx, -1.0, 50.0) === true
+            $app->setSemanticsScroll($id, -1.0, 50.0) === true
                 && $max > 0.0 && abs($ctrl->offset() - $max / 2.0) < 1.0,
             'offset=' . $ctrl->offset() . ' max=' . $max,
         );
         check(
             '滚动语义 · 横向请求落到纵向容器 ⇒ false（不假装成功）',
-            $app->setSemanticsScroll($idx, 50.0, -1.0) === false,
+            $app->setSemanticsScroll($id, 50.0, -1.0) === false,
         );
 
         $this->flushChecks();

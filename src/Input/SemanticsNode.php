@@ -21,6 +21,14 @@ namespace Drift\Input;
  */
 final class SemanticsNode
 {
+    /**
+     * 节点 id（`Element::$semanticsId`；单调、不复用）。
+     *
+     * ★ 平台的动作（Invoke / SetValue / Expand / Scroll）回传的是**它**，不是下标：
+     *   下标会随增删漂移，而读屏手里的 provider 可能比推送快照活得久。
+     */
+    public int $id = 0;
+
     /** 角色串（`SemanticsRole::Button->value` 等）；空 = 不该发生（树只收有角色的） */
     public string $role = '';
 

@@ -8,7 +8,7 @@ namespace Drift\Input;
  * `IRangeValueProvider::SetValue`）。
  *
  * ★ 与 `SemanticsInvokeEvent` 同构（同为"平台信号 ⇒ 框架语义"），区别是它带
- *   **两个**载荷：节点索引 + 新值（string —— 数值型已由壳格式化成串）。
+ *   **两个**载荷：节点 id + 新值（string —— 数值型已由壳格式化成串）。
  * ★ 消费方：`Application::dispatchInput()` ⇒ `setSemanticsValue()`，沿命中链
  *   找实现 `SemanticsValueEditable` 的控件，调它自己的回写路径（`onChanged`）。
  * ★ 为什么也走队列（而不是壳直接回调应用）：同 `SemanticsInvokeEvent` ——
@@ -20,11 +20,11 @@ namespace Drift\Input;
 final readonly class SemanticsSetValueEvent implements InputEvent
 {
     /**
-     * @param int $index 语义节点索引（`SemanticsTree::toArrays()['nodes']` 的下标）
+     * @param int $id 语义节点 id（口径见 `SemanticsInvokeEvent`）
      * @param string $value 新值（数值型 Pattern 已由壳格式化）
      */
     public function __construct(
-        public int $index,
+        public int $id,
         public string $value,
     ) {
     }

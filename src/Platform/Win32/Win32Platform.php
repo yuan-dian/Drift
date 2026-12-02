@@ -307,10 +307,10 @@ final class Win32Platform implements Platform
 
         if ($type === 'uia-invoke') {
             // 在壳里一次 PHP 都不进（WndProc 只入队 + 叫醒泵）。
-            // 索引 < 0 = 坏载荷（不该发生）⇒ 不投事件、返回 0：泵的职责是"处理完这条消息"。
-            $index = (int) ($event['idx'] ?? -1);
-            if ($index >= 0) {
-                $input->push(new SemanticsInvokeEvent($index));
+            // id ≤ 0 = 坏载荷（不该发生）⇒ 不投事件、返回 0：泵的职责是"处理完这条消息"。
+            $id = (int) ($event['id'] ?? 0);
+            if ($id > 0) {
+                $input->push(new SemanticsInvokeEvent($id));
 
                 return 1;
             }
@@ -320,9 +320,9 @@ final class Win32Platform implements Platform
 
         if ($type === 'uia-expand') {
             // §65：`Expand()` / `Collapse()` 带方向（不是 toggle）。
-            $index = (int) ($event['idx'] ?? -1);
-            if ($index >= 0) {
-                $input->push(new SemanticsExpandEvent($index, (bool) ($event['expand'] ?? false)));
+            $id = (int) ($event['id'] ?? 0);
+            if ($id > 0) {
+                $input->push(new SemanticsExpandEvent($id, (bool) ($event['expand'] ?? false)));
 
                 return 1;
             }
@@ -332,9 +332,9 @@ final class Win32Platform implements Platform
 
         if ($type === 'uia-set-value') {
             // 载荷是字符串（数值型已由壳 %.17g 格式化）。
-            $index = (int) ($event['idx'] ?? -1);
-            if ($index >= 0) {
-                $input->push(new SemanticsSetValueEvent($index, (string) ($event['value'] ?? '')));
+            $id = (int) ($event['id'] ?? 0);
+            if ($id > 0) {
+                $input->push(new SemanticsSetValueEvent($id, (string) ($event['value'] ?? '')));
 
                 return 1;
             }
@@ -344,11 +344,11 @@ final class Win32Platform implements Platform
 
         if ($type === 'uia-scroll') {
             // 载荷是 "h,v" 两轴目标百分比（-1 = 该轴不动）。
-            $index = (int) ($event['idx'] ?? -1);
-            if ($index >= 0) {
+            $id = (int) ($event['id'] ?? 0);
+            if ($id > 0) {
                 $parts = explode(',', (string) ($event['scroll'] ?? ''), 2);
                 $input->push(new SemanticsScrollEvent(
-                    $index,
+                    $id,
                     (float) ($parts[0] ?? -1.0),
                     (float) ($parts[1] ?? -1.0),
                 ));

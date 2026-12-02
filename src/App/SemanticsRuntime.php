@@ -119,25 +119,25 @@ final class SemanticsRuntime
     public function dispatchEvent(InputEvent $event): bool
     {
         if ($event instanceof SemanticsInvokeEvent) {
-            $this->invoke($event->index);
+            $this->invoke($event->id);
 
             return true;
         }
 
         if ($event instanceof SemanticsSetValueEvent) {
-            $this->setValue($event->index, $event->value);
+            $this->setValue($event->id, $event->value);
 
             return true;
         }
 
         if ($event instanceof SemanticsExpandEvent) {
-            $this->setExpanded($event->index, $event->expand);
+            $this->setExpanded($event->id, $event->expand);
 
             return true;
         }
 
         if ($event instanceof SemanticsScrollEvent) {
-            $this->setScroll($event->index, $event->horizontalPercent, $event->verticalPercent);
+            $this->setScroll($event->id, $event->horizontalPercent, $event->verticalPercent);
 
             return true;
         }
@@ -149,9 +149,9 @@ final class SemanticsRuntime
      * 按索引激活一次：在节点中心合成**完整**指针手势（先 move 再 down/up）。
      * 真实的鼠标点击永远先有 move，凭空 down 在真机上不激活。
      */
-    public function invoke(int $index): bool
+    public function invoke(int $id): bool
     {
-        $target = $this->target($index);
+        $target = $this->target($id);
         if ($target === null) {
             return false;
         }
@@ -164,9 +164,9 @@ final class SemanticsRuntime
     }
 
     /** 写入一个值（`SetValue` 不是"点一下"）：命中后沿父链找 `SemanticsValueEditable`。 */
-    public function setValue(int $index, string $value): bool
+    public function setValue(int $id, string $value): bool
     {
-        $target = $this->target($index);
+        $target = $this->target($id);
         if ($target === null) {
             return false;
         }
@@ -182,9 +182,9 @@ final class SemanticsRuntime
     }
 
     /** 滚动到百分比（`IScrollProvider`）：只认主轴，落次轴或装得下 ⇒ 拒绝。 */
-    public function setScroll(int $index, float $horizontalPercent, float $verticalPercent): bool
+    public function setScroll(int $id, float $horizontalPercent, float $verticalPercent): bool
     {
-        $target = $this->target($index);
+        $target = $this->target($id);
         if ($target === null) {
             return false;
         }
@@ -209,9 +209,9 @@ final class SemanticsRuntime
     }
 
     /** 展开 / 折叠一行（`IExpandCollapseProvider`）：不合成 tap —— 行的 tap 是"选中"。 */
-    public function setExpanded(int $index, bool $expand): bool
+    public function setExpanded(int $id, bool $expand): bool
     {
-        $target = $this->target($index);
+        $target = $this->target($id);
         if ($target === null || $target['node']->expandState === 0) {
             return false;
         }
@@ -254,15 +254,13 @@ final class SemanticsRuntime
     /**
      * 索引 → 命中的 Element + 节点中心。三个动作共用：零面积拒绝、命中换算同一件事。
      *
-     * ★ 下标的口径是**推给平台那份快照**的前序下标（C++ 侧 `uiaNodes[idx]` 同源）。
-     *   已知边界：平台手里的 adapter 可能比快照活得久（读屏缓存了元素，结构变过之后
-     *   再 `Invoke`），那一代无从得知 —— 消息里只有下标、没有代次，这里判不出来，
-     *   于是会落到**当前**树的同下标节点上。要根治得让节点带稳定 id 走线（而不是
-     *   位置），或在平台侧回传代次。不在这里猜：猜错就是"点了别的控件"。
+     * ★ 用 **id** 而不是下标：下标会随增删漂移，而平台手里的 provider 可能比推送
+     *   快照活得久（读屏缓存了元素、结构变过之后再 `Invoke`）。按 id 找要么找到
+     *   原来那个控件（可能已经在别的下标上），要么找不到 ⇒ 拒绝 —— 不会打到邻居。
      *
      * @return array{element: Element, x: float, y: float, node: \Drift\Input\SemanticsNode}|null
      */
-    private function target(int $index): ?array
+    private function target(int $id): ?array
     {
         $root = $this->host->root();
         $focus = $this->host->focus();
@@ -271,13 +269,14 @@ final class SemanticsRuntime
         }
 
         // 焦点两参数只写节点的 `focused` / `focusable` 字段，不增删节点、不改前序
-        // （`SemanticsBuilder::descend()` 的 `add()` 只看 `semanticsSpec()`）⇒ 传 null 不影响下标。
+        // （`SemanticsBuilder::descend()` 的 `add()` 只看 `semanticsSpec()`）⇒ 传 null 不影响查找。
         $tree = $this->build(null);
-        if ($index < 0 || $index >= $tree->count()) {
+        $at = $tree->findById($id);
+        if ($at < 0) {
             return null;
         }
 
-        $node = $tree->node($index);
+        $node = $tree->node($at);
         if ($node->w <= 0 || $node->h <= 0) {
             return null;
         }
