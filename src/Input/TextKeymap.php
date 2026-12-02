@@ -116,6 +116,28 @@ final class TextKeymap
             return $draft->moveCaret($draft->nextWordStart());
         }
 
+        // ── 文档两端（含扩选版）─────────────────────────────────────────
+        // 四条一起放，因为它们是同一族、将来也一起改（macOS 是 `⌘↑` / `⌘↓`）。
+        // ★ 缺了它们的现象不是"按了没反应"：返回 `null` ⇒ 键静默穿过编辑器落到
+        //   应用加速键上（与 `Ctrl+Z` 那条同族）。多行框还有第二道门 ——
+        //   `TextAreaState::interceptKey()` 按**键名**匹配 `Home`/`End` 且不判修饰键，
+        //   不加 `!$chord->ctrl` 的话这四条永远走不到。
+        if ($chord->is(KeyChord::ctrl('Home'))) {
+            return $draft->moveCaret(0);
+        }
+
+        if ($chord->is(KeyChord::ctrl('End'))) {
+            return $draft->moveCaretToEnd();
+        }
+
+        if ($chord->is(KeyChord::make('Home', ctrl: true, shift: true))) {
+            return $draft->extendSelectionTo(0);
+        }
+
+        if ($chord->is(KeyChord::make('End', ctrl: true, shift: true))) {
+            return $draft->extendSelectionTo(\strlen($draft->text()));
+        }
+
         // ── 选区 ────────────────────────────────────────────────────────
 
         if ($chord->is(KeyChord::ctrl('A'))) {
