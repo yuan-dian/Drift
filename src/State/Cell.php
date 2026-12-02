@@ -51,7 +51,7 @@ use Drift\Core\Tracker;
  *
  * ## 与 `Subject` 的关系
  *
- * 继承 `Subject` 而不是另造一套订阅表：退订按属主整批退（`unsubscribeAllOf()`）、
+ * 继承 `Subject` 而不是另造一套订阅表：按 id 退订、
  * 订阅者异常隔离、`version()` 都在那里，且 `Computed` 的版本和判据直接可用。
  * 唯一新增的是"值"和"相等门控"。
  *

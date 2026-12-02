@@ -45,7 +45,7 @@ abstract class State
      *
      * ★ 惰性：整页不读任何 `Cell` / `Computed` 时这两个字段恒为 `[]` / `false`，
      *   一次判断就退出 —— 不给没用新机制的页面添任何成本。
-     * ★ 只存**自己的**句柄（不用 `unsubscribeAllOf()`）：同一个 State 可能还通过
+     * ★ 只存**自己的**句柄：同一个 State 可能还通过
      *   `watch()` 手工订了同一个 Store，整批退会把那条也退了（静默断链）。
      */
     private array $reactiveDeps = [];
@@ -367,7 +367,7 @@ abstract class State
      * ★ **为什么要它**：`Cell::get()` 只能记录"被读了"，记录之后必须有人订阅，
      *   否则值变了没人标脏（读在 build 里却永不更新 —— 比不读更糟）。订阅落在
      *   重建单元（本 State）上，正好与 `settlePass()` 的判据对齐。
-     * ★ **为什么不用 `unsubscribeAllOf()`**：同一个 State 可能同时用 `watch()`
+     * ★ **为什么只退差集里的**：同一个 State 可能同时用 `watch()`
      *   手工订了同一个 Store，整批退会把那条也退了（静默断链）。
      * ★ **差集而不是清空重订**：依赖集合按位置稳定，一次 build 绝大多数时候不变；
      *   清空重订会让订阅数每帧抖动一次（`Subject` 的 id 只增不减）。

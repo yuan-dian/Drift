@@ -6,11 +6,10 @@ namespace Drift\State;
 /**
  * 一次订阅的句柄（§11.3 RT-1）。
  *
- * 退订有两条路，**互不替代**：
- * ① `Subscription::cancel()` —— 退这一条；
- * ② `Subject::unsubscribeAllOf($owner)` —— 退这个属主的全部。
+ * 退订只有一条路：`cancel()`。**没有"按属主整批退"** —— 理由与替代见
+ * {@see Subject::subscribeFor()}；整批退由订阅方自己的袋子持有（`State::$disposers`）。
  *
- * ★ `State` 走的是第三条、也是**框架侧**的那条：`State::watch()` 登记进清理袋，
+ * ★ `State` 走的就是框架侧那条：`watch()` 登记进清理袋，
  *   `StatefulElement::unmount()` 统一 `dropDisposers()`。之所以不让用户
  *   "在 `dispose()` 里自己退"，是因为 `dispose()` 是**可覆写**的 —— 忘了
  *   `parent::dispose()` 恰恰是 A4 列的失败模式，把兜底放在用户侧就是
