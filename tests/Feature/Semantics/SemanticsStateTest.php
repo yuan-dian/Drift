@@ -363,36 +363,37 @@ final class SemanticsStateTest extends SmokeTestCase
         });
         $app->frame(0.0, $tight);
 
-        $idx = -1;
-        foreach ($seen as $i => $n) {
+        // ★ 从**载荷**里取 id（不是数组下标）：下标会随增删漂移，平台回的也是 id。
+        $id = 0;
+        foreach ($seen as $n) {
             if (($n['name'] ?? '') === 'docs') {
-                $idx = $i;
+                $id = (int) ($n['id'] ?? 0);
             }
         }
-        check('语义状态 · 前置：语义树里有 docs 这一行', $idx >= 0, 'idx=' . $idx);
-        if ($idx < 0) {
+        check('语义状态 · 前置：语义树里有 docs 这一行', $id > 0, 'id=' . $id);
+        if ($id <= 0) {
             $this->flushChecks();
 
             return;
         }
 
         check(
-            '语义状态 · setSemanticsExpanded(索引) ⇒ 一路落到 TreeView::onToggle',
-            $app->setSemanticsExpanded($idx, true) === true && $calls === [['docs', true]],
+            '语义状态 · setSemanticsExpanded(id) ⇒ 一路落到 TreeView::onToggle',
+            $app->setSemanticsExpanded($id, true) === true && $calls === [['docs', true]],
             json_encode($calls),
         );
 
         // 叶子行同一入口 ⇒ false（拒绝，而不是静默什么都不做）
-        $leafIdx = -1;
-        foreach ($seen as $i => $n) {
+        $leafId = 0;
+        foreach ($seen as $n) {
             if (($n['name'] ?? '') === 'README.md') {
-                $leafIdx = $i;
+                $leafId = (int) ($n['id'] ?? 0);
             }
         }
         check(
             '语义状态 · 叶子行（有节点但 expandState=0）⇒ false',
-            $leafIdx < 0 || $app->setSemanticsExpanded($leafIdx, true) === false,
-            'leafIdx=' . $leafIdx,
+            $leafId <= 0 || $app->setSemanticsExpanded($leafId, true) === false,
+            'leafId=' . $leafId,
         );
 
         $this->flushChecks();

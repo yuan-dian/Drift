@@ -67,6 +67,9 @@ final class Pipeline
 
     private int $contentVersion = 0;
 
+    /** 语义节点 id 序列（只涨不回；见 `nextSemanticsId()`） */
+    private int $semanticsSeq = 0;
+
     /**
      * @internal 节点增删或重排了（`Element` 的 `$this->pipeline()->bumpStructure()`）
      * ★ **只在真的变了时 +1**：`updateChildren()` 每次 rebuild 都会被调，
@@ -99,6 +102,18 @@ final class Pipeline
     public function contentVersion(): int
     {
         return $this->contentVersion;
+    }
+
+    /**
+     * 语义节点 id 的发号器（`Element::$semanticsId` 从这里取）。
+     *
+     * ★ **单调、不复用**：读屏会把节点 id 攥在手里跨很多次推送再用（`Invoke` 回传的
+     *   就是它），复用一次就是"点到了别人"。所以只发不收。
+     * ★ 一应用一份：窗口之间重复不要紧（各推各的 `uiaNodes`），**跨时间**重复才是灾难。
+     */
+    public function nextSemanticsId(): int
+    {
+        return ++$this->semanticsSeq;
     }
 
     // ─────────────────────────────────────────────────────────────────

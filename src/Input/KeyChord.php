@@ -20,6 +20,10 @@ namespace Drift\Input;
  *   （§4.3：`Input` 不许依赖 `Platform`）。
  * ★ 值对象 ⇒ `is()` 做全字段比较；`label()` 只给日志/调试用（**不是**给 UI 显示的
  *   本地化文案）。
+ * ★ `$ctrl` / `$alt` / `$shift` 是**命令修饰键位**，不是"Ctrl / Alt / Shift 这三个键"：
+ *   Windows / Linux 上就是它们；macOS 上 `$ctrl` 应映射 ⌘（`Ctrl+Home` 那种
+ *   "到文档两端"的写法届时变成 ⌘↑）。平台键位 → 语义位的映射归平台层，
+ *   框架内部只认这一个语义位 —— 所以这里**不加** `$meta` 字段。
  *
  * @api
  */

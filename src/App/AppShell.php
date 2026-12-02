@@ -683,6 +683,9 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
                 $this->input->releasePointer();
             }
             $this->focus?->collect($this->treeRoots(), $this->overlayHost->focusTrapRoots());
+            // 链重建完才判"焦点有没有走出菜单"：它拦着层外指针，键盘却还能退到那些
+            // 控件上（裁决在 `dismissLightPopupOutsideFocus()`）。
+            $this->overlayHost->dismissLightPopupOutsideFocus($this->focus?->focused());
         });
 
         // 每帧末经 sink 交出语义树（无 sink ⇒ 不建，零开销）。

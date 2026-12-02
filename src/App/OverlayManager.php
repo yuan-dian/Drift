@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\App;
 
+use Drift\Layout\RenderBox;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Element;
 use Drift\Widget\ErrorBoundary;
@@ -374,6 +375,40 @@ final class OverlayManager
     }
 
     /**
+     * 浮层栈命中：客户区坐标 ⇒ 哪一层、哪个盒。三条输入路（指针 / 滚轮 / 文件）共用。
+     *
+     * 两条规则都是浮层自己的事，调用方不该各写一份：
+     *   · `participatesInHitTest()` 为假（提示）⇒ **整层跳过**，既不算命中也不算层外。
+     *     漏了它，提示一出现就抢走锚点的悬停目标 ⇒ 隐藏 ⇒ 再命中锚点 ⇒ 显隐死循环。
+     *   · `blocksOutsidePointer()` 为真 ⇒ 没命中就终止，外面不可穿透。
+     *
+     * 只回答"谁被点到了"，不回答"点到了怎么办" —— 那要看事件类型（按 / 滚 / 拖），
+     * 归 `InputRouter`。判据只读几何与策略，不碰 `FocusManager`：它没有状态，
+     * 此前三处循环把它当依赖纯属借道（`hitTest()` 只是 `effectiveBox()?->hitTest()`）。
+     */
+    public function hitAt(float $x, float $y): ?OverlayHit
+    {
+        for ($i = $this->overlays->count() - 1; $i >= 0; $i--) {
+            $e = $this->overlays->at($i);
+            if ($e === null || $e->element === null || !$e->policy->participatesInHitTest()) {
+                continue;
+            }
+
+            // 层内坐标 = 客户区 − 浮层原点（Frame 画时的 translate）
+            $box = $e->element->effectiveBox()?->hitTest($x - $e->x, $y - $e->y);
+            if ($box !== null) {
+                return new OverlayHit($e, $box);
+            }
+
+            if ($e->policy->blocksOutsidePointer()) {
+                return new OverlayHit($e, null);
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * 轻量弹出层是否开着（菜单 / 下拉 / 右键菜单）。
      *
      * 模态有遮罩 ⇒ 不算：混答会让"菜单开着就别响应某快捷键"的判断撒谎。
@@ -460,7 +495,19 @@ final class OverlayManager
     /** 精确移除一个浮层条目并卸载它的树 */
     private function removeOverlay(OverlayEntry $e): void
     {
-        $restore = $e->restoreFocus;
+        $this->dropOverlay($e, true);
+    }
+
+    /**
+     * 摘掉一层（卸载 + 出栈 + 举手）。
+     *
+     * @param bool $restoreFocus 焦点要不要回锚。**用户关掉它**时要回；**焦点自己
+     *   走开了**时不能回 —— 那会把用户刚换到的控件又抢回触发按钮上（见
+     *   `dismissLightPopupOutsideFocus()`）。
+     */
+    private function dropOverlay(OverlayEntry $e, bool $restoreFocus): void
+    {
+        $restore = $restoreFocus ? $e->restoreFocus : null;
 
         $e->element?->unmount();
         $this->overlays->remove($e);
@@ -515,6 +562,72 @@ final class OverlayManager
         }
 
         return $roots;
+    }
+
+    /**
+     * 焦点离开轻弹出层的**焦点单元** ⇒ 关掉它（菜单 / 下拉 / 右键菜单）。
+     *
+     * ★ 为什么必须有这条：`isLightPopup()` 的层**拦层外指针** —— 用户点不到下面的
+     *   控件；而它 `trapsFocus: false`（下拉的触发按钮与面板是两棵树、一个焦点单元，
+     *   困住焦点就把 `Select` 的键盘循环打断了）⇒ Tab 序仍含全部根 ⇒ `Shift+Tab`
+     *   能从菜单里退到那些**点都点不到**的控件上。同一块区域，指针说"不许"，键盘
+     *   说"可以"，正是 `hitAt()` 那条裁决要消灭的东西。平台口径也是这个：Win32
+     *   组合框下拉里按 Tab，焦点走开的同时下拉收起。
+     * ★ 单元 = 弹层树 ∪ **锚点子树**：只认弹层树会把"焦点还在触发按钮上"当成走开。
+     * ★ 一帧只关**一层**（最上面那个轻弹层）：关掉之后焦点归属又变了，下一帧再判。
+     *   一次关多层会把"焦点跳到最外面"连坐成一串关闭。
+     * ★ 有模态压在它上面 ⇒ 不动：焦点归陷阱，弹层的状态冻结，等模态关掉再判。
+     *
+     * @internal 宿主帧循环的 `focus->collect()` 之后直调（片间契约，非扩展点）
+     */
+    public function dismissLightPopupOutsideFocus(?Element $focused): void
+    {
+        if ($focused === null) {
+            return;   // 树重建的中间态：焦点会回来，别当"走了"
+        }
+
+        $all = $this->overlays->all();
+        $at = -1;
+        for ($i = \count($all) - 1; $i >= 0; $i--) {
+            if ($all[$i]->policy->trapsFocus()) {
+                if ($at < 0) {
+                    return;   // 陷阱比任何轻弹层都高 ⇒ 焦点归它
+                }
+
+                break;        // 陷阱在下面（模态里开下拉）：照常判那个下拉
+            }
+
+            if ($at < 0 && $all[$i]->policy->isLightPopup()) {
+                $at = $i;
+            }
+        }
+
+        if ($at < 0) {
+            return;
+        }
+
+        $e = $all[$at];
+        if (self::within($focused, $e->element) || self::within($focused, $e->anchor)) {
+            return;
+        }
+
+        $this->dropOverlay($e, false);
+    }
+
+    /** `$node` 在不在 `$root` 子树里（含 `$root` 自己；`$root` 为 null ⇒ 恒 false） */
+    private static function within(Element $node, ?Element $root): bool
+    {
+        if ($root === null) {
+            return false;
+        }
+
+        for ($n = $node; $n !== null; $n = $n->parent()) {
+            if ($n === $root) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

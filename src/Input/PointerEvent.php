@@ -12,8 +12,8 @@ namespace Drift\Input;
  * ★ 四相位 `Down` / `Move` / `Up` / `Leave`：down 给焦点/激活，move 驱动光标
  *   刷新与悬停派发（只在目标变化时通知），up 放下与释放，leave 悬停全退出与
  *   拖放取消（无 SetCapture：拖出窗口即取消，不卡死）。
- * ★ 相位住本类而非四个事件类：四相位同坐标系、同命中链、同三方消费。
- *   滚轮无相位、不参与焦点/光标 ⇒ `ScrollEvent` 独立。
+ * ★ 为什么相位是枚举而不是四个事件类：权威理由在 `PointerPhase` 的类注释，
+ *   这里不重抄（同一条理由写两处，改一处就漂）。
  * ★ `clickCount` 由 `TapTracker` 用壳注入的时间算出，不是平台的字段；
  *   未标注恒 `1`。
  *
@@ -51,7 +51,12 @@ final readonly class PointerEvent implements InputEvent
         return new self($x, $y, $button, PointerPhase::Down, $ctrl, $alt, $shift);
     }
 
-    /** 移动。`$button` 是**当前按住**的键（没按 = 0）—— 拖动过程由此识别 */
+    /**
+     * 移动。
+     *
+     * ★ `$button` 恒 0：桥只报 down / up 的键（`fromBridge()` 就写死 0），"现在按着
+     *   哪个键"平台没给。**拖动不是靠这个字段识别的** —— 归 `DragController` 状态机。
+     */
     public static function move(
         float $x,
         float $y,
@@ -133,16 +138,6 @@ final readonly class PointerEvent implements InputEvent
             $this->shift,
             $count,
         );
-    }
-
-    /**
-     * 是不是双击的第二下（`clickCount === 2`；三击及以上不算）。
-     *
-     * 判"是不是双击"别用它 —— 三击的第三下会落到 false，而那一下通常也要处理。
-     */
-    public function isDoubleClick(): bool
-    {
-        return $this->clickCount === 2;
     }
 
     public function isPrimary(): bool

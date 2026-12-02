@@ -524,28 +524,28 @@ abstract class Application implements ApplicationHost, FrameDriver
         return $this->shell->semantics()->tree();
     }
 
-    /** 按语义节点索引激活一次。 */
-    public function invokeSemanticsNode(int $index): bool
+    /** 按语义节点 id 激活一次（id 见 `semanticsTree()` 的节点）。 */
+    public function invokeSemanticsNode(int $id): bool
     {
-        return $this->shell->semantics()->invoke($index);
+        return $this->shell->semantics()->invoke($id);
     }
 
-    /** 按语义节点索引写入一个值。 */
-    public function setSemanticsValue(int $index, string $value): bool
+    /** 按语义节点 id 写入一个值。 */
+    public function setSemanticsValue(int $id, string $value): bool
     {
-        return $this->shell->semantics()->setValue($index, $value);
+        return $this->shell->semantics()->setValue($id, $value);
     }
 
-    /** 按语义节点索引展开 / 折叠一行。 */
-    public function setSemanticsExpanded(int $index, bool $expand): bool
+    /** 按语义节点 id 展开 / 折叠一行。 */
+    public function setSemanticsExpanded(int $id, bool $expand): bool
     {
-        return $this->shell->semantics()->setExpanded($index, $expand);
+        return $this->shell->semantics()->setExpanded($id, $expand);
     }
 
-    /** 按语义节点索引把滚动容器滚到某百分比（两轴，`-1` = 该轴不动）。 */
-    public function setSemanticsScroll(int $index, float $horizontalPercent, float $verticalPercent): bool
+    /** 按语义节点 id 把滚动容器滚到某百分比（两轴，`-1` = 该轴不动）。 */
+    public function setSemanticsScroll(int $id, float $horizontalPercent, float $verticalPercent): bool
     {
-        return $this->shell->semantics()->setScroll($index, $horizontalPercent, $verticalPercent);
+        return $this->shell->semantics()->setScroll($id, $horizontalPercent, $verticalPercent);
     }
 
     /** 上次语义推送的档位。 */

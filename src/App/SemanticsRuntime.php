@@ -61,16 +61,12 @@ final class SemanticsRuntime
     }
 
     /**
-     * 现建一棵语义树给 dev 内省：与 UIA 推送共用 `SemanticsBuilder::build()` 的口径，
+     * 现建一棵语义树给 dev 内省：与 UIA 推送同一个 `build()` 口径，
      * 但不挂 sink、不进每帧。
      */
     public function tree(): SemanticsTree
     {
-        return SemanticsBuilder::build(
-            $this->host->root(),
-            $this->host->focus()?->focused(),
-            $this->host->focus()?->focusableIds(),
-        );
+        return $this->build($this->host->focus()?->focused());
     }
 
     /**
@@ -123,25 +119,25 @@ final class SemanticsRuntime
     public function dispatchEvent(InputEvent $event): bool
     {
         if ($event instanceof SemanticsInvokeEvent) {
-            $this->invoke($event->index);
+            $this->invoke($event->id);
 
             return true;
         }
 
         if ($event instanceof SemanticsSetValueEvent) {
-            $this->setValue($event->index, $event->value);
+            $this->setValue($event->id, $event->value);
 
             return true;
         }
 
         if ($event instanceof SemanticsExpandEvent) {
-            $this->setExpanded($event->index, $event->expand);
+            $this->setExpanded($event->id, $event->expand);
 
             return true;
         }
 
         if ($event instanceof SemanticsScrollEvent) {
-            $this->setScroll($event->index, $event->horizontalPercent, $event->verticalPercent);
+            $this->setScroll($event->id, $event->horizontalPercent, $event->verticalPercent);
 
             return true;
         }
@@ -153,9 +149,9 @@ final class SemanticsRuntime
      * 按索引激活一次：在节点中心合成**完整**指针手势（先 move 再 down/up）。
      * 真实的鼠标点击永远先有 move，凭空 down 在真机上不激活。
      */
-    public function invoke(int $index): bool
+    public function invoke(int $id): bool
     {
-        $target = $this->target($index);
+        $target = $this->target($id);
         if ($target === null) {
             return false;
         }
@@ -168,9 +164,9 @@ final class SemanticsRuntime
     }
 
     /** 写入一个值（`SetValue` 不是"点一下"）：命中后沿父链找 `SemanticsValueEditable`。 */
-    public function setValue(int $index, string $value): bool
+    public function setValue(int $id, string $value): bool
     {
-        $target = $this->target($index);
+        $target = $this->target($id);
         if ($target === null) {
             return false;
         }
@@ -186,9 +182,9 @@ final class SemanticsRuntime
     }
 
     /** 滚动到百分比（`IScrollProvider`）：只认主轴，落次轴或装得下 ⇒ 拒绝。 */
-    public function setScroll(int $index, float $horizontalPercent, float $verticalPercent): bool
+    public function setScroll(int $id, float $horizontalPercent, float $verticalPercent): bool
     {
-        $target = $this->target($index);
+        $target = $this->target($id);
         if ($target === null) {
             return false;
         }
@@ -213,9 +209,9 @@ final class SemanticsRuntime
     }
 
     /** 展开 / 折叠一行（`IExpandCollapseProvider`）：不合成 tap —— 行的 tap 是"选中"。 */
-    public function setExpanded(int $index, bool $expand): bool
+    public function setExpanded(int $id, bool $expand): bool
     {
-        $target = $this->target($index);
+        $target = $this->target($id);
         if ($target === null || $target['node']->expandState === 0) {
             return false;
         }
@@ -234,20 +230,37 @@ final class SemanticsRuntime
     private function push(\Closure $sink, ?Element $focused, string $mode): void
     {
         $this->mode = $mode;
+        ($sink)($this->build($focused)->toArrays()['nodes']);
+    }
+
+    /**
+     * 唯一的建树口径 —— 推送、内省、动作解析三处共用。
+     *
+     * ★ 别在外面各写一份 `SemanticsBuilder::build(...)`：口径一旦分叉（某处少传一个
+     *   参数、或某处换了根），下标就静默错位，而错位的表现是"点到了相邻控件"。
+     * ★ `$focused` 由调用方给而不是这里现读：`pump()` 用它做变更判据，判据和真正
+     *   推出去的那棵树必须来自**同一次读**，否则"焦点变了"会判成永远变。
+     */
+    private function build(?Element $focused): SemanticsTree
+    {
         // 可聚焦是框架事实（`FocusManager` 的两张表），控件自己声明会与 skipFocus / disabled 打架
-        $focusable = $this->host->focus()?->focusableIds();
-        $tree = SemanticsBuilder::build($this->host->root(), $focused, $focusable);
-        ($sink)($tree->toArrays()['nodes']);
+        return SemanticsBuilder::build(
+            $this->host->root(),
+            $focused,
+            $this->host->focus()?->focusableIds(),
+        );
     }
 
     /**
      * 索引 → 命中的 Element + 节点中心。三个动作共用：零面积拒绝、命中换算同一件事。
      *
-     * 索引是快照下标：两次推送之间树变了可能指到别的节点 —— 结构一变就整棵重推，窗口很短。
+     * ★ 用 **id** 而不是下标：下标会随增删漂移，而平台手里的 provider 可能比推送
+     *   快照活得久（读屏缓存了元素、结构变过之后再 `Invoke`）。按 id 找要么找到
+     *   原来那个控件（可能已经在别的下标上），要么找不到 ⇒ 拒绝 —— 不会打到邻居。
      *
      * @return array{element: Element, x: float, y: float, node: \Drift\Input\SemanticsNode}|null
      */
-    private function target(int $index): ?array
+    private function target(int $id): ?array
     {
         $root = $this->host->root();
         $focus = $this->host->focus();
@@ -255,12 +268,15 @@ final class SemanticsRuntime
             return null;
         }
 
-        $tree = SemanticsBuilder::build($root, null);
-        if ($index < 0 || $index >= $tree->count()) {
+        // 焦点两参数只写节点的 `focused` / `focusable` 字段，不增删节点、不改前序
+        // （`SemanticsBuilder::descend()` 的 `add()` 只看 `semanticsSpec()`）⇒ 传 null 不影响查找。
+        $tree = $this->build(null);
+        $at = $tree->findById($id);
+        if ($at < 0) {
             return null;
         }
 
-        $node = $tree->node($index);
+        $node = $tree->node($at);
         if ($node->w <= 0 || $node->h <= 0) {
             return null;
         }

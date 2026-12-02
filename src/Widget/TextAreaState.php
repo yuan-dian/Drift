@@ -114,7 +114,9 @@ final class TextAreaState extends EditableTextState implements Scrollable
             return true;
         }
 
-        if ($chord->key === 'Home' || $chord->key === 'End') {
+        // ★ 只认**无 Ctrl** 的 `Home`/`End`：`Ctrl+Home` 是文档首，归 `TextKeymap`。
+        //   按键名匹配而不判修饰键，会把它当行首吃掉 ⇒ 那张表里的四条映射永不生效。
+        if (!$chord->ctrl && ($chord->key === 'Home' || $chord->key === 'End')) {
             $this->moveToLineEdge($chord->key === 'End', $chord->shift);
 
             return true;

@@ -372,11 +372,26 @@ final class CliTest extends SmokeTestCase
         // 动词位上的旧名最容易漏：它不是 composer 别名、也不是 match 分支，
         // 而是一个字符串数组元素（`[PHP_BINARY, $drift, 'panel', ...]`）。
         // A75 首次就漏了 PanelTest，靠全量测试才咬出来 —— 这里补成结构判据。
+        // ★ 扫描根含 `examples/` 与 `dev/`（`apps/` 分家后的名字）；缺一个不报错、
+        //   只是少扫一片 ⇒ 下面这条先断言根齐全，改名必须咬红而不是静默缩小覆盖。
+        $roots = ['tests', 'tools', 'devtools', 'examples', 'dev'];
+        $missing = [];
+        foreach ($roots as $dir) {
+            if (!\is_dir($root . '/' . $dir)) {
+                $missing[] = $dir;
+            }
+        }
+        check('旧动词扫描根齐全（目录改名 ⇒ 咬红）', $missing === [], \implode(', ', $missing));
+
         $callers = [];
-        foreach (['tests', 'tools', 'devtools', 'apps'] as $dir) {
+        foreach ($roots as $dir) {
+            if (!\is_dir($root . '/' . $dir)) {
+                continue;
+            }
             $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root . '/' . $dir, \FilesystemIterator::SKIP_DOTS));
             foreach ($it as $file) {
-                if ($file->isFile() && $file->getExtension() === 'php') {
+                if ($file->isFile() && $file->getExtension() === 'php'
+                    && !\str_contains(\str_replace('\\', '/', $file->getPathname()), '/vendor/')) {
                     $callers[] = $file->getPathname();
                 }
             }

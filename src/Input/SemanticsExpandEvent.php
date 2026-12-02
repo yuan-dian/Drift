@@ -18,8 +18,8 @@ namespace Drift\Input;
  *      沿命中 Element 的父链找 `TreeView`（与 `setSemanticsValue()` 找
  *      `SemanticsValueEditable` 同形）。
  *
- * ★ 索引口径与 `SemanticsInvokeEvent` 一致：推给平台那份快照的前序下标。
- *   越界 / 目标不支持展开 ⇒ `Application` 返回 `false`，壳回
+ * ★ 寻址口径与 `SemanticsInvokeEvent` 一致（节点 id，不是下标）。
+ *   找不到 / 目标不支持展开 ⇒ `Application` 返回 `false`，壳回
  *   `UIA_E_ELEMENTNOTAVAILABLE`（不能假装成功）。
  *
  * @api
@@ -27,11 +27,11 @@ namespace Drift\Input;
 final readonly class SemanticsExpandEvent implements InputEvent
 {
     /**
-     * @param int $index 语义节点索引（`SemanticsTree::toArrays()['nodes']` 的下标）
+     * @param int $id 语义节点 id（口径见 `SemanticsInvokeEvent`）
      * @param bool $expand true = 展开，false = 折叠
      */
     public function __construct(
-        public int $index,
+        public int $id,
         public bool $expand,
     ) {
     }

@@ -21,7 +21,7 @@ use Drift\Widget\States;
  * PointerEvent ──▶ beginThumbDrag() ──move──▶ dragThumb() ──up/leave──▶ finishThumbDrag()
  * 键盘焦点切换 ──▶ revealFocused()
  * ★ **thumb 不是子盒**（`paint()` 画的胶囊，命中测试看不见它）⇒ down 落在上面不派发给内容。`beginThumbDrag()` 返回 true = 吞掉（调用方直接 return）。
- * ★ 只经 `TextEditingHost` 的 `focus()` 摸宿主持位链：滚轮与 thumb 命中都是纯函数式（root / focus 由调用方传入），只有 `revealFocused()` 要读当前焦点。
+ * ★ 只经 `FocusReadHost` 的 `focus()` 摸宿主持位链：滚轮与 thumb 命中都是纯函数式（root / focus 由调用方传入），只有 `revealFocused()` 要读当前焦点。**不要** `TextEditingHost` —— 这里从不碰剪贴板。
  * @internal S1 的拆分片，同 `FocusManager` —— 不是应用契约
  */
 final class ScrollInputRouter
@@ -33,7 +33,7 @@ final class ScrollInputRouter
      */
     private ?array $thumbDrag = null;
 
-    public function __construct(private TextEditingHost $host)
+    public function __construct(private FocusReadHost $host)
     {
     }
 

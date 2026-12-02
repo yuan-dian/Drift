@@ -19,18 +19,29 @@ use Drift\DevTools\Protocol\Capabilities;
  */
 final class DevToolsBoundaryTest extends SmokeTestCase
 {
+    /**
+     * 扫描根 = 本判据的**覆盖范围**，它本身也要被守。
+     *
+     * 少一个目录不报错、只是少扫一片 ⇒ 旧名静默漏网。`apps/` 分家成 `examples/` + `dev/`
+     * 之后这里仍写着 `apps`，两年来一直"通过"，因为它在扫一个不存在的目录。
+     * ⇒ `testScanRootsExist` 让目录改名**咬红**，而不是静默缩小覆盖。
+     */
+    private const SCAN_ROOTS = ['src', 'tools', 'tests', 'devtools', 'examples', 'dev', 'docs', 'bin'];
+
     /** @return list<string> */
     private function sources(): array
     {
         $root = \dirname(__DIR__, 3);
         $files = [];
-        foreach (['src', 'tools', 'tests', 'apps', 'devtools', 'docs', 'bin'] as $dir) {
+        foreach (self::SCAN_ROOTS as $dir) {
             $it = new \RecursiveIteratorIterator(
                 new \RecursiveDirectoryIterator($root . '/' . $dir, \FilesystemIterator::SKIP_DOTS),
             );
             foreach ($it as $f) {
                 // 只扫 PHP：文档允许在历史叙述里写出旧名（A73 裁决就要解释它为什么消失）。
-                if (!$f->isFile() || $f->getExtension() !== 'php') {
+                // `vendor/` 是装的依赖，不是本仓的判断对象（里面有指向仓库根的软链）。
+                if (!$f->isFile() || $f->getExtension() !== 'php'
+                    || \str_contains(\str_replace('\\', '/', $f->getPathname()), '/vendor/')) {
                     continue;
                 }
                 $files[] = $f->getPathname();
@@ -38,6 +49,22 @@ final class DevToolsBoundaryTest extends SmokeTestCase
         }
 
         return $files;
+    }
+
+    public function testScanRootsExist(): void
+    {
+        $root = \dirname(__DIR__, 3);
+        $missing = [];
+        foreach (self::SCAN_ROOTS as $dir) {
+            if (!\is_dir($root . '/' . $dir)) {
+                $missing[] = $dir;
+            }
+        }
+        check(
+            '边界判据的扫描根全部存在（目录改名 ⇒ 咬红，不许静默缩小覆盖）',
+            $missing === [],
+            \implode(', ', $missing),
+        );
     }
 
     public function testOldBoundaryLeavesNoResidue(): void

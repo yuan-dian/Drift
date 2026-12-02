@@ -61,6 +61,26 @@ final class SemanticsTree
         return $out;
     }
 
+    /**
+     * 按**节点 id** 找下标（`-1` = 不在树里了）。
+     *
+     * ★ 平台动作走 id 不走下标：`0` 不是合法 id（发号从 1 起），直接拒 —— 让
+     *   "没带 id 的载荷"落进同一条拒绝路径，而不是撞上第 0 个节点。
+     */
+    public function findById(int $id): int
+    {
+        if ($id <= 0) {
+            return -1;
+        }
+        foreach ($this->nodes as $k => $n) {
+            if ($n->id === $id) {
+                return $k;
+            }
+        }
+
+        return -1;
+    }
+
     public function findByRole(string $role): int
     {
         foreach ($this->nodes as $k => $n) {
@@ -155,6 +175,7 @@ final class SemanticsTree
         $ns = [];
         foreach ($this->nodes as $k => $n) {
             $ns[] = [
+                'id' => $n->id,
                 'role' => $n->role,
                 'type' => $n->type,
                 'key' => $n->key,
