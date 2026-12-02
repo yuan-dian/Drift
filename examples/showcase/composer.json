@@ -1,0 +1,31 @@
+{
+  "name": "yuan-dian/drift-example-showcase",
+  "description": "Drift 示例：控件与页面总览",
+  "type": "project",
+  "license": "MIT",
+  "minimum-stability": "dev",
+  "prefer-stable": true,
+  "repositories": [
+    {
+      "type": "path",
+      "url": "../..",
+      "options": {
+        "symlink": true,
+        "versions": {
+          "yuan-dian/drift": "dev-main"
+        }
+      }
+    }
+  ],
+  "require": {
+    "yuan-dian/drift": "dev-main"
+  },
+  "autoload": {
+    "psr-4": {
+      "App\\Showcase\\": [
+        "src/",
+        "bin/win32/"
+      ]
+    }
+  }
+}

@@ -1,0 +1,32 @@
+# dev/pacing —— 帧节奏量具（不是能力示例）。
+#
+# ★ 与 `dev/bench` 同属框架维护者的尺子；构建脚本通过 `tools/ProjectCatalog.php`
+#   统一解析 `examples/` 与 `dev/`。
+# ★ 从仓库根调用：`php tools/drift-build.php pacing`，产物 pacing.exe 落仓库根。
+
+name: pacing
+version: 0.1.0
+
+resource:
+  version-info:
+    internal-name: pacing
+    original-filename: pacing.exe
+    file-version: 0.1.0
+    product-version: 0.1.0
+    file-description: Drift frame pacing probe
+
+info:
+  Author: Drift
+  Description: 帧节奏量具 —— 真窗口上量 waitEvents() 的间隔分布
+
+include: ../base.yml
+
+sources:
+  - .
+  - ../../src
+  - ../../cpp-src/core
+  - ../../cpp-src/skia
+  - path: ../../cpp-src/win32
+    if: PHP_OS_FAMILY == 'Windows'
+  - path: ../../cpp-src/x11
+    if: PHP_OS_FAMILY == 'Linux'

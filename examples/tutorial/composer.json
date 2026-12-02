@@ -1,0 +1,31 @@
+{
+  "name": "yuan-dian/drift-example-tutorial",
+  "description": "Drift 示例：分阶段教程",
+  "type": "project",
+  "license": "MIT",
+  "minimum-stability": "dev",
+  "prefer-stable": true,
+  "repositories": [
+    {
+      "type": "path",
+      "url": "../..",
+      "options": {
+        "symlink": true,
+        "versions": {
+          "yuan-dian/drift": "dev-main"
+        }
+      }
+    }
+  ],
+  "require": {
+    "yuan-dian/drift": "dev-main"
+  },
+  "autoload": {
+    "psr-4": {
+      "App\\Tutorial\\": [
+        "src/",
+        "bin/win32/"
+      ]
+    }
+  }
+}

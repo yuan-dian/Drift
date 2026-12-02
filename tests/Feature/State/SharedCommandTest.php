@@ -23,7 +23,7 @@ use App\Users\Store\UserStore;
  *
  * ## 这一组为什么单独存在
  *
- * 上一轮命令的构造收 `State` ⇒ 它只能服务某一个页面 ⇒ `apps/users` 的
+ * 上一轮命令的构造收 `State` ⇒ 它只能服务某一个页面 ⇒ `examples/users` 的
  * `UserStore` 把同一套状态机**手写第二遍**（`LoadStatus` + 三个字段 +
  * `$inflight` + `applyPage()`）。本轮命令改成 `Subject` 之后那条手写版被删掉，
  * 于是"共享路径"必须**自己有判据** —— 否则它只是在冒烟里被顺带跑到

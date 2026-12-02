@@ -16,7 +16,7 @@ Expand / Collapse）；⑨–⑫ 是 §66 的表格行（DataItem / IsSelected /
 ★ 三态是这轮的核心：`LeafNode`（不可展开）与 `Collapsed`（能展开、现在收着）必须
   分得开。叶子报 `Collapsed` 时读屏会提示按右方向键，而按了没反应。
 
-对照的树页结构（`apps/showcase/src/Pages/TreePage.php` 默认展开 project/src/widget）：
+对照的树页结构（`examples/showcase/src/Pages/TreePage.php` 默认展开 project/src/widget）：
 
     drift2            L1  分支 展开
       src             L2  分支 展开

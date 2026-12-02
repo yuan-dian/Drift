@@ -8,8 +8,8 @@
 #   ① N5 的 claim 不是"界面能显示结果"，是"**泵能睡着、还能被叫醒**" —— 这句话的
 #      边界就是 `Win32Platform::waitEvents(-1)` + `drift_io_poll()`，**不需要窗口**。
 #      套一个 `Application` 只会引入布局 / 贴屏 / 主题三个无关变量，失败时还得先排除它们。
-#   ② 不需要新 app 的图标 / manifest / golden ⇒ 不碰 `apps/**` 的闸门
-#      （`AppSubclassCtorParent` 只扫 `apps/`）。
+#   ② 不需要新 app 的图标 / manifest / golden ⇒ 不碰 `examples/**` 的闸门
+#      （`AppSubclassCtorParent` 只扫 `examples/`）。
 #   ③ `smoke` 跑在 `php.exe` 里，`drift_io_*` **根本不存在**（AOT 才有）⇒ 池的判据
 #      只能在 AOT 产物里跑。
 #
@@ -36,14 +36,26 @@ include: ../../build/base.yml
 #     前面的证据必须已经在盘上（`probes/taskhost_thread` 的教训）。
 no-console: false
 
-# 与 base.yml 的 version-info 递归合并（map 合并、标量覆盖）
+# 与 base.yml 的 version-info 递归合并（map 合并、标量覆盖）。
+# ★ 图标与清单要单独覆盖：base.yml 写的是**框架包内**路径（示例走 Composer 布局），
+#   探针没有 vendor ⇒ 换回仓库相对形式。`ignore` 是 list、整体替换，所以整张重写。
 resource:
+  icon: ../../assets/Drift-app-icon.ico
   version-info:
     internal-name: io_pool
     original-filename: io_pool.exe
     file-version: 0.1.0
     product-version: 0.1.0
     file-description: Drift IO pool probe
+
+manifest: ../../build/app.manifest
+
+ignore:
+  - build
+  - tests
+  - mock-server.php
+  - vendor
+  - ../../src/Platform/X11
 
 # ★ list 型项**整体替换**（不是追加）⇒ 必须在这里写全，base.yml 里没有 `sources`。
 sources:

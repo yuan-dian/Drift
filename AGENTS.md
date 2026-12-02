@@ -11,7 +11,7 @@
 - AOT 语义等价（T2 手动）：`php tools/aot-equivalence.php`、`php tools/dual-mode-equivalence.php`；解释器侧指纹 `php tools/fingerprint.php`（`probes/frame_tax_aot/build.sh` 会硬调，删不得）
 
 ## Project structure
-- `src/` PHP 框架核心；`apps/<app>/` 各应用（含 `project.yml`）；`cpp-src/` AOT 壳（只编壳+桥）：`core/` 平台无关、`win32/` Win32 全部实现（含 `uia.*`）、`skia/` 渲染后端。接第二个平台 = 新增 `cpp-src/<platform>/`。
+- `src/` PHP 框架核心；`examples/<app>/` 应用示例（含 `project.yml`）；`dev/` 开发壳与量具（`dev/bench`、`dev/pacing`）；`cpp-src/` AOT 壳（只编壳+桥）：`core/` 平台无关、`win32/` Win32 全部实现（含 `uia.*`）、`skia/` 渲染后端。接第二个平台 = 新增 `cpp-src/<platform>/`。
 - `docs/guides/testing.md` 权威验证分层；`docs/decisions/README.md` 登记现行裁决与失效条件（开工前先复核条件是否触发）。
 - 记忆（不进 git）：`.workbuddy-ai/memory/{MEMORY,YYYY-MM-DD,PITFALLS}.md`。
 

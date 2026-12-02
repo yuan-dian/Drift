@@ -36,11 +36,11 @@ Fatal 的标准序列顺序不可换：① 写日志（错误 + 栈 + 最近Diag
 - **T1**：`php bin/drift dev <app>` 的开发态壳。它只编一次"壳 + C++ 桥"，业务 PHP 由壳内嵌的 ZendVM 在运行时 `require`，改 PHP 保存即生效、不重编译。热更是**跨进程重启**：同进程 `require` 会缓存 opcode，所以重启前先优雅关窗让状态写回，新进程恢复；超时强杀不投 `WM_CLOSE`，收尾不跑，丢半截输入属预期降级。
 - **T2**：`drift-build --full` 的 AOT 产物 + 真机探针，需要完整工具链。
 
-T1 能验解释器和壳层逻辑，**验不了 AOT 生成物**。`dual-mode-equivalence` 对解释器与 dev 壳做语义逐值等价，`aot-equivalence` 对解释器与全 AOT 做几何逐值等价，二者共用 fingerprint 作唯一 expected。判断"我改的东西要不要重编译"：改 `apps/<app>/src/` 的 PHP，dev 壳即时生效；改 `src/` 或 `cpp-src/`，必须 T2 重编译。
+T1 能验解释器和壳层逻辑，**验不了 AOT 生成物**。`dual-mode-equivalence` 对解释器与 dev 壳做语义逐值等价，`aot-equivalence` 对解释器与全 AOT 做几何逐值等价，二者共用 fingerprint 作唯一 expected。判断"我改的东西要不要重编译"：改 `examples/<app>/src/` 的 PHP，dev 壳即时生效；改 `src/` 或 `cpp-src/`，必须 T2 重编译。
 
 dev 壳的 `--selftest` 做指纹 + 壳红线自检（含反例），其中一条是 `src/` 不许进壳的 sources。新应用要在 `composer.json` 的 autoload 里有 `App\<名字>\` 的 PSR-4 前缀，dev 壳才知道去哪里 require——漏登记不是"找不到类"的显式报错，而是启动起来一片空白或加载不到你的页面。
 
-入口本身并不固定：壳端只读 `DRIFT_DEV_ENTRY`，运行器默认写 Drift 包内的 `apps/dev/dev-entry.php`。`--project=<目录>` 指定宿主项目根（composer 包引入时必需），`--entry=<路径>` 相对它解析；热更监听包含 `--project/src`、入口及其同级 PHP，Drift 包自身源码不热更。CI 发布包整包解压到 `_build/dev-shell/` 后用 `php tools/drift-dev.php <app>` 启动；同 tag 时指纹匹配、自动跳过编译。只有跨版本使用现成壳才加 `--prebuilt` 显式接受错位，这不是兼容性承诺。`php8ts.dll` / `phpx.dll` 都在包内，本机只需 PHP 8.4 CLI 跑启动器，不需要 ZTS PHP。
+入口本身并不固定：壳端只读 `DRIFT_DEV_ENTRY`，运行器默认写 Drift 包内的 `dev/dev-entry.php`。`--project=<目录>` 指定宿主项目根（composer 包引入时必需），`--entry=<路径>` 相对它解析；热更监听包含 `--project/src`、入口及其同级 PHP，Drift 包自身源码不热更。CI 发布包整包解压到 `_build/dev-shell/` 后用 `php tools/drift-dev.php <app>` 启动；同 tag 时指纹匹配、自动跳过编译。只有跨版本使用现成壳才加 `--prebuilt` 显式接受错位，这不是兼容性承诺。`php8ts.dll` / `phpx.dll` 都在包内，本机只需 PHP 8.4 CLI 跑启动器，不需要 ZTS PHP。
 
 ## 典型静默失败
 

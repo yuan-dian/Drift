@@ -19,7 +19,7 @@ final class EventLoop
     /**
      * dev-only 的调试桥工厂；`null` = 不装桥（发布态路径，与加桥前一字节不差）。
      *
-     * 唯一安装点是 `apps/dev/dev-entry.php`：它比组合根先跑，而 `AppEntry::run()`
+     * 唯一安装点是 `dev/dev-entry.php`：它比组合根先跑，而 `AppEntry::run()`
      * 是 `final`（不能让每个应用各自改一行）。工厂收到窗口表，返回的桥由本循环
      * 在 `finally` 里关 —— 谁装谁不管收尾，就会有"关窗后发现文件留僵尸"。
      *

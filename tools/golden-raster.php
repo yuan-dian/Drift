@@ -621,10 +621,10 @@ $unwiredPages = [];
 /** @var list<string> 冻结清单里的页在磁盘上找不到 —— 见文件末尾的硬失败 */
 $missingPages = [];
 
-// ★ 场景集合来自 L1 冻结清单，不再由 glob(apps/) 隐式决定（2026-11-13 S1）。
+// ★ 场景集合来自 L1 冻结清单，不再由 glob(examples/) 隐式决定（2026-11-13 S1）。
 //   删一个 Page 文件 ⇒ 清单还在 ⇒ 硬失败，而不是场景数静默 −1、旧基线成孤儿。
 foreach (PageScenes::names() as $pageName) {
-    $pageFile = dirname(__DIR__) . '/apps/showcase/src/Pages/' . $pageName . '.php';
+    $pageFile = dirname(__DIR__) . '/examples/showcase/src/Pages/' . $pageName . '.php';
     $pageClass = 'App\\Showcase\\Pages\\' . $pageName;
     if (!is_file($pageFile) || !class_exists($pageClass)) {
         $missingPages[] = $pageName . (is_file($pageFile) ? '（文件在、类没找到）' : '（文件不在）');

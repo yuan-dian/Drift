@@ -38,7 +38,7 @@ function startProc(string $exe, string $root, string $ini): array
     }
     $env['PATH'] = dirname(PHP_BINARY) . ';' . (string) ($env['PATH'] ?? '');
     $env['PHPRC'] = $ini;
-    $env['DRIFT_DEV_ENTRY'] = "{$root}/apps/dev/dev-entry.php";
+    $env['DRIFT_DEV_ENTRY'] = "{$root}/dev/dev-entry.php";
     $env['DRIFT_DEV_APP'] = 'users';
 
     $pipes = [];

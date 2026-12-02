@@ -166,7 +166,7 @@ final class HttpTest extends SmokeTestCase
     }
 
     /**
-     * multipart 的**参数面**（2026-11-02，第一个消费者是 `apps/watermark` 的 OSS 直传）。
+     * multipart 的**参数面**（2026-11-02，第一个消费者是 `examples/watermark` 的 OSS 直传）。
      *
      * ★ 这一组挡的全是"发出去但内容不对"的退化 —— 它们**不会**报错：
      *   | 退化 | 表现 |
@@ -471,7 +471,7 @@ final class HttpTest extends SmokeTestCase
     }
 
     /**
-     * TLS 信任根的决策表（2026-11-02，`apps/watermark` 的第一次真 HTTPS 打出来的）。
+     * TLS 信任根的决策表（2026-11-02，`examples/watermark` 的第一次真 HTTPS 打出来的）。
      *
      * ## 这条判据挡的是什么
      *

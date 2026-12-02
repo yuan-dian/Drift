@@ -39,7 +39,7 @@
 
 ## 开发态与真机构建
 
-- `php bin/drift dev <app>`（composer 别名 `dev`）：T1 开发态壳，动态加载 PHP、开真窗口，免重编译。改 `apps/<app>/src/` 里的 PHP 即时生效。composer 别名 `composer dev`。`--project=<目录>` 指定宿主项目根（Drift 作为 composer 包引入时指向你的项目，相对路径按调用时的工作目录解析）；`--entry=<路径>` 覆盖动态入口（默认 Drift 包内的 `apps/dev/dev-entry.php`，相对路径按 `--project` 解析）；`--prebuilt` 用现成 `dev.exe`，跳过壳指纹检查与编译（发布包场景）。
+- `php bin/drift dev <app>`（composer 别名 `dev`）：T1 开发态壳，动态加载 PHP、开真窗口，免重编译。改 `examples/<app>/src/` 里的 PHP 即时生效。composer 别名 `composer dev`。`--project=<目录>` 指定宿主项目根（Drift 作为 composer 包引入时指向你的项目，相对路径按调用时的工作目录解析）；`--entry=<路径>` 覆盖动态入口（默认 Drift 包内的 `dev/dev-entry.php`，相对路径按 `--project` 解析）；`--prebuilt` 用现成 `dev.exe`，跳过壳指纹检查与编译（发布包场景）。
 - `php tools/drift-build.php <app>`：T2 AOT 构建，出 exe，需要完整工具链（PHPX、tpc、MSVC、Windows SDK、Skia；字体可选）。默认走 tpc 增量（不清缓存）；`--full` 透传 `--force` 全量重编。composer 别名 `composer build`。
 - `python tools/probe-window.py <app>`：T2 真机探针，需要 Python，`DRIFT_PYTHON` 可覆盖路径。composer 别名 `composer probe`。
 
@@ -168,7 +168,7 @@
 
 ## 维护与清理
 
-`php bin/drift clean`（composer 别名 `composer clean`）清构建与调试产物。**默认只列出清单与体积，不删**：看过清单再加 `--yes`。默认档清 `_build/`、`_codegen/`、`.drift/`、`build/*.out`；`--all` 才把 `apps/<name>/build` 与仓库根的 exe / lib / exp / map / obj 一并计入。清单是写死的白名单，`build/base.yml`、`build/app.manifest` 这类**构建输入永远不在里面**。它不进验证计划、也不进 CI——一次误删几个 G 的代价远大于多敲一次确认。裁决 A85。
+`php bin/drift clean`（composer 别名 `composer clean`）清构建与调试产物。**默认只列出清单与体积，不删**：看过清单再加 `--yes`。默认档清 `_build/`、`_codegen/`、`.drift/`、`build/*.out`；`--all` 才把 `examples/<name>/build` 与仓库根的 exe / lib / exp / map / obj 一并计入。清单是写死的白名单，`build/base.yml`、`build/app.manifest` 这类**构建输入永远不在里面**。它不进验证计划、也不进 CI——一次误删几个 G 的代价远大于多敲一次确认。裁决 A85。
 
 ## 相关
 

@@ -7,7 +7,7 @@ declare(strict_types=1);
  * ```bash
  * php -S 127.0.0.1:8098 tools/app-workers/showcase-mock.php
  * # 另开一个终端，让示例台走真 HTTP：
- * DRIFT_SHOWCASE_HTTP=1 ./build/showcase.exe        # 或 php apps/showcase/main.php
+ * DRIFT_SHOWCASE_HTTP=1 ./build/showcase.exe        # 或 php examples/showcase/main.php
  * ```
  *
  * ## 它在整条链里的位置

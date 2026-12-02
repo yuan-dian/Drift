@@ -335,7 +335,7 @@ $crossDepsAnchors = [
     'php tools/pack-deps.php --platform=linux-x64' => '合成锁里的 linux-x64 条目',
     'php tools/sync-lock-anchors.php' => '同步 README 两个平台哈希',
     'php tools/gen-version.php' => '同步 DEPS_VERSION 派生产物（漏了 version --check 必红）',
-    'git add deps.lock.json README.md src/Core/Version.php apps/*/project.yml' => '提交派生产物（否则 main 的 DEPS_TAG 永远停旧版）',
+    'git add deps.lock.json README.md src/Core/Version.php examples/*/project.yml dev/*/project.yml dev/project.yml' => '提交派生产物（否则 main 的 DEPS_TAG 永远停旧版）',
     'php tools/version.php --check' => '发布前版本锚点全绿',
     'git tag "$TAG"' => '唯一写 tag 的地方',
     'php tools/release-deps.php' => '统一上传双平台资产',
@@ -415,10 +415,11 @@ $linuxAnchors = [
     "- 'cpp-src/x11/**'" => 'push/PR 必须按路径过滤，不能空跑每个分支',
     "- 'cpp-src/skia/**'" => 'Skia 桥改动也必须触发 X11 门',
     'libfontconfig1' => 'Skia 的 Fc* 外部符号需要 fontconfig 运行时库',
-    'name: Download Linux Skia artifact' => 'X11 门必须消费 build-only 产物，不自己重编 Skia',
-    'gh run download' => '从最近的 linux-deps 成功 run 取 artifact，不硬编码 run id',
-    'DRIFT_SKIA_HOME' => '把下载的产物路径交给 build.sh',
-    'skia_run_id' => '手动重跑时可钉住具体 Skia 构建 run',
+    'name: Restore Linux Skia' => 'X11 门必须恢复预编 Skia，不自己重编',
+    'php tools/fetch-deps.php --platform=linux-x64' => '日常门取永久发布、带 sha 校验的 deps 包（artifact 只有 14 天寿命）',
+    'gh run download' => '显式 run id 的发版链路仍可消费 build-only artifact',
+    'DRIFT_SKIA_HOME' => '把最终 Skia 路径交给 build.sh',
+    'skia_run_id' => '手动重跑可钉住具体 Skia 构建 run',
     'Xvfb :99' => '必须有 X server，否则窗口门恒假',
     'fluxbox' => '必须有窗口管理器：裸 Xvfb 不 map/expose，Qt 官方 GUI CI 同为 Xvfb + fluxbox',
     'bash probes/linux_x11/build.sh' => '必须真跑 X11 端到端脚本',
@@ -605,17 +606,52 @@ function hasConditionalSource(string $text, string $path, string $condition): bo
     return preg_match($pattern, $text) === 1;
 }
 
+/**
+ * 工程文件 + 它 include 的链：`ignore` 可能写在 base 里。
+ * include 的基准是**被包含文件所在目录**，所以递归按目录推进。
+ */
+function withIncludes(string $root, string $relative, string $text, int $depth = 0): string
+{
+    if ($depth > 5 || preg_match('/^include:\s+(\S+)\s*$/m', $text, $m) !== 1) {
+        return $text;
+    }
+    $dir = dirname($relative);
+    $next = ($dir === '.' ? '' : $dir . '/') . $m[1];
+    $included = (string) @file_get_contents($root . '/' . $next);
+    if ($included === '') {
+        return $text;
+    }
+
+    return $text . "\n" . withIncludes($root, $next, $included, $depth + 1);
+}
+
+/**
+ * 框架源码在 sources 里的前缀（`../../` / `../` / `vendor/yuan-dian/drift/`）。
+ * 示例走 Composer 布局、`dev/` 与 `probes/` 仍用相对路径 ⇒ 反推而非写死。
+ */
+function frameworkPrefix(string $text): ?string
+{
+    $pattern = '/^\s*-\s+((?:\.\.\/)+|vendor\/yuan-dian\/drift\/)src\s*$/m';
+
+    return preg_match($pattern, $text, $m) === 1 ? $m[1] : null;
+}
+
 $baseYml = (string) @file_get_contents($root . '/build/base.yml');
 $linuxProjYml = (string) @file_get_contents($root . '/probes/linux_x11/project.yml');
 $linuxBuildSh = (string) @file_get_contents($root . '/probes/linux_x11/build.sh');
 
-// ★ deps 产物下限必须与链接清单对账，不能写死数字：deps-v1 时 win 有 24 个
-//   .lib，minLibs 写成 20；deps-v2 裁掉 9 个开关后真编只剩 13 个，CI 直接报
-//   "只有 13 个 *.lib，少于 20" 而 pack 失败 —— 那是发布链的硬阻塞，包根本
-//   发不出来。真正的下界是 base.yml 实际链接的 skia .lib 数（12）；少一个就
-//   链接不过，多出来的是构建附带产物。让 Platforms.php 的 win minLibs 跟着
-//   链接清单走，两边漂了就红，不再拍脑袋。
-preg_match_all('#cpp/skia/out/Release-x64/([A-Za-z0-9_]+)\.lib#', $baseYml, $linkedLibs);
+// ★ 下界必须与链接清单对账：写死数字会在 deps 裁剪后卡死发布链（踩过）。
+// ★ 库名只写在 `ld-flags:` 段，必须限定段内匹配 —— `link-libs:` 还有 14 条系统库。
+$ldFlagsBlock = '';
+if (preg_match('/^ld-flags:\n(.*?)(?=^\S)/ms', $baseYml, $ldBlock) === 1) {
+    $ldFlagsBlock = $ldBlock[1];
+}
+preg_match_all('/^\s+-\s+([A-Za-z0-9_]+)\.lib\s*$/m', $ldFlagsBlock, $linkedLibs);
+// ★ 路径不许回到 ld-flags：写回相对路径，应用搬出框架仓就 C1083/LNK2019。
+//   这条放在计数之前 —— 全路径不匹配上面的裸库名正则，先报的会是 minLibs 不一致。
+if (str_contains($ldFlagsBlock, 'cpp/skia')) {
+    fail('build/base.yml 的 ld-flags 又写了 Skia 路径 —— 只许写库名，目录走 drift-build 的 -L');
+}
 $winLinkedCount = count(array_unique($linkedLibs[1] ?? []));
 $platformsPhp = (string) @file_get_contents($root . '/tools/Deps/Platforms.php');
 if ($winLinkedCount < 1 || !preg_match("/'minLibs'\s*=>\s*(\d+)/", $platformsPhp, $mm)) {
@@ -625,25 +661,34 @@ if ((int) $mm[1] !== $winLinkedCount) {
     fail('Platforms.php 的 win minLibs=' . $mm[1] . ' 与 build/base.yml 实际链接的 '
         . $winLinkedCount . ' 个 skia .lib 不一致 —— 写死的下界会随裁剪漂移，卡死 deps 发布');
 }
-// ★ deps-v2 产物不再有独立 harfbuzz.lib / jsonreader.lib（PDF/skshaper 裁剪后
-//   并进 skia.lib / 只被 fuzz 引用）。链接清单再列它们就是 LNK1181，踩过一次：
-//   真编 13 库无这俩，AOT 卡在 harness 链接、跑不到真机门。反向锚点守住不回归。
+// ★ deps-v2 不再产出独立 harfbuzz.lib / jsonreader.lib，再列就是 LNK1181（踩过）。
 foreach (['harfbuzz.lib', 'jsonreader.lib'] as $ghostLib) {
-    if (str_contains($baseYml, 'out/Release-x64/' . $ghostLib)) {
+    if (in_array($ghostLib, $linkedLibs[1] ?? [], true)) {
         fail('build/base.yml 又链接了 ' . $ghostLib . ' —— deps-v2 不产出该独立库，会 LNK1181');
+    }
+}
+// ★ 库名与目录是两半，drift-build 必须真的把 Skia 根传下去。
+$driftBuildPhp = (string) @file_get_contents($root . '/tools/drift-build.php');
+foreach ([
+    ["getenv('DRIFT_SKIA_HOME')", 'drift-build 必须从 DRIFT_SKIA_HOME 定位 Skia 根'],
+    ["return ['-I', \$real, '-L', \$real . '/out/Release-x64'];", 'drift-build 必须把 Skia 根以 -I / -L 传给 tpc'],
+    ['...skiaArgs($root),', 'drift-build 的 tpc 命令行必须带上 Skia 定位参数'],
+] as [$needle, $why]) {
+    if (!str_contains($driftBuildPhp, $needle)) {
+        fail('tools/drift-build.php：' . $why);
     }
 }
 
 $bridgeProjects = [
     'build/base.yml' => $baseYml,
-    'apps/hello/project.yml' => (string) @file_get_contents($root . '/apps/hello/project.yml'),
-    'apps/showcase/project.yml' => (string) @file_get_contents($root . '/apps/showcase/project.yml'),
-    'apps/tutorial/project.yml' => (string) @file_get_contents($root . '/apps/tutorial/project.yml'),
-    'apps/users/project.yml' => (string) @file_get_contents($root . '/apps/users/project.yml'),
-    'apps/watermark/project.yml' => (string) @file_get_contents($root . '/apps/watermark/project.yml'),
-    'apps/pacing/project.yml' => (string) @file_get_contents($root . '/apps/pacing/project.yml'),
-    'apps/bench/project.yml' => (string) @file_get_contents($root . '/apps/bench/project.yml'),
-    'apps/dev/project.yml' => (string) @file_get_contents($root . '/apps/dev/project.yml'),
+    'examples/hello/project.yml' => (string) @file_get_contents($root . '/examples/hello/project.yml'),
+    'examples/showcase/project.yml' => (string) @file_get_contents($root . '/examples/showcase/project.yml'),
+    'examples/tutorial/project.yml' => (string) @file_get_contents($root . '/examples/tutorial/project.yml'),
+    'examples/users/project.yml' => (string) @file_get_contents($root . '/examples/users/project.yml'),
+    'examples/watermark/project.yml' => (string) @file_get_contents($root . '/examples/watermark/project.yml'),
+    'dev/pacing/project.yml' => (string) @file_get_contents($root . '/dev/pacing/project.yml'),
+    'dev/bench/project.yml' => (string) @file_get_contents($root . '/dev/bench/project.yml'),
+    'dev/project.yml' => (string) @file_get_contents($root . '/dev/project.yml'),
     'probes/io_pool/project.yml' => (string) @file_get_contents($root . '/probes/io_pool/project.yml'),
 ];
 foreach ($bridgeProjects as $name => $text) {
@@ -653,23 +698,95 @@ foreach ($bridgeProjects as $name => $text) {
                 fail("{$name} 还在 ignore C++ 桥 {$path} —— 两套 stub 同名，必须在 sources 里按 OS 选");
             }
         }
-        if (!hasIgnoreEntry($text, '../../src/Platform/X11')) {
+        if (!hasIgnoreEntry($text, 'vendor/yuan-dian/drift/src/Platform/X11')) {
             fail('build/base.yml 未 ignore X11 PHP 平台实现 —— Windows 产物会把 X11 类全量编进去');
+        }
+        // base.yml 被各应用共享，路径必须相对**框架包**；写 ../.. 只在示例住在框架仓时成立。
+        if (preg_match('/^\s*-\s+\.\.\/\.\.\//m', $text) === 1) {
+            fail('build/base.yml 出现 ../.. 路径 —— 它被各应用共享，只能写 vendor/yuan-dian/drift/...');
         }
         continue;
     }
-    if (preg_match('/^\s*-\s+\.\.\/\.\.\/cpp-src\s*$/m', $text) === 1) {
-        fail("{$name} 仍在 sources 里整目录扫 ../../cpp-src —— 两套 stub 会混编");
+    if (preg_match('/^\s*-\s+\S*cpp-src\s*$/m', $text) === 1) {
+        fail("{$name} 仍在 sources 里整目录扫 cpp-src —— 两套 stub 会混编");
     }
-    if (!hasConditionalSource($text, '../../cpp-src/win32', "PHP_OS_FAMILY == 'Windows'")) {
+    $cppPrefix = frameworkPrefix($text) ?? ($name === 'dev/project.yml' ? '../' : '../../');
+    // 示例即真实应用：框架必须从各自的 vendor/ 取，写 ../.. 只在仓库内成立。
+    if (str_starts_with($name, 'examples/') && $cppPrefix !== 'vendor/yuan-dian/drift/') {
+        fail("{$name} 的框架 sources 必须走 vendor/yuan-dian/drift/...（示例要能搬出仓库）");
+    }
+    if (!hasConditionalSource($text, $cppPrefix . 'cpp-src/win32', "PHP_OS_FAMILY == 'Windows'")) {
         fail("{$name} 缺 Windows 条件 sources（cpp-src/win32）");
     }
-    if (!hasConditionalSource($text, '../../cpp-src/x11', "PHP_OS_FAMILY == 'Linux'")) {
+    if (!hasConditionalSource($text, $cppPrefix . 'cpp-src/x11', "PHP_OS_FAMILY == 'Linux'")) {
         fail("{$name} 缺 Linux 条件 sources（cpp-src/x11）");
     }
-    foreach (['../../src/Platform/X11', '../../cpp-src/x11', '../../cpp-src/win32'] as $path) {
-        if (hasIgnoreEntry($text, $path)) {
-            fail("{$name} 还在 ignore {$path} —— C++ 桥靠条件 sources，PHP 平台排除归 base.yml");
+    $effective = withIncludes($root, $name, $text);
+    foreach ([$cppPrefix . 'cpp-src/x11', $cppPrefix . 'cpp-src/win32'] as $path) {
+        if (hasIgnoreEntry($effective, $path)) {
+            fail("{$name} 还在 ignore {$path} —— C++ 桥靠条件 sources");
+        }
+    }
+    // PHP 平台排除：`build/base.yml` 只覆盖它自己的前缀（`vendor/...`）。仓库内的工程
+    // （`dev/`、`probes/`）走相对路径，必须在自己的链上排除，否则 Windows 产物混入 X11 类。
+    $x11 = $cppPrefix . 'src/Platform/X11';
+    if ($cppPrefix === 'vendor/yuan-dian/drift/') {
+        if (hasIgnoreEntry($text, $x11)) {
+            fail("{$name} 重复 ignore {$x11} —— 该条已在 build/base.yml");
+        }
+    } elseif (!hasIgnoreEntry($effective, $x11)) {
+        fail("{$name} 未 ignore {$x11} —— Windows 产物会把 X11 类全量编进去");
+    }
+}
+// 应用要能脱离本仓构建：① `vendor/bin/drift` 由根清单的 bin 声明产出；
+// ② dev 家族没有 vendor，靠 dev/base.yml 把框架包内路径换回仓库相对路径。
+$rootComposer = json_decode((string) @file_get_contents($root . '/composer.json'), true);
+if (!in_array('bin/drift', (array) ($rootComposer['bin'] ?? []), true)) {
+    fail('composer.json 未声明 bin/drift —— 装进应用的依赖拿不到 vendor/bin/drift');
+}
+$devBase = (string) @file_get_contents($root . '/dev/base.yml');
+foreach (['resource:', 'icon:', 'manifest:', 'ignore:'] as $key) {
+    if (!str_contains($devBase, $key)) {
+        fail("dev/base.yml 未覆盖 {$key} —— dev 家族没有 vendor，会解析到不存在的框架包内路径");
+    }
+}
+foreach (['dev/project.yml' => 'base.yml', 'dev/bench/project.yml' => '../base.yml', 'dev/pacing/project.yml' => '../base.yml'] as $name => $include) {
+    if (preg_match('/^include:\s+' . preg_quote($include, '/') . '\s*$/m', (string) @file_get_contents($root . '/' . $name)) !== 1) {
+        fail("{$name} 未 include {$include} —— 会绕过 dev 家族的路径覆盖");
+    }
+}
+// 工具链（doctor / drift-build / drift-dev）经 `tools/autoload.php` 引导 `<仓库根>/vendor/autoload.php`，
+// 所以调用它们的 job 必须先装**根**依赖（`third_party/typephp`、`examples/*` 那几步不算）。
+// 按 job 分块判，不按整个文件 —— 一份 workflow 里常有多个 runner。
+foreach (glob($root . '/.github/workflows/*.yml') ?: [] as $workflowFile) {
+    $parts = preg_split('/^  ([A-Za-z0-9_-]+):\s*$/m', (string) @file_get_contents($workflowFile), -1, PREG_SPLIT_DELIM_CAPTURE) ?: [];
+    for ($i = 1; $i + 1 < count($parts); $i += 2) {
+        $job = $parts[$i];
+        $body = $parts[$i + 1];
+        if (preg_match('#php tools/(doctor|drift-build|drift-dev)\.php#', $body) !== 1) {
+            continue;
+        }
+        // 根依赖 = 不带 `working-directory:` 也不带 `--working-dir=` 的那一步；
+        // 后两种装的是 `third_party/typephp` 或某个示例，替不了根 vendor。
+        $rootInstall = false;
+        foreach (preg_split('/^      - /m', $body) ?: [] as $step) {
+            if (str_contains($step, 'composer install')
+                && !str_contains($step, 'working-directory:')
+                && !str_contains($step, '--working-dir')
+            ) {
+                $rootInstall = true;
+                break;
+            }
+        }
+        if (!$rootInstall) {
+            fail(basename($workflowFile) . " 的 job `{$job}` 调了工具链却没装根依赖 —— 第一步就死在「缺少 vendor/autoload.php」");
+        }
+        // 编译器仓不提交 composer.lock ⇒ 不缓存就是每次全量解析 + 下载（含 dev-master 包），
+        // 而它的 vendor 只由钉住的 TPC_REF 决定 ⇒ 按 ref 缓存即可安全跳过重装。
+        if (preg_match('/working-directory:\s+third_party\/typephp/', $body) === 1
+            && preg_match('/^\s+path:\s+third_party\/typephp\/vendor\s*$/m', $body) !== 1
+        ) {
+            fail(basename($workflowFile) . " 的 job `{$job}` 每次重装编译器依赖 —— 按 TPC_REF 缓存 third_party/typephp/vendor");
         }
     }
 }
@@ -677,13 +794,13 @@ foreach ($bridgeProjects as $name => $text) {
 // 整目录扫会在翻译期 Duplicate class —— Windows 门被新加的 X11 组合根撞挂过一次。
 // 从目录反推，加平台时只要加 bin/<os>/ 与对应条件项，守卫自动覆盖。
 $osOfBin = ['win32' => 'Windows', 'x11' => 'Linux', 'macos' => 'Darwin'];
-foreach (glob($root . '/apps/*/bin/*/Bootstrap.php') as $bootstrap) {
+foreach (glob($root . '/examples/*/bin/*/Bootstrap.php') as $bootstrap) {
     $app = basename(dirname($bootstrap, 3));
     $dir = basename(dirname($bootstrap));
-    if (count(glob($root . '/apps/' . $app . '/bin/*/Bootstrap.php')) < 2) {
+    if (count(glob($root . '/examples/' . $app . '/bin/*/Bootstrap.php')) < 2) {
         continue;
     }
-    $projText = (string) @file_get_contents($root . '/apps/' . $app . '/project.yml');
+    $projText = (string) @file_get_contents($root . '/examples/' . $app . '/project.yml');
     if (preg_match('/^\s*-\s+\.\s*$/m', $projText) === 1) {
         fail("{$app} 有多个组合根却整目录扫 sources（`- .`）—— 同名类翻译期 Duplicate");
     }
@@ -822,8 +939,8 @@ $x11SkiaAnchors = [
     [$linuxBuildSh, "grep -q '\\[BACKEND\\] skia'", 'build.sh 必须断言 probe 真用了 Skia 后端'],
     [$linuxBuildSh, "grep -q '\\[FONT\\] ready=1'", 'build.sh 必须断言目录字体已就绪（否则文字静默消失）'],
     [$linuxBuildSh, '找不到目录字体', 'build.sh 必须把 Skia 的字体缺失诊断当成失败'],
-    [$linux, '--workflow linux-deps.yml', 'CI 必须从 linux-deps 成功 run 取产物'],
-    [$linux, '--status success', '只取成功构建的 artifact，失败 run 的包不能用'],
+    [$linux, 'GITHUB_TOKEN: ${{ github.token }}', '用 Actions 内置 token 避开共享 runner 的匿名限流，无需用户配置'],
+    [$linux, 'gh run download "$run_id"', '发版链路仍可用显式 run id 取 build-only artifact'],
 ];
 foreach ($x11SkiaAnchors as [$text, $needle, $label]) {
     if (!str_contains($text, $needle)) {
@@ -1311,11 +1428,11 @@ $routeCatalogPhp = (string) @file_get_contents($root . '/src/Route/RouteCatalog.
 $routeDescriptorPhp = (string) @file_get_contents($root . '/src/Route/RouteDescriptor.php');
 $reducerStatePhp = (string) @file_get_contents($root . '/src/Reducer/ReducerState.php');
 $reducerViewPhp = (string) @file_get_contents($root . '/src/Reducer/ReducerView.php');
-$snackbarReducerPhp = (string) @file_get_contents($root . '/apps/showcase/src/Routes/SnackbarReducer.php');
-$showcaseRoutesPhp = (string) @file_get_contents($root . '/apps/showcase/src/Routes/ShowcaseRoutes.php');
-$routeManifestPhp = (string) @file_get_contents($root . '/apps/showcase/src/Routes/RouteManifest.php');
-$showcaseRootPhp = (string) @file_get_contents($root . '/apps/showcase/src/ShowcaseRoot.php');
-$snackbarPagePhp = (string) @file_get_contents($root . '/apps/showcase/src/Pages/SnackbarPage.php');
+$snackbarReducerPhp = (string) @file_get_contents($root . '/examples/showcase/src/Routes/SnackbarReducer.php');
+$showcaseRoutesPhp = (string) @file_get_contents($root . '/examples/showcase/src/Routes/ShowcaseRoutes.php');
+$routeManifestPhp = (string) @file_get_contents($root . '/examples/showcase/src/Routes/RouteManifest.php');
+$showcaseRootPhp = (string) @file_get_contents($root . '/examples/showcase/src/ShowcaseRoot.php');
+$snackbarPagePhp = (string) @file_get_contents($root . '/examples/showcase/src/Pages/SnackbarPage.php');
 $routeCatalogTest = (string) @file_get_contents($root . '/tests/Unit/Route/RouteCatalogTest.php');
 $snackbarReducerTest = (string) @file_get_contents($root . '/tests/Unit/App/SnackbarReducerTest.php');
 $snackbarReducerPageTest = (string) @file_get_contents($root . '/tests/Feature/Widget/SnackbarReducerPageTest.php');
@@ -1406,7 +1523,7 @@ if (str_contains($routeCatalogPhp, 'isSubclassOf(State::class)')) {
 }
 fwrite(STDOUT, '  ok     Route 架构：注解即导航/反射/reducer 可选/命名解耦：' . count($routeAnchors) . " 个链路环节 + 6 条反向判据\n");
 
-// ── 应用真机门：两岸同编 apps/hello、同一份判据 ──────────────────────
+// ── 应用真机门：两岸同编 examples/hello、同一份判据 ──────────────────────
 // 应用门回答"应用能不能真跑"，桥门回答"平台能力有没有断"——两件事不能互相
 // 替代，所以 Linux 门两道都要有。只守字符串不够：判据必须真的从共享契约来，
 // 否则又会出现打标漂移那类"锚点在、入口错"的假绿。
@@ -1414,8 +1531,8 @@ $appContract = (string) @file_get_contents($root . '/tools/probe_app_contract.py
 $probeWindow = (string) @file_get_contents($root . '/tools/probe-window.py');
 $probeX11 = (string) @file_get_contents($root . '/tools/probe-x11.py');
 $appGateSh = (string) @file_get_contents($root . '/probes/linux_x11/app-gate.sh');
-$helloX11Project = (string) @file_get_contents($root . '/apps/hello/project.linux.yml');
-$helloX11Bootstrap = (string) @file_get_contents($root . '/apps/hello/bin/x11/Bootstrap.php');
+$helloX11Project = (string) @file_get_contents($root . '/examples/hello/project.linux.yml');
+$helloX11Bootstrap = (string) @file_get_contents($root . '/examples/hello/bin/x11/Bootstrap.php');
 $appGateAnchors = [
     // 共享契约：公共判据只有一份，平台项按观测字段动态编号
     [$appContract, 'def judge(observed: dict, check)', '共享契约没有 judge() —— 两岸判据会各自漂移'],
@@ -1435,7 +1552,7 @@ $appGateAnchors = [
     [$linux, 'bash probes/linux_x11/app-gate.sh', 'Linux 门没跑应用门 —— 仍是只验桥、不验交付物'],
     [$linux, 'bash probes/linux_x11/build.sh', 'Linux 门丢了桥门 —— 应用能跑不等于平台能力没断'],
     // 应用门的源码改动必须能触发对应门
-    [$linux, "- 'apps/hello/**'", 'Linux 门没监听 apps/hello —— 改应用不触发门'],
+    [$linux, "- 'examples/hello/**'", 'Linux 门没监听 examples/hello —— 改应用不触发门'],
     [$linux, "- 'tools/probe_app_contract.py'", 'Linux 门没监听共享契约 —— 改判据不触发门'],
 ];
 foreach ($appGateAnchors as [$text, $needle, $label]) {

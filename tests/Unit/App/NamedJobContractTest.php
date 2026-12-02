@@ -40,7 +40,7 @@ use PHPUnit\Framework\TestCase;
  * | ③ | `name()` 形态合法且全局唯一；与 `NAME` 常量一致 | registry 键与 `name()` 分叉，worker 里"没这个任务" |
  * | ④ | 每个 `NamedJob` 都在某个 registry 里，且能重建出等价 `args()` | UI 侧一切正常，真机 worker 才炸（§17.4.5） |
  *
- * ★ 枚举范围按**目录约定**来（`apps/<应用>/src/Jobs/`、`tools/Smoke/App/`），所以新增
+ * ★ 枚举范围按**目录约定**来（`examples/<应用>/src/Jobs/`、`tools/Smoke/App/`），所以新增
  *   一个 Job **不需要**来这个文件里补一行 —— 放进 Jobs 目录就自动被判据覆盖。
  *   这是它比"每个 Job 手写一条测试"更值的地方。
  * ★ 诚实边界：`probes/` 下的探针自带 `NamedJob` 实现，不在上述目录约定内，
@@ -199,7 +199,7 @@ final class NamedJobContractTest extends TestCase
         $root = \dirname(__DIR__, 3);
         $classes = [];
 
-        foreach (self::classFiles($root . '/apps/*/src/Jobs/*.php') as $file) {
+        foreach (self::classFiles($root . '/examples/*/src/Jobs/*.php') as $file) {
             $classes[] = self::fqcn($file, 'App\\' . self::studly(\basename(\dirname($file, 3))) . '\\Jobs\\');
         }
 
@@ -238,9 +238,9 @@ final class NamedJobContractTest extends TestCase
         $root = \dirname(__DIR__, 3);
         $map = [];
 
-        // 按约定发现：apps/<名称>/src/Jobs/JobRegistry.php ⇒ App\<名称>\Jobs\JobRegistry。
+        // 按约定发现：examples/<名称>/src/Jobs/JobRegistry.php ⇒ App\<名称>\Jobs\JobRegistry。
         // 新加一个应用不需要来改这里 —— 它自己的 registry 会被这条 glob 带到。
-        foreach (\glob($root . '/apps/*/src/Jobs/JobRegistry.php') ?: [] as $file) {
+        foreach (\glob($root . '/examples/*/src/Jobs/JobRegistry.php') ?: [] as $file) {
             $app = \basename(\dirname($file, 3));
             $class = 'App\\' . self::studly($app) . '\\Jobs\\JobRegistry';
             if (!\class_exists($class)) {
@@ -252,7 +252,7 @@ final class NamedJobContractTest extends TestCase
         // 框架自带任务由 CoreJobs 合并进每个应用；它漏登记时所有应用的网络图一起废。
         $map += CoreJobs::register([]);
 
-        // 冒烟夹具的注册表不在 apps/ 下，单独收（它是"跨进程跑 AOT 代码"的证明链）。
+        // 冒烟夹具的注册表不在 examples/ 下，单独收（它是"跨进程跑 AOT 代码"的证明链）。
         $smoke = 'Drift\\Dev\\Smoke\\App\\SmokeJobRegistry';
         if (\class_exists($smoke)) {
             $map += $smoke::make();

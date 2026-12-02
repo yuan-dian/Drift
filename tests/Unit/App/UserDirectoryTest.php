@@ -122,7 +122,7 @@ final class UserDirectoryTest extends TestCase
     public function testPageStaysFreeOfSortAlgorithm(): void
     {
         $src = (string) file_get_contents(
-            \dirname(__DIR__, 3) . '/apps/showcase/src/Pages/TablePage.php'
+            \dirname(__DIR__, 3) . '/examples/showcase/src/Pages/TablePage.php'
         );
 
         self::assertStringNotContainsString('function mergeSort', $src);

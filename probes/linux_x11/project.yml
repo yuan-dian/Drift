@@ -2,7 +2,7 @@
 # probes/linux_x11/project.yml —— Linux 门专用工程（与 Windows 的 build/base.yml 对等）
 # ═══════════════════════════════════════════════════════════════════════════
 #
-# ★ 为什么要独立一份：Windows 的 `apps/*/project.yml` include `build/base.yml`
+# ★ 为什么要独立一份：Windows 的 `examples/*/project.yml` 与 `dev/*/project.yml` include `build/base.yml`
 #   （MSVC / Skia / win32 编译参数），与 Linux/GCC 不兼容。官方 qt-taskboard 示例
 #   也是每个平台一份 project 文件：sources 共用，差异只在 flags/libs。
 #

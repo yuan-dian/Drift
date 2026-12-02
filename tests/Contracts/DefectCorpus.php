@@ -178,7 +178,7 @@ final class DefectCorpus
                 'note'  => '删掉一个页面文件，冻结清单与基线都还在',
                 'op'    => [
                     'kind' => 'remove-file',
-                    'path' => 'apps/showcase/src/Pages/AlignPage.php',
+                    'path' => 'examples/showcase/src/Pages/AlignPage.php',
                 ],
             ],
             [

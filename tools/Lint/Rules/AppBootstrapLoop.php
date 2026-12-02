@@ -14,7 +14,7 @@ use Drift\Dev\Lint\SourceFile;
  * ## 这条闸门护的是什么（三次事故的合并）
  *
  * ```text
- * 第一次（2026-10-25，apps/tutorial ④ 段）
+ * 第一次（2026-10-25，examples/tutorial ④ 段）
  *   while ($platform->pump()) { $app->frame(...); }   ← 只跑帧，没有"叫醒"
  *   ⇒ 点「开始加载」后停住：1500ms 的截图与 400ms 时 md5 逐字节相同
  *   ⇒ smoke 全绿（用例里每帧都是**显式跑的**，缺的是驱动方）
@@ -49,8 +49,8 @@ use Drift\Dev\Lint\SourceFile;
  */
 final class AppBootstrapLoop implements Rule
 {
-    /** 组合根路径：`apps/<name>/bin/<os>/Bootstrap.php` */
-    private const BOOTSTRAP_PATH = '#^apps/[^/]+/bin/[^/]+/Bootstrap\.php$#';
+    /** 组合根路径：`examples/<name>/bin/<os>/Bootstrap.php` */
+    private const BOOTSTRAP_PATH = '#^(?:apps|examples)/[^/]+/bin/[^/]+/Bootstrap\.php$#';
 
     public function name(): string
     {

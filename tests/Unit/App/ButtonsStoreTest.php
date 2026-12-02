@@ -31,7 +31,7 @@ final class ButtonsStoreTest extends TestCase
     public function testPageIsPureView(): void
     {
         $src = (string) file_get_contents(
-            \dirname(__DIR__, 3) . '/apps/showcase/src/Pages/ButtonsPage.php'
+            \dirname(__DIR__, 3) . '/examples/showcase/src/Pages/ButtonsPage.php'
         );
 
         self::assertStringNotContainsString('private Cell', $src);

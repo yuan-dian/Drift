@@ -31,7 +31,7 @@ use PHPUnit\Framework\TestCase;
  * | ① | `FIELDS` == 构造参数名集，**且顺序相同** | 漏字段 ⇒ 跨进程丢值；顺序错 ⇒ `fromArgs()` 按位置填反（同类型参数不报错） |
  * | ② | `FIELDS` 的每一项都是**真属性** | `toArray()` 里 `$this->{$field}` 取不到 ⇒ 解释器 warning、AOT 真机崩 |
  *
- * ★ 枚举按**目录约定**（`src/`、`apps/<应用>/src/` 下大写开头的文件），所以新增一个
+ * ★ 枚举按**目录约定**（`src/`、`examples/<应用>/src/` 下大写开头的文件），所以新增一个
  *   值对象 / 任务**不需要**来这里补一行。
  * ★ 诚实边界：只认"构造参数与属性同名"的形态（构造器提升）。刻意把参数存到别的
  *   属性名下（`__construct(string $raw) { $this->value = $raw; }`）会让 ① 报出来 ——
@@ -88,7 +88,7 @@ final class WireContractTest extends TestCase
         $root = \dirname(__DIR__, 3);
 
         $roots = [['dir' => $root . '/src', 'ns' => 'Drift']];
-        foreach (\glob($root . '/apps/*/src') ?: [] as $dir) {
+        foreach (\glob($root . '/examples/*/src') ?: [] as $dir) {
             $app = \basename(\dirname($dir));
             $roots[] = ['dir' => $dir, 'ns' => 'App\\' . \str_replace(' ', '', \ucwords(\str_replace('-', ' ', $app)))];
         }

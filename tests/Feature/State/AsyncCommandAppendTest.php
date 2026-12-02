@@ -64,7 +64,7 @@ final class AsyncCommandAppendTest extends SmokeTestCase
     }
 
     /**
-     * 一页数据（形状照抄 `apps/showcase` 的 `FetchRowsJob`）。
+     * 一页数据（形状照抄 `examples/showcase` 的 `FetchRowsJob`）。
      *
      * @param list<int> $ids
      *

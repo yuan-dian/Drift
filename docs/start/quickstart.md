@@ -18,7 +18,7 @@
 - 仓库根那份 `php.ini` 是**运行态**配置，dev 壳与探针读它；构建另需 `php.exe` 同目录有一份发行版 ini，脚本会复制到 `_build/ini/` 并用 `PHPRC` 指过去。发行版 ini 保持 `opcache.enable_cli=0`，避免「改了代码却没重编」的静默假绿。
 - 真机探针用 Python 3，依赖仅标准库；重新生成字模才需要额外图像库。
 
-档 A 的工具脚本直接读 `composer.json` 的 psr-4，不需要 `composer install`；但单元测试需要 PHPUnit，缺失时对应步骤会明确记为未通过，不会伪装成全绿。
+档 A 的工具脚本要先 `composer install`（`tools/autoload.php` 引导 `vendor/autoload.php`），只有 `fetch-deps` / `pack-deps` 例外；单元测试另需 PHPUnit，缺失时对应步骤会明确记为未通过，不会伪装成全绿。
 
 ## doctor：环境体检
 
@@ -39,7 +39,7 @@ php bin/drift lint            # 架构与分层规则
 php bin/drift test            # PHPUnit 单元测试
 ```
 
-这一档无 OS 窗口、可进 CI、结果确定。改了 `apps/` 或 `src/` 的代码就跑它，但它不编译业务 PHP，因此看不见 AOT 编译期语义。
+这一档无 OS 窗口、可进 CI、结果确定。改了 `examples/` 或 `src/` 的代码就跑它，但它不编译业务 PHP，因此看不见 AOT 编译期语义。
 
 ## 路 A：dev 壳（改 PHP 不重编译）
 
@@ -56,7 +56,7 @@ php bin/drift dev hello
 ```
 
 源码与包同 tag 时指纹匹配，不会编译。想跨版本使用现成壳时加 `--prebuilt` 显式跳过指纹检查，
-这表示你接受错位，不代表壳与源码兼容。改 `apps/<应用>/src/` 下的 PHP 保存后自动重启窗口，
+这表示你接受错位，不代表壳与源码兼容。改 `examples/<应用>/src/` 下的 PHP 保存后自动重启窗口，
 `Ctrl+C` 退出。包内已带 `phpx.dll`、`php8ts.dll`、扩展与 VC 运行库，启动器按包位置生成 `php.ini`，
 不绑定构建机路径；包内容与排错见[预编译壳说明](../../tools/ci/dev-shell-README.md)。
 

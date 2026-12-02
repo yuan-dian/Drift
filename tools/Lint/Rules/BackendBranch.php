@@ -17,13 +17,13 @@ use Drift\Dev\Lint\Rule;
  *
  * 判据（两条同时满足才报）：
  *   ① 文件在 `src/Widget/` 或 `src/Layout/` 下（控件与渲染层；`src/Rendering/`
- *      是后端自己的家，随便提；`apps/` 的 demo 页允许查能力位，见下）；
+ *      是后端自己的家，随便提；`examples/` 的 demo 页允许查能力位，见下）；
  *   ② 出现了 `RasterCanvas` / `SkiaCanvas` / `RecordingCanvas` 的**类型名**
  *      （短名 / 限定名 / 全限定名的末段，大小写不敏感）。
  *
  * ★ 只扫类型名（`T_STRING` / `T_NAME_QUALIFIED` / `T_NAME_FULLY_QUALIFIED`），
  *   **注释与字符串里提到不算** —— docblock 写"软光栅画布"是文档不是分叉。
- * ★ `apps/` 不在判据内：demo 页**允许**用 `capabilities()` 查位后决定画什么
+ * ★ `examples/` 不在判据内：demo 页**允许**用 `capabilities()` 查位后决定画什么
  *   （那是 `05` §2.5 认可的正确形态），但 `instanceof` 分叉同样禁止 ——
  *   由 `optional-op-guard` 从另一个方向守"发起 op 前查能力位"。
  * ★ 现在是 0 违规，但没人守。规则的价值在"下一个想分叉的人"。

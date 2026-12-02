@@ -10,7 +10,7 @@ use Drift\Errors;
  *
  * ## 为什么需要第二条
  *
- * `PngDecoder` 是纯 PHP、只认 PNG（`W8-1` 的产物）。而 `apps/watermark` 要显示的
+ * `PngDecoder` 是纯 PHP、只认 PNG（`W8-1` 的产物）。而 `examples/watermark` 要显示的
  * 是服务端返回的 **JPEG**（AI 出图几乎不可能是 PNG），用户上传的原图也多是 jpg。
  * 四条路的取舍见 `cpp-src/win32/image_decode.h` 的表格 —— 结论是 WIC：
  * 零体积增量（`windowscodecs.lib` 是系统组件）、格式全覆盖、系统级速度。

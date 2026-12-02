@@ -17,6 +17,7 @@ namespace Drift\Dev;
 use Drift\Dev\Build\Supervisor;
 
 require_once __DIR__ . '/Build/Supervisor.php';
+require_once __DIR__ . '/ProjectCatalog.php';
 
 function out(string $message): void
 {
@@ -40,7 +41,7 @@ function usage(): never
 
       应用名    默认 hello；须在 composer.json 有 App\<名字>\ PSR-4 前缀
       --project=目录  宿主项目根（Drift 作为 composer 包引入时指向你的项目；默认 Drift 包根）
-      --entry=路径  动态入口（默认 apps/dev/dev-entry.php）；相对路径按 --project 解析
+      --entry=路径  动态入口（默认 dev/dev-entry.php）；相对路径按 --project 解析
       --web         起应用后自动开 live 调试 + 面板，浏览器自动打开（一条命令到"看见"）
       --prebuilt    用现成 dev.exe，跳过壳指纹检查与编译（发布包场景）
       --print-runtime  只打印壳 / 运行时 / ini 指向，不启动窗口
@@ -106,8 +107,8 @@ function collectFiles(string $dir, array $suffixes = ['.php'], bool $skipBuild =
 function shellFingerprint(string $root): string
 {
     $files = [
-        "{$root}/apps/dev/dev-shell.php",
-        "{$root}/apps/dev/project.yml",
+        "{$root}/dev/dev-shell.php",
+        "{$root}/dev/project.yml",
         "{$root}/build/base.yml",
         "{$root}/build/app.manifest",
         "{$root}/src/Platform/Win32/ResizeHook.php",
@@ -170,7 +171,7 @@ function resolveEntry(string $root, string $project, string $value): string
 {
     $normalized = str_replace('\\', '/', $value);
     if ($normalized === '') {
-        return str_replace('\\', '/', $root) . '/apps/dev/dev-entry.php';
+        return str_replace('\\', '/', $root) . '/dev/dev-entry.php';
     }
     $base = str_replace('\\', '/', $project);
     $path = preg_match('/^[A-Za-z]:/', $normalized) || str_starts_with($normalized, '/')
@@ -187,10 +188,11 @@ function resolveEntry(string $root, string $project, string $value): string
 function businessSnapshot(string $root, string $app, ?string $entry = null, ?string $project = null): string
 {
     $project ??= $root;
-    $defaultEntry = str_replace('\\', '/', $root) . '/apps/dev/dev-entry.php';
+    $defaultEntry = str_replace('\\', '/', $root) . '/dev/dev-entry.php';
+    $appRelative = \Drift\Dev\ProjectCatalog::resolve($root, $app) ?? ('apps/' . $app);
     $files = array_merge(
         collectFiles("{$project}/src", ['.php'], true),
-        collectFiles("{$root}/apps/{$app}", ['.php'], true),
+        collectFiles("{$root}/{$appRelative}", ['.php'], true),
         [
             $defaultEntry,
             "{$root}/tools/autoload.php",
@@ -198,7 +200,7 @@ function businessSnapshot(string $root, string $app, ?string $entry = null, ?str
             "{$project}/composer.json",
         ]
     );
-    // 自定义入口不在 apps/ 下：把入口及其同级 PHP 也纳入热更，否则改了不重启。
+    // 自定义入口不在工程目录下：把入口及其同级 PHP 也纳入热更，否则改了不重启。
     if ($entry !== null && $entry !== $defaultEntry) {
         $files[] = $entry;
         $files = array_merge($files, collectFiles(dirname($entry), ['.php'], true));
@@ -512,7 +514,7 @@ function shellSources(string $yml): array
 }
 
 /**
- * 壳的红线：sources 必须**精确等于**白名单。多一个目录（尤其 `../../src`）就会
+ * 壳的红线：sources 必须**精确等于**白名单。多一个目录（尤其 `../src`）就会
  * 把业务 PHP 编进 AOT，动态 require 同名类直接 Fatal「already in use」；少一个
  * 回调则 C++ 侧 extern 链接不上（LNK2019）。新增条目必须是一次显式裁决。
  */
@@ -520,12 +522,12 @@ function shellSourcesOk(array $sources): bool
 {
     $allowed = [
         'dev-shell.php',
-        '../../cpp-src/core',
-        '../../cpp-src/skia',
-        '../../cpp-src/win32',
-        '../../cpp-src/x11',
-        '../../src/Platform/Win32/ResizeHook.php',
-        '../../src/Platform/Win32/ResizeHookState.php',
+        '../cpp-src/core',
+        '../cpp-src/skia',
+        '../cpp-src/win32',
+        '../cpp-src/x11',
+        '../src/Platform/Win32/ResizeHook.php',
+        '../src/Platform/Win32/ResizeHookState.php',
     ];
 
     return $sources !== []
@@ -536,8 +538,8 @@ function shellSourcesOk(array $sources): bool
 /** 三条静态红线：无窗口、无编译，专供 gate 在「日常不碰 AOT」时守着壳。 */
 function shellContract(string $root): array
 {
-    $sources = shellSources((string) @file_get_contents("{$root}/apps/dev/project.yml"));
-    $shell = (string) @file_get_contents("{$root}/apps/dev/dev-shell.php");
+    $sources = shellSources((string) @file_get_contents("{$root}/dev/project.yml"));
+    $shell = (string) @file_get_contents("{$root}/dev/dev-shell.php");
 
     return [
         '壳 sources 精确等于白名单' => shellSourcesOk($sources),
@@ -634,19 +636,20 @@ PHP);
 function selftest(): int
 {
     $root = sys_get_temp_dir() . '/drift-dev-selftest-' . bin2hex(random_bytes(4));
-    foreach (['apps/dev', 'src/build', 'cpp-src', 'apps/hello', 'build', 'myapp', 'host-app/src'] as $dir) {
+    foreach (['dev', 'src/build', 'cpp-src', 'examples/hello', 'build', 'myapp', 'host-app/src'] as $dir) {
         mkdir("{$root}/{$dir}", 0777, true);
     }
     $write = static function (string $path, string $body): void {
         file_put_contents($path, $body);
     };
-    $write("{$root}/apps/dev/dev-shell.php", '<?php');
-    $write("{$root}/apps/dev/project.yml", 'name: dev');
+    $write("{$root}/dev/dev-shell.php", '<?php');
+    $write("{$root}/dev/project.yml", 'name: dev');
     $write("{$root}/build/base.yml", 'no-console: false');
     $write("{$root}/cpp-src/drift.cc", 'int a;');
     $write("{$root}/src/a.php", '<?php');
     $write("{$root}/src/build/cache.php", '<?php');
-    $write("{$root}/apps/hello/main.php", '<?php');
+    $write("{$root}/examples/hello/project.yml", 'name: hello');
+    $write("{$root}/examples/hello/main.php", '<?php');
     $write("{$root}/myapp/entry.php", '<?php');
     $write("{$root}/myapp/widget.php", '<?php');
     $write("{$root}/host-app/composer.json", '{}');
@@ -699,10 +702,10 @@ function selftest(): int
     foreach (shellContract($realRoot) as $name => $ok) {
         $checks[$name] = $ok;
     }
-    $live = shellSources((string) file_get_contents("{$realRoot}/apps/dev/project.yml"));
-    $checks['反例：多编一个 src 目录 ⇒ 红线响'] = !shellSourcesOk([...$live, '../../src']);
+    $live = shellSources((string) file_get_contents("{$realRoot}/dev/project.yml"));
+    $checks['反例：多编一个 src 目录 ⇒ 红线响'] = !shellSourcesOk([...$live, '../src']);
     $checks['反例：少一个桥接回调 ⇒ 红线响'] = !shellSourcesOk(array_values(
-        array_filter($live, static fn(string $s): bool => $s !== '../../src/Platform/Win32/ResizeHookState.php')
+        array_filter($live, static fn(string $s): bool => $s !== '../src/Platform/Win32/ResizeHookState.php')
     ));
 
     // 优雅重启的跨进程契约：子进程独立起，判据读文件不读配置。
@@ -784,9 +787,10 @@ if (in_array('--write-fingerprint', $rest, true)) {
     exit(0);
 }
 $appDir = strtolower($app);
-// 自定义入口自带组合根；只有走 Drift 默认入口时才要求 apps/<app>/... 就位。
-if ($entryOption === '' && !is_file("{$root}/apps/{$appDir}/bin/win32/Bootstrap.php")) {
-    fail("找不到组合根：apps/{$appDir}/bin/win32/Bootstrap.php");
+// 自定义入口自带组合根；只有走 Drift 默认入口时才要求工程目录就位。
+$appRelative = \Drift\Dev\ProjectCatalog::resolve($root, $appDir) ?? ('apps/' . $appDir);
+if ($entryOption === '' && !is_file("{$root}/{$appRelative}/bin/win32/Bootstrap.php")) {
+    fail("找不到组合根：{$appRelative}/bin/win32/Bootstrap.php");
 }
 
 // 两种壳来源，本地产物优先（它刚编出来，和当前源码同版本）：
@@ -951,7 +955,7 @@ if ($web) {
     out('--web：等应用进入 live 调试后打开面板…');
     $startWeb();
 }
-out("应用 {$app} ｜ 监听 src/、apps/{$appDir}/、apps/dev/dev-entry.php（Ctrl+C 退出）");
+out("应用 {$app} ｜ 监听 src/、{$appRelative}/、dev/dev-entry.php（Ctrl+C 退出）");
 
 $last = businessSnapshot($root, $appDir, $entry, $project);
 $restarts = 0;

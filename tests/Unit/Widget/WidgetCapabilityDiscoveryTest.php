@@ -30,9 +30,9 @@ final class WidgetCapabilityDiscoveryTest extends SmokeTestCase
 
     /** @var list<string> 会直接误导使用者的示例台注释 */
     private const array APP_COMMENTS = [
-        'apps/showcase/src/ShowcaseRoot.php',
-        'apps/showcase/src/Pages/LayoutPage.php',
-        'apps/showcase/src/Pages/FormPage.php',
+        'examples/showcase/src/ShowcaseRoot.php',
+        'examples/showcase/src/Pages/LayoutPage.php',
+        'examples/showcase/src/Pages/FormPage.php',
     ];
 
     public function testEntryDocsReferenceOnlyRealSourceFiles(): void

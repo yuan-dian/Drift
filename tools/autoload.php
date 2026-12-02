@@ -2,48 +2,41 @@
 declare(strict_types=1);
 
 /**
- * 极简 PSR-4 装载器。
+ * 工具入口的 autoload 引导。
  *
- * ★ 直接消费 composer.json 的 autoload.psr-4，不生成 vendor/autoload.php。
- *   理由：composer.json 在本项目的首要身份是「物理边界表」（§4.1）——
- *   装载器与 scan-autoload-drift 读同一份数据，边界就只有一个来源。
- * ★ 工具入口自行注册 autoload，不进 composer autoload（§4.1）。
+ * ★ PSR-4 解析交给 Composer；这里只补两件 Composer 不知道的事：
+ *   ① 示例命名空间 —— 在各示例自己的 composer.json 里，根包不声明；
+ *   ② 解释器下的 `drift_thread_id()` 替身（真实实现只在 AOT 产物里）。
+ * ★ 两种安装形态：本仓自用时 autoloader 在 `<仓库根>/vendor/`；作为依赖装进应用时
+ *   本包在 `<应用>/vendor/yuan-dian/drift`，autoloader 在 `<应用>/vendor/autoload.php`
+ *   （`vendor/bin/drift` 走的就是这一种）。后者的 App\* 前缀由应用自己的清单声明。
+ * ★ 前置：`composer install`。
  */
 
 $root = dirname(__DIR__);
-$config = json_decode(
-    (string) file_get_contents($root . '/composer.json'),
-    true,
-    512,
-    JSON_THROW_ON_ERROR
-);
-
-$prefixes = [];
-foreach ($config['autoload']['psr-4'] ?? [] as $prefix => $dirs) {
-    $prefixes[$prefix] = array_map(
-        static fn(string $dir): string => $root . '/' . trim($dir, '/') . '/',
-        (array) $dirs
-    );
+$own = $root . '/vendor/autoload.php';
+$composer = is_file($own) ? $own : dirname($root, 2) . '/autoload.php';
+if (!is_file($composer)) {
+    fwrite(STDERR, "缺少 vendor/autoload.php —— 先运行 composer install\n");
+    exit(2);
 }
 
-// 最长前缀优先：Drift\DevTools\ 与 Drift\Dev\ 必须排在 Drift\ 之前
-// （A72 之后审查面在 devtools/、命名空间 Drift\DevTools\，两者都压在 src/ 的 Drift\ 之上）
-uksort($prefixes, static fn(string $a, string $b): int => strlen($b) <=> strlen($a));
+/** @var \Composer\Autoload\ClassLoader $loader */
+$loader = require $composer;
 
-spl_autoload_register(static function (string $class) use ($prefixes): void {
-    foreach ($prefixes as $prefix => $dirs) {
-        if (!str_starts_with($class, $prefix)) {
+if ($composer === $own) {
+    require_once __DIR__ . '/Psr4Table.php';
+
+    foreach (\Drift\Dev\Psr4Table::prefixes($root) as $prefix => $dirs) {
+        if (!str_starts_with($prefix, 'App\\')) {
             continue;
         }
-        $file = str_replace('\\', '/', substr($class, strlen($prefix))) . '.php';
-        foreach ($dirs as $dir) {
-            if (is_file($dir . $file)) {
-                require $dir . $file;
-                return;
-            }
-        }
+        $loader->addPsr4($prefix, array_map(
+            static fn(string $dir): string => $root . '/' . $dir,
+            $dirs
+        ));
     }
-});
+}
 
 // ── 壳函数替身（解释器下没有 C++ 桥）───────────────────────────────
 // smoke / preview 用 php.exe 直接跑框架代码，而 `drift_thread_id()` 的真实实现住在

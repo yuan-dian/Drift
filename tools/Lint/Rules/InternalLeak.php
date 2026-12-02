@@ -159,7 +159,7 @@ final class InternalLeak implements Rule
                 }
                 // ★ 只报**声明在框架类里**的内部方法。应用自己给自家方法标
                 //   `@internal`（"同包私有"）是合法用法 —— 报它就是误报，
-                //   实测 `apps/users` 有 3 处 `$this->mutate()` 撞在这条上。
+                //   实测 `examples/users` 有 3 处 `$this->mutate()` 撞在这条上。
                 if (!$project->isFrameworkFqn($declaration['class'])) {
                     continue;
                 }

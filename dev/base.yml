@@ -1,0 +1,29 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# dev/base.yml —— dev 家族（开发壳 / bench / pacing）对 build/base.yml 的覆盖
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# 为什么单独一份：`build/base.yml` 的 `resource.icon` / `manifest` / `ignore` 写的是
+# **框架包内**路径（`vendor/yuan-dian/drift/...`），因为示例走 Composer 布局、要能被
+# 搬到任何地方。`dev/` 是仓库内部工程，没有 vendor ⇒ 这里换回仓库相对路径。
+#
+# ★ 路径基准是**各工程 project.yml 所在的目录**，不是本文件目录。
+#   `dev/bench`、`dev/pacing` 在两层深（`../../`），`dev/` 根的开发壳浅一层（`../`）
+#   ⇒ `ignore` 里两个前缀都列 —— 它是 list（整体替换，所以要整张重写），
+#   tpc 对不存在的条目静默跳过，一份清单同时覆盖两种深度。
+#   `resource.icon` 与 `manifest` 是标量，无法并列 ⇒ 开发壳在自己文件里覆盖。
+# ───────────────────────────────────────────────────────────────────────────
+
+include: ../build/base.yml
+
+resource:
+  icon: ../../assets/Drift-app-icon.ico
+
+manifest: ../../build/app.manifest
+
+ignore:
+  - build
+  - tests
+  - mock-server.php
+  - vendor
+  - ../../src/Platform/X11
+  - ../src/Platform/X11

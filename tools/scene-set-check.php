@@ -6,7 +6,7 @@ declare(strict_types=1);
  *
  * ★ 守的是 `DESIGN-EXAMPLES-TESTING-TARGET-2026-11-13.md` 的 G2：
  *   冻结清单 ↔ 生成清单 ↔ 磁盘页面 ↔ golden 整页基线 ↔ AOT 页清单，双向封闭。
- * ★ 为什么单独成项：原来集合由 `glob('apps/...')` 隐式决定，`golden --check`
+ * ★ 为什么单独成项：原来集合由 `glob('examples/...')` 隐式决定，`golden --check`
  *   只判「场景有没有基线」⇒ 删一页、旧基线成孤儿，gate 静默全绿。
  * ★ 与 PHPUnit 不同源、零框架依赖：只读五份集合，不渲染、不 require autoload。
  * ★ `Bench/ShowcasePages.php` 被直接 require：只调 `names()`，其 `use` 与延迟闭包都不触发
@@ -63,7 +63,7 @@ function scene_baseline_names(string $dir): array
 /** @return list<string> */
 function scene_manifest_names(string $root): array
 {
-    $path = $root . '/apps/showcase/src/Routes/RouteManifest.php';
+    $path = $root . '/examples/showcase/src/Routes/RouteManifest.php';
     if (!\is_file($path)) {
         return [];
     }
@@ -239,7 +239,7 @@ if ($selftest) {
 
 $root = \dirname(__DIR__);
 $declared = PageScenes::names();
-$disk = scene_disk_names($root . '/apps/showcase/src/Pages');
+$disk = scene_disk_names($root . '/examples/showcase/src/Pages');
 $baseline = scene_baseline_names($root . '/golden/page');
 $bench = \Drift\Dev\Bench\ShowcasePages::names();
 $manifest = scene_manifest_names($root);

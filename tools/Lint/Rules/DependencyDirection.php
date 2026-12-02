@@ -21,7 +21,7 @@ use Drift\Dev\Lint\Rule;
  *
  * ★ 规则盲区，显式登记：`src/Errors.php` 引用 `Drift\Logging\Log` /
  *   `PatternFormatter`，但整份顶层文件不参与检查 ⇒ 治理时 `Logging` 的层内入边
- *   实测为 0 是「看不见」而不是「没人用日志」。`Routing` 只被 `apps/` 消费
+ *   实测为 0 是「看不见」而不是「没人用日志」。`Routing` 只被 `examples/` 消费
  *   （业务代码不参与分层检查），`App` 是组合根，两者零入边同理。
  */
 final class DependencyDirection implements Rule
@@ -40,7 +40,7 @@ final class DependencyDirection implements Rule
         // 不写进 ALLOWED 的理由：那要列 18 个目标层，其中 15 条是零流量/以后可能 ——
         // 正是本表注释要避免的"没人审的宽表"。层内方向改由目录表达：Protocol ← Session ← App。
         'DevTools',
-        'Bench',               // apps/bench 与 tools/Bench 的基准夹具
+        'Bench',               // dev/bench 与 tools/Bench 的基准夹具
         'ConformanceSelfTest', // M2 conformance 自检夹具
     ];
 

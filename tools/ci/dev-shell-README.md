@@ -44,11 +44,11 @@
    php tools/drift-dev.php hello --prebuilt
    ```
 
-3. 改 `apps/<应用>/src/` 下的 PHP 保存后自动重启窗口；`Ctrl+C` 退出。
+3. 改 `examples/<应用>/src/` 下的 PHP 保存后自动重启窗口；`Ctrl+C` 退出。
 
 ## 自定义入口 / composer 包
 
-默认入口是 Drift 包内的 `apps/dev/dev-entry.php`，按 PSR-4 加载 `App\<应用>\Bootstrap`。
+默认入口是 Drift 包内的 `dev/dev-entry.php`，按 PSR-4 加载 `App\<应用>\Bootstrap`。
 Drift 作为 composer 包引入时，项目根不是 Drift 包目录，必须同时给出 `--project` 与自己的入口：
 
 ```bat

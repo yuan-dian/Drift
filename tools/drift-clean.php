@@ -13,7 +13,7 @@ declare(strict_types=1);
  *
  *   · 默认档：纯缓存与日志（`_build/` `_codegen/` `.drift/` `build/*.out`），删完
  *     下次运行自己重建，没有额外编译。
- *   · `--all`：再加 `apps/<name>/build` 与根目录的 exe/lib/exp/map/obj —— 删完
+ *   · `--all`：再加 `examples/<app>/build`、`dev/<name>/build` 与根目录的 exe/lib/exp/map/obj —— 删完
  *     下次 `drift build` 是全量，几分钟起。
  *
  * ## 不碰的东西
@@ -42,7 +42,7 @@ drift clean —— 清理构建与调试产物
 
   drift clean            列出可清的东西与体积（不删）
   drift clean --yes      删默认档：_build/ _codegen/ .drift/ build/*.out
-  drift clean --yes --all 连 apps/<name>/build 与根目录 exe/lib/exp/map/obj 一起
+  drift clean --yes --all 连 examples/*/build、dev/**/build 与根目录 exe/lib/exp/map/obj 一起
 
   加 --root=<dir> 换仓库根（多 worktree / 测试用）。
 
@@ -124,7 +124,12 @@ foreach (\glob($root . '/build/*.out') ?: [] as $one) {
 }
 
 if ($all) {
-    foreach (\glob($root . '/apps/*/build', \GLOB_ONLYDIR) ?: [] as $one) {
+    $buildDirs = array_merge(
+        \glob($root . '/examples/*/build', \GLOB_ONLYDIR) ?: [],
+        \glob($root . '/dev/*/build', \GLOB_ONLYDIR) ?: [],
+        is_dir($root . '/dev/build') ? [$root . '/dev/build'] : [],
+    );
+    foreach ($buildDirs as $one) {
         $targets[] = [$one, 'AOT 增量缓存'];
     }
     // 根目录的构建产物：dev.exe / 各 app 的 exe / probes 的 exe 与中间件

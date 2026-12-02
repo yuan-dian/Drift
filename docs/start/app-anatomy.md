@@ -12,7 +12,7 @@
 | `src/<Name>Application.php` | 应用本体：`buildRoot()` / `title()` 等 | 主要写这里 |
 | 仓库根 `composer.json` | PSR-4 登记 `App\<Name>\` | 加一行 |
 
-`apps/` 下每个目录是一个工程，另有一个 `dev/` 是开发态专用壳，不是应用。其余目录分别承担最小窗口、能力示例、完整业务、教学、性能基准与帧节奏等角色。
+`examples/` 下每个目录是一个应用示例；`dev/` 下放开发态壳与量具（`bench`、`pacing`），它们不是应用示例。示例分别承担最小窗口、教学、控件图鉴、完整业务广度与业务深度等角色。
 
 ## main.php：全局 main
 
@@ -40,16 +40,18 @@ namespace {
 ## project.yml：路径基准
 
 ```bash
+# 从仓库根按名字
 php tools/drift-build.php hello
-# 等价于：tpc apps/hello/project.yml -O2 -m bin
+
+# 从应用根（真实应用的用法；装好的应用是 vendor/bin/drift build）
+cd examples/hello && php ../../bin/drift build
 ```
 
-必须从仓库根调用，原因是两类路径基准不同：
+被 tpc 解析的路径（`sources` / `build-dir` / `resource.icon` / `manifest`）以 `project.yml` 所在目录为基准，所以写的是 `vendor/yuan-dian/drift/...`——框架与桥接层都在 Composer 装进来的那份包里，不需要 `../../` 前缀。
 
-- `cxx-flags` / `ld-flags` 不经过 tpc 的路径解析，相对的是编译进程的 cwd；输出 exe 也落在 cwd，`name:` 只决定文件名。
-- 被 tpc 解析的路径（`sources` / `build-dir`）以 `project.yml` 所在目录为基准，所以要写 `../../` 前缀回到框架与桥接层。
+`cxx-flags` / `ld-flags` 不经过 tpc 的路径解析，相对的是编译进程的 cwd，所以那里只写裸库名；Skia 的 `-I` / `-L` 由 `drift-build` 按 `DRIFT_SKIA_HOME` 追加（见 `examples/README.md` 的 Skia 段）。产物落在工程所在目录，工程在仓库内时落仓库根。
 
-共享编译参数抽在 `build/base.yml`，各应用只留自己独有的源码集。`sources` 必须能覆盖应用源码、框架 `src/` 与桥接层 `cpp-src/`；它与 `composer.json` 的 psr-4 命名空间要一致，否则解释器侧能跑、AOT 侧编译不过。list 型配置项是整体替换而非追加，放在被包含文件里会被子文件顶掉。
+共享编译参数抽在框架包的 `build/base.yml`，各应用只留自己独有的名字、版本与源码集。`sources` 必须能覆盖应用源码、框架 `src/` 与桥接层 `cpp-src/`；它与 `composer.json` 的 psr-4 命名空间要一致，否则解释器侧能跑、AOT 侧编译不过。list 型配置项是整体替换而非追加，放在被包含文件里会被子文件顶掉。
 
 ## Bootstrap.php：组合根
 
@@ -101,9 +103,11 @@ PageHost::make()->current($pageId)->table($table)->expanded();
 
 全常驻容器在首帧就把所有页 mount 完，`initState()` 因此不再等于"用户进过这一页"。首次取数、注册日志槽这类"进页面才开始"的副作用放 `State::onActivate()`，它只跑一次。
 
-## composer.json：PSR-4 登记
+## composer.json：每个应用自己一份
 
-仓库根的 `composer.json` 在本项目的首要身份是**物理边界表**，工具链与自动加载都读它。新增应用必须登记 `App\<Name>\` 到对应源码目录。
+仓库根的 `composer.json` 只声明**框架**的 PSR-4（`Drift\` / `Drift\Dev\` / `Drift\DevTools\` / `Drift\Dev\Tests\`），它是**物理边界表**，工具链与自动加载都读它。应用命名空间写在各应用自己的 `composer.json` 里，靠 `type: project` + path repository 引入框架。
+
+新增一个应用 = 一个目录，里面三样东西：自己的 `composer.json`（声明 `App\<Name>\` 与对 `yuan-dian/drift` 的依赖）、`project.yml`（`sources` 用 `vendor/yuan-dian/drift/...`）、应用源码。`tools/Psr4Table.php` 把根清单与 `examples/*/composer.json` 聚合成一张表，供装载器、lint 与路由清单共用。
 
 漏登记的后果不是「少点便利」：解释器侧的无头预览与 smoke 找不到类，而 AOT 侧靠 `project.yml` 的 `sources` 自动收录，于是两边不同源，只有内环会炸，真机 exe 反而正常。
 

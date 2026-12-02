@@ -19,7 +19,7 @@
 进展有两个来源，两者同时静默才判死：
 
 1. `tpc.stdout.log` / `tpc.stderr.log` 出现新字节；
-2. `build/` 或 `apps/<app>/build/` 下文件数 / mtime 有变化（收尾阶段 tpc 不打印、只落盘）。
+2. `build/` 或 `examples/<app>/build/` 下文件数 / mtime 有变化（收尾阶段 tpc 不打印、只落盘）。
 
 阈值：`--stall-timeout=秒` 或 `DRIFT_BUILD_STALL_TIMEOUT`（默认 300，`0` = 关掉）。
 
@@ -99,6 +99,6 @@ PHP Fatal error:  Unable to start curl module in Unknown on line 0
 - 停滞 / 杀树 / 孤儿的判据：`php tools/build-supervise-check.php`（21 条，含正反例）。
   它现在服务于 `drift-dev` 的壳编译；`drift-build` 走直连终端的极简路径，不带看门狗。
 - 编译决策现在**全归 tpc**：`drift-build` 不再有输入指纹、SKIP、清缓存。想彻底重建：
-  `--full`（透传 tpc 的 `--force`），或手动删 `build/` 与 `apps/<app>/build/`。
+  `--full`（透传 tpc 的 `--force`），或手动删 `build/` 与 `examples/<app>/build/`。
 - 环境不满足（缺 MSVC / SDK / PHPX / Skia）时的诊断：`php tools/doctor.php --scope=build`；
   想看实际调用什么：`drift-build` 每次都会先打印 `argv` 与 `cwd`。

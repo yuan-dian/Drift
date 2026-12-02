@@ -20,7 +20,7 @@ use Drift\Dev\Lint\Tokens;
  *   ① **nano 已明确不做**（`DESIGN.md` §16.7.5，2026-10-14 裁决，重估时机"不设"）
  *      ⇒ 这条禁令守的是一条不打算走的路；
  *   ② 它**不再零成本** —— 挡住 `AsyncScope`（线性异步）这条唯一能治
- *      `apps/watermark` 那种"N 步流水线拆成三份"的路，代价远大于可选性收益；
+ *      `examples/watermark` 那种"N 步流水线拆成三份"的路，代价远大于可选性收益；
  *   ③ **实测通行**：`probes/fiber_scope` 在 AOT `-m bin` 产物里十一条边界全绿
  *      （跨帧 / 操作 tpc 编译类 / throw+finally / 回调栈恢复 / 多 Fiber / 嵌套 /
  *      深栈 / 传对象 / 局部消化 / getCurrent），且变异自检证明判据有牙。
@@ -48,13 +48,13 @@ final class NanoHygiene implements Rule
     /**
      * dev 壳与它的动态入口：`require` / `getenv` 正是它们存在的理由
      * （变量路径加载业务 PHP），且两者永不进 `--nano` 产物。按文件精确豁免，
-     * 不按目录 —— 以后往 apps/dev/ 放业务代码仍受纪律约束。
-     * ★ 纯运行期量具入口放 tools/（toolchain 豁免），别放 apps/dev/：
+     * 不按目录 —— 以后往 dev/ 放业务代码仍受纪律约束。
+     * ★ 纯运行期量具入口放 tools/（toolchain 豁免），别放 dev/：
      *   那边是 drift-build.php 的输入指纹范围，放进去会触发壳重编。
      */
     private const DEV_SHELL_FILES = [
-        'apps/dev/dev-shell.php',
-        'apps/dev/dev-entry.php',
+        'dev/dev-shell.php',
+        'dev/dev-entry.php',
     ];
 
     public function name(): string

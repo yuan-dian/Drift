@@ -34,7 +34,7 @@ use App\Showcase\Stores\ButtonsStore;
 use Drift\Widget\Widget;
 
 /**
- * `apps/showcase` 的页面清单 —— **显式**，给 AOT 用。
+ * `examples/showcase` 的页面清单 —— **显式**，给 AOT 用。
  *
  * ★ 为什么不扫磁盘（2026-11-04）：原来 `--pages` 靠 `glob` + `ReflectionClass` +
  *   `new $class()` 发现页面，解释器下完全够用。但 `probes/frame_tax_aot` 要的正是
