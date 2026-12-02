@@ -415,10 +415,11 @@ $linuxAnchors = [
     "- 'cpp-src/x11/**'" => 'push/PR 必须按路径过滤，不能空跑每个分支',
     "- 'cpp-src/skia/**'" => 'Skia 桥改动也必须触发 X11 门',
     'libfontconfig1' => 'Skia 的 Fc* 外部符号需要 fontconfig 运行时库',
-    'name: Download Linux Skia artifact' => 'X11 门必须消费 build-only 产物，不自己重编 Skia',
-    'gh run download' => '从最近的 linux-deps 成功 run 取 artifact，不硬编码 run id',
-    'DRIFT_SKIA_HOME' => '把下载的产物路径交给 build.sh',
-    'skia_run_id' => '手动重跑时可钉住具体 Skia 构建 run',
+    'name: Restore Linux Skia' => 'X11 门必须恢复预编 Skia，不自己重编',
+    'php tools/fetch-deps.php --platform=linux-x64' => '日常门取永久发布、带 sha 校验的 deps 包（artifact 只有 14 天寿命）',
+    'gh run download' => '显式 run id 的发版链路仍可消费 build-only artifact',
+    'DRIFT_SKIA_HOME' => '把最终 Skia 路径交给 build.sh',
+    'skia_run_id' => '手动重跑可钉住具体 Skia 构建 run',
     'Xvfb :99' => '必须有 X server，否则窗口门恒假',
     'fluxbox' => '必须有窗口管理器：裸 Xvfb 不 map/expose，Qt 官方 GUI CI 同为 Xvfb + fluxbox',
     'bash probes/linux_x11/build.sh' => '必须真跑 X11 端到端脚本',
@@ -938,8 +939,8 @@ $x11SkiaAnchors = [
     [$linuxBuildSh, "grep -q '\\[BACKEND\\] skia'", 'build.sh 必须断言 probe 真用了 Skia 后端'],
     [$linuxBuildSh, "grep -q '\\[FONT\\] ready=1'", 'build.sh 必须断言目录字体已就绪（否则文字静默消失）'],
     [$linuxBuildSh, '找不到目录字体', 'build.sh 必须把 Skia 的字体缺失诊断当成失败'],
-    [$linux, '--workflow linux-deps.yml', 'CI 必须从 linux-deps 成功 run 取产物'],
-    [$linux, '--status success', '只取成功构建的 artifact，失败 run 的包不能用'],
+    [$linux, 'GITHUB_TOKEN: ${{ github.token }}', 'fetch-deps 需要 token 才能过匿名限流 / 私有 fork'],
+    [$linux, 'gh run download "$run_id"', '发版链路仍可用显式 run id 取 build-only artifact'],
 ];
 foreach ($x11SkiaAnchors as [$text, $needle, $label]) {
     if (!str_contains($text, $needle)) {

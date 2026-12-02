@@ -33,7 +33,7 @@ on:
   workflow_dispatch:
     inputs:
       skia_run_id:
-        description: '指定 Linux Skia build-only run id；留空则取最近一次成功构建'
+        description: '非空时从 linux-deps 的 build-only run 取 Skia（发版链路）；留空则取已发布的 deps-v2 包'
         required: false
         type: string
 
@@ -207,35 +207,34 @@ jobs:
             exit 1
           fi
 
-      # Skia 包由 linux-deps.yml 的 build-only run 产出；这里只消费，不重新编。
-      # 用 gh（runner 自带）+ GITHUB_TOKEN 取最近一次成功 artifact，避免把 run id
-      # 硬编码进仓库（换一次构建就失效）。artifact 过期就响亮失败，不能静默
-      # 退回软光栅 —— 否则这条门会在"Skia 根本没链上"时全绿。
-      - name: Download Linux Skia artifact
+      # 两条通道都只**恢复**预编 Skia，不在这里重编：
+      # 日常 PR 取已发布的 deps-v2 包（sha256 入库、永久可重下，与 Windows 门同构）；
+      # linux-deps.yml 的 artifact 只留 14 天，run 还在但包已没 ⇒ 拿它当常规输入会
+      # 定时炸（gh run download 报 no valid artifacts found to download），只留给
+      # 显式传 run id 的发版链路。两条都验 Skia 真存在，不许静默退回软光栅。
+      - name: Restore Linux Skia
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          run_id="${{ inputs.skia_run_id }}"
-          if [ -z "$run_id" ]; then
-            run_id="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow linux-deps.yml \
-              --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
-          fi
-          if [ -z "$run_id" ] || [ "$run_id" = "null" ]; then
-            echo "::error title=No Skia artifact::找不到成功的 linux-deps.yml run，请先在 Actions 构建 Linux Skia"
-            exit 1
-          fi
-          echo "Using Skia build run ${run_id}"
-          dest="${RUNNER_TEMP}/drift-skia"
-          mkdir -p "$dest"
-          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --dir "$dest"
           skia_home=""
-          for d in "$dest"/*; do
-            if [ -f "$d/out/Release-x64/libskia.a" ]; then skia_home="$d"; break; fi
-          done
-          if [ -z "$skia_home" ]; then
-            echo "::error title=Bad Skia artifact::下载的 artifact 里没有 out/Release-x64/libskia.a"
+          run_id="${{ inputs.skia_run_id }}"
+          if [ -n "$run_id" ]; then
+            dest="${RUNNER_TEMP}/drift-skia"
+            mkdir -p "$dest"
+            gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --dir "$dest"
+            for d in "$dest"/*; do
+              if [ -f "$d/out/Release-x64/libskia.a" ]; then skia_home="$d"; break; fi
+            done
+          else
+            php tools/fetch-deps.php --platform=linux-x64
+            skia_home="${GITHUB_WORKSPACE}/cpp/skia-linux"
+          fi
+          if [ ! -f "$skia_home/out/Release-x64/libskia.a" ] \
+            || [ ! -f "$skia_home/include/core/SkCanvas.h" ]; then
+            echo "::error title=Bad Skia package::Skia 产物不全：$skia_home —— 缺 libskia.a 或 SkCanvas.h；不许退回软光栅"
             exit 1
           fi
           echo "DRIFT_SKIA_HOME=${skia_home}" >> "${GITHUB_ENV}"
