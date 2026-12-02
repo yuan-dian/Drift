@@ -74,9 +74,9 @@ final class TextFieldFormatterTest extends SmokeTestCase
 
     public function testFrameworkCapabilityHasRealConsumer(): void
     {
-        $page = (string) file_get_contents(\dirname(__DIR__, 3) . '/apps/users/src/Pages/SignupPage.php');
+        $page = (string) file_get_contents(\dirname(__DIR__, 3) . '/examples/users/src/Pages/SignupPage.php');
         check(
-            '格式化 · apps/users 注册页真的接了格式化器（不是框架死代码）',
+            '格式化 · examples/users 注册页真的接了格式化器（不是框架死代码）',
             str_contains($page, 'inputFormatters(') && str_contains($page, 'FilteringTextInputFormatter'),
         );
 

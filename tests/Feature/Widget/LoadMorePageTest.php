@@ -23,7 +23,7 @@ use Drift\Widget\StatefulElement;
  *
  * ## 为什么这一页必须有测试
  *
- * `tools/golden-raster.php` 自动发现 `apps/showcase/src/Pages/*.php`，但只收
+ * `tools/golden-raster.php` 自动发现 `examples/showcase/src/Pages/*.php`，但只收
  * 「构造器无必填参数」的页；本页要注入取数闭包 ⇒ 被跳过 ⇒ 它的 `build()`
  * 没有被任何基线覆盖。而它有三个只在**真建树**时才走到的风险点：
  *

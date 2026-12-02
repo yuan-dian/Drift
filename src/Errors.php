@@ -15,7 +15,7 @@ use Drift\Logging\PatternFormatter;
  * abort() —— 桌面应用没有控制台，闪退等于另一种静默。
  *
  * 公共面按调用者分三档，别混用：
- * - 业务代码（`apps/<app>/src`）：只用 `report()`。
+ * - 业务代码（`examples/<app>/src`）：只用 `report()`。
  * - 平台钩子（`*PlatformHooks`）：只调 `installFatalBox()`，由 `WindowSet` 构造时装、run 的 finally 卸。
  * - 工具与自检（`tools/`、测试）：`setDebug` / `setLogPath` / `recentDiagnostics` / `reset`
  *   —— 让错误出口可观测；业务代码调会让日志路径变成两个来源。

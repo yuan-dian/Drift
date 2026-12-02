@@ -62,7 +62,7 @@ final class ThemeSwitchTest extends SmokeTestCase
 
     public function testAppearanceSnapshotSwitchesWholeTreeWithoutHook(): void
     {
-        // 不覆写 theme() 的应用（与 apps/showcase 同形）：框架写 AppScope 即生效。
+        // 不覆写 theme() 的应用（与 examples/showcase 同形）：框架写 AppScope 即生效。
         $app = new ScopeThemeApplication();
         $app->attach(new SurfaceProbe(), BoxConstraints::loose(new Size(300.0, 200.0)));
         $root = $app->rootElement();

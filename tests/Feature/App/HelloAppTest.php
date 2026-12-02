@@ -20,7 +20,7 @@ use Drift\Text\TextStyle;
 use Drift\Theme\ThemeData;
 
 /**
- * apps/hello：第一个真实消费者（§4.5 / §A.1）。
+ * examples/hello：第一个真实消费者（§4.5 / §A.1）。
  *
  * 它是"框架能跑真应用"的最小证据：应用只写 `buildRoot` / `title` / `commands`，
  * 表面是**注入**的（§7.2 裁决 4），所以无平台也能挂载、也能无头出图。
@@ -39,15 +39,15 @@ final class HelloAppTest extends SmokeTestCase
         $helloSurface = new SurfaceProbe();
         $helloSurface->resize(320, 240, 1.0);
         $hello->attach($helloSurface, BoxConstraints::tight(new Size(320.0, 240.0)));
-        check('apps/hello · 应用只写 buildRoot/title/commands（§4.5）', $hello->title() === 'Hello Drift');
-        check('apps/hello · 无平台也能挂载（表面是注入的，§7.2 裁决 4）', $hello->root() !== null);
+        check('examples/hello · 应用只写 buildRoot/title/commands（§4.5）', $hello->title() === 'Hello Drift');
+        check('examples/hello · 无平台也能挂载（表面是注入的，§7.2 裁决 4）', $hello->root() !== null);
         check(
-            'apps/hello · 屏幕中央有「Hello Drift」（画出墨了）',
+            'examples/hello · 屏幕中央有「Hello Drift」（画出墨了）',
             $helloSurface->raster() !== null && inkCount($helloSurface->raster()) > 0,
             '墨点数 ' . (string) ($helloSurface->raster() !== null ? inkCount($helloSurface->raster()) : -1)
         );
         check(
-            'apps/hello · 根排满视口（Center 撑满紧约束）',
+            'examples/hello · 根排满视口（Center 撑满紧约束）',
             $hello->rootBox()?->size()->width === 320.0 && $hello->rootBox()?->size()->height === 240.0
         );
 
@@ -63,7 +63,7 @@ final class HelloAppTest extends SmokeTestCase
         $helloSvg = (new Renderer($helloSvgSurface, $context->metrics(), ThemeData::light()))
             ->renderApp(new HelloApplication(), 320.0, 240.0, 1.0);
         check(
-            'apps/hello · drift-preview --app 出 SVG（应用可独立预览）',
+            'examples/hello · drift-preview --app 出 SVG（应用可独立预览）',
             substr_count($helloSvg, '<rect x=') > 0,
             'run 数 ' . (string) substr_count($helloSvg, '<rect x=')
         );
@@ -107,7 +107,7 @@ final class HelloAppTest extends SmokeTestCase
 
         $helloBounds = inkBounds($helloSurface->raster());
         check(
-            'apps/hello · 文字居中（Center 的偏移真被画出来）',
+            'examples/hello · 文字居中（Center 的偏移真被画出来）',
             $helloBounds !== null
                 && abs(($helloBounds[0] + $helloBounds[1]) / 2 - 160) <= 4
                 && abs(($helloBounds[2] + $helloBounds[3]) / 2 - 120) <= 4,

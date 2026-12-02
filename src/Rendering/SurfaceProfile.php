@@ -14,7 +14,7 @@ namespace Drift\Rendering;
  * ★ 用途：M3 的分母（settle + layout + paint）不含 present，而真机上一帧的大头
  *   可能就在这里 —— 先知道 present 占比，才能判断该不该拆布局。
  *
- * @api platform 量具入口（`apps/bench` 的 M4 用它）
+ * @api platform 量具入口（`dev/bench` 的 M4 用它）
  */
 final class SurfaceProfile
 {

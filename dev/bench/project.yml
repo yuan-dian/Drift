@@ -1,0 +1,52 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# dev/bench/project.yml —— v7 阶段 0 微基准（`docs/design-v7/25` §3）
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# ★★ 调用约定与其它应用完全一致：**从仓库根调用**
+#     `cd <repo-root> && php tools/drift-build.php bench`
+#   理由见 `examples/hello/project.yml` 头部（cwd 决定 exe 落点与相对路径基准）。
+#
+# ★ 为什么它住在 `dev/`：
+#   它和 `dev/pacing` 都是框架维护者的量具，不是给应用开发者看的示例。构建脚本
+#   通过 `tools/ProjectCatalog.php` 统一解析 `examples/` 与 `dev/`，目录按职责分组。
+#
+#   ★ 但它**不是** §20 纪律 4 意义上的"能力示例"（那条说每个契约能力必须在一个示例里
+#     出现）—— bench 一个能力都不展示，它是量具。别拿它当示例读。
+#
+# ★ 为什么 `sources` 里有 `../showcase/src`：
+#   M3 要量**真实应用根**（`ShowcaseRoot`，实测 70 个 Element），而不只是参数化的
+#   合成树。tpc 只编译**可达**代码 ⇒ 只有 `ShowcaseRoot` 及其 Page 被真正生成。
+#
+# ★ 为什么链 `cpp-src`：`src/Platform/Win32/*` 引用了 `drift_win_*` 的 C 函数。
+#   bench 一个都不 new（AOT 不可达即不编译），但保留本平台桥让"可达性判断出错"
+#   时表现为**能链上**而不是一堆 LNK2019 —— 量具不该死在构建期。
+
+name: bench
+version: 0.1.0
+
+info:
+  Author: Drift
+  Description: v7 阶段 0 微基准 —— M1 toObject / M2 mixed 装箱 / M3 阶段耗时（25 §3）
+
+include: ../base.yml
+
+# ── 源码（路径相对**本文件所在目录**）──
+#   `.`                  main.php（全局 main()）+ src/（三个基准）
+#   `../../src`          Drift 框架（量的是真实现，不是仿写）
+#   cpp-src/<平台>      按 OS 选 win32/x11 桥（见上）
+#   `../../examples/showcase/src`    M3 的"真实应用根"夹具
+sources:
+  - .
+  - ../../src
+  - ../../cpp-src/core
+  - ../../cpp-src/skia
+  - path: ../../cpp-src/win32
+    if: PHP_OS_FAMILY == 'Windows'
+  - path: ../../cpp-src/x11
+    if: PHP_OS_FAMILY == 'Linux'
+  - ../../examples/showcase/src
+  # M3 的真实根夹具 ShowcasePageWiring 住在 tools/Smoke（基准与整页快照共用）。
+  # 只列单文件：整目录会扫进 worker.php 的顶层执行代码。
+  - ../../tools/Smoke/App/ShowcasePageWiring.php
+  - ../../tools/Smoke/App/FakeEnvironment.php
+  - ../../tools/Smoke/App/FakeDialog.php

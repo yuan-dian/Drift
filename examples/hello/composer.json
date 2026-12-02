@@ -1,0 +1,32 @@
+{
+  "name": "yuan-dian/drift-example-hello",
+  "description": "Drift 示例：最小窗口应用",
+  "type": "project",
+  "license": "MIT",
+  "minimum-stability": "dev",
+  "prefer-stable": true,
+  "repositories": [
+    {
+      "type": "path",
+      "url": "../..",
+      "options": {
+        "symlink": true,
+        "versions": {
+          "yuan-dian/drift": "dev-main"
+        }
+      }
+    }
+  ],
+  "require": {
+    "yuan-dian/drift": "dev-main"
+  },
+  "autoload": {
+    "psr-4": {
+      "App\\Hello\\": [
+        "src/",
+        "bin/win32/",
+        "bin/x11/"
+      ]
+    }
+  }
+}

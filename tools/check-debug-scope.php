@@ -26,9 +26,11 @@ declare(strict_types=1);
  *   `- value` 与 `- path: value` + 缩进的 `if:`）。
  *
  * 用法：
- *   php tools/check-debug-scope.php              # 对账全部应用 + 结构断言，exit 0/1
+ *   php tools/check-debug-scope.php              # 对账全部工程 + 结构断言，exit 0/1
  *   php tools/check-debug-scope.php --selftest   # 守门器自证（合成用例）
  */
+
+require_once __DIR__ . '/ProjectCatalog.php';
 
 /** 允许留在 `src/Debug` 的写面文件（L1：热路径 tap + 记录类型）。 */
 function writeFace(): array
@@ -111,17 +113,20 @@ function listSection(string $yml, string $key): ?array
 /** 把 list 项归一成「相对仓库根」的比较路径。 */
 function normalise(string $appDir, string $root, string $entry): string
 {
+    $appDir = rtrim(str_replace('\\', '/', $appDir), '/');
+    $root = rtrim(str_replace('\\', '/', $root), '/');
+    $base = ltrim(substr($appDir, strlen($root)), '/');
     $p = str_replace('\\', '/', $entry);
     if ($p === '.' || $p === './') {
-        return 'apps/' . basename($appDir);
+        return $base;
     }
     if (str_starts_with($p, '..')) {
-        $p = substr($p, 3); // ../../src/... 相对 apps/<name>/ ⇒ src/...
+        $p = substr($p, 3); // ../../src/... 相对工程目录 ⇒ src/...
         while (str_starts_with($p, '../')) {
             $p = substr($p, 3);
         }
     } elseif (!str_starts_with($p, '.')) {
-        $p = 'apps/' . basename($appDir) . '/' . $p;
+        $p = $base . '/' . $p;
     }
     return rtrim(str_replace('./', '/', $p), '/');
 }
@@ -231,7 +236,11 @@ function auditIgnore(array $ignore): array
 /** 一个应用的结构对账 + 全仓结构断言。@return list<string> 失败原因（空 = 通过） */
 function checkApp(string $root, string $appName): array
 {
-    $appDir = $root . '/apps/' . $appName;
+    $relative = \Drift\Dev\ProjectCatalog::resolve($root, $appName);
+    if ($relative === null) {
+        return ["找不到工程：{$appName}"];
+    }
+    $appDir = $root . '/' . $relative;
     $project = $appDir . '/project.yml';
     if (!is_file($project)) {
         return ["找不到 {$project}"];
@@ -312,10 +321,10 @@ function selftest(string $root): int
 
     // ③ sources 断言：收进 devtools 的三种写法都要红（`../../devtools` 走真实的归一链）。
     foreach (['', 'devtools', 'devtools/Session', '../../devtools'] as $bad) {
-        $got = auditSources([str_starts_with($bad, '..') ? normalise($root . '/apps/hello', $root, $bad) : $bad]);
+        $got = auditSources([str_starts_with($bad, '..') ? normalise($root . '/examples/hello', $root, $bad) : $bad]);
         $check("sources 收进 devtools（" . ($bad === '' ? '仓库根' : $bad) . "）⇒ 咬红", count($got) === 1);
     }
-    $check('正常 sources 不红', auditSources(['src', 'apps/hello', 'cpp-src/core']) === []);
+    $check('正常 sources 不红', auditSources(['src', 'examples/hello', 'cpp-src/core']) === []);
 
     // ④ ignore 断言：A54 时代的条目残留要红。
     foreach (['src/Debug/Protocol', 'src/Debug/Session/Query.php', 'src/App/DebugSession.php', 'devtools'] as $bad) {
@@ -363,10 +372,7 @@ if ($errors === []) {
     }
 }
 
-$apps = [];
-foreach (glob($root . '/apps/*/project.yml') ?: [] as $project) {
-    $apps[] = basename(dirname($project));
-}
+$apps = array_keys(\Drift\Dev\ProjectCatalog::all($root));
 sort($apps);
 
 foreach ($apps as $app) {

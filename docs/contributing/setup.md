@@ -17,7 +17,7 @@
 
 - **PHP >= 8.4**，把 `php.exe` 放进 `PATH`。发行版至少带 `mbstring`（tpc 依赖），CI 另装 `gd`。`composer.json` 声明 `>=8.4` 且无上界，所以 CI 在 8.4 和 8.5 两个版本都跑，只验一个版本等于没兑现承诺。
 - **两份 `php.ini` 别弄混**：仓库根那份是运行态配置，本地编译版 dev 壳和探针读它（发布包的壳自带运行时，由启动器按包位置生成 ini，不读这份）；构建另需 `php.exe` 同目录有一份发行版 ini，tpc 不加载同目录 ini，脚本会复制到 `_build/ini/` 并用 `PHPRC` 指过去。发行版 ini 要保持 `opcache.enable_cli=0`——CLI 开 opcache 会让"改了代码却没重编"静默假绿。
-- **工具脚本不需要 `composer install`**，`tools/autoload.php` 直接读 `composer.json` 的 psr-4 配置。
+- **工具脚本需要 `composer install`**：`tools/autoload.php` 引导 `vendor/autoload.php`，只额外把各示例的 `App\*` 前缀注册进去。例外是 `tools/fetch-deps.php` 与 `tools/pack-deps.php`——它们不拉 autoload，装个 PHP 就能跑。
 - **单元测试需要 PHPUnit**：`composer install` 读入库的 `composer.lock` 装出 `vendor/bin/phpunit`。`vendor/` 不入库，也没有 phar 兜底。没装时 unit / feature 步骤起不来，报告记成失败而不是伪装成全绿。
 - **Python 3** 只给真机探针 `tools/probe-window.py` 用，依赖仅标准库 `ctypes`；重新生成字模的脚本才需要 Pillow。
 
@@ -45,6 +45,8 @@
 ## Skia 与可选字体
 
 `cpp/` 整个目录在 `.gitignore` 里，`git clone` 之后 `cpp/skia/` 不存在，缺了会在链接期直接失败。`cpp/fonts/` 只承担确定性渲染：不附带也能构建，AOT 运行时默认查系统字体；要跨机像素一致或离线部署时，把字体包放到 exe 旁 `fonts/`。exe 不再要求以仓库根为 cwd 启动。
+
+`drift-build` 按 `DRIFT_SKIA_HOME` 找 Skia 根，未设时用 `<仓库根>/cpp/skia`；找不到或缺 `include/core/SkCanvas.h` / `out/Release-x64/skia.lib` 就直接失败。这条路径不在 `project.yml` 里——`cxx-flags` / `ld-flags` 不过 tpc 的路径解析，写在那里只能相对 cwd，应用搬出仓库就失效。
 
 默认布局是编译器源码树与本仓同级：
 

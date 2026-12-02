@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Linux 应用真机门：tpc/GCC 编真实示例应用 apps/hello → 真窗口 → 像素判据 → 关窗退出。
+# Linux 应用真机门：tpc/GCC 编真实示例应用 examples/hello → 真窗口 → 像素判据 → 关窗退出。
 # 与 Windows 门的编译对象、判据来源一致；桥能力判据仍由 build.sh 单独负责。
 # 用法：DRIFT_SKIA_HOME=/path bash probes/linux_x11/app-gate.sh [workspace]
 set -uo pipefail
@@ -35,10 +35,10 @@ skia_home="$(cd "$skia_home" && pwd)"
 
 rm -rf "$ws"
 mkdir -p "$ws/app" "$ws/native" "$ws/core" "$ws/lib" "$ws/cpp"
-cp "$repo/apps/hello/main.php" "$ws/app/"
-cp -r "$repo/apps/hello/src" "$ws/app/src"
-cp -r "$repo/apps/hello/bin/x11" "$ws/app/bin"
-cp "$repo/apps/hello/project.linux.yml" "$ws/project.yml"
+cp "$repo/examples/hello/main.php" "$ws/app/"
+cp -r "$repo/examples/hello/src" "$ws/app/src"
+cp -r "$repo/examples/hello/bin/x11" "$ws/app/bin"
+cp "$repo/examples/hello/project.linux.yml" "$ws/project.yml"
 cp -r "$repo/src" "$ws/src"
 
 # 桥与 Skia 的编译单元：与探针门同一套，差哪件都会 undefined reference。

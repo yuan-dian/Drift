@@ -31,7 +31,7 @@ use Drift\Dev\Tests\Support\SmokeTestCase;
  *
  * ★ 5 是最值钱的一条：取消若只是"不再交付"而不终结协程，Fiber 连同它捕获的
  *   闭包一起挂在 `suspend()` 上永不释放 —— 这种泄漏界面上完全看不出来。
- * ★ 12 是迁移 `apps/watermark` 时**测出来的**：`pollLoop()` 里为了"查一次失败
+ * ★ 12 是迁移 `examples/watermark` 时**测出来的**：`pollLoop()` 里为了"查一次失败
  *   不停轮询"写了 `catch (\Throwable)`，它把取消哨兵一起接住 ⇒ 循环继续 ⇒ 又排
  *   一个定时器。`sleep(): bool`（11）是同一轮里补的 —— 顺序代码需要知道
  *   "到底睡没睡"。两条都是应用的形状反过来改了原语。
@@ -375,7 +375,7 @@ final class AsyncScopeTest extends SmokeTestCase
     /**
      * 12：body 用 `catch (\Throwable)` 吞掉取消 ⇒ 下一个让出点原样重来，协程照样终结。
      *
-     * ★ 这是 `apps/watermark` 迁移时抓到的真事故形态：轮询循环里为了"查一次失败
+     * ★ 这是 `examples/watermark` 迁移时抓到的真事故形态：轮询循环里为了"查一次失败
      *   不停轮询"必须 `catch (\Throwable)`，而用户点「停止」投的 `AsyncCancelled`
      *   会被它一起接住 —— 循环继续，又排一个定时器。
      * ★ `$terminated` 是本条最值钱的断言：被吞掉的取消若就此挂在一个新的 `await`

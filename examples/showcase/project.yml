@@ -1,0 +1,52 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# examples/showcase/project.yml —— showcase 的 tpc 构建配置
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# ★★ 调用约定：**从应用根调用**（`cd examples/showcase && ../../bin/drift build`）。
+#   被 tpc 解析的路径（`sources` / `resource` / `manifest` / `ignore`）以**本文件所在
+#   目录**为基准；`cxx-flags` / `ld-flags` 则相对编译进程的 cwd（外部包定位由
+#   `drift-build` 的 `-I` / `-L` 负责）。
+#
+# ★ 编译参数在 `vendor/yuan-dian/drift/build/base.yml`（§4.6），本文件只留本应用独有项。
+#   框架走 Composer ⇒ sources 与 base 都用 vendor 路径，与真实应用一致。
+
+name: showcase
+version: 0.1.0
+
+# PE 属性页里的四项（其余三项在 build/base.yml 的 resource.version-info）。
+# ★ file-version 与上面的 version 是两处真相，改版本时一起改。
+resource:
+  version-info:
+    internal-name: showcase
+    original-filename: showcase.exe
+    file-version: 0.1.0
+    product-version: 0.1.0
+    file-description: Drift 示例台
+
+info:
+  Author: Drift
+  Description: LayUI 式示例台 —— 顶条 + 左导航 + 功能展示（对照 GUI 仓 examples/showcase）
+
+include: vendor/yuan-dian/drift/build/base.yml
+
+# ── 源码（路径相对**本文件所在目录**）──
+#   `.`             本应用全部：main.php（全局 main()）+ src/ + bin/win32/
+#   `vendor/yuan-dian/drift/src`     Drift 框架（bin 模式 = 整程序 AOT，框架随应用一起编译进 exe）
+#   cpp-src/core + skia 共用；win32/x11 桥按 OS 条件引入，避免两套 stub 同名冲突
+#
+# ★ `sources` 留在各应用文件里而不是 base：tpc 的 YAML **list 型项是整体替换**
+#   （不是追加），放 base 里会被子文件顶掉 —— 而这里每项都含各应用自己的相对路径。
+sources:
+  - .
+  - vendor/yuan-dian/drift/src
+  - vendor/yuan-dian/drift/cpp-src/core
+  - vendor/yuan-dian/drift/cpp-src/skia
+  - path: vendor/yuan-dian/drift/cpp-src/win32
+    if: PHP_OS_FAMILY == 'Windows'
+  - path: vendor/yuan-dian/drift/cpp-src/x11
+    if: PHP_OS_FAMILY == 'Linux'
+
+# ── 不进产物的源码 ──
+# 统一在 `build/base.yml` 的 `ignore`（含调试层审查面）里声明，本文件不重写：
+# list 型项一旦重写就是**整体替换**，会把 base 的排除全顶掉。
+# 由 `php tools/check-debug-scope.php` 守这条边界。

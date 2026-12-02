@@ -15,7 +15,7 @@ use Drift\Rendering\FrameStage;
  *
  * · 三个段**两个名字**（`tickAnimations` / `anim`、`focusCollect` / `focus`、
  *   `pumpSemantics` / `semantics`）⇒ 两份报告对不上，交叉分析靠人脑。
- * · `apps/bench/src/M4.php` 的泵段名单里写着 `placeMenu` —— **没有这个名字**
+ * · `dev/bench/src/M4.php` 的泵段名单里写着 `placeMenu` —— **没有这个名字**
  *   ⇒ 浮层布局的耗时从未进过泵合计，一直被算进「未归属(帧头尾)」，
  *   于是"帧头尾很贵"这个结论本身是被拼写错误撑起来的。
  *
@@ -174,7 +174,7 @@ final class FrameStageTest extends SmokeTestCase
     /**
      * ⑦ 泵段名单：九段里除 `settle`。
      *
-     * ★ 这不是"再断言一次实现"：`apps/bench` 的「未归属」归因直接吃这个名单，
+     * ★ 这不是"再断言一次实现"：`dev/bench` 的「未归属」归因直接吃这个名单，
      *   少一段就等于把那段耗藏进"帧头尾"（`placeMenu` 事故就是这样）。
      */
     public function testPumpStagesIsTheNineMinusSettle(): void

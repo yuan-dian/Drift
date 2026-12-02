@@ -10,7 +10,8 @@ use PHPUnit\Framework\TestCase;
  *
  * `drift-build` 曾经往 tpc 命令行追加 `-O2 -m bin -j 1`，其中 `-j 1` 把并发钉死，
  * 全量构建从分钟级拖到十分钟级；改 yml 也不会生效，因为命令行在覆盖它。
- * 这里直接钉住"脚本只传 --project 与可选的 --force"，防止再开第二份配置源。
+ * 这里直接钉住"脚本只传 --project、可选的 --force，以及 Skia 的 -I / -L"，
+ * 防止再开第二份配置源 —— 后者是**环境定位**（包在哪），不是编译策略。
  */
 final class DriftBuildCommandTest extends TestCase
 {
@@ -34,6 +35,11 @@ final class DriftBuildCommandTest extends TestCase
         self::assertStringNotContainsString("'-O", $args, '优化级别不进命令行');
         self::assertStringNotContainsString("'-m'", $args, '构建模式不进命令行');
         self::assertStringNotContainsString("'-j'", $args, '并发数不进命令行');
+        self::assertStringContainsString(
+            '...skiaArgs($root),',
+            $args,
+            'Skia 的 -I / -L 是唯一允许的追加：它定位外部包，不是编译策略',
+        );
         self::assertStringContainsString(
             "\$command[] = '--force';",
             $src,

@@ -13,7 +13,7 @@ namespace Drift\Rendering;
  *   表自身完整性由 `FrameStageTest` 钉住。
  * ★ 住 `Rendering` 不住 `App`：表面三段在 Platform 侧计时，Platform 不依赖 App。
  *
- * @api dev 量具入口（`apps/bench` 与各 probe 的段名从这里取）
+ * @api dev 量具入口（`dev/bench` 与各 probe 的段名从这里取）
  */
 final class FrameStage
 {
@@ -106,7 +106,7 @@ final class FrameStage
         return self::ORDERED[$stage][1] ?? null;
     }
 
-    /** 帧泵段：九段里除 `settle`。`apps/bench` 的「未归属」归因用。 */
+    /** 帧泵段：九段里除 `settle`。`dev/bench` 的「未归属」归因用。 */
     public static function pumpStages(): array
     {
         return \array_values(\array_filter(

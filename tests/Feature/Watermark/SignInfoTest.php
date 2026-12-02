@@ -9,7 +9,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
- * `SignInfo`：OSS 直传签名的**解析**与**过期判据**（`apps/watermark`）。
+ * `SignInfo`：OSS 直传签名的**解析**与**过期判据**（`examples/watermark`）。
  *
  * ## 为什么判据落在这两个纯函数上
  *

@@ -24,7 +24,7 @@ use Drift\Rendering\RenderSurface;
  * 旧实现在 `beginFrame()` 里 `new RasterCanvas(w, h, …)` 真开一块像素缓冲 ——
  * 视口一大就是灾难：1920×1017 = 195 万像素，**光分配 0.26s**，画满一帧 1.5s。
  * 而绝大多数调用方**根本不读像素**（它们只 `findElement` 看树）。
- * 实测代价：`apps/showcase` 那一段 4 帧 + 一次 `inkCount()` = **12.19s**，
+ * 实测代价：`examples/showcase` 那一段 4 帧 + 一次 `inkCount()` = **12.19s**，
  * 只换了 10 条断言 —— 全表最贵、最不值的一段。
  *
  * ⇒ 现在帧内录 `DisplayList`（635 条命令 ~1ms），`raster()` 才回放**一次**并缓存。

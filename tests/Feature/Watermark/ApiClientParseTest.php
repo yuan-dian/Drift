@@ -8,7 +8,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
- * `ApiClient::extractTaskId()` —— 建任务响应的**四种兜底形状**（`apps/watermark`）。
+ * `ApiClient::extractTaskId()` —— 建任务响应的**四种兜底形状**（`examples/watermark`）。
  *
  * ## 为什么这一条值得单独钉
  *

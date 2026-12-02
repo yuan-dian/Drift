@@ -88,7 +88,7 @@ final class Linter
             //     启动 exit=255 且无行号，而 smoke 79 处 attach() 全绿
             new AppSubclassCtorParent(),
             // I2 闸门（2026-10-25 立，2026-10-30 N2 改判据）：组合根必须走 EventLoop::run()
-            //   ★ 真事故：apps/tutorial 只 frame() ⇒ after() 在真机上永不触发，
+            //   ★ 真事故：examples/tutorial 只 frame() ⇒ after() 在真机上永不触发，
             //     而 smoke 全绿（用例里每帧都是显式跑的，不需要"有人叫醒循环"）
             //   ★ N2 之后"等 / 派发 / 跑帧 / 光标 / IME / 退出"六条契约只在 EventLoop
             //     里各写一次 ⇒ 判据从"建 FrameClock 并 tick()"改成"走 EventLoop"

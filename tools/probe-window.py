@@ -60,7 +60,7 @@ LOGICAL = {
     "showcase": (960, 640),
     "tutorial": (720, 560),
     "users": (900, 640),
-    # `apps/watermark/bin/win32/Bootstrap.php` 的 WINDOW_WIDTH/HEIGHT
+    # `examples/watermark/bin/win32/Bootstrap.php` 的 WINDOW_WIDTH/HEIGHT
     "watermark": (960, 780),
 }
 
