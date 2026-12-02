@@ -406,9 +406,9 @@ if (!str_contains($verify, 'assert-workflows.php')) {
 // Linux 门：工具链必须钉死到本地验证过的 commit，且必须真跑端到端脚本（不是只编一下）。
 $linuxAnchors = [
     'repository: swoole/typephp' => 'TypePHP 必须取官方源，不用 fork',
-    'ref: c5599c5c9e8597e7124dd79db94739cabe39c526' => 'TypePHP 工具链必须钉 commit',
+    'ref: ${{ env.TPC_REF }}' => 'TypePHP 工具链必须钉 commit',
     'repository: swoole/phpx' => 'PHPX 必须取官方源，不用 fork',
-    'ref: 90e6d22a9c3f4d5dbd2c75d62e90bf5adfe58c89' => 'PHPX 工具链必须钉 commit',
+    'ref: ${{ env.PHPX_REF }}' => 'PHPX 工具链必须钉 commit',
     'raw.githubusercontent.com/swoole/typephp/' => 'patch 必须取自官方源同 commit，不能夹带 fork 副本',
     'phpts: ts' => '必须装 ZTS PHP（AOT 需要 Embed SAPI）',
     'runs-on: ubuntu-24.04' => '镜像必须与本地 GCC 同代（22.04 是 GCC 11 且已弃用）',
@@ -433,6 +433,30 @@ foreach ($linuxAnchors as $needle => $label) {
         fail('linux-build.yml 缺环节：' . $label . '（' . $needle . '）');
     }
 }
+
+// 两岸工具链 pin：40 位 commit、不写死在 ref、两平台同批。升级 pin 不该改判据。
+$toolchainPins = [];
+foreach (['windows-build.yml' => $build, 'linux-build.yml' => $linux] as $name => $text) {
+    foreach (['TPC_REF', 'PHPX_REF'] as $key) {
+        if (preg_match('/^\s*' . $key . ':\s*([0-9a-f]{40})\s*$/m', $text, $m) !== 1) {
+            fail("{$name} 的 {$key} 必须是 40 位 commit pin —— 漂移的 master 等于 CI 输入不可复现");
+        }
+        $toolchainPins[$key][$name] = $m[1];
+        if (preg_match('/^\s*ref:\s*\$\{\{\s*env\.' . $key . '\s*\}\}\s*$/m', $text) !== 1) {
+            fail("{$name} 的 {$key} 没有被 checkout ref 引用 —— pin 了但没消费等于没 pin");
+        }
+    }
+}
+foreach ($toolchainPins as $key => $byName) {
+    if (count(array_unique($byName)) !== 1) {
+        fail("{$key} 两平台不一致：" . json_encode($byName) . ' —— 同源码在不同编译器上验，判据不可比');
+    }
+}
+if (!str_contains($stripComments($linux), 'raw.githubusercontent.com/swoole/typephp/${{ env.TPC_REF }}/')) {
+    fail('linux-build.yml 的 patch 没跟 TPC_REF 同 commit —— patch 与工具链跨批会编译失败');
+}
+fwrite(STDOUT, "  ok     两岸工具链同 pin：40 位 commit + ref 引用 + patch 同批\n");
+
 // ★ 双矩阵反向判据（与 Windows 侧同形）：写死版本或 fail-fast 都会让"测了两个版本"变成假象。
 $linuxLive = $stripComments($linux);
 if (str_contains($linuxLive, "php-version: '8.4'") || str_contains($linuxLive, "php-version: '8.5'")) {
