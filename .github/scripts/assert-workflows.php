@@ -939,7 +939,7 @@ $x11SkiaAnchors = [
     [$linuxBuildSh, "grep -q '\\[BACKEND\\] skia'", 'build.sh 必须断言 probe 真用了 Skia 后端'],
     [$linuxBuildSh, "grep -q '\\[FONT\\] ready=1'", 'build.sh 必须断言目录字体已就绪（否则文字静默消失）'],
     [$linuxBuildSh, '找不到目录字体', 'build.sh 必须把 Skia 的字体缺失诊断当成失败'],
-    [$linux, 'GITHUB_TOKEN: ${{ github.token }}', 'fetch-deps 需要 token 才能过匿名限流 / 私有 fork'],
+    [$linux, 'GITHUB_TOKEN: ${{ github.token }}', '用 Actions 内置 token 避开共享 runner 的匿名限流，无需用户配置'],
     [$linux, 'gh run download "$run_id"', '发版链路仍可用显式 run id 取 build-only artifact'],
 ];
 foreach ($x11SkiaAnchors as [$text, $needle, $label]) {
