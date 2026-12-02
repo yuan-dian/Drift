@@ -106,7 +106,7 @@ final class FrameTaxMeasure
         $skip0 = Pipeline::current()->paintSkipCount();
         $sv0 = Pipeline::current()->structureVersion();
         $be0 = Pipeline::current()->layoutEpoch();
-        $mk0 = Pipeline::current()->markedCount();
+        $mk0 = Pipeline::current()->rebuiltCount();
 
         // ★ 逐帧采样，再取中位。原来量的是"30 帧总时间 / 30"，只要其中一帧撞上 GC
         //   就能把整段抬走 —— 同一棵树同一天实测出 7.9 / 23.0 / 51.3µs 三个数（**6 倍**），
@@ -122,7 +122,7 @@ final class FrameTaxMeasure
 
         $sv = Pipeline::current()->structureVersion() - $sv0;
         $be = Pipeline::current()->layoutEpoch() - $be0;
-        $mk = Pipeline::current()->markedCount() - $mk0;
+        $mk = Pipeline::current()->rebuiltCount() - $mk0;
         $seg = SurfaceProfile::perCall();
         // ★ 这两笔必须**现在**取：后面还要跑重建帧（每帧必画 10 次），
         //   放到 return 处取会把它们算进"稳态"（实测 10/30，看起来像门控退化）。
@@ -252,7 +252,7 @@ final class FrameTaxMeasure
             'paint' => $paintRuns,
             'skip' => $skips,
             'seg' => $seg,
-            'delta' => 'sv+' . $sv . ' box+' . $be . ' marked+' . $mk,
+            'delta' => 'sv+' . $sv . ' box+' . $be . ' rebuilt+' . $mk,
         ];
     }
 }
