@@ -61,16 +61,12 @@ final class SemanticsRuntime
     }
 
     /**
-     * 现建一棵语义树给 dev 内省：与 UIA 推送共用 `SemanticsBuilder::build()` 的口径，
+     * 现建一棵语义树给 dev 内省：与 UIA 推送同一个 `build()` 口径，
      * 但不挂 sink、不进每帧。
      */
     public function tree(): SemanticsTree
     {
-        return SemanticsBuilder::build(
-            $this->host->root(),
-            $this->host->focus()?->focused(),
-            $this->host->focus()?->focusableIds(),
-        );
+        return $this->build($this->host->focus()?->focused());
     }
 
     /**
@@ -234,16 +230,35 @@ final class SemanticsRuntime
     private function push(\Closure $sink, ?Element $focused, string $mode): void
     {
         $this->mode = $mode;
+        ($sink)($this->build($focused)->toArrays()['nodes']);
+    }
+
+    /**
+     * 唯一的建树口径 —— 推送、内省、动作解析三处共用。
+     *
+     * ★ 别在外面各写一份 `SemanticsBuilder::build(...)`：口径一旦分叉（某处少传一个
+     *   参数、或某处换了根），下标就静默错位，而错位的表现是"点到了相邻控件"。
+     * ★ `$focused` 由调用方给而不是这里现读：`pump()` 用它做变更判据，判据和真正
+     *   推出去的那棵树必须来自**同一次读**，否则"焦点变了"会判成永远变。
+     */
+    private function build(?Element $focused): SemanticsTree
+    {
         // 可聚焦是框架事实（`FocusManager` 的两张表），控件自己声明会与 skipFocus / disabled 打架
-        $focusable = $this->host->focus()?->focusableIds();
-        $tree = SemanticsBuilder::build($this->host->root(), $focused, $focusable);
-        ($sink)($tree->toArrays()['nodes']);
+        return SemanticsBuilder::build(
+            $this->host->root(),
+            $focused,
+            $this->host->focus()?->focusableIds(),
+        );
     }
 
     /**
      * 索引 → 命中的 Element + 节点中心。三个动作共用：零面积拒绝、命中换算同一件事。
      *
-     * 索引是快照下标：两次推送之间树变了可能指到别的节点 —— 结构一变就整棵重推，窗口很短。
+     * ★ 下标的口径是**推给平台那份快照**的前序下标（C++ 侧 `uiaNodes[idx]` 同源）。
+     *   已知边界：平台手里的 adapter 可能比快照活得久（读屏缓存了元素，结构变过之后
+     *   再 `Invoke`），那一代无从得知 —— 消息里只有下标、没有代次，这里判不出来，
+     *   于是会落到**当前**树的同下标节点上。要根治得让节点带稳定 id 走线（而不是
+     *   位置），或在平台侧回传代次。不在这里猜：猜错就是"点了别的控件"。
      *
      * @return array{element: Element, x: float, y: float, node: \Drift\Input\SemanticsNode}|null
      */
@@ -255,7 +270,9 @@ final class SemanticsRuntime
             return null;
         }
 
-        $tree = SemanticsBuilder::build($root, null);
+        // 焦点两参数只写节点的 `focused` / `focusable` 字段，不增删节点、不改前序
+        // （`SemanticsBuilder::descend()` 的 `add()` 只看 `semanticsSpec()`）⇒ 传 null 不影响下标。
+        $tree = $this->build(null);
         if ($index < 0 || $index >= $tree->count()) {
             return null;
         }
