@@ -158,6 +158,10 @@
   `Ctrl+V`（表头不是数据格，键放行）。依赖 `$colKey === null` 判断"整行粘贴"的应用
   需要改判据点。裁决 A102。
 
+### 修复
+
+- **Flex 起点由子自己的声明决定（A123）**：旧实现遇到同层有 `shrink()` 子时，会把整行弹性子都先量自然尺寸，纯 grow 子（`Expanded` / `Spacer`）因此从「拿剩余」变成「自然尺寸 + 份额」，且多量一次。现在 `basis` 显式用它、纯 grow 起点恒 0、只有 `shrink` 子才预量；`grow` 与 `shrink` 同层的行不再随兄弟变化。
+
 ### 已实现
 
 - **`Drift\State\Effects` 删除，`Machine::dispatch()` 改为返回新状态（A117）**：`step` 的签名从
