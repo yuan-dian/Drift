@@ -22,7 +22,6 @@ namespace Drift\Input;
 final class GestureRecognizer
 {
     private function __construct(
-        private string $kind,
         private \Closure $predicate,
         private \Closure $onWin,
     ) {
@@ -31,7 +30,7 @@ final class GestureRecognizer
     /** 点击：`up` 时若无人 claim ⇒ arena 默认让它胜（激活类手势走这条） */
     public static function tap(\Closure $onWin): self
     {
-        return new self('tap', static fn (float $x, float $y, float $dx, float $dy): bool => false, $onWin);
+        return new self(static fn (float $x, float $y, float $dx, float $dy): bool => false, $onWin);
     }
 
     /**
@@ -44,15 +43,9 @@ final class GestureRecognizer
         $sq = $thresholdPx * $thresholdPx;
 
         return new self(
-            'drag',
             static fn (float $x, float $y, float $dx, float $dy): bool => $dx * $dx + $dy * $dy > $sq,
             $onWin,
         );
-    }
-
-    public function kind(): string
-    {
-        return $this->kind;
     }
 
     /** @internal arena 调：当前位移下是否主动抢占 */
