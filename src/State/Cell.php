@@ -41,9 +41,9 @@ use Drift\Core\Tracker;
  * ★ **`get()` 只在 build 里订阅**：读的那一刻若在采集栈上（`State` / `Bind` 的
  *   `build()` 期间），记成依赖；在事件处理器里读什么都不订 —— 那是"看一眼当前值"，
  *   不是依赖。要显式表达后者用 `peek()`，它同时让意图可读。
- * ★ **相等门控默认按值**：标量 `===`；两个都实现 {@see Equatable} 时问它自己；
- *   数组按 `===` **深比较** —— 存大数组时注意，一次 `set()` 会走一遍元素。
- *   写等值不通知、不重建。
+ * ★ **相等门控默认按 `===`**：标量按值、数组按键值序（真深比较 —— 存大数组时注意
+ *   一次 `set()` 要扒一遍元素）；对象先看 {@see Equatable}（两端都实现就问 `equals()`），
+ *   否则按**身份**（每次 `new` 都是"不同"）。要自定义用 `equalsBy()`。写等值不通知、不重建。
  * ★ **build 期写会走 `State` 的原有守卫**：`set()` 通知订阅者 ⇒ 订阅者的
  *   `markDirty()` 若发现"订阅者正是当前正在 build 的 State"就 Fatal（E-FLUSH-CYCLE）。
  *   不再往前挪到" Tracker 非空就报" —— 那会把**合法的跨 State build 期写**一起误杀
@@ -51,9 +51,11 @@ use Drift\Core\Tracker;
  *
  * ## 与 `Subject` 的关系
  *
- * 继承 `Subject` 而不是另造一套订阅表：按 id 退订、
- * 订阅者异常隔离、`version()` 都在那里，且 `Computed` 的版本和判据直接可用。
- * 唯一新增的是"值"和"相等门控"。
+ * 继承 `Subject` 而不是另造一套订阅表：按 id 退订、订阅者异常隔离、`version()`
+ * 都在那里，且 `Computed` 的版本和判据直接可用。唯一新增的是"值"和"相等门控"。
+ *
+ * ★ 显式调 `notifyChanged()` 是**绕过门控**的强制重读（原地改了可变值之后用）；
+ *   常规写入一律走 `set()`，那里有门控。
  *
  * @api
  */
@@ -153,6 +155,9 @@ final class Cell extends Subject implements Readable
     /**
      * 自定义相等（例如"两个数组按内容比"或"只看某个字段"）。
      *
+     * ★ 与 {@see self::distinct()} 是门控的两半：那个管"要不要比"，这个管"怎么比"。
+     *   门控关掉时本谓词不参与 —— 那已经是"每次都通知"了。
+     *
      * @param callable(mixed, mixed): bool $equals
      *
      * @api
@@ -165,8 +170,8 @@ final class Cell extends Subject implements Readable
     }
 
     /**
-     * 关掉相等门控：**每次 `set()` 都通知**（值对象每次都新建、但你想让订阅者
-     * 无条件重读时用）。
+     * 开关相等门控。关掉 ⇒ **每次 `set()` 都通知**（值对象每次新建、但你想让
+     * 订阅者无条件重读时用）。判据怎么比见 {@see self::equalsBy()}。
      *
      * @api
      */

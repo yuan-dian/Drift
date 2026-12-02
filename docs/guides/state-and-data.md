@@ -153,9 +153,9 @@ Text::of($this->count, '计数 ')->body();             // 读：读点就在这�
 两者不是替代关系，看事件从几个方向来：
 
 - **多事件源仲裁**（防抖、拖拽、对话框流程、远程搜索）——几个事件随时都能进来，
-  只有"当前持有的那一次"的答案算数：用 `Machine` + `Seq` + `Effects`。`step` 是纯函数
-  `(state, event, seq) → Effects`，返回"变成什么 + 该执行什么命令"，不碰外部；`Machine`
-  应用新状态、把命令原样交回调用方执行。`Seq::next()` 给每次请求发 attempt 号，
+  只有"当前持有的那一次"的答案算数：用 `Machine` + `Seq`。`step` 是纯函数
+  `(state, event, seq) → state`，只回答"变成什么"，不碰外部；`dispatch()` 应用新状态
+  并返回它，调用方从状态读结果（不另设"命令"通道）。`Seq::next()` 给每次请求发 attempt 号，
   状态变体持有它，号不匹配的迟到答案在 step 里落到默认分支、什么也不做
   （attempt fence）。示例台的 `RemoteSearchStore` 是样板：快连打时只有最后一次
   查询的结果落地。

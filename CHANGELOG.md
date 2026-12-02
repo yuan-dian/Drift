@@ -140,6 +140,26 @@
 
 ### 已实现
 
+- **`Drift\State\Effects` 删除，`Machine::dispatch()` 改为返回新状态（A117）**：`step` 的签名从
+  `(state, event, seq) → Effects` 收成 `(state, event, seq) → state`，`dispatch()` 应用新状态并
+  返回它。命令数组从头到尾没有执行者 —— 唯一消费者 `RemoteSearchStore::arrive()` 拿"命令非空"
+  当布尔用，命令内容没人读。迁移：`return new Effects($s, [...])` → `return $s`；
+  `$fx = $m->dispatch($e); $fx->state` → `$s = $m->dispatch($e)`。
+  "这次事件被接受了吗"由调用方比前后状态得出。
+
+- **`Subject::unsubscribeAllOf()` 删除，退订只剩 `Subscription::cancel()`（A118）**：
+  `subscribeFor(object $owner, ...)` 的 `$owner` 保留但只用于诊断（报错点出是谁的回调炸了），
+  订阅表不再存 `spl_object_id`。不在广播端记属主身份的理由：存强引用会让属主永不死
+  （handler 几乎总捕获属主），`WeakMap` 弱标识虽可行，但需要整批退的场景里订阅方本就
+  拿着这些句柄 —— 整批退用订阅方自己的袋子（`State::$disposers` 已是这个形状）。
+  零生产消费者，唯一调用点在测试里。
+
+- **`State::runBuild()` 收编 build 的三件副作用（A119）**：`enterBuild()` / `leaveBuild()` 删除，
+  标"正在 build 的 State"、开依赖采集帧、按采集结果同步订阅由 `State::runBuild()` 一次配平；
+  `StatefulElement::rebuild()` 只剩三句。此前三层嵌套 `try/finally` 中任一层写错都静默：
+  标记漏清 ⇒ 之后所有 `markDirty()` 误报 E-FLUSH-CYCLE；采集帧漏关 ⇒ 下一帧的读记到上一帧上。
+  `@internal` 面变化，应用侧不受影响。
+
 - **`Wrap::runAlignment(Stretch)`（A116）**：把盒子多出来的高度**按行均分**（CSS
   `align-content: stretch`），不再 FATAL。行高成为分行的输出、定位的输入：`runAlignment`
   只决定最终行高，`alignment(Stretch)` 按最终行高拉行内子 —— 两者可同时给、互不覆盖；

@@ -25,10 +25,11 @@ use Drift\Widget\Traits\TextStyleResolution;
  *
  * ★ 只收 `Cell` 而非任意 `Readable`：高频直写的值必然是可写格子；`Computed` 派生值
  *   变化频率与源一致、用 `ReactiveText` 足够。窄入口让订阅就是一次 `watch()`，不必
- *   展开 `Computed::sources()` 那套（那属于 build 期的 `syncReactiveDeps()`）。
+ *   展开 `Computed::sources()` 那套（那属于 build 期的自动依赖同步）。
  *
- * ★ 已知边界：值未变（`Cell::set()` 设了同一个值）仍会换盒 —— 等串跳过要改 Cell 的
- *   set 语义（影响全局），本类不动它。需要等串门控的业务用 `Computed` + `ReactiveText`。
+ * ★ 门控在 `Cell` 里，不在本类：同值 `set()` 不通知 ⇒ 这里不换盒。**对象**按身份比
+ *   （两次 `new` 必然换盒），要按内容判等用 `Cell::equalsBy()` 或让值类型实现
+ *   {@see \Drift\State\Equatable}。
  *
  * @api
  */
