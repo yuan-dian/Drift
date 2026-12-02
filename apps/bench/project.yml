@@ -47,3 +47,8 @@ sources:
   - path: ../../cpp-src/x11
     if: PHP_OS_FAMILY == 'Linux'
   - ../showcase/src
+  # M3 的真实根夹具 ShowcasePageWiring 住在 tools/Smoke（基准与整页快照共用）。
+  # 只列单文件：整目录会扫进 worker.php 的顶层执行代码。
+  - ../../tools/Smoke/App/ShowcasePageWiring.php
+  - ../../tools/Smoke/App/FakeEnvironment.php
+  - ../../tools/Smoke/App/FakeDialog.php
