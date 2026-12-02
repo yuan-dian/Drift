@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Unit\State;
 
 use Drift\Dev\Tests\Support\SmokeTestCase;
-use Drift\State\Effects;
 use Drift\State\Machine;
 use Drift\State\Seq;
 
@@ -65,37 +64,31 @@ final class MachineProbeEvent
 }
 
 /**
- * `Machine` / `Seq` / `Effects`：纯 step + attempt fence（2026-11-21）。
+ * `Machine` / `Seq`：纯 step + attempt fence（2026-11-21）。
  *
- * ★ 判据都从**外部可见结果**读（状态、命令、副作用计数），不碰私有字段。
+ * ★ 判据都从**外部可见结果**读（`dispatch()` 的返回值、`state()`），不碰私有字段。
  * ★ fence 那条必须同时钉"过期的被挡"与"当前的落地"：只测挡，把 step 写成
- *   永远 return new Effects($s, []) 也能过。
+ *   永远 `return $s` 也能过。
  */
 final class MachineTest extends SmokeTestCase
 {
-    /** @return \Closure(mixed, mixed, Seq): Effects */
+    /** @return \Closure(mixed, mixed, Seq): mixed */
     private function step(): \Closure
     {
-        return static function (mixed $s, mixed $e, Seq $seq): Effects {
+        return static function (mixed $s, mixed $e, Seq $seq): mixed {
             $state = $s;
             $event = $e;
 
             if ($event->kind === MachineProbeEvent::QUERY) {
-                return new Effects(
-                    MachineProbeState::waiting($seq->next(), $event->query),
-                    ['schedule:' . $event->query, 'track:' . $event->query],
-                );
+                return MachineProbeState::waiting($seq->next(), $event->query);
             }
             // ★ 这一行就是 attempt fence：号不对的答案什么也不做。
             if ($state->kind === MachineProbeState::WAITING
                 && $event->attempt === $state->attempt) {
-                return new Effects(
-                    MachineProbeState::done($state->query),
-                    ['land:' . $event->query],
-                );
+                return MachineProbeState::done($state->query);
             }
 
-            return new Effects($state, []);
+            return $state;
         };
     }
 
@@ -109,19 +102,14 @@ final class MachineTest extends SmokeTestCase
         check('Seq · 另一个实例独立计数', $b->next() === 1);
     }
 
-    public function testStepAdvancesStateAndReturnsCommandsInOrder(): void
+    public function testStepAdvancesStateAndReturnsNewState(): void
     {
         $m = new Machine(MachineProbeState::idle(), $this->step());
 
-        $fx = $m->dispatch(MachineProbeEvent::query('北'));
+        $returned = $m->dispatch(MachineProbeEvent::query('北'));
         check('Machine · 状态换成 Waiting', $m->state()->kind === MachineProbeState::WAITING);
         check('Machine · attempt 由 Seq 发出', $m->state()->attempt === 1);
-        check(
-            'Effects · 命令按序原样交回（不合并、不丢弃）',
-            $fx->commands === ['schedule:北', 'track:北'],
-            'cmds=[' . \implode(',', $fx->commands) . ']',
-        );
-        check('Effects · 新状态与 Machine 状态一致', $fx->state === $m->state());
+        check('Machine · dispatch 返回的是新状态', $returned === $m->state());
     }
 
     public function testStaleAttemptIsFencedWhileCurrentLands(): void
@@ -131,34 +119,11 @@ final class MachineTest extends SmokeTestCase
         $m->dispatch(MachineProbeEvent::query('北京'));        // attempt 2 —— 作废 1
 
         $stale = $m->dispatch(MachineProbeEvent::arrived(1, '北'));
-        check('Machine · 过期答案被挡：状态不动', $m->state()->kind === MachineProbeState::WAITING);
-        check('Machine · 过期答案被挡：零命令', $stale->commands === []);
+        check('Machine · 过期答案被挡：状态不动', $stale->kind === MachineProbeState::WAITING);
 
         $current = $m->dispatch(MachineProbeEvent::arrived(2, '北京'));
-        check('Machine · 当前答案落地：状态 Done', $m->state()->kind === MachineProbeState::DONE);
-        check('Machine · 当前答案落地：带查询词', $m->state()->query === '北京');
-        check(
-            'Machine · 当前答案落地：恰好一条 land 命令',
-            $current->commands === ['land:北京'],
-            'cmds=[' . \implode(',', $current->commands) . ']',
-        );
-    }
-
-    public function testMachineDoesNotExecuteCommands(): void
-    {
-        $ran = [];
-        $step = static function (mixed $s, mixed $e, Seq $seq) use (&$ran): Effects {
-            return new Effects($s, [function () use (&$ran): void {
-                $ran[] = 'executed';
-            }]);
-        };
-
-        $m = new Machine(MachineProbeState::idle(), $step);
-        $fx = $m->dispatch(MachineProbeEvent::query('x'));
-        check('Machine · dispatch 只交回命令，不执行', $ran === []);
-
-        ($fx->commands[0])();
-        check('Machine · 调用方执行才产生副作用', $ran === ['executed']);
+        check('Machine · 当前答案落地：状态 Done', $current->kind === MachineProbeState::DONE);
+        check('Machine · 当前答案落地：带查询词', $current->query === '北京');
     }
 
     public function testMachineOwnsItsSequence(): void
