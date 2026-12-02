@@ -57,9 +57,9 @@ concurrency:
 env:
   COMPOSER_NO_INTERACTION: 1
   COMPOSER_PROCESS_TIMEOUT: 0
-  # 本机全量 AOT 验过的最新一批编译器版本；pin 住保证 CI 输入可复现。
-  TPC_REF: bcf0b452589e2b475078b99333b11a2311f74773
-  PHPX_REF: 788531fbd514df60e2b915c67ec20550ecb14b4c
+  # 本机全量 AOT 验过的 tpc + 同批 phpx；pin 住保证 CI 输入可复现。
+  TPC_REF: d4d48cd9ccc5c0d291ff4fb4224560e3cdb6b632
+  PHPX_REF: a8e438379f859a43fc736c503eb9acc768202996
   DRIFT_TPC_ENTRY: ${{ github.workspace }}\third_party\typephp\bin\tpc.php
   DRIFT_PHPX_HOME: ${{ github.workspace }}\third_party\phpx
 
