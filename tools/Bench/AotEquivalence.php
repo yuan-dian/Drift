@@ -165,11 +165,13 @@ final class AotEquivalence
      */
     private function execAot(string $page = '', string $ch = ''): ?string
     {
-        $env = \getenv();
-        if (!\is_array($env)) {
-            $env = [];
-        }
-        $env['PROBE_SECTION'] = 'fingerprint';
+        // ★ 不能直接传 `getenv()` 全量：从 Git Bash 起的 php 会丢 `SystemRoot`，
+        //   子进程加载 api-ms-win-* 时报 0xC0000135（DLL not found）。只传必要项。
+        $env = [
+            'PROBE_SECTION' => 'fingerprint',
+            'PATH' => (string) \getenv('PATH'),
+            'SystemRoot' => \getenv('SystemRoot') ?: 'C:\Windows',
+        ];
         if ($page !== '') {
             $env['FP_PAGE'] = $page;
             $env['FP_CHANNEL'] = $ch;

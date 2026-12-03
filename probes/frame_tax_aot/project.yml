@@ -67,6 +67,10 @@ sources:
   #   34 个文件里 7 个是有必填构造参数的异步/弹层页，编进来但不进清单
   #   （清单只收"构造器无必填参数"的 27 页，规则见 `ShowcasePages` 头部）。
   - ../../examples/showcase/src/Pages
+  # ★ 页面清单里的 `ButtonsStore`（`ShowcasePages` 就地 new）与页面构造器签名用的模型：
+  #   只列目录白名单，不整包 `examples/showcase/src`（会把 Bearer/组合根一起译进来）。
+  - ../../examples/showcase/src/Stores
+  - ../../examples/showcase/src/Models
   - ../../tools/Smoke/Frame/SurfaceProbe.php
   # ★ `SurfaceProbe` 构造时 `new RecordingSurface()` —— **同命名空间**，所以它里面
   #   没有 `use` 语句，用\"grep use 找依赖\"的方法会漏掉（第一次构建编过了、
