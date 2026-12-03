@@ -36,6 +36,14 @@
 
 `php bin/drift lint` 跑全量 lint 规则，覆盖 AOT 纪律里能静态判定的部分，例如 `callback-arity`、`attribute-unqualified`、`str-concat-loop`、`internal-leak`。composer 别名是 `composer lint`。lint 规则的适用边界与已知盲区见[AOT 约束与代码纪律](./aot-constraints.md)。
 
+**作用域跟着你站在哪走**（A132）：在仓库根调用 = 全仓；在应用工程里调用 = 只判这个工程的 `src/` 与 `bin/`（世界仍是"框架 + 工程"，所以 `extends` 框架类、`use` 框架类型都判得准）。装成依赖后 `vendor/bin/drift lint` 走的就是后者 —— 它不会去判框架包自己。要显式指定：`php tools/lint.php --project=<工程根>`。输出最后一行会印出这次判了谁：
+
+```text
+--- 应用工程 D:/TypePHP/music（世界 = 框架 src + 工程） · 21 个文件 · 28 条规则 · 0 error · 0 warn ---
+```
+
+只判 Drift 仓库自身的规则（分层矩阵、命令注册表、按 `src/Widget` / `src/Layout` 路径切的守卫等）在应用模式下不跑，`--list` 的第三列 `repo` / `any` 就是这条分界。受检文件为 0 时退出码是 `2`（没测到），不是 `0`。
+
 同一个 lint 入口还有 `php tools/lint.php --api`，只生成公开 API 面清单，不做校验——它是 API 面的唯一事实源，用法见[公开 API 面](./api-surface.md)。
 
 ## 开发态与真机构建
@@ -136,7 +144,7 @@
 | composer 脚本 | 作用 |
 |---|---|
 | `composer codegen` | T1 的 tpc 翻译层门，秒级、不编译，需要源码树里的 `bin/tpc.php` |
-| `composer preview` | T0 无头跑完整 layout + paint，输出 SVG 或 PNG |
+| `composer preview` | T0 无头跑完整 layout + paint，输出 SVG 或 PNG。**字模是内置点阵子集**（拉丁 5×8 + CJK 16×16，按本仓字面量生成），真机走系统字体 ⇒ 缺字是预览的边界，不是应用 bug；每次运行都会在 stderr 说明这一点 |
 | `composer aot-equiv` | T2 解释器与全 AOT 的几何逐值等价，退出码 0/1/2 |
 | `composer dual-equiv` | T2 解释器与 dev 壳的语义逐值等价 |
 | `composer fingerprint` | 解释器侧双通道指纹，供等价比对 |

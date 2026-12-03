@@ -20,6 +20,17 @@ final class Project
     public const DEFAULT_DIRS = ['src', 'devtools', 'tools', 'tests', 'examples', 'dev'];
 
     /**
+     * 应用工程的受检根（相对工程根）。
+     *
+     * 只收**会进产物**的两处：`src/` 与组合根 `bin/`。工程根下的 `*.php`
+     * 是入口脚本与本地工具（`main.php` / `dev-entry.php` / `mock-server.php`），
+     * 它们的 `require` 是 PHP 唯一的引导手段，拿产物纪律判就是误报。
+     *
+     * `vendor/` 是别人的代码，`tests/` 是判据自己 —— 都不在受检面内。
+     */
+    public const APP_DIRS = ['src', 'bin'];
+
+    /**
      * 工具链目录。工具与测试都跑在 php.exe 里、**永不参与 AOT 编译** ⇒
      * 针对"产物"的纪律（nano-hygiene 等）对它们不适用。
      */
@@ -35,15 +46,20 @@ final class Project
     public const DEVTOOLS_DIR = 'devtools/';
 
     /**
-     * @param list<SourceFile> $files
+     * @param list<SourceFile> $files 受检文件（规则遍历的那一份）
+     * @param list<SourceFile> $world 世界文件（符号 / 类表 / 层级判据的来源）
      * @param array<string, array{file: string, api: bool, kind: string}> $symbols
-     * @param array<string, string> $dirToPrefix
+     * @param array<string, string> $dirToPrefix 世界根的 PSR-4 表
+     * @param array<string, string> $subjectPrefixes 受检根的 PSR-4 表（仓内模式为空）
      */
     private function __construct(
         private readonly string $root,
         private readonly array $files,
+        private readonly array $world,
         private readonly array $symbols,
         private readonly array $dirToPrefix,
+        private readonly ?string $subjectRoot = null,
+        private readonly array $subjectPrefixes = [],
     ) {
     }
 
@@ -56,27 +72,93 @@ final class Project
     /** @param list<string> $ignore 相对路径前缀，命中即跳过 */
     public static function scan(string $root, array $ignore = [], array $dirs = self::DEFAULT_DIRS): self
     {
-        $files = [];
-        foreach ($dirs as $dir) {
-            $base = $root . '/' . trim($dir, '/');
-            if (!is_dir($base)) {
-                continue;
-            }
-            foreach (self::phpFiles($base) as $absolute) {
-                $relative = str_replace('\\', '/', substr($absolute, strlen($root) + 1));
-                foreach ($ignore as $prefix) {
-                    if (str_starts_with($relative, $prefix)) {
-                        continue 2;
-                    }
-                }
-                $code = (string) file_get_contents($absolute);
-                $files[] = new SourceFile($root, $relative, $code);
-            }
-        }
-        usort($files, static fn(SourceFile $a, SourceFile $b): int => strcmp($a->path(), $b->path()));
+        $root = self::normalize($root);
+        $files = self::collect($root, $dirs, $ignore);
 
+        // 仓内模式：世界与受检同根，两层是同一份列表（A132 之前的行为原样保留）。
+        return self::assemble($root, $files, $files, self::readPrefixes($root));
+    }
+
+    /**
+     * 一个**应用工程**的快照（A132）：受检 = 应用源码，世界 = 框架 `src/` + 应用源码。
+     *
+     * 世界那一半决定"什么为真"（符号表、类层级、PSR-4、`isFramework()`），
+     * 受检那一半决定"报给谁看"。分成两个根是因为应用 `src/` 与框架 `src/`
+     * 是同一个相对路径 —— 合成一份列表后，`isFramework()` 与 `byDirectory()`
+     * 都会把应用文件错认成框架（前者豁免掉本该报的泄漏，后者算错命名空间）。
+     *
+     * @param string $packageRoot 框架包根（世界根）
+     * @param string $appRoot 应用工程根（含 composer.json）
+     * @param list<string> $ignore 相对应用根的路径前缀
+     */
+    public static function forApp(string $packageRoot, string $appRoot, array $ignore = []): self
+    {
+        $package = self::normalize($packageRoot);
+        $app = self::normalize($appRoot);
+
+        if (!is_file($app . '/composer.json')) {
+            throw new \RuntimeException(
+                '应用工程缺少 composer.json：' . $app
+                . "\n" . '--project 要指向工程根（含 composer.json 与 src/ 的那一层）。'
+            );
+        }
+
+        $subject = self::collect($app, self::APP_DIRS, $ignore);
+        $world = self::collect($package, ['src'], []);
+
+        return self::assemble(
+            $package,
+            $subject,
+            [...$world, ...$subject],
+            self::readPrefixes($package),
+            $app,
+            self::readPrefixes($app),
+        );
+    }
+
+    /**
+     * 从 `$from` 向上找最近的 `composer.json`；撞到框架包根就停（⇒ 仓库模式）。
+     *
+     * 只认清单文件，不猜目录形状。`--project` 缺省时由它决定扫哪里 ——
+     * 判定结果必须被打印出来（见 `tools/lint.php` 的首行），推断不许静默。
+     */
+    public static function locateAppRoot(string $from, string $packageRoot): ?string
+    {
+        $package = self::normalize($packageRoot);
+        $dir = self::normalize($from);
+
+        while (true) {
+            if ($dir === $package) {
+                return null;
+            }
+            if (is_file($dir . '/composer.json')) {
+                return $dir;
+            }
+
+            $parent = self::normalize(\dirname($dir));
+            if ($parent === $dir) {
+                return null;
+            }
+            $dir = $parent;
+        }
+    }
+
+    /**
+     * @param list<SourceFile> $files 受检
+     * @param list<SourceFile> $world 世界
+     * @param array<string, string> $dirToPrefix 世界根的 PSR-4
+     * @param array<string, string> $subjectPrefixes 受检根的 PSR-4
+     */
+    private static function assemble(
+        string $root,
+        array $files,
+        array $world,
+        array $dirToPrefix,
+        ?string $subjectRoot = null,
+        array $subjectPrefixes = [],
+    ): self {
         $symbols = [];
-        foreach ($files as $file) {
+        foreach ($world as $file) {
             foreach ($file->types() as $type) {
                 $symbols[$type['fqn']] = [
                     'file' => $file->path(),
@@ -86,7 +168,46 @@ final class Project
             }
         }
 
-        return new self($root, $files, $symbols, self::readPrefixes($root));
+        return new self($root, $files, $world, $symbols, $dirToPrefix, $subjectRoot, $subjectPrefixes);
+    }
+
+    /**
+     * @param list<string> $dirs 相对 `$root` 的目录
+     * @param list<string> $ignore 相对路径前缀
+     * @return list<SourceFile>
+     */
+    private static function collect(string $root, array $dirs, array $ignore): array
+    {
+        $paths = [];
+        foreach ($dirs as $dir) {
+            $base = $root . '/' . trim($dir, '/');
+            if (!is_dir($base)) {
+                continue;
+            }
+            foreach (self::phpFiles($base) as $absolute) {
+                $paths[] = $absolute;
+            }
+        }
+
+        $files = [];
+        foreach ($paths as $absolute) {
+            $relative = str_replace('\\', '/', substr($absolute, strlen($root) + 1));
+            foreach ($ignore as $prefix) {
+                if (str_starts_with($relative, $prefix)) {
+                    continue 2;
+                }
+            }
+            $files[] = new SourceFile($root, $relative, (string) file_get_contents($absolute));
+        }
+
+        usort($files, static fn(SourceFile $a, SourceFile $b): int => strcmp($a->path(), $b->path()));
+
+        return $files;
+    }
+
+    private static function normalize(string $path): string
+    {
+        return rtrim(str_replace('\\', '/', $path), '/');
     }
 
     public function root(): string
@@ -94,10 +215,35 @@ final class Project
         return $this->root;
     }
 
-    /** @return list<SourceFile> */
+    /** @return list<SourceFile> 受检文件 —— 规则遍历的就是这一份 */
     public function files(): array
     {
         return $this->files;
+    }
+
+    /**
+     * 世界文件：符号 / 类表 / 层级判据的来源（A132）。
+     *
+     * 仓内模式与 `files()` 是同一份；应用工程里比它多出框架 `src/`。
+     * ★ 需要"这类继承自哪个类"的规则读这里，读 `files()` 会看不见框架基类。
+     *
+     * @return list<SourceFile>
+     */
+    public function world(): array
+    {
+        return $this->world;
+    }
+
+    /** 应用工程模式？ */
+    public function isApp(): bool
+    {
+        return $this->subjectRoot !== null;
+    }
+
+    /** 受检根（应用工程根）；仓内模式为 null */
+    public function subjectRoot(): ?string
+    {
+        return $this->subjectRoot;
     }
 
     /** @return array<string, array{file: string, api: bool, kind: string}> */
@@ -156,6 +302,19 @@ final class Project
         return $this->dirToPrefix;
     }
 
+    /**
+     * 该文件该按哪张 PSR-4 表算命名空间：受检根的文件读受检根的清单，其余读世界根。
+     *
+     * ★ 不能合成一张表：应用 `src/` 与框架 `src/` 是同一个相对路径，
+     *   而这张表是"目录 ⇒ 前缀"的单值映射，合成后必然一边覆盖另一边。
+     *
+     * @return array<string, string>
+     */
+    public function dirToPrefixFor(SourceFile $file): array
+    {
+        return $file->root() === $this->root ? $this->dirToPrefix : $this->subjectPrefixes;
+    }
+
     /** 该文件是否属于工具链 / 测试 / 审查面（都不参与 AOT 编译） */
     public function isToolchain(SourceFile $file): bool
     {
@@ -187,6 +346,11 @@ final class Project
      */
     public function isFramework(SourceFile $file): bool
     {
+        // ★ 先比根（A132）：应用 `src/Foo.php` 与框架 `src/` 同相对路径，
+        //   只按路径前缀判会把应用文件当成框架，从而豁免掉本该报的泄漏。
+        if ($file->root() !== $this->root) {
+            return false;
+        }
         if (self::isToolkitFqn($file->namespace())) {
             return false;
         }

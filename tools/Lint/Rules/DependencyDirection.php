@@ -5,6 +5,7 @@ namespace Drift\Dev\Lint\Rules;
 
 use Drift\Dev\Lint\Diagnostic;
 use Drift\Dev\Lint\Project;
+use Drift\Dev\Lint\RepoScope;
 use Drift\Dev\Lint\Rule;
 
 /**
@@ -24,7 +25,7 @@ use Drift\Dev\Lint\Rule;
  *   实测为 0 是「看不见」而不是「没人用日志」。`Routing` 只被 `examples/` 消费
  *   （业务代码不参与分层检查），`App` 是组合根，两者零入边同理。
  */
-final class DependencyDirection implements Rule
+final class DependencyDirection implements Rule, RepoScope
 {
     /**
      * 明确不参与框架分层的命名空间段。

@@ -5,6 +5,7 @@ namespace Drift\Dev\Lint\Rules;
 
 use Drift\Dev\Lint\Diagnostic;
 use Drift\Dev\Lint\Project;
+use Drift\Dev\Lint\RepoScope;
 use Drift\Dev\Lint\Rule;
 
 /**
@@ -24,7 +25,7 @@ use Drift\Dev\Lint\Rule;
  * 外部历史文档文件名（反引号里的 `…-…-….md`）。反引号内带路径分隔符或 `.md`
  * 的片段整段剔除；裸路径靠被检测字面量前后的分隔符排除。
  */
-final class ProjectName implements Rule
+final class ProjectName implements Rule, RepoScope
 {
     /** 反引号内的路径 / 文件名片段 */
     private const PATH_SPAN = '/`[^`]*(?:\/|\\\\|\.md)[^`]*`/u';

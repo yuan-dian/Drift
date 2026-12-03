@@ -80,6 +80,17 @@ final class SourceFile
         return $this->path;
     }
 
+    /**
+     * 本文件所属的根（仓内模式 = 仓库根；应用工程里框架文件与应用文件各归各的根）。
+     *
+     * `path()` 只在**同一个根内**唯一：应用 `src/Foo.php` 与框架 `src/Foo.php`
+     * 是两条不同的文件，靠这个根分辨（A132）。
+     */
+    public function root(): string
+    {
+        return $this->root;
+    }
+
     public function absolutePath(): string
     {
         return $this->root . '/' . $this->path;

@@ -5,6 +5,7 @@ namespace Drift\Dev\Lint\Rules;
 
 use Drift\Dev\Lint\Diagnostic;
 use Drift\Dev\Lint\Project;
+use Drift\Dev\Lint\RepoScope;
 use Drift\Dev\Lint\Rule;
 use Drift\Dev\Lint\SourceQuery;
 
@@ -21,7 +22,7 @@ use Drift\Dev\Lint\SourceQuery;
  *     因此不会把"其实注册了"的命令误报成死命令（宁漏不误响）。
  * ★ 发出侧同样只收字面量：`->command('x')` / `->dispatch('x')`。
  */
-final class DeadCommand implements Rule
+final class DeadCommand implements Rule, RepoScope
 {
     /** 发出命令的方法名 */
     private const EMITTERS = ['command', 'dispatch'];

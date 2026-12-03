@@ -82,7 +82,12 @@ final class RenderStack extends RenderBox implements ChildContainer
 
         $own = $constraints->constrain(new Size($w, $h));
 
-        // ④ 只定位、不重排。偏移相对**本盒尺寸**（不是约束上限），否则松约束下子被推出盒外。
+        // ④ 塌陷诊断：有子、全是定位子、两轴落 0 ⇒ 这个 Stack 没有尺寸来源。
+        //   定位子不撑大本盒（见类注释），但"撑不起来"与"摆成 0×0"是两件事：
+        //   后者屏幕上什么都没有，却一个错都不报（外部工程实测，A132 那轮的反馈）。
+        $this->reportCollapse($own, $constraints);
+
+        // ⑤ 只定位、不重排。偏移相对**本盒尺寸**（不是约束上限），否则松约束下子被推出盒外。
         foreach ($this->kids as $kid) {
             if ($kid->hasInset()) {
                 // 定位子在本盒尺寸已知后才 layout（每个子只 layout 一次）。
@@ -124,6 +129,37 @@ final class RenderStack extends RenderBox implements ChildContainer
     }
 
     // ── 内部 ────────────────────────────────────────────────────────
+
+    /**
+     * 全定位子把本盒压成 0×0 时留一条诊断（同一处只报一次）。
+     *
+     * 只在"父本来给得出空间"时报：父给的是 0（`maxWidth` 与 `maxHeight` 都是 0）
+     * 那是父的问题，消息会指错方向。
+     */
+    private function reportCollapse(Size $own, BoxConstraints $constraints): void
+    {
+        $ownW = $own->width;
+        $ownH = $own->height;
+        if ($ownW > 0.0 || $ownH > 0.0 || $this->kids === []) {
+            return;
+        }
+        if ($constraints->maxWidth <= 0.0 && $constraints->maxHeight <= 0.0) {
+            return;
+        }
+
+        foreach ($this->kids as $kid) {
+            if (!$kid->hasInset()) {
+                return;   // 有非定位子 ⇒ 尺寸来自它，0×0 只能是它自己也是 0（另一个问题）
+            }
+        }
+
+        LayoutTolerance::noted(static::class, \sprintf(
+            '%s 里只有定位子 ⇒ 本盒尺寸 0×0，屏幕上什么都看不到：定位子不撑大 Stack。'
+                . "\n" . '修法：① 给 Stack 一个尺寸（外面套 `SizedBox`，或 `->width()/->height()`）；'
+                . '② 或留一个非定位子当主内容，定位子只做角标。',
+            static::class,
+        ));
+    }
 
     /**
      * 三个 `StackFit` 给子的约束。

@@ -821,6 +821,21 @@ $env['PATH'] = dirname($exe) . ';' . dirname(PHP_BINARY) . ';' . (string) ($env[
 $env['PHPRC'] = $iniDir;
 $env['DRIFT_DEV_ENTRY'] = $entry;
 $env['DRIFT_DEV_APP'] = $app;
+
+// 资源基目录：壳以 Drift 包为 cwd（`dev-entry.php` 的 `require getcwd()`），
+// 宿主工程的 `assets/` 不在 `ImageLoader::candidates()` 的候选链里 ⇒ 显式递过去，
+// dev 与 AOT 才同源（AOT 从工程根启动时命中的正是 `<工程>/assets`）。
+// 应用自己的 assets 优先，没有才退回工程根的。
+$assets = '';
+foreach ([$root . '/' . $appRelative . '/assets', $project . '/assets'] as $candidate) {
+    if (is_dir($candidate)) {
+        $assets = str_replace('\\', '/', $candidate);
+        break;
+    }
+}
+if ($assets !== '') {
+    $env['DRIFT_DEV_ASSETS'] = $assets;
+}
 if ($web) {
     // 调试桥由这个开关装；`--web` 是唯一会替你开的入口，其余情况显式给。
     $env['DRIFT_DEBUG_LIVE'] = '1';

@@ -5,6 +5,7 @@ namespace Drift\Dev\Lint\Rules;
 
 use Drift\Dev\Lint\Diagnostic;
 use Drift\Dev\Lint\Project;
+use Drift\Dev\Lint\RepoScope;
 use Drift\Dev\Lint\Rule;
 
 /**
@@ -47,7 +48,7 @@ use Drift\Dev\Lint\Rule;
  * 服务 G2（静默失败）：这是本仓第四次同形态的债（段名五份、键位表两份、
  * 键名大小写两种、这个四行十份）—— 共同点都是"错了不响"。
  */
-final class PaintShift implements Rule
+final class PaintShift implements Rule, RepoScope
 {
     /** 允许自己写这四行的文件（`paintChildAt()` 的家） */
     private const HOME = 'src/Layout/RenderBox.php';

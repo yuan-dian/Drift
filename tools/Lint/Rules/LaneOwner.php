@@ -5,6 +5,7 @@ namespace Drift\Dev\Lint\Rules;
 
 use Drift\Dev\Lint\Diagnostic;
 use Drift\Dev\Lint\Project;
+use Drift\Dev\Lint\RepoScope;
 use Drift\Dev\Lint\Rule;
 
 /**
@@ -45,7 +46,7 @@ use Drift\Dev\Lint\Rule;
  *
  * 服务 G2（静默失败）。
  */
-final class LaneOwner implements Rule
+final class LaneOwner implements Rule, RepoScope
 {
     /** `new ScrollLane(` 的起点 */
     private const OPEN = '/new\s+ScrollLane\s*\(/';

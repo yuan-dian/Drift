@@ -38,6 +38,7 @@ use Drift\Dev\Lint\Rules\StaleCapabilityClaim;
 use Drift\Dev\Lint\Rules\StaleDerived;
 use Drift\Dev\Lint\Rules\StaticPipelineFacade;
 use Drift\Dev\Lint\Rules\SpecWrite;
+use Drift\Dev\Lint\Rules\StaticClosureThis;
 use Drift\Dev\Lint\Rules\StrConcatLoop;
 use Drift\Dev\Lint\Rules\WorkerArgv;
 
@@ -150,6 +151,9 @@ final class Linter
             // 常量整数除法（2026-11-29）：`16 / 9` 在 AOT 下截断成 1，解释器是 1.7778
             //   ★ 真事故：`AspectRatio::make(16 / 9)` 真机画成近正方形，smoke 全绿
             new IntLiteralDivision(),
+            // static 闭包里的 `$this`（2026-12-03）：php -l 全绿、执行到那行才炸，
+            //   tpc 翻译期直接拒 ⇒ 与上一条同形状（token 层可判、零误报）
+            new StaticClosureThis(),
             // 能力 payload 只读（2026-11-30 A100）：`interaction()` / `semanticsSpec()`
             //   返回活对象本体、字段又是 public ⇒ 读与写在语法上一样。
             //   ★ 真缺口：`$b->interaction()->tooltipText = 'x'` 写的是**静态共享空实例**，
@@ -164,11 +168,30 @@ final class Linter
         return $this->rules;
     }
 
+    /**
+     * 这个快照下**真正会跑**的规则：应用工程跳过 `RepoScope`（A132）。
+     *
+     * 单独一个方法是为了让输出能报真实条数 —— 在调用处再过滤一遍就是第二份判据。
+     *
+     * @return list<Rule>
+     */
+    public function applicable(Project $project): array
+    {
+        if (!$project->isApp()) {
+            return $this->rules;
+        }
+
+        return array_values(array_filter(
+            $this->rules,
+            static fn(Rule $rule): bool => !$rule instanceof RepoScope,
+        ));
+    }
+
     /** @return list<Diagnostic> */
     public function run(Project $project): array
     {
         $all = [];
-        foreach ($this->rules as $rule) {
+        foreach ($this->applicable($project) as $rule) {
             foreach ($rule->check($project) as $diagnostic) {
                 $all[] = $diagnostic;
             }

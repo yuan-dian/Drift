@@ -5,6 +5,7 @@ namespace Drift\Dev\Lint\Rules;
 
 use Drift\Dev\Lint\Diagnostic;
 use Drift\Dev\Lint\Project;
+use Drift\Dev\Lint\RepoScope;
 use Drift\Dev\Lint\Rule;
 
 /**
@@ -32,7 +33,7 @@ use Drift\Dev\Lint\Rule;
  *   的既定形态 —— 那不是分叉，是 DisplayList 的正常消费）用；**新增**豁免
  *   要在注释里写清"为什么这不是双轨"，否则宁可以报推着人改成查能力位。
  */
-final class BackendBranch implements Rule
+final class BackendBranch implements Rule, RepoScope
 {
     /**
      * 三个具体后端的类名（小写）。

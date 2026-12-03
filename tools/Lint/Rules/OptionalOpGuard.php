@@ -5,6 +5,7 @@ namespace Drift\Dev\Lint\Rules;
 
 use Drift\Dev\Lint\Diagnostic;
 use Drift\Dev\Lint\Project;
+use Drift\Dev\Lint\RepoScope;
 use Drift\Dev\Lint\Rule;
 
 /**
@@ -29,7 +30,7 @@ use Drift\Dev\Lint\Rule;
  * ★ `CustomPaint` 的画家（`extends CustomPainter`）是主要消费者；普通控件
  *   拿不到 Canvas，判据 ③ 天然把它们排除在外。
  */
-final class OptionalOpGuard implements Rule
+final class OptionalOpGuard implements Rule, RepoScope
 {
     /** Optional 层的 op：小写方法名 => [方法名, 能力位常量名] */
     private const OPS = [

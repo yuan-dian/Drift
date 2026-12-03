@@ -24,6 +24,19 @@ if (!class_exists($class)) {
     return;
 }
 
+// 资源基目录由启动器给：壳以 Drift 包为 cwd，宿主工程的 assets/ 不在
+// `ImageLoader::candidates()` 的候选链里，不显式设就会出现"dev 图片全丢、AOT 正常"。
+// 这一行是 dev-only 的等价物 —— AOT 产物从工程根启动，`<cwd>/assets` 本来就是候选。
+$assets = getenv('DRIFT_DEV_ASSETS');
+if ($assets !== false && $assets !== '' && is_dir($assets)) {
+    \Drift\Rendering\ImageLoader::setBaseDir($assets);
+}
+fwrite(STDERR, sprintf(
+    "[dev] cwd=%s assets=%s\n",
+    (string) getcwd(),
+    $assets === false || $assets === '' ? '(未设)' : $assets,
+));
+
 // dev-only 的 live attach（A57）：`DRIFT_DEBUG_LIVE=1` 才装桥，AOT 组合根一行不改。
 // 安装点在组合根之前 —— `AppEntry::run()` 是 final，应用不该为调试各改一行。
 // 关桥在 `EventLoop` 的 finally，不在这里：关窗有三条出口，漏一条就留发现文件僵尸。

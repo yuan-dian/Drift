@@ -51,7 +51,7 @@ cd examples/hello && php ../../bin/drift build
 
 `cxx-flags` / `ld-flags` 不经过 tpc 的路径解析，相对的是编译进程的 cwd，所以那里只写裸库名；Skia 的 `-I` / `-L` 由 `drift-build` 按 `DRIFT_SKIA_HOME` 追加（见 `examples/README.md` 的 Skia 段）。产物落在工程所在目录，工程在仓库内时落仓库根。
 
-共享编译参数抽在框架包的 `build/base.yml`，各应用只留自己独有的名字、版本与源码集。`sources` 必须能覆盖应用源码、框架 `src/` 与桥接层 `cpp-src/`；它与 `composer.json` 的 psr-4 命名空间要一致，否则解释器侧能跑、AOT 侧编译不过。list 型配置项是整体替换而非追加，放在被包含文件里会被子文件顶掉。
+共享编译参数抽在框架包的 `build/base.yml`，各应用只留自己独有的名字、版本与源码集。`sources` 必须能覆盖应用源码、框架 `src/` 与桥接层 `cpp-src/`；它与 `composer.json` 的 psr-4 命名空间要一致，否则解释器侧能跑、AOT 侧编译不过。list 型配置项是整体替换而非追加，放在被包含文件里会被子文件顶掉。收目录时留神按平台分家的同名文件——两个组合根都声明 `App\<Name>\Bootstrap`，整目录扫会在翻译期报 `Duplicate class`，见[构建排错](../guides/build-troubleshooting.md#翻译期就停duplicate-class)。
 
 ## Bootstrap.php：组合根
 

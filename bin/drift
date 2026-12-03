@@ -32,6 +32,7 @@ declare(strict_types=1);
  */
 require dirname(__DIR__) . '/tools/autoload.php';
 
+use Drift\Dev\Lint\Project;
 use Drift\DevTools\Cli\Commands;
 use Drift\DevTools\Cli\Registry;
 
@@ -59,6 +60,25 @@ $build = static function (string $script, array $rest, string $root): array {
 };
 
 $verify = [PHP_BINARY, $root . '/tests/Verify/verify.php'];
+
+/**
+ * `lint` 的缺省作用域跟着调用者走（A132）。
+ *
+ * 子进程的 cwd 被钉在仓库根，站在应用工程里敲 `vendor/bin/drift lint` 时
+ * 必须把那个位置显式传下去 —— 否则扫的是框架包自己，绿得毫无含义。
+ * 显式给了参数（`--list` / `--selftest` / `--project=…`）就一个字都不改。
+ *
+ * @param list<string> $rest
+ * @return list<string>
+ */
+$lintScope = static function (array $rest, string $caller, string $root): array {
+    if ($rest !== [] || $caller === '') {
+        return $rest;
+    }
+    $app = Project::locateAppRoot($caller, $root);
+
+    return $app === null ? [] : ['--project=' . $app];
+};
 
 /**
  * `drift debug <verb> …` —— 全部调试出口共用一个动词，清单由注册表生成。
@@ -123,7 +143,7 @@ $cmd = match ($name) {
     'test' => $build('phpunit-run.php', $rest === [] ? ['unit'] : $rest, $root),
     // V2 验证入口：执行器住 tests/Verify/，判据清单只有 VerifyPlan 一份。
     'verify' => [...$verify, ...$rest],
-    'lint' => $build('lint.php', $rest, $root),
+    'lint' => $build('lint.php', $lintScope($rest, (string) getcwd(), $root), $root),
     'dev' => $build('drift-dev.php', $rest, $root),
     'build' => $build('drift-build.php', $rest, $root),
     'probe' => [

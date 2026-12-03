@@ -5,6 +5,7 @@ namespace Drift\Dev\Lint\Rules;
 
 use Drift\Dev\Lint\Diagnostic;
 use Drift\Dev\Lint\Project;
+use Drift\Dev\Lint\RepoScope;
 use Drift\Dev\Lint\Rule;
 use Drift\Dev\Lint\SourceFile;
 
@@ -43,7 +44,7 @@ use Drift\Dev\Lint\SourceFile;
  * 前者是"**我的**账本"（多窗口时改成读节点上的引用，调用点不变），后者是
  * "**当前**账本"（观察者视角）。再加一层门面就把这两个语义又搅回一起了。
  */
-final class StaticPipelineFacade implements Rule
+final class StaticPipelineFacade implements Rule, RepoScope
 {
     public function name(): string
     {
