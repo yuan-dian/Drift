@@ -162,6 +162,8 @@
 
 - **Flex 起点由子自己的声明决定（A123）**：旧实现遇到同层有 `shrink()` 子时，会把整行弹性子都先量自然尺寸，纯 grow 子（`Expanded` / `Spacer`）因此从「拿剩余」变成「自然尺寸 + 份额」，且多量一次。现在 `basis` 显式用它、纯 grow 起点恒 0、只有 `shrink` 子才预量；`grow` 与 `shrink` 同层的行不再随兄弟变化。
 
+- **子控件的 `onActivate()` 不再静默漏跑（A126）**：旧 `isActive()` 靠逐层查父的 `children` 判断"有效在树里"，而 mount 期间自己还没进那个数组 ⇒ 作为子节点挂载的 State 永远收不到首次激活，深层子树同样中招。活跃性改为挂载/卸载/Offstage 摘挂三处写的显式位，查询只沿父链走；宽列表里的 `isActive()` 也不再随兄弟数线性变慢。
+
 ### 已实现
 
 - **`Drift\State\Effects` 删除，`Machine::dispatch()` 改为返回新状态（A117）**：`step` 的签名从

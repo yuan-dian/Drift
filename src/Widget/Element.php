@@ -37,6 +37,9 @@ abstract class Element
     // ⇒ 子类实例访问会报 Undefined property 并终止请求；放宽成 protected 解决。
     protected bool $mounted = false;
 
+    /** 在有效可见树里：mount/unmount 与 Offstage 摘挂是仅有的三个写者 */
+    private bool $active = false;
+
     /** @internal 本节点的渲染盒；结构节点为 null */
     protected ?RenderBox $box = null;
 
@@ -176,32 +179,36 @@ abstract class Element
     }
 
     /**
-     * 本节点是否**有效在树里**：自己已挂载，且每一段父子链都还在父的 `children` 中。
+     * 本节点是否**有效在树里**：自己与每个祖先都处于活跃生命周期。
      *
-     * ★ 与 `isMounted()` 的差别只在 Offstage：隐藏页被摘出 `children` 却没卸载，
-     *   `isMounted()` 仍为真。帧时钟必须认"有效在树里"，否则隐藏页动画照样每帧
-     *   推进（CPU 白烧，且切回来时相位已经跑完）。
+     * 旧实现逐层 `in_array($node, $up->children, true)`：宽列表里每次 O(兄弟数)，
+     * 且 mount 期间自己还没进父的 children —— 子控件的 onActivate 因此静默不跑。
+     * 活跃性改由 mount / unmount / Offstage 三个转换点写。
      *
      * @internal
      */
     public function isActive(): bool
     {
-        $node = $this;
+        if (!$this->mounted || !$this->active) {
+            return false;
+        }
 
-        while ($node !== null) {
-            if (!$node->isMounted()) {
+        for ($node = $this->parent; $node !== null; $node = $node->parent) {
+            if (!$node->mounted || !$node->active) {
                 return false;
             }
-
-            $up = $node->parent();
-            if ($up !== null && !in_array($node, $up->children, true)) {
-                return false;
-            }
-
-            $node = $up;
         }
 
         return true;
+    }
+
+    /** 整棵子树进/出可见树；不卸载，State 与盒都留着（Offstage 切页靠它） */
+    public function setSubtreeActive(bool $active): void
+    {
+        $this->active = $active;
+        foreach ($this->children as $child) {
+            $child->setSubtreeActive($active);
+        }
     }
 
     /** @internal 本节点在不在动效活跃表里（见 $animationActive）；Application 收/出表时读 */
@@ -219,7 +226,7 @@ abstract class Element
     /**
      * 挂载到父链下，并建整棵子树。
      */
-    public function mount(?Element $parent, BuildContext $context): void
+    public function mount(?Element $parent, BuildContext $context, bool $activate = true): void
     {
         $this->parent = $parent;
         if ($this->pipelineRef === null && $parent !== null) {
@@ -228,9 +235,10 @@ abstract class Element
         $this->context = $context;
         $this->widget->seal(); // Seal-on-Mount
         $this->mounted = true;
+        $this->active = $activate;
         $this->pipeline()->bumpStructure(); // 结构变了
         $this->markDirtyUp(); // 新子树要进 settle（adoptBoxes 靠它）
-        $this->onMount();
+        $this->onMount($activate);
         $this->syncBox();
         // 首建不记重建因果（它不是"重建"，Recorder 的 rebuild 列表只收已建节点的再建）
         $this->rebuild();
@@ -241,7 +249,7 @@ abstract class Element
      * StatefulElement 用它跑 State::initState()：订阅须在第一次 build() 前到位，
      * 否则首帧读不到已选中的值。
      */
-    protected function onMount(): void
+    protected function onMount(bool $activate): void
     {
     }
 
@@ -801,6 +809,7 @@ abstract class Element
         }
         $this->children = [];
         $this->mounted = false;
+        $this->active = false;
         $this->pipeline()->bumpStructure(); // 结构变了
     }
 
@@ -866,7 +875,7 @@ abstract class Element
                 }
 
                 $element = $newWidget->createElement();
-                $element->mount($this, $this->childContext());
+                $element->mount($this, $this->childContext(), $this->active);
                 $next[] = $element;
             }
         }

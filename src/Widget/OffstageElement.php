@@ -23,10 +23,12 @@ final class OffstageElement extends Element
     private ?Element $parked = null;
 
     #[\Override]
-    protected function onMount(): void
+    protected function onMount(bool $activate): void
     {
         $child = $this->widget()->child()->createElement();
-        $child->mount($this, $this->context);
+        // 可见性由 rebuild 统一决定，不能让 parked 子树在 mount 时提前激活
+        $child->mount($this, $this->context, false);
+        $child->setSubtreeActive($this->widget->isVisible());
         $this->parked = $child;
     }
 
@@ -44,15 +46,17 @@ final class OffstageElement extends Element
             $parked->update($widget->child());
         }
 
-        // 可见性只决定"在不在 children 里"——不卸载、不 dispose
-        $wasHidden = $this->children === [];
-        $this->children = $widget->isVisible() ? [$parked] : [];
+        $visible = $widget->isVisible();
+        $wasVisible = $this->children !== [];
+        $this->children = $visible ? [$parked] : [];
 
-        // ★ 隐藏期间攒下的脏标记要在**重新可见时兑现**。否则"切回来"看到的是
-        //   切走前那一帧的旧画面 —— 而且是静默的：值明明已经变了。
-        if ($wasHidden && $widget->isVisible()) {
-            $parked->settle();
-            $this->activateTree($parked);
+        if ($wasVisible !== $visible) {
+            $parked->setSubtreeActive($visible);
+            // 隐藏期间攒下的脏标记要在重新可见时兑现，否则切回来还是旧画面
+            if ($visible) {
+                $parked->settle();
+                $this->activateTree($parked);
+            }
         }
 
         $this->adoptBoxes();
