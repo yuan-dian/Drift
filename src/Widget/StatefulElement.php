@@ -38,17 +38,16 @@ final class StatefulElement extends Element
     }
 
     #[\Override]
-    public function mount(?Element $parent, BuildContext $context): void
+    public function mount(?Element $parent, BuildContext $context, bool $activate = true): void
     {
         $state = $this->widget->createState();
         $state->attach($this, $this->widget);
         $this->state = $state;
 
-        parent::mount($parent, $context);
+        parent::mount($parent, $context, $activate);
 
-        // 直接挂在可见树里 ⇒ 挂载完成即"首次可见"。Offstage 隐藏页等转可见时
-        // 由 OffstageElement 调 activateTree；两条路都只跑一次（callActivate 幂等）。
-        if ($this->isActive()) {
+        // Offstage 的 parked 子树等转可见才激活；callActivate 幂等，两条路只跑一次
+        if ($activate && $this->isActive()) {
             $this->state?->callActivate();
         }
     }
@@ -118,7 +117,7 @@ final class StatefulElement extends Element
     }
 
     #[\Override]
-    protected function onMount(): void
+    protected function onMount(bool $activate): void
     {
         // 订阅只在 initState 里做，且必须在首次 build 之前
         $this->state?->callInit();

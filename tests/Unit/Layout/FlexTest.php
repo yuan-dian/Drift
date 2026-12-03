@@ -228,6 +228,69 @@ final class FlexTest extends SmokeTestCase
         $this->flushChecks();
     }
 
+    /**
+     * 同层出现 `shrink` 子，不得改变纯 grow 子的起点。
+     *
+     * 起点由子自己的声明决定：`basis` 显式用之；`shrink>0` 用自然尺寸（压缩需要基准）；
+     * 纯 grow（`grow>0, shrink=0`）起点恒为 0。旧实现把「有没有 shrink 兄弟」当行级开关，
+     * 一旦有就把所有弹性子先量自然尺寸 ⇒ 纯 grow 子从 0 变成自然尺寸。
+     */
+    public function testGrowChildOriginIgnoresShrinkSibling(): void
+    {
+        $typical = new ConstraintSpy(new Size(40.0, 20.0));
+
+        $row = new RenderFlex(false, 0.0, new EdgeInsets(), FlexAlign::Start, Overflow::Clip);
+        $grow = new RenderProxy();
+        $grow->setFlexIntent(1, 0, \NAN, RenderBox::ALIGN_INHERIT);
+        $grow->setChild($typical);
+
+        // 兄弟 `shrink(1)`，自然宽 80：合计 120 > 100 ⇒ 走压缩路径，起点差异才可见
+        $shrinker = new RenderProxy();
+        $shrinker->setFlexIntent(0, 1, \NAN, RenderBox::ALIGN_INHERIT);
+        $shrinker->setChild(new ConstraintSpy(new Size(80.0, 20.0)));
+
+        $row->addChild($grow);
+        $row->addChild($shrinker);
+        $row->layout(BoxConstraints::tight(new Size(100.0, 40.0)));
+
+        check(
+            'Layout · 纯 grow 子起点不受 shrink 兄弟影响（拿 20 剩余，不是 40）',
+            $grow->size()?->width === 20.0,
+            '实际 ' . (string) ($grow->size()?->width ?? -1.0)
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 纯 grow 子在同层有 `shrink` 子时仍只量一次（C4 契约不能因兄弟而破）。
+     */
+    public function testGrowChildStillMeasuresOnceWithShrinkSibling(): void
+    {
+        $spy = new ConstraintSpy(new Size(40.0, 20.0));
+
+        $row = new RenderFlex(false, 0.0, new EdgeInsets(), FlexAlign::Start, Overflow::Clip);
+        $grow = new RenderProxy();
+        $grow->setFlexIntent(1, 0, \NAN, RenderBox::ALIGN_INHERIT);
+        $grow->setChild($spy);
+
+        $shrinker = new RenderProxy();
+        $shrinker->setFlexIntent(0, 1, \NAN, RenderBox::ALIGN_INHERIT);
+        $shrinker->setChild(new ConstraintSpy(new Size(60.0, 20.0)));
+
+        $row->addChild($grow);
+        $row->addChild($shrinker);
+        $row->layout(BoxConstraints::tight(new Size(100.0, 40.0)));
+
+        check(
+            'Layout · 纯 grow 子在同层有 shrink 子时只量一次（起点 0，不必预量）',
+            $spy->firstSeen !== null && $spy->firstSeen === $spy->lastSeen,
+            $spy->firstSeen === null ? '一次都没量' : '量了两次以上'
+        );
+
+        $this->flushChecks();
+    }
+
     public function testBasisPlusGrowIsIncremental(): void
     {
         $mixA = self::flexIntent(1, 0, 40.0);

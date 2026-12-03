@@ -149,6 +149,7 @@ abstract class State
             return;                  // ★ 已经脏 ⇒ 不重复计数
         }
         $this->dirty = true;
+        $this->element?->markDirtyUp(); // 帧末重建只走脏路径（干净兄弟整棵跳过）
         Recorder::tapStateWrite($this); // 帧因果：状态写入的 clean→dirty 跳变
 
         $pipeline = $this->pipeline();

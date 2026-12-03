@@ -12,10 +12,11 @@ use Drift\Rendering\Canvas;
 /**
  * 弹性盒（`Column` / `Row` 的渲染侧）。
  *
- * 三阶段：问自然尺寸（弹性子拿无界主轴）、分剩余空间、按 `FlexAlign` 定位。
+ * 两遍：按子自己的声明定起点（`basis` / 0 / 自然尺寸）→ 有界主轴分配（加正剩余
+ *   或压负溢出）→ 按 `FlexAlign` 定位。
  *
- * 弹性子的"无界主轴"是契约：否则 flex 分配分母错，比例随兄弟数漂移；
- *   `0` 是合法主轴尺寸，不能用"0 表示无界"。不是 `final`（`RenderAppBar` 继承）。
+ * 起点只看子自己，不看兄弟：纯 grow 子起点恒 0（`Expanded` 语义），`shrink` 子用
+ *   自然尺寸做压缩基准。`0` 是合法主轴尺寸，不能用"0 表示无界"。不是 `final`。
  *
  * @api
  */
@@ -92,86 +93,42 @@ class RenderFlex extends RenderBox implements ChildContainer
         $maxCross = $vertical ? $inner->maxWidth : $inner->maxHeight;
         $mainBounded = $vertical ? $inner->hasBoundedHeight() : $inner->hasBoundedWidth();
 
-        // 三个判据一次扫完（不能 `break`：`$needsNatural` 要看全部子）：
-        //   `$hasFlex` 有 grow 子；`$needsNatural` 有子要压缩却不知本来多宽 ⇒ 第一遍不跳；
-        //   `$hasBasis` 有子声明了起点 ⇒ 走新公式。
-        $hasFlex = false;
-        $needsNatural = false;
-        $hasBasis = false;
-        foreach ($this->kids as $kid) {
-            if ($kid->grow() > 0) {
-                $hasFlex = true;
-            }
-            if (!\is_nan($kid->basis())) {
-                $hasBasis = true;
-            } elseif ($kid->shrink() > 0) {
-                $needsNatural = true;
-            }
-        }
-
-        // 新公式启用判据：有子声明 `shrink` 或 `basis`；都没有 ⇒ 纯 `grow`，走老路径。
-        $advanced = $needsNatural || $hasBasis;
-
-        // ── 第一遍：自然尺寸 ────────────────────────────────────────
-        /** @var list<float> $mains 每个子的主轴尺寸 */
+        // ── 第一遍：起点 ────────────────────────────────────────────
+        // 起点只看子自己的声明，与兄弟无关（旧实现用「这一行有没有 shrink 子」这个
+        //   行级开关决定是否预量，会污染纯 grow 子的起点 ⇒ 同一个 `Expanded` 因兄弟而变宽）。
+        //   `basis` 显式 ⇒ 用它；纯 grow ⇒ 0（吃剩余，不必预量）；其余 ⇒ 自然尺寸。
+        /** @var list<float> $mains 分配前 = 起点，分配后 = 最终主轴尺寸 */
         $mains = [];
-        $totalFlex = 0;
+        $totalGrow = 0.0;
 
         foreach ($this->kids as $index => $kid) {
-            $flex = $kid->grow();
-            $totalFlex += $flex;
+            $grow = $kid->grow();
+            $totalGrow += (float) $grow;
+            $basis = $kid->basis();
 
-            // ★ 弹性子**不在第一遍量**（主轴有界时）：份额要等固定子量完，第一遍
-            //   量的值会被第二遍完全覆盖 ⇒ 白排。但**主轴无界时例外**：第二遍不跑，
-            //   弹性子必须在这里拿自然尺寸，否则整棵子树一次都不排 ⇒ 尺寸停留上一帧。
-            if ($flex > 0 && $mainBounded && !$needsNatural) {
-                $mains[$index] = 0.0;   // 占位：第二遍回填
+            if (!\is_nan($basis)) {
+                $mains[$index] = $basis;
                 continue;
             }
 
-            // 主轴无界 ⇒ 无空间可分，所有子拿无界主轴（自然尺寸）；
-            // 有界且非弹性 ⇒ 上限。
-            // `$needsNatural` 时弹性子也拿无界主轴：给 `0..$maxMain` 的话，要压缩的
-            // 弹性子第一遍就撞溢出 ⇒ `shrink` 永远用不上。判据必须含 `shrink`
-            // （"要压缩"的是 `grow=0, shrink>0`）。
-            $elasticNatural = $needsNatural && ($flex > 0 || $kid->shrink() > 0);
-            $childMainMax = ($mainBounded && !$elasticNatural) ? max(0.0, $maxMain) : INF;
+            // 有界主轴下的纯 grow 子：起点恒 0，不预量（第二遍才量，C4 只量一次）
+            if ($mainBounded && $grow > 0 && $kid->shrink() === 0) {
+                $mains[$index] = 0.0;
+                continue;
+            }
+
+            // shrink 子要自然尺寸做压缩基准；无界主轴时所有子都只能靠自然尺寸
+            $childMainMax = ($mainBounded && $kid->shrink() === 0) ? max(0.0, $maxMain) : INF;
             $kid->layout($this->childConstraints($kid, $childMainMax, $maxCross));
             $mains[$index] = $vertical ? $kid->size()->height : $kid->size()->width;
         }
 
         $gap = $this->spacing * max(0, count($this->kids) - 1);
 
-        // ── 第二遍：flex 有界时分剩余空间 ────────────────────────────
-        // 分母只含非弹性子的自然尺寸：弹性子整组拿走全部剩余，其第一遍自然尺寸
-        //   不是要减掉的份额（旧口径双重扣减 ⇒ `Expanded` 拿 0 整块不可见 / 或白留死空间）。
-        if ($mainBounded && $advanced) {
-            // 新公式（`basis` / `shrink`）：起点 → `grow` 加剩余 → `shrink` 加权压缩
-            $mains = $this->allocateAdvanced($mains, $inner, $maxMain, $gap, $totalFlex);
-        } elseif ($hasFlex && $mainBounded && $totalFlex > 0) {
-            $fixedMain = 0.0;
-            foreach ($this->kids as $index => $kid) {
-                if ($kid->grow() === 0) {
-                    $fixedMain += $mains[$index];
-                }
-            }
-            $free = $maxMain - $fixedMain - $gap;
-            // 溢出 ⇒ 无空间可分，flex 项先拿 0，下面统一按溢出策略处理。
-            $space = max(0.0, $free);
-
-            foreach ($this->kids as $index => $kid) {
-                $flex = $kid->grow();
-                if ($flex === 0) {
-                    continue;
-                }
-                $share = $space * $flex / $totalFlex;
-                $tight = $this->tightMain($inner, $share, $kid);
-                // 第一遍被跳过的弹性子在此第一次也是唯一一次量 ⇒ `$mains` 占位回填。
-                $kid->layout($tight);
-                $mains[$index] = $vertical ? $kid->size()->height : $kid->size()->width;
-            }
+        // ── 第二遍：有界主轴 ⇒ 加正剩余 / 压负溢出 ──────────────────
+        if ($mainBounded) {
+            $mains = $this->allocate($mains, $inner, $maxMain, $gap, $totalGrow);
         }
-
         $mainSize = array_sum($mains) + $gap;
 
         // ── 溢出策略是布局期行为，不是绘制期补丁 ─────────────────────
@@ -224,62 +181,51 @@ class RenderFlex extends RenderBox implements ChildContainer
     // ── 内部 ────────────────────────────────────────────────────────
 
     /**
-     * 新分配公式：起点（`basis`/自然尺寸）→ `grow` 加剩余 → `shrink` 加权压缩。
-     * 只在声明 `shrink`/`basis` 时走到；纯 `grow` 走老路径（弹性子第一遍不量），
-     * 与老路径唯一差别是 `grow` 在起点之上加增量（纯 `grow` 子起点 0 ⇒ 等价）。
+     * 分配：起点 → 正剩余按 `grow` 加权加 → 负溢出按 `shrink × 当前尺寸` 加权压。
      *
-     * 压缩下限是 0，不做 `min-content`：被压到 0 的子不可见但**不报错**，今天无保底
-     * （`Modifier::tighten()` 会把 `width` 一起夹成 0）。3 轮上限：每轮至少冻结一个子，
-     * 跑满 3 轮说明一行 4 个以上子被压到 0，交给溢出策略而非"所有子都变 0 宽"。
+     * 起点由 `performLayout()` 按子自己的声明算好（`basis` / 0 / 自然尺寸），
+     *   本方法不再关心"这一行有没有某类子"。
+     * 压缩下限 0、不做 `min-content`：被压到 0 的子不可见但不报错。3 轮上限——
+     *   每轮至少冻结一个子，跑满说明 4 个以上子同时被压到 0，交给溢出策略。
      *
-     * @param list<float> $mains 第一遍量到的自然主轴尺寸（`basis` 有效的子可能是占位 0）
-     * @return list<float> 每个子最终的主轴尺寸（已按紧约束排过一次）
+     * @param list<float> $mains 每个子的起点（分配前）→ 最终主轴尺寸（分配后）
+     * @return list<float>
      */
-    private function allocateAdvanced(
+    private function allocate(
         array $mains,
         BoxConstraints $inner,
         float $maxMain,
         float $gap,
-        int $totalGrow,
+        float $totalGrow,
     ): array {
-        // ── ① 起点 ──────────────────────────────────────────────────
-        /** @var list<float> $sizes */
-        $sizes = [];
         $sumStart = $gap;
-        foreach ($this->kids as $index => $kid) {
-            $b = $kid->basis();
-            $start = \is_nan($b) ? $mains[$index] : $b;
-            $sizes[$index] = $start;
-            $sumStart += $start;
+        foreach ($mains as $value) {
+            $sumStart += $value;
         }
 
         if ($sumStart <= $maxMain) {
-            // ── ② 有剩余 ⇒ 按 `grow` 份额加在起点**之上** ────────────
-            // 分母只含 `grow`（不含 `shrink`）：二者是独立权重，混在一个分母里会
-            //   让"只压缩不放大"的子偷走放大份额。
-            if ($totalGrow > 0) {
+            // 正剩余：只给 `grow` 子，分母不含 `shrink`（独立权重，混在一起会让
+            //   "只压缩不放大"的子偷走放大份额）
+            if ($totalGrow > 0.0) {
                 $free = $maxMain - $sumStart;
                 foreach ($this->kids as $index => $kid) {
                     $g = $kid->grow();
                     if ($g === 0) {
                         continue;
                     }
-                    $sizes[$index] += $free * $g / $totalGrow;
+                    $mains[$index] += $free * $g / $totalGrow;
                 }
             }
         } else {
-            // ── ③ 溢出 ⇒ 加权压缩 + 冻结迭代 ─────────────────────────
-            /** @var array<int, int> $frozen 1 = 已压到 0，不再参与后续轮次 */
+            // 负溢出：`shrink>0` 的子按 `shrink × 当前尺寸` 加权压缩，压到 0 冻结
             $frozen = [];
             foreach ($this->kids as $index => $kid) {
                 $frozen[$index] = 0;
             }
 
             for ($round = 0; $round < 3; ++$round) {
-                // 每轮从**当前** `$sizes` 重算总账，而非维护一份 overshoot 修正量：
-                //   冻结子的 `shrink × size` 已自然归 0，重算更少出错。
                 $total = $gap;
-                foreach ($sizes as $value) {
+                foreach ($mains as $value) {
                     $total += $value;
                 }
                 $overshoot = $total - $maxMain;
@@ -292,13 +238,13 @@ class RenderFlex extends RenderBox implements ChildContainer
                     if ($frozen[$index] === 1) {
                         continue;
                     }
-                    $s = $kid->shrink();
-                    if ($s === 0) {
+                    $sc = $kid->shrink();
+                    if ($sc === 0) {
                         continue;
                     }
-                    $scaledSum += (float) $s * $sizes[$index];
+                    $scaledSum += (float) $sc * $mains[$index];
                 }
-                // 没有可压缩的子（或起点都是 0）⇒ 不在这里报错，交给溢出策略。
+                // 没有可压缩的子（或起点都是 0）⇒ 交给溢出策略
                 if ($scaledSum <= 0.0) {
                     break;
                 }
@@ -308,18 +254,18 @@ class RenderFlex extends RenderBox implements ChildContainer
                     if ($frozen[$index] === 1) {
                         continue;
                     }
-                    $s = $kid->shrink();
-                    if ($s === 0) {
+                    $sc = $kid->shrink();
+                    if ($sc === 0) {
                         continue;
                     }
-                    $cut = $overshoot * ((float) $s * $sizes[$index]) / $scaledSum;
-                    $next = $sizes[$index] - $cut;
+                    $cut = $overshoot * ((float) $sc * $mains[$index]) / $scaledSum;
+                    $next = $mains[$index] - $cut;
                     if ($next <= 0.0) {
-                        $sizes[$index] = 0.0;
+                        $mains[$index] = 0.0;
                         $frozen[$index] = 1;
                         $newFrozen = true;
                     } else {
-                        $sizes[$index] = $next;
+                        $mains[$index] = $next;
                     }
                 }
                 // 本轮没人被压到 0 ⇒ 加权公式一次到位，收敛
@@ -329,17 +275,18 @@ class RenderFlex extends RenderBox implements ChildContainer
             }
         }
 
-        // ── ④ 按最终尺寸紧约束排一次 ────────────────────────────────
-        // `$mains` 回填**实际**主轴尺寸：`width` 保底会让被压到 0 的子变大，
-        // `placeChildren()` 的笔位与 `mainSize` 都必须按实际值走。
-        /** @var list<float> $final */
-        $final = [];
+        // 参与分配的子按最终尺寸紧约束量一次（实际值回填：`width` 保底可能让尺寸变大，
+        //   `placeChildren()` 的笔位与 `mainSize` 必须按实际值走）
         foreach ($this->kids as $index => $kid) {
-            $kid->layout($this->tightMain($inner, $sizes[$index], $kid));
-            $final[$index] = $this->vertical ? $kid->size()->height : $kid->size()->width;
+            $b = $kid->basis();
+            if ($kid->grow() === 0 && $kid->shrink() === 0 && \is_nan($b)) {
+                continue;   // 非弹性子第一遍已量过，尺寸不受分配影响
+            }
+            $kid->layout($this->tightMain($inner, $mains[$index], $kid));
+            $mains[$index] = $this->vertical ? $kid->size()->height : $kid->size()->width;
         }
 
-        return $final;
+        return $mains;
     }
 
     /**

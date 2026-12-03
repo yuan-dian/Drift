@@ -37,11 +37,22 @@ abstract class Element
     // ⇒ 子类实例访问会报 Undefined property 并终止请求；放宽成 protected 解决。
     protected bool $mounted = false;
 
+    /** 在有效可见树里：mount/unmount 与 Offstage 摘挂是仅有的三个写者 */
+    private bool $active = false;
+
     /** @internal 本节点的渲染盒；结构节点为 null */
     protected ?RenderBox $box = null;
 
     /** 本节点是否在动效活跃表里（语义："表里现在有没有我"，由收/出表两处写）。 */
     protected bool $animationActive = false;
+
+    /**
+     * 本子树里有没有脏节点（build 侧）。
+     *
+     * `State::markDirty()` 沿父链置位，`settlePass()` 消费后清除：帧末重建因此只走
+     * 脏路径，干净兄弟整棵跳过。漏置位 = 该子树永不被重建（静默不更新）。
+     */
+    private bool $dirtySubtree = false;
 
     /** @internal 根节点在 attach 时绑；子节点在 mount 时继承 */
     public function bindPipeline(Pipeline $pipeline): void
@@ -168,32 +179,36 @@ abstract class Element
     }
 
     /**
-     * 本节点是否**有效在树里**：自己已挂载，且每一段父子链都还在父的 `children` 中。
+     * 本节点是否**有效在树里**：自己与每个祖先都处于活跃生命周期。
      *
-     * ★ 与 `isMounted()` 的差别只在 Offstage：隐藏页被摘出 `children` 却没卸载，
-     *   `isMounted()` 仍为真。帧时钟必须认"有效在树里"，否则隐藏页动画照样每帧
-     *   推进（CPU 白烧，且切回来时相位已经跑完）。
+     * 旧实现逐层 `in_array($node, $up->children, true)`：宽列表里每次 O(兄弟数)，
+     * 且 mount 期间自己还没进父的 children —— 子控件的 onActivate 因此静默不跑。
+     * 活跃性改由 mount / unmount / Offstage 三个转换点写。
      *
      * @internal
      */
     public function isActive(): bool
     {
-        $node = $this;
+        if (!$this->mounted || !$this->active) {
+            return false;
+        }
 
-        while ($node !== null) {
-            if (!$node->isMounted()) {
+        for ($node = $this->parent; $node !== null; $node = $node->parent) {
+            if (!$node->mounted || !$node->active) {
                 return false;
             }
-
-            $up = $node->parent();
-            if ($up !== null && !in_array($node, $up->children, true)) {
-                return false;
-            }
-
-            $node = $up;
         }
 
         return true;
+    }
+
+    /** 整棵子树进/出可见树；不卸载，State 与盒都留着（Offstage 切页靠它） */
+    public function setSubtreeActive(bool $active): void
+    {
+        $this->active = $active;
+        foreach ($this->children as $child) {
+            $child->setSubtreeActive($active);
+        }
     }
 
     /** @internal 本节点在不在动效活跃表里（见 $animationActive）；Application 收/出表时读 */
@@ -211,7 +226,7 @@ abstract class Element
     /**
      * 挂载到父链下，并建整棵子树。
      */
-    public function mount(?Element $parent, BuildContext $context): void
+    public function mount(?Element $parent, BuildContext $context, bool $activate = true): void
     {
         $this->parent = $parent;
         if ($this->pipelineRef === null && $parent !== null) {
@@ -220,8 +235,10 @@ abstract class Element
         $this->context = $context;
         $this->widget->seal(); // Seal-on-Mount
         $this->mounted = true;
+        $this->active = $activate;
         $this->pipeline()->bumpStructure(); // 结构变了
-        $this->onMount();
+        $this->markDirtyUp(); // 新子树要进 settle（adoptBoxes 靠它）
+        $this->onMount($activate);
         $this->syncBox();
         // 首建不记重建因果（它不是"重建"，Recorder 的 rebuild 列表只收已建节点的再建）
         $this->rebuild();
@@ -232,7 +249,7 @@ abstract class Element
      * StatefulElement 用它跑 State::initState()：订阅须在第一次 build() 前到位，
      * 否则首帧读不到已选中的值。
      */
-    protected function onMount(): void
+    protected function onMount(bool $activate): void
     {
     }
 
@@ -517,6 +534,7 @@ abstract class Element
     {
         $this->widget = $newWidget;
         $this->widget->seal();
+        $this->markDirtyUp(); // 本节点要进 settle：StatefulElement 的 adoptBoxes 只在那里跑
         $this->pipeline()->bumpContent(); // ★ 声明可能变了（`focusOrder` / `disabled` / 标签）
         $this->syncBox(); // 新描述到了 ⇒ 盒按配置判等决定复用还是换新
         $this->didUpdateWidget($newWidget);
@@ -622,6 +640,27 @@ abstract class Element
         return $this->pipeline()->rebuiltCount() > $before;
     }
 
+    /** @internal 判据读位；`settlePass()` 直读字段，不走方法 */
+    protected function subtreeDirty(): bool
+    {
+        return $this->dirtySubtree;
+    }
+
+    /**
+     * 标"本子树有脏节点"，沿父链置位（已置位即停：上面必然也置过了）。
+     *
+     * @internal 只有 `State::markDirty()` / `mount()` / `update()` 调（新增脏源必须加在这里）
+     */
+    public function markDirtyUp(): void
+    {
+        for ($node = $this; $node !== null; $node = $node->parent) {
+            if ($node->dirtySubtree) {
+                return;
+            }
+            $node->dirtySubtree = true;
+        }
+    }
+
     /**
      * 单遍收敛（前序：先自己、再子节点、最后挂接）。
      *
@@ -629,6 +668,13 @@ abstract class Element
      */
     protected function settlePass(): void
     {
+        // 先清再走：本遍里子层再标脏（build 里 setState / 新挂载）会重新置位，留给
+        //   下一轮；反过来会把它们一起清掉 —— 脏节点被跳过，静默不更新。
+        if (!$this->dirtySubtree) {
+            return;
+        }
+        $this->dirtySubtree = false;
+
         if ($this instanceof StatefulElement && $this->state()?->needsBuild()) {
             Recorder::tapRebuild($this); // 帧因果：脏节点在 settle 里重建
             $this->rebuild(); // rebuild() 内部消费脏标记
@@ -763,6 +809,7 @@ abstract class Element
         }
         $this->children = [];
         $this->mounted = false;
+        $this->active = false;
         $this->pipeline()->bumpStructure(); // 结构变了
     }
 
@@ -828,7 +875,7 @@ abstract class Element
                 }
 
                 $element = $newWidget->createElement();
-                $element->mount($this, $this->childContext());
+                $element->mount($this, $this->childContext(), $this->active);
                 $next[] = $element;
             }
         }
