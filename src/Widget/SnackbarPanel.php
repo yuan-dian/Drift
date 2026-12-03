@@ -61,7 +61,7 @@ final class SnackbarPanel
             //   （Button 在无界高度下内禀宽失真 ⇒ 面板内容宽算窄 ⇒ RenderFlex 溢出中止）。
             ->minWidth(Snackbar::MIN_WIDTH)
             ->padding(EdgeInsets::symmetric(horizontal: 14.0, vertical: 10.0))
-            ->elevation(6.0);
+            ->shadowBlur(6.0);
     }
 
     /**

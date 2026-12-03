@@ -9,16 +9,17 @@ use Drift\Geometry\Point;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Size;
 use Drift\Rendering\BoxChrome;
+use Drift\Rendering\BoxShadow;
 use Drift\Rendering\BoxStyle;
 use Drift\Rendering\Canvas;
-use Drift\Rendering\Paint;
+use Drift\Rendering\Color;
 use Drift\Rendering\ShadowPainter;
 
 /**
  * 浮层面板的渲染盒：单子代理，给内容（菜单项 / 模态）加三层 chrome。
  *
- * ★ 投影画到自己矩形之外（BoxStyle 只管盒内）⇒ 盒尺寸 = 面板 + 2×elevation，
- *   面板矩形内缩 elevation；`Frame` 夹紧用的是面板矩形，不是含留白的盒。
+ * ★ 投影画到自己矩形之外（BoxStyle 只管盒内）⇒ 盒尺寸 = 面板 + 2×shadowBlur，
+ *   面板矩形内缩 shadowBlur；`Frame` 夹紧用的是面板矩形，不是含留白的盒。
  * ★ 统一宽 = max(minWidth, 最宽子项自然宽)：菜单项要整行可点，行内 `Spacer`
  *   只在有界宽下才撑得开 ⇒ 先量成统一宽，再以 tight 宽 / loose 高布局。
  *   量宽走 `intrinsicWidth()`，`Canvas` 没有 measureText。
@@ -27,10 +28,14 @@ use Drift\Rendering\ShadowPainter;
  */
 final class RenderPopupPanel extends RenderProxyBox
 {
+    /**
+     * @param float $shadowBlur 投影模糊半径（**逻辑像素**，同时决定 `2×` 该值的盒内留白；
+     *                          `0` = 不画投影）。与 `Elevation` 的浓度档位不是同一把尺子。
+     */
     public function __construct(
         private readonly EdgeInsets $padding = new EdgeInsets(0.0, 0.0, 0.0, 0.0),
         private readonly float $minWidth = 0.0,
-        private readonly float $elevation = 6.0,
+        private readonly float $shadowBlur = 6.0,
         private readonly BoxStyle $style = new BoxStyle(),
         private readonly float $maxHeight = 0.0,
     ) {
@@ -40,7 +45,7 @@ final class RenderPopupPanel extends RenderProxyBox
     public function panelRect(): Rect
     {
         $size = $this->size ?? new Size(0.0, 0.0);
-        $e = $this->elevation;
+        $e = $this->shadowBlur;
 
         return Rect::fromLtrb($e, $e, max($e, $size->width - $e), max($e, $size->height - $e));
     }
@@ -49,14 +54,14 @@ final class RenderPopupPanel extends RenderProxyBox
     public function contentOrigin(): Point
     {
         return new Point(
-            $this->elevation + $this->padding->left,
-            $this->elevation + $this->padding->top,
+            $this->shadowBlur + $this->padding->left,
+            $this->shadowBlur + $this->padding->top,
         );
     }
 
     protected function performLayout(BoxConstraints $constraints): Size
     {
-        $e = $this->elevation;
+        $e = $this->shadowBlur;
         $child = $this->child;
 
         if ($child === null) {
@@ -122,34 +127,23 @@ final class RenderPopupPanel extends RenderProxyBox
     #[\Override]
     protected function paintContent(Canvas $canvas): void
     {
-        $size = $this->size;
-        if ($size === null) {
+        if ($this->size === null) {
             return; // 没排过 ⇒ 无墨
         }
 
         $panel = $this->panelRect();
 
-        // ① 投影：有 `CAP_SHADOW` 就在**面板矩形**上做真模糊（扩散 ~1.5×elevation，
-        //    落在 `performLayout()` 预留的 `2×elevation` 里 ⇒ 不溢出盒外）；否则降级成
-        //    "整盒垫一层半透明黑"（面板随后盖住中间，视觉上只剩外圈）。
+        // ① 投影：面板矩形上做一层真模糊（`blur` = 本盒的 shadowBlur 像素，落在
+        //    `performLayout()` 预留的 `2×shadowBlur` 里 ⇒ 不溢出盒外）；没有
+        //    `CAP_SHADOW` 时 `ShadowPainter` 自己降级，这里不再分岔。
         //    ★ 用 `$panel` 而不是整盒：盒的留白是给投影用的，阴影必须从面板边起算。
-        if ($this->elevation > 0.0) {
-            $drawn = ShadowPainter::tryPaint(
-                $canvas,
-                $panel,
-                $this->style->radius,
-                $this->elevation,
-                $this->elevation * 0.35,
-                48,
-            );
-
-            if (!$drawn) {
-                $canvas->drawRect(
-                    Rect::fromOrigin(new Point(0.0, 0.0), $size),
-                    Paint::fill(\Drift\Rendering\Color::fromRgba(0, 0, 0, 48)),
-                    $this->style->radius,
-                );
-            }
+        if ($this->shadowBlur > 0.0) {
+            ShadowPainter::paint($canvas, $panel, $this->style->radius, new BoxShadow(
+                Color::fromRgba(0, 0, 0, 48),
+                0.0,
+                $this->shadowBlur * 0.35,
+                $this->shadowBlur,
+            ));
         }
 
         // ② 底 ③ 边框（按**面板矩形**换算，不是整盒 —— 盒的留白是给投影的）

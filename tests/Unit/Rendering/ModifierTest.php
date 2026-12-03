@@ -7,12 +7,17 @@ use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\Alignment;
 use Drift\Geometry\FlexAlign;
 use Drift\Geometry\Matrix2D;
+use Drift\Geometry\Size;
 use Drift\Layout\RenderBox;
+use Drift\Rendering\BoxShadow;
 use Drift\Rendering\BoxStyle;
+use Drift\Rendering\CanvasCapabilities;
 use Drift\Rendering\Color;
 use Drift\Rendering\DashPattern;
+use Drift\Rendering\DisplayList;
 use Drift\Rendering\Gradient;
 use Drift\Rendering\Modifier;
+use Drift\Rendering\RecordingCanvas;
 
 /**
  * `Modifier::isDefault()`：**每一个 `with*()` 都必须让它变假**。
@@ -90,7 +95,13 @@ final class ModifierTest extends SmokeTestCase
                 Modifier::DIFF_VISUAL,
             ],
             'withRadius' => [static fn(): Modifier => (new Modifier())->withRadius(4.0), false, Modifier::DIFF_VISUAL],
-            'withShadow' => [static fn(): Modifier => (new Modifier())->withShadow(0.5), false, Modifier::DIFF_VISUAL],
+            'withShadows' => [
+                static fn(): Modifier => (new Modifier())->withShadows([
+                    new BoxShadow(Color::fromRgba(0, 0, 0, 128), 0.0, 2.0, 6.0),
+                ]),
+                false,
+                Modifier::DIFF_VISUAL,
+            ],
             'withCompose' => [static fn(): Modifier => (new Modifier())->withCompose(0.5, 1.0, 1.0), false, Modifier::DIFF_COMPOSE],
             'withOpacity' => [static fn(): Modifier => (new Modifier())->withOpacity(0.5), false, Modifier::DIFF_COMPOSE],
             'withTranslate' => [static fn(): Modifier => (new Modifier())->withTranslate(1.0, 1.0), false, Modifier::DIFF_COMPOSE],
@@ -350,6 +361,15 @@ final class ModifierTest extends SmokeTestCase
         if ($value instanceof BoxStyle) {
             return $value->withRadius(2.0);
         }
+        if (\is_array($value)) {
+            // 数组字段按**名字**登记：`array` 类型不带元素类型，猜不出来。
+            return match ($property->getName()) {
+                'shadows' => [...$value, new BoxShadow(Color::fromRgba(0, 0, 0, 128), 0.0, 2.0, 6.0)],
+                default => throw new \RuntimeException(
+                    '数组字段 `' . $property->getName() . '` 缺探针值：在 oneStepFrom() 补一行',
+                ),
+            };
+        }
         if ($value === null) {
             // 可空字段按**声明类型**给非 null 值。新增可空字段必须在这里登记一行：
             //   按值猜类型会静默赋成别的类（TypeError 只在跑测试时才炸），登记表更早指路。
@@ -437,7 +457,7 @@ final class ModifierTest extends SmokeTestCase
     {
         $mods = (new Modifier())
             ->withFill(Color::fromRgb(1, 2, 3))
-            ->withShadow(0.5)
+            ->withShadows([new BoxShadow(Color::fromRgba(0, 0, 0, 128), 0.0, 2.0, 6.0)])
             ->withPadding(1.0, 2.0, 3.0, 4.0)
             ->withOpacity(0.25);
 
@@ -535,6 +555,37 @@ final class ModifierTest extends SmokeTestCase
             'Modifier · 该失败写了日志并指明修法（含"不产渲染盒"）',
             \str_contains($text, '不产渲染盒'),
             $text === '' ? '日志为空' : \mb_substr($text, 0, 120)
+        );
+    }
+
+    /**
+     * `paintBehind()` 把**每一层**都交给绘制层（不是只画第一层）。
+     *
+     * ★ 只画第一层的实现，单层场景全绿 —— 只有声明两层时影子少一半，
+     *   而没有任何断言会响。这条挡的正是那种退化。
+     */
+    public function testPaintBehindDrawsEveryShadowLayer(): void
+    {
+        $mods = (new Modifier())->withShadows([
+            new BoxShadow(Color::fromRgba(0, 0, 0, 40), 0.0, 1.0, 4.0),
+            new BoxShadow(Color::fromRgba(0, 0, 0, 90), 0.0, 6.0, 16.0),
+        ]);
+
+        $list = new DisplayList();
+        // 全能力 ⇒ 每层一个 `drawShadow` op（降级会变成三层 drawRect，不好数层数）
+        $mods->paintBehind(new RecordingCanvas($list, CanvasCapabilities::ALL_MASK), new Size(40.0, 20.0));
+
+        $n = 0;
+        for ($i = 0; $i < $list->count(); $i++) {
+            if ($list->opAt($i) === DisplayList::OP_DRAW_SHADOW) {
+                ++$n;
+            }
+        }
+
+        check(
+            'Modifier · paintBehind() 逐层画（两层 ⇒ 两次 shadow op，不是只画第一层）',
+            $n === 2,
+            'shadow op=' . $n,
         );
     }
 }

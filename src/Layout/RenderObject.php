@@ -152,7 +152,7 @@ abstract class RenderObject
     /**
      * 本盒作为**浮层面板**时的矩形（盒坐标系；`null` = 本盒不是面板）。
      *
-     * 返回矩形而非布尔：调用方要的是含投影留白内缩 `elevation` 后的几何。默认 `null`。
+     * 返回矩形而非布尔：调用方要的是含投影留白内缩 `shadowBlur` 后的几何。默认 `null`。
      *
      * @api
      */

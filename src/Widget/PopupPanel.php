@@ -24,7 +24,7 @@ final class PopupPanel extends SingleChildRenderObjectWidget
 
     private float $minWidth = 0.0;
 
-    private float $elevation = 6.0;
+    private float $shadowBlur = 6.0;
 
     /** 内容高度上限（`0` = 不限）；语义见 `maxHeight()` */
     private float $maxHeight = 0.0;
@@ -57,11 +57,18 @@ final class PopupPanel extends SingleChildRenderObjectWidget
         return $this;
     }
 
-    /** 投影留白（0 = 不画投影）；夹紧用的是**面板矩形**，不是含留白的盒 */
-    public function elevation(float $value): static
+    /**
+     * 投影的模糊半径（**逻辑像素**；`0` = 不画投影）。
+     *
+     * ★ 与 `Elevation::Raised` 那些档位**不是同一把尺子**：档位是黑色浓度（0..1），
+     *   本方法收像素。面板的盒内留白要按它算（`2×` 该值），浓度推不出留白 ——
+     *   所以这里不收浓度，也不接受 `BoxShadow`（那需要从 blur + dy + spread 反推留白）。
+     * ★ 留白由本值决定 ⇒ 落位夹紧用的是**面板矩形**，不是含留白的盒。
+     */
+    public function shadowBlur(float $px): static
     {
         $this->mutate();
-        $this->elevation = $value;
+        $this->shadowBlur = $px;
 
         return $this;
     }
@@ -95,7 +102,7 @@ final class PopupPanel extends SingleChildRenderObjectWidget
         return new RenderPopupPanel(
             $this->padding,
             $this->minWidth,
-            $this->elevation,
+            $this->shadowBlur,
             $style,
             $this->maxHeight,
         );

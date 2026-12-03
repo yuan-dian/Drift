@@ -41,12 +41,12 @@ final class TooltipPanel
      * 造一个提示面板（`PopupPanel` 底 + `Caption` 小字）。
      *
      * ★ 内边距 8/5 比菜单的 4 更宽松 —— tooltip 没有可点行，文字贴着边框会显得局促。
-     * ★ `elevation(4)` 留投影空间；`placeEntry()` 用 `panelRect()` 定位（已扣掉这一圈）。
+     * ★ `shadowBlur(4)` 留投影空间；`placeEntry()` 用 `panelRect()` 定位（已扣掉这一圈）。
      */
     public static function make(string $text): Widget
     {
         return PopupPanel::make(Text::make($text)->caption())
             ->padding(EdgeInsets::symmetric(horizontal: 8.0, vertical: 5.0))
-            ->elevation(4.0);
+            ->shadowBlur(4.0);
     }
 }

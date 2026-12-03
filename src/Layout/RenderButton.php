@@ -8,6 +8,7 @@ use Drift\Geometry\EdgeInsets;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Size;
 use Drift\Rendering\BoxChrome;
+use Drift\Rendering\BoxShadow;
 use Drift\Rendering\BoxStyle;
 use Drift\Rendering\Canvas;
 use Drift\Rendering\Color;
@@ -232,7 +233,12 @@ final class RenderButton extends RenderProxyBox
         $progress = $this->hoverProgress();
 
         if ($this->hoverElevation > 0.0 && $progress > 0.0) {
-            ShadowPainter::paintOutside($canvas, $rect, $radius, $this->hoverElevation * $progress);
+            ShadowPainter::paint(
+                $canvas,
+                $rect,
+                $radius,
+                BoxShadow::elevation($this->hoverElevation * $progress),
+            );
         }
 
         BoxChrome::paint($canvas, $rect, $this->box);

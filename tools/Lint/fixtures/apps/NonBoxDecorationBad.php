@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App;
 
+use Drift\Rendering\BoxShadow;
 use Drift\Widget\ScrollView;
 
 /**
@@ -16,6 +17,6 @@ final class NonBoxDecorationBad
     public function build(): void
     {
         ScrollView::make()->paddingAll(8.0);
-        (new ScrollView())->shadow(0.2);
+        (new ScrollView())->shadow(BoxShadow::elevation(0.2));
     }
 }
