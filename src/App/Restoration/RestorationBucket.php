@@ -72,7 +72,7 @@ final class RestorationBucket
             return true;
         }
         if (is_float($value)) {
-            return is_finite($value);
+            return \is_finite($value);
         }
         if (is_array($value)) {
             foreach ($value as $key => $item) {

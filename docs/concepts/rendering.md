@@ -60,7 +60,9 @@ $canvas->assertFrameBalanced();
 - **approx**：Raster 置位但产出是降级近似——虚线退实线、层用 alpha 乘数、背景模糊为空实现、图像最近邻 blit。把近似当支持读，会以为两后端等价，这正是 golden 只跑 Raster 时验不出画质差异的根因。
 - **optional**：`CAP_SHADOW` 只有 Skia 支持；Raster 遇到 `drawShadow` 会响亮失败。
 
-缺位怎么处置由调用方决定：有的降级形状，有的跳过这一笔，只有不查位直接发 Optional op 才走 `unsupportedOp` 响亮失败。这三条不是同一条规则。掩码相关的逐位语义登记在能力契约里，新增位不登记会被判据咬红。
+缺位怎么处置由调用方决定：有的降级形状，有的跳过这一笔，只有不查位直接发 Optional op 才走 `unsupportedOp` 响亮失败。这三条不是同一条规则。
+
+逐位的语义档与降级说明登记在 `CanvasCapabilities::SEMANTICS`（src 侧唯一事实源，上表三档就是它的 `tier` 列），契约测试消费它做对账；新增位不登记、后端返回与登记不符，都会咬红。每行的前两列是**期望值**，实际能力以各后端 `capabilities()` 返回为准。
 
 ## DisplayList 可重放与 golden
 

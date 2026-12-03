@@ -47,10 +47,10 @@ final class RenderImage extends RenderBox
     {
         $w = $this->naturalWidth();
         $h = $this->naturalHeight();
-        if (!is_finite($w) || $w < 0.0) {
+        if (!\is_finite($w) || $w < 0.0) {
             $w = 0.0;
         }
-        if (!is_finite($h) || $h < 0.0) {
+        if (!\is_finite($h) || $h < 0.0) {
             $h = 0.0;
         }
 

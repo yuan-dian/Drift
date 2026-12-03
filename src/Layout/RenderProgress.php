@@ -47,7 +47,7 @@ final class RenderProgress extends RenderBox
     protected function performLayout(BoxConstraints $constraints): Size
     {
         $w = $this->width > 0.0 ? min($this->width, $constraints->maxWidth) : $constraints->maxWidth;
-        if (!is_finite($w)) {
+        if (!\is_finite($w)) {
             $w = self::MIN_WIDTH;
         }
 

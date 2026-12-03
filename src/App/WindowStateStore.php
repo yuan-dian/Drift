@@ -7,28 +7,6 @@ use Drift\Errors;
 use Drift\Geometry\Rect;
 use Drift\Platform\WindowHost;
 
-use function dirname;
-use function explode;
-use function file_get_contents;
-use function file_put_contents;
-use function floatval;
-use function is_dir;
-use function is_finite;
-use function is_file;
-use function is_numeric;
-use function is_writable;
-use function implode;
-use function ksort;
-use function mkdir;
-use function preg_match;
-use function strlen;
-use function str_replace;
-use function strpos;
-use function strncmp;
-use function substr;
-use function trim;
-use function var_export;
-
 /**
  * 窗口状态持久化 —— 启动读回一次、退出写回一次。
  * 存三样：客户区左上角屏幕坐标（逻辑像素）、客户区宽高、是否最大化。
@@ -64,9 +42,9 @@ final class WindowStateStore
         // ★ 槽位名是代码里的常量，不是用户输入 ⇒ 写错当场 Fatal；不做"净化后照用"：
         //   `main.x` 被净化成 `mainx` 会静默变成另一个槽位（数据串页，比崩难查得多）。
         //   禁点号是因为点号是"槽位与字段"的分隔符。
-        if (preg_match('/^[A-Za-z0-9_-]{1,32}$/', $slot) !== 1) {
+        if (\preg_match('/^[A-Za-z0-9_-]{1,32}$/', $slot) !== 1) {
             Errors::report(
-                '窗口状态：槽位名不合法（' . var_export($slot, true)
+                '窗口状态：槽位名不合法（' . \var_export($slot, true)
                 . '）—— 只允许 A-Z a-z 0-9 _ -，1~32 个字符'
             );
         }
@@ -90,11 +68,11 @@ final class WindowStateStore
         }
 
         // 文件不存在：第一次运行，正常
-        if (!is_file($this->path)) {
+        if (!\is_file($this->path)) {
             return;
         }
 
-        $text = file_get_contents($this->path);
+        $text = \file_get_contents($this->path);
         if ($text === false) {
             Errors::report(
                 '窗口状态：配置文件读不出来（' . $this->path . '）—— 用默认窗口几何',
@@ -175,16 +153,16 @@ final class WindowStateStore
             'h' => (string) $size->height,
             'max' => $window->isMaximized($handle) ? '1' : '0',
         ];
-        ksort($groups);   // 槽位名字典序：同一份状态写两次得到同一份字节（diff / 人读都友好）
+        \ksort($groups);   // 槽位名字典序：同一份状态写两次得到同一份字节（diff / 人读都友好）
 
         // 目录不存在 ⇒ 建它：壳只给路径不创建，创建归写入方。
-        $dir = dirname($this->path);
-        if (!is_dir($dir)) {
-            mkdir($dir, 0777, true);
+        $dir = \dirname($this->path);
+        if (!\is_dir($dir)) {
+            \mkdir($dir, 0777, true);
         }
 
         // 目录不可写 ⇒ 记一条然后放弃，不让它把退出路径搞崩（用户关窗必须成功）。
-        if (!is_writable($dir)) {
+        if (!\is_writable($dir)) {
             Errors::report(
                 '窗口状态：配置目录不可写（' . $dir . '）—— 本次不保存窗口几何',
                 Errors::DIAGNOSTIC
@@ -193,7 +171,7 @@ final class WindowStateStore
             return;
         }
 
-        if (file_put_contents($this->path, self::serialize($groups)) === false) {
+        if (\file_put_contents($this->path, self::serialize($groups)) === false) {
             Errors::report(
                 '窗口状态：写不进配置文件（' . $this->path . '）—— 本次不保存窗口几何',
                 Errors::DIAGNOSTIC
@@ -209,11 +187,11 @@ final class WindowStateStore
      */
     private function readGroups(): array
     {
-        if ($this->path === '' || !is_file($this->path)) {
+        if ($this->path === '' || !\is_file($this->path)) {
             return [];
         }
 
-        $text = file_get_contents($this->path);
+        $text = \file_get_contents($this->path);
         if ($text === false) {
             return [];
         }
@@ -228,11 +206,11 @@ final class WindowStateStore
             if ($key === 'v') {
                 continue;
             }
-            $pos = strpos($key, '.');
+            $pos = \strpos($key, '.');
             if ($pos === false || $pos === 0) {
                 continue;   // 无槽位前缀的行：v2 里非法，跳过
             }
-            $groups[substr($key, 0, $pos)][substr($key, $pos + 1)] = $value;
+            $groups[\substr($key, 0, $pos)][\substr($key, $pos + 1)] = $value;
         }
 
         return $groups;
@@ -274,12 +252,12 @@ final class WindowStateStore
     private static function groupOf(array $kv, string $slot): ?array
     {
         $prefix = $slot . '.';
-        $length = strlen($prefix);
+        $length = \strlen($prefix);
 
         $out = [];
         foreach ($kv as $key => $value) {
-            if (strncmp($key, $prefix, $length) === 0) {
-                $out[substr($key, $length)] = $value;
+            if (\strncmp($key, $prefix, $length) === 0) {
+                $out[\substr($key, $length)] = $value;
             }
         }
 
@@ -303,7 +281,7 @@ final class WindowStateStore
             }
         }
 
-        return implode("\n", $lines) . "\n";
+        return \implode("\n", $lines) . "\n";
     }
 
     /**
@@ -313,16 +291,16 @@ final class WindowStateStore
     private static function parse(string $text): array
     {
         $out = [];
-        foreach (explode("\n", str_replace("\r\n", "\n", $text)) as $line) {
-            $line = trim($line);
+        foreach (\explode("\n", \str_replace("\r\n", "\n", $text)) as $line) {
+            $line = \trim($line);
             if ($line === '' || $line[0] === '#') {
                 continue;
             }
-            $pos = strpos($line, '=');
+            $pos = \strpos($line, '=');
             if ($pos === false || $pos === 0) {
                 continue;   // 没有 '=' 或以 '=' 起头：坏行，跳过
             }
-            $out[trim(substr($line, 0, $pos))] = trim(substr($line, $pos + 1));
+            $out[\trim(\substr($line, 0, $pos))] = \trim(\substr($line, $pos + 1));
         }
 
         return $out;
@@ -332,13 +310,13 @@ final class WindowStateStore
     private static function number(array $kv, string $key): ?float
     {
         $raw = $kv[$key] ?? null;
-        if ($raw === null || !is_numeric($raw)) {
+        if ($raw === null || !\is_numeric($raw)) {
             return null;
         }
 
-        $value = floatval($raw);
+        $value = \floatval($raw);
 
         // 显式排 INF/NAN：`x=1e999` 经 floatval 会给 inf，传给平台会算出垃圾矩形。
-        return is_finite($value) ? $value : null;
+        return \is_finite($value) ? $value : null;
     }
 }

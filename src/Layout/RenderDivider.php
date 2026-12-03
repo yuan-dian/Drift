@@ -43,7 +43,7 @@ final class RenderDivider extends RenderBox
     protected function performLayout(BoxConstraints $constraints): Size
     {
         $w = $this->width > 0.0 ? min($this->width, $constraints->maxWidth) : $constraints->maxWidth;
-        if (!is_finite($w)) {
+        if (!\is_finite($w)) {
             $w = self::MIN_WIDTH; // 无限（或 NaN）⇒ 兜底，绝不把 INF 放进坐标链
         }
 
