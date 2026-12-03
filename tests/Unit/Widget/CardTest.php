@@ -10,6 +10,7 @@ use Drift\Geometry\Size;
 use Drift\Geometry\FlexAlign;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderProxy;
+use Drift\Rendering\BoxShadow;
 use Drift\Rendering\Color;
 use Drift\Rendering\DisplayList;
 use Drift\Rendering\RasterCanvas;
@@ -178,7 +179,12 @@ final class CardTest extends SmokeTestCase
 
     public function testShadowIsThreeLayersOutsideIn(): void
     {
-        $box = self::laidOut(Card::make(Text::make('卡片内容'))->shadow(0.20));
+        // ★ 显式给 `blur = 3` ⇒ 降级外扩正好 3 / 2 / 1px，判据落在整像素上。
+        //   走 `elevation()` 的浓度公式也能画，但 grow 会是 4.8 / 3.2 / 1.6 这类
+        //   小数 —— 像素判据会随公式微调而碎，测不到"形状"本身。
+        $box = self::laidOut(Card::make(Text::make('卡片内容'))->shadow(
+            new BoxShadow(Color::fromRgba(0, 0, 0, 51), 0.0, 0.0, 3.0),
+        ));
         $size = $box?->size();
         if ($box === null || $size === null) {
             check('Card · 阴影三层外扩且由外向内加深', false, 'no box');

@@ -62,6 +62,8 @@ $canvas->assertFrameBalanced();
 
 缺位怎么处置由调用方决定：有的降级形状，有的跳过这一笔，只有不查位直接发 Optional op 才走 `unsupportedOp` 响亮失败。这三条不是同一条规则。
 
+阴影是最完整的一处例外：`ShadowPainter::paint()` 把「真模糊」与「三层递减外扩」两条路都收在自己里面，调用方不查位、也不写降级形状（见 A133）。理由是这个 op 的语义只有一种（矩形 + 圆角 + 偏移 + 扩散），降级不该由每个控件重写一遍；而 `ShadowPainter` 的入参里没有「盒内已扣多少留白」，所以两种留白模型都能直接用它。
+
 逐位的语义档与降级说明登记在 `CanvasCapabilities::SEMANTICS`（src 侧唯一事实源，上表三档就是它的 `tier` 列），契约测试消费它做对账；新增位不登记、后端返回与登记不符，都会咬红。每行的前两列是**期望值**，实际能力以各后端 `capabilities()` 返回为准。
 
 ## DisplayList 可重放与 golden

@@ -58,6 +58,10 @@
 
 **否则怎样。** 链式在 `lib` 口径下去虚化不生效，第二跳起仍是动态分派，所以"已解禁"只在 `bin` 口径成立。`?->` 的静默读空在解释器、smoke、真机都可能发生且不报错，只能靠写法规避。
 
+**变参（2026-12-03 实测）。** `T ...$xs` 与 `?T ...$xs` 生成**同一个**形参类型 `php::Array`：`Preprocessor` 对变参写死 `Type::ARRAY`，与声明的元素类型无关；元素类型只进 `typeCheck`，由 `genUnionVariadicParamCheck()` 遍历容器逐元素校验（可空类型多一条 `isNull`）。所以「元素可空」是容器里的 `null`，不是形参的可空性；调用侧按 `appendValue()` 打包，对象不额外装箱。实测坐标：`hello` 生成头 `php::Object …_shadow(php::Object &this_, php::Array layers = …)`，`showcase` 的 `LayoutPage.cc` 里 `tmp_var_12.appendValue(tmp_var_14)`。⇒ 变参可以放心用，元素类型（含可空）不影响签名形状。
+
+**★ 别把生成头里的 `php::Object` 当成"可空性丢了"。** 这正是本节第一段说的已解禁形态 —— `?T` 的返回值/形参生成 `php::Object` 是**正常且正确**的，不是退化。判断"能不能用"要看本节的边界（`lib` 口径链式、`?->` 字段读），不要看类型名长得像不像 `php::Var`。
+
 ## 七、readonly 标量属性的现行生成形状
 
 **编译器事实。** 当前编译器下，`readonly` 标量属性的读生成 `php::toFloat(typephp_read_property_scoped(o, …, get_persistent_class(…)))` 这类形状：带检查的 Zend 结果与作用域类解析；非 `readonly` 属性读生成 `php::toFloat(o.attr(get_persistent_prop(…)))`。两者不再逐字相同——`readonly` 读多一次函数调用和一次类解析，属于常数级退化，折算后远小于帧预算门槛。`readonly` 自身不等于慢；真正贵的是 getter 方法调用。

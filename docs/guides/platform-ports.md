@@ -8,7 +8,7 @@
 
 | 平台 | 状态 | T2 入口 | 已知缺口 |
 |---|---|---|---|
-| Win32 x64 | 完整桌面实现 | `drift-build`（增量）+ `probe-window`；发版用 `--full` | 触控 / 笔未做 |
+| Win32 x64 | 完整桌面实现 | `drift-build`（增量）+ `probe-window`；发版用 `--full` | 触控 / 笔未做；`tray()` 恒 `null`（与 X11 相反：X11 只要有托盘宿主就能用，Win32 是**这个服务没做**） |
 | Linux x64（X11） | 已过公开 CI 端到端门，桌面窗口能力齐全 | `bash probes/linux_x11/build.sh`（Xvfb + fluxbox + xclip + yad + Linux Skia `.a`） | 无 Wayland / AT-SPI / 完整 IME 组合输入 / per-monitor DPI（每屏一值）；系统色靠 HC 兜底配色；材质空实现；剪贴板仅 UTF-8 纯文本，对话框/托盘依赖 zenity/yad 与托盘宿主 |
 | macOS | 未接 | —— | 仅在 deps 平台表预留 `macos-arm64` |
 
@@ -28,7 +28,7 @@
 
 | 写法 | 语义 | 调用方该做什么 |
 |---|---|---|
-| 壳服务返回 `null` | `dialog()` / `tray()` 在未实现的平台返回它；`clipboard()` 在 Win32 与 X11 都已实现 | 必须处理，不能当空操作吞掉 |
+| 壳服务返回 `null` | `dialog()` / `tray()` 会返回它，**三种成因要分开**：平台整个没接（macOS）、平台接了但这个服务没做（Win32 的 `tray()`，`M2+`）、平台接了但外部依赖不在（X11 的托盘宿主 / zenity / yad）。`clipboard()` 在 Win32 与 X11 都已实现 | 必须处理，不能当空操作吞掉；**也别按平台名硬编码"有没有托盘"** —— 同一个 `tray()` 在两个平台的返回值含义不同 |
 | `surface()` 返回 `null` | 平台**没有渲染能力** | 与"provider 在、但表面还没 resize"分开；后者是第二种状态 |
 | 值域里的哨兵 | `configDir()` 空串 = 没有这个概念；`position()` 为 `null` = 最小化、位置不可信；`imeCaret()` 为 `null` = 无插入符；`waitEvents` 的 `-1 / 0 / >0` = 无限等 / 只探 / 等到点 | 消费者跳过对应能力，不要报成错误 |
 

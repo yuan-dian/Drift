@@ -32,6 +32,39 @@
 
 系统外观跟随走事件：`SystemAppearance` 是明暗、高对比度与系统色的一次快照，`Screen::appearance()` 现读不缓存；`ThemeChangedEvent` 带着快照进 `Application::dispatchInput()`，先用 `ThemeData::forAppearance()` 换主题再 `applyNewContext()` 全树下发。高对比度是独立轴，暗色加高对比度是合法组合；高对比分支用用户选的系统色覆盖 `Pane` / `Surface` / `Text` / `Muted` / `Border` / `Chrome` / `Accent`，硬编码配色只在系统色拿不到时兜底。初值由组合根 `AppScope::setTheme()` 灌进去，`Application` 自己不持平台。
 
+## 盒的视觉修饰：底 / 边 / 圆角 / 阴影
+
+四维走同一族方法，都在 `Widget` 上，写同一个 `Modifier`：
+
+| 方法 | 写什么 | 备注 |
+|---|---|---|
+| `background(Color)` / `gradient(Gradient)` | 底 | 渐变赢；两者都设是合法状态，`gradient(null)` 无损回退 |
+| `border(Color, width)` / `borderGradient()` / `borderDash()` | 边 | 渐变同样赢；虚线不改颜色与宽度 |
+| `radius(float)` | 圆角 | 只影响装饰，不改布局 |
+| `shadow(BoxShadow ...$layers)` | 阴影 | 多层；零参 = 清空 |
+
+**阴影用 `BoxShadow` 声明，不用裸浓度**。常用档位：
+
+```php
+->shadow(BoxShadow::elevation(Elevation::Raised))    // 0.06：悬停中的按钮
+->shadow(BoxShadow::elevation(Elevation::Floating))  // 0.12：下拉面板
+```
+
+`Elevation` 的四个常量是**黑色浓度**（0..1），`BoxShadow::elevation()` 按 `blur = 3+9t`、`dy = 1+3t` 推几何 —— 调用点只有一个数要调，不会「改大了模糊忘了改下移」。要自己给颜色 / 偏移 / 扩散就直接构造：
+
+```php
+->shadow(
+    new BoxShadow(Color::fromRgba(0, 0, 0, 40), 0.0, 1.0, 3.0),        // 近处实
+    new BoxShadow(Color::fromRgba(0, 0, 0, 18), 0.0, 6.0, 16.0, 2.0),  // 远处虚 + 扩散
+)
+```
+
+列表顺序即绘制顺序（后画的盖前面）。`blur` 让边缘变软，`spread` 让形状变大 —— 别用 `blur` 代替 `spread`（会得到一个「变大又发虚」的糊影）。
+
+**阴影画在盒外**，父布局不为它留白：块间留 ≥ 4px，否则邻块底色盖掉影子。要「盒内预留留白」的形态（弹层那种）用 `PopupPanel::shadowBlur()`，它按 `2×` 该值预留，所以夹紧用的是面板矩形而不是含留白的盒。
+
+`Card` 默认**不带**阴影：本仓视觉基线是 LayUI 风，卡片靠 1px 边框立住，影子只给「真的浮在内容之上」的东西。
+
 ## 字体栈与度量
 
 文本栈三拆，各管各的：

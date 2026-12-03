@@ -35,8 +35,8 @@ final class OptionPanel extends StatefulWidget
     /** 内容四周留白（逻辑像素）—— 面板有边框，行贴边会显得挤 */
     public const float PADDING = 4.0;
 
-    /** 阴影高度（逻辑像素）—— 浮层要"浮"起来 */
-    public const float ELEVATION = 4.0;
+    /** 投影模糊半径（逻辑像素）—— 浮层要"浮"起来；留白自动 `2×` 该值 */
+    public const float SHADOW_BLUR = 4.0;
 
     private function __construct(
         private readonly Subject $source,
@@ -151,7 +151,7 @@ final class OptionPanelState extends State
             ->minWidth($panel->minWidthValue())
             ->maxHeight($panel->maxHeightValue())
             ->padding(EdgeInsets::symmetric(OptionPanel::PADDING, OptionPanel::PADDING))
-            ->elevation(OptionPanel::ELEVATION);
+            ->shadowBlur(OptionPanel::SHADOW_BLUR);
     }
 
     public function dispose(): void

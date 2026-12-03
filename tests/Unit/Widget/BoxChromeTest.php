@@ -5,6 +5,7 @@ namespace Drift\Dev\Tests\Unit\Widget;
 
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Layout\RenderButton;
+use Drift\Rendering\BoxShadow;
 use Drift\Rendering\Color;
 use Drift\Widget\AppBar;
 use Drift\Widget\Button;
@@ -94,7 +95,7 @@ final class BoxChromeTest extends SmokeTestCase
         );
 
         // shadow 不在剥离范围内
-        $root2 = SizedBox::make(Button::make('确定')->shadow(0.2))->createElement();
+        $root2 = SizedBox::make(Button::make('确定')->shadow(BoxShadow::elevation(0.2)))->createElement();
         $root2->mount(null, $ctx);
         $box2 = $root2->findBoxOf(RenderButton::class);
         check(

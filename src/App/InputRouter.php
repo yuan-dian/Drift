@@ -710,7 +710,7 @@ final class InputRouter
     /**
      * 命中的盒是否落在**模态面板**里（而非遮罩上）。
      * 判据是"父链上有一个自称面板的盒"（`panelRect() !== null`）—— 遮罩上的命中停在
-     * `Center` / `ModalHost`。面板盒含 `elevation` 投影留白 ⇒ 那几像素也算"面板内"。
+     * `Center` / `ModalHost`。面板盒含 `shadowBlur` 的投影留白 ⇒ 那几像素也算"面板内"。
      */
     private function hitsModalPanel(?RenderObject $hit): bool
     {

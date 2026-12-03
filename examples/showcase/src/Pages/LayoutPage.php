@@ -10,6 +10,7 @@ use App\Showcase\Pages\Base\ShowcasePage;
 use Drift\Geometry\Alignment;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\EdgeInsets;
+use Drift\Rendering\BoxShadow;
 use Drift\Rendering\Color;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Button;
@@ -192,7 +193,7 @@ final class LayoutPage extends ShowcasePage
         )
             // LayUI 的 `.layui-card` 是 `0 1px 2px rgba(0,0,0,.05)` —— 一点点贴地阴影
             // 让卡片从灰底上"浮"起来半毫米。再重就是 Material 的卡片，不是 LayUI。
-            ->shadow(0.06);
+            ->shadow(BoxShadow::elevation(0.06));
     }
 
     /** Dock 槽位的小盒子（固定内容，宽度由内容撑开） */

@@ -22,6 +22,18 @@
 
 ### Breaking
 
+- **阴影公开面重做（A133）**：`Widget::shadow(float $alpha)` 改为 `shadow(BoxShadow ...$layers)`
+  （零参 = 清空，顺序即绘制顺序）；`Modifier::withShadow(float)` 改为 `withShadows(array)`；
+  `ShadowPainter::paintOutside()` / `tryPaint()` 合并为 `paint(Canvas, Rect, float, BoxShadow)`。
+  新增 `Drift\Rendering\BoxShadow`（颜色 + `dx` / `dy` / `blur` / `spread`，不含矩形 ——
+  声明期不知道盒多大）。旧写法 `->shadow(0.12)` 改成
+  `->shadow(BoxShadow::elevation(Elevation::Floating))`，或直接 `new BoxShadow(...)` 给
+  颜色与偏移。降级形状也收进 `ShadowPainter`：`Button` 与 `PopupPanel` 不再各写一份。
+- **`PopupPanel::elevation()` 改名 `shadowBlur()`**：旧名与 `Elevation` 的浓度档位
+  （`0.06` / `0.12` / `0.18`）撞词，而它收的是**像素**（模糊半径，同时决定 `2×` 盒内留白）。
+  写 `->elevation(0.12)` 想「浮一点」会得到 0.12px 的模糊 —— 等于没有，且不报错。
+  同时 `OptionPanel::ELEVATION` 常量改名 `SHADOW_BLUR`；三个内置面板（Option / Snackbar /
+  Tooltip）已同步。
 - **示例与内部工程分家（A120）**：`apps/` 拆为 `examples/`（hello / tutorial / showcase /
   users / watermark）与 `dev/`（开发壳 + `bench` + `pacing`）。构建脚本统一通过
   `tools/ProjectCatalog.php` 解析工程，`php tools/drift-build.php <app>` 仍按名字工作；

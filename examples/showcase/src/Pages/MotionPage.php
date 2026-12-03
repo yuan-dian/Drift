@@ -6,6 +6,7 @@ use Drift\Route\Route;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 use Drift\Geometry\EdgeInsets;
+use Drift\Rendering\BoxShadow;
 use Drift\Rendering\Color;
 use Drift\Rendering\Elevation;
 use Drift\Widget\AnimatedBox;
@@ -211,7 +212,7 @@ final class MotionPage extends ShowcasePage
                 ->radius($this->panelHovered ? 12.0 : 4.0)
                 ->background(Color::fromHex($this->panelHovered ? '#EAF1FE' : '#F7F8FA'))
                 ->border(Color::fromHex('#D8DEE9'), 1.0)
-                ->shadow($this->panelHovered ? Elevation::Raised : Elevation::Flat)
+                ->shadow(BoxShadow::elevation($this->panelHovered ? Elevation::Raised : Elevation::Flat))
                 ->translate(0.0, $this->panelHovered ? -2.0 : 0.0),
             Text::make(\sprintf(
                 'AnimatedBox · 悬停进入 %d 次 · 内距目标 %.0f。同一条 t 驱动：内距是几何维（重排），'

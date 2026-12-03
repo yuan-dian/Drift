@@ -8,6 +8,7 @@ use Drift\Geometry\Alignment;
 use Drift\Geometry\EdgeInsets;
 use Drift\Geometry\FlexAlign;
 use Drift\Geometry\Matrix2D;
+use Drift\Rendering\BoxShadow;
 use Drift\Rendering\Color;
 use Drift\Rendering\DashPattern;
 use Drift\Rendering\Gradient;
@@ -220,15 +221,23 @@ trait WidgetModifiers
     }
 
     /**
-     * 柔和投影（`$alpha` = 黑色浓度，`0.0` = 不画；档位见 `Elevation`）。
-     * 参数是浓度不是像素高度，模糊与下移由渲染层按浓度等比推出。
+     * 阴影层（`BoxShadow` 列表，先声明的先画、后声明的盖在上面；零参 = 不画）。
+     *
+     * 一层：`->shadow(BoxShadow::elevation(Elevation::Raised))`（按浓度推几何）。
+     * 多层：`->shadow($near, $far)` —— 近处实、远处虚是"浮起来"的主要线索。
      * 阴影画在盒外 ⇒ 父布局不留白，块间留 ≥ 4px 否则邻块底色盖掉它。
+     *
+     * ★ 只此一个入口：浓度糖在 `BoxShadow::elevation()`，绘制在 `ShadowPainter`。
+     * ★ 变参元素**不可空**（与 `TextField::inputFormatters()` 同形）：可空元素本身
+     *   是支持的（变参恒编译成 `php::Array`，见 `aot-constraints.md` 第六节），
+     *   但「零层」已经由零参表达，再收 `null` 就是同一件事的第二种写法。
+     *
      * @api
      */
-    public function shadow(float $alpha): static
+    public function shadow(BoxShadow ...$layers): static
     {
         $this->mutate();
-        $this->mods = $this->mods->withShadow($alpha);
+        $this->mods = $this->mods->withShadows(\array_values($layers));
 
         return $this;
     }

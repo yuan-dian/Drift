@@ -87,6 +87,7 @@ use Drift\Layout\RenderProxy;
 use Drift\Layout\RenderCustomPaint;
 use Drift\Layout\RenderObject;
 use Drift\Layout\RenderTextField;
+use Drift\Rendering\BoxShadow;
 use Drift\Rendering\BoxStyle;
 use Drift\Routing\RouteTable;
 use Drift\Rendering\CanvasCapabilities;
@@ -996,7 +997,9 @@ check(
 
 // 装饰（阴影）在裁剪**之外**：同一帧里"墨被裁、影子还在"
 $bleedShadow = new BleedBox(new Size(40.0, 40.0));
-$bleedShadow->setMods((new Modifier())->withClip(true)->withShadow(0.6));
+$bleedShadow->setMods((new Modifier())->withClip(true)->withShadows([
+    new BoxShadow(Color::fromRgba(0, 0, 0, 153), 0.0, 2.0, 6.0),
+]));
 $bleedShadow->layout(BoxConstraints::tight(new Size(20.0, 20.0)));
 // ★ 不能经 `DisplayList` 回放到 Raster：录制层的 `capabilities()` 是**全能力**
 //   （契约："回放时裁决"），于是它会录下 `drawShadow`（Optional，仅 Skia）⇒

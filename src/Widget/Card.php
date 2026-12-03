@@ -49,7 +49,7 @@ final class Card extends NullableChildRenderObjectWidget
      *
      * ★ 只在用户一个盒样式字段都没设过时生效（判据 `BoxStyle::isBlank()`）；调了
      *   `background()` / `border()` / `radius()` 任何一个 ⇒ 整套默认让位。
-     * ★ 阴影不在默认里：要"浮起来"得显式 `->shadow(0.08)`（值域 = 黑色透明度）。
+     * ★ 阴影不在默认里：要"浮起来"得显式 `->shadow(BoxShadow::elevation(0.08))`。
      */
     #[\Override]
     public function defaultBoxStyle(BuildContext $context): ?BoxStyle

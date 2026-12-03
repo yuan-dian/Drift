@@ -147,7 +147,7 @@ final class OverlayLayout
             $box->layout(BoxConstraints::tight(new \Drift\Geometry\Size($maxW, $maxH)));
         }
 
-        // ② 面板矩形：含投影留白的盒要内缩 `elevation` 才是"面板"本身。
+        // ② 面板矩形：含投影留白的盒要内缩 `shadowBlur` 才是"面板"本身。
         $panel = $box->panelRect();
         if ($panel !== null) {
             $w = $panel->width;

@@ -59,8 +59,14 @@ final class Modifier
      */
     private BoxStyle $style;
 
-    /** 阴影强度 = 黑色透明度（`0.0` = 不画） */
-    private float $shadow = 0.0;
+    /**
+     * 阴影层（`list<BoxShadow>`，空数组 = 不画；顺序即绘制顺序）。
+     *
+     * ★ 存列表而不是"一个浓度 + 一个层数"：CSS / Flutter 的多层阴影每层各有颜色
+     *   与偏移，压成一个标量就再也表达不出"近处一层实、远处一层虚"。
+     * ★ 不用 `?BoxShadow`：`null` 与"空列表"是同一件事，两种空态只会让 `diff()` 多一个分支。
+     */
+    private array $shadows = [];
 
     // ── 合成维（D_COMPOSE）──────────────────────────────────────────
     // 这 3 个是初值，不是"当前值"：setMods() 读一次去初始化盒上的
@@ -458,7 +464,7 @@ final class Modifier
      *   旧实现逐字段剥漏了 gradient ⇒ 声明 gradient() 的 Button 画两遍（偏暗）且不报错。
      *   剥 = BoxStyle::none()，没有字段列表可漏。
      * 描边不幂等：Paint::stroke 带抗锯齿，同色画两遍不等于一遍，底色幂等会掩盖它。
-     * shadow 必须留着：Button 的浮起影子走 ShadowPainter::paintOutside()，与 hoverElevation 是两套。
+     * shadow 必须留着：Button 的浮起影子走 ShadowPainter::paint()，与 hoverElevation 是两套。
      */
     public function withoutBoxVisual(): self
     {
@@ -475,7 +481,18 @@ final class Modifier
     /** 无底 / 渐变 / 边框 / 阴影 ⇒ false（省一次 `paintBehind()` 调用） */
     public function hasVisual(): bool
     {
-        return !$this->style->isNone() || $this->shadow > 0.0;
+        return !$this->style->isNone() || $this->shadows !== [];
+    }
+
+    /**
+     * 阴影层（空数组 = 不画；顺序即绘制顺序）。
+     * 与 `boxStyle()` 同类：给"要把用户声明的影子转给内层盒"的自绘控件用。
+     *
+     * @return list<BoxShadow>
+     */
+    public function shadows(): array
+    {
+        return $this->shadows;
     }
 
     /**
@@ -486,8 +503,8 @@ final class Modifier
     {
         $rect = new Rect(0.0, 0.0, $size->width, $size->height);
 
-        if ($this->shadow > 0.0) {
-            ShadowPainter::paintOutside($canvas, $rect, $this->style->radius, $this->shadow);
+        foreach ($this->shadows as $shadow) {
+            ShadowPainter::paint($canvas, $rect, $this->style->radius, $shadow);
         }
 
         BoxChrome::paint($canvas, $rect, $this->style);
@@ -515,7 +532,7 @@ final class Modifier
             && \is_nan($this->height)
             && \is_nan($this->aspect)
             && $this->style->isBlank()
-            && $this->shadow === 0.0
+            && $this->shadows === []
             && $this->opacity === 1.0
             && $this->translateX === 0.0
             && $this->translateY === 0.0
@@ -592,7 +609,7 @@ final class Modifier
         //   `applyTransform()` 只失效外层、**不** `bumpPaintEpoch()` ⇒ 归进合成维会让
         //   "声明改了但没人排帧"静默不生效。要并就得先给它补一次举手，收益为零。
         if (!$sameStyle
-            || $this->shadow !== $other->shadow
+            || $this->shadows != $other->shadows
             || $this->disabled !== $other->disabled
             || $this->dim !== $other->dim
             || $this->repaintBoundary !== $other->repaintBoundary
@@ -682,7 +699,7 @@ final class Modifier
         }
 
         $m->style = BoxStyle::lerp($from->style, $to->style, $t);
-        $m->shadow = self::mix($from->shadow, $to->shadow, $t);
+        $m->shadows = self::lerpShadows($from->shadows, $to->shadows, $t);
 
         $m->opacity = self::mix($from->opacity, $to->opacity, $t);
         $m->translateX = self::mix($from->translateX, $to->translateX, $t);
@@ -695,6 +712,50 @@ final class Modifier
     private static function mix(float $a, float $b, float $t): float
     {
         return $a + ($b - $a) * $t;
+    }
+
+    /**
+     * 逐层插值；层数取 `max`，缺的一侧用对侧参数 + 最淡浓度补齐。
+     *
+     * ★ 取 `max` 而不是 `min`：少一层就"整层凭空出现"比慢慢浮现扎眼得多。
+     * ★ 补的是"最淡"而不是"透明"：`BoxShadow` 拒绝 alpha 0（那层什么都不会留下），
+     *   1/255 与 0 在屏幕上没有区别。
+     *
+     * @param list<BoxShadow> $from
+     * @param list<BoxShadow> $to
+     * @return list<BoxShadow>
+     */
+    private static function lerpShadows(array $from, array $to, float $t): array
+    {
+        $n = \max(\count($from), \count($to));
+        $out = [];
+
+        for ($i = 0; $i < $n; $i++) {
+            $hasFrom = $i < \count($from);
+            $hasTo = $i < \count($to);
+
+            if ($hasFrom && $hasTo) {
+                $out[] = BoxShadow::lerp($from[$i], $to[$i], $t);
+            } elseif ($hasFrom) {
+                $out[] = BoxShadow::lerp($from[$i], self::faintest($from[$i]), $t);
+            } else {
+                $out[] = BoxShadow::lerp(self::faintest($to[$i]), $to[$i], $t);
+            }
+        }
+
+        return $out;
+    }
+
+    /** 同参数、最淡浓度的副本（多层插值的补齐端） */
+    private static function faintest(BoxShadow $shadow): BoxShadow
+    {
+        return new BoxShadow(
+            $shadow->color->withAlpha(1),
+            $shadow->dx,
+            $shadow->dy,
+            $shadow->blur,
+            $shadow->spread,
+        );
     }
 
     /** NAN 视为相等（语义是"没设"），其余严格比较 */
@@ -910,12 +971,17 @@ final class Modifier
     }
 
     /**
-     * @param float $alpha 阴影浓度（0..1），见 `Elevation` 的档位约定
+     * 换掉整组阴影层（空数组 = 不画）。
+     *
+     * ★ 整体换而不是"逐层加"：阴影是**一组**，逐层加会让"去掉中间一层"没有对应
+     *   方法，调用方只好重建整条修饰链。
+     *
+     * @param list<BoxShadow> $shadows 顺序即绘制顺序（后画的盖前面）
      */
-    public function withShadow(float $alpha): self
+    public function withShadows(array $shadows): self
     {
         $c = clone $this;
-        $c->shadow = $alpha;
+        $c->shadows = $shadows;
 
         return $c;
     }

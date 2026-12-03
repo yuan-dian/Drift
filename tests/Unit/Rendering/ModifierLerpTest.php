@@ -5,6 +5,7 @@ namespace Drift\Dev\Tests\Unit\Rendering;
 
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\Alignment;
+use Drift\Rendering\BoxShadow;
 use Drift\Rendering\BoxStyle;
 use Drift\Rendering\Color;
 use Drift\Rendering\Modifier;
@@ -172,6 +173,74 @@ final class ModifierLerpTest extends SmokeTestCase
         check(
             'lerp · 两端都没有底 ⇒ 仍是 null（不白造一个透明色对象）',
             BoxStyle::lerp(BoxStyle::none(), BoxStyle::none(), 0.5)->background === null,
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 多层阴影逐层插值 —— 不是"整组取一端"。
+     *
+     * ★ 整组取一端（`$m->shadows = $to->shadows`）在单层时**完全正确**，
+     *   所以这条必须用两层且两层参数不同，否则判据与实现同源、测不出东西。
+     */
+    public function testShadowLayersInterpolateOneByOne(): void
+    {
+        $from = Modifier::empty()->withShadows([
+            new BoxShadow(Color::fromRgba(0, 0, 0, 100), 0.0, 2.0, 4.0),
+            new BoxShadow(Color::fromRgba(0, 0, 0, 40), 0.0, 8.0, 16.0),
+        ]);
+        $to = Modifier::empty()->withShadows([
+            new BoxShadow(Color::fromRgba(0, 0, 0, 200), 0.0, 6.0, 12.0),
+            new BoxShadow(Color::fromRgba(0, 0, 0, 80), 0.0, 16.0, 32.0),
+        ]);
+
+        $mid = Modifier::lerp($from, $to, 0.5)->shadows();
+
+        check(
+            'lerp · 两层阴影各自插值（浓度 100→200 取 150、40→80 取 60；blur 4→12 取 8）',
+            \count($mid) === 2
+                && $mid[0]->color->a === 150
+                && $mid[1]->color->a === 60
+                && $mid[0]->blur === 8.0
+                && $mid[1]->blur === 24.0,
+            \count($mid) !== 2
+                ? '层数=' . \count($mid)
+                : \sprintf('a=%.0f/%.0f blur=%.1f/%.1f',
+                    $mid[0]->color->a, $mid[1]->color->a, $mid[0]->blur, $mid[1]->blur),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 层数不同时取 `max`，缺的一侧用**最淡**补齐（淡入而不是"整层凭空出现"）。
+     *
+     * ★ 取 `min` 的实现在这里红在 `count === 2` 上；取"缺层直接用目标值"的实现
+     *   红在 `t=0 时第二层 a=1` 上（那会让影子在动画一开始就完整出现）。
+     */
+    public function testShadowLayerCountTakesTheLongerSide(): void
+    {
+        $one = Modifier::empty()->withShadows([
+            new BoxShadow(Color::fromRgba(0, 0, 0, 120), 0.0, 4.0, 8.0),
+        ]);
+        $two = Modifier::empty()->withShadows([
+            new BoxShadow(Color::fromRgba(0, 0, 0, 120), 0.0, 4.0, 8.0),
+            new BoxShadow(Color::fromRgba(0, 0, 0, 200), 0.0, 12.0, 24.0),
+        ]);
+
+        $start = Modifier::lerp($one, $two, 0.0)->shadows();
+        $mid = Modifier::lerp($one, $two, 0.5)->shadows();
+
+        check(
+            'lerp · 1 层 → 2 层：t=0 第二层已存在但最淡（a=1，不整层跳出来）',
+            \count($start) === 2 && $start[0]->color->a === 120 && $start[1]->color->a === 1,
+            \count($start) !== 2 ? '层数=' . \count($start) : \sprintf('a=%.0f/%.0f', $start[0]->color->a, $start[1]->color->a),
+        );
+        check(
+            'lerp · 1 层 → 2 层：t=0.5 第二层走到半程（a=101），几何用目标值',
+            \count($mid) === 2 && $mid[1]->color->a === 101 && $mid[1]->blur === 24.0,
+            \count($mid) !== 2 ? '层数=' . \count($mid) : \sprintf('a=%.0f blur=%.1f', $mid[1]->color->a, $mid[1]->blur),
         );
 
         $this->flushChecks();
