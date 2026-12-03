@@ -8,7 +8,7 @@
 
 | 平台 | 状态 | T2 入口 | 已知缺口 |
 |---|---|---|---|
-| Win32 x64 | 完整桌面实现 | `drift-build --full` + `probe-window` | 触控 / 笔未做 |
+| Win32 x64 | 完整桌面实现 | `drift-build`（增量）+ `probe-window`；发版用 `--full` | 触控 / 笔未做 |
 | Linux x64（X11） | 已过公开 CI 端到端门，桌面窗口能力齐全 | `bash probes/linux_x11/build.sh`（Xvfb + fluxbox + xclip + yad + Linux Skia `.a`） | 无 Wayland / AT-SPI / 完整 IME 组合输入 / per-monitor DPI（每屏一值）；系统色靠 HC 兜底配色；材质空实现；剪贴板仅 UTF-8 纯文本，对话框/托盘依赖 zenity/yad 与托盘宿主 |
 | macOS | 未接 | —— | 仅在 deps 平台表预留 `macos-arm64` |
 

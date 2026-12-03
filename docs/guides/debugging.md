@@ -34,9 +34,9 @@ Fatal 的标准序列顺序不可换：① 写日志（错误 + 栈 + 最近Diag
 
 - **T0**：`bin/drift verify` 的纯 PHP 判据，装 PHP 就能跑。
 - **T1**：`php bin/drift dev <app>` 的开发态壳。它只编一次"壳 + C++ 桥"，业务 PHP 由壳内嵌的 ZendVM 在运行时 `require`，改 PHP 保存即生效、不重编译。热更是**跨进程重启**：同进程 `require` 会缓存 opcode，所以重启前先优雅关窗让状态写回，新进程恢复；超时强杀不投 `WM_CLOSE`，收尾不跑，丢半截输入属预期降级。
-- **T2**：`drift-build --full` 的 AOT 产物 + 真机探针，需要完整工具链。
+- **T2**：`drift-build` 的 AOT 产物（默认增量，发版用 `--full`）+ 真机探针，需要完整工具链。
 
-T1 能验解释器和壳层逻辑，**验不了 AOT 生成物**。`dual-mode-equivalence` 对解释器与 dev 壳做语义逐值等价，`aot-equivalence` 对解释器与全 AOT 做几何逐值等价，二者共用 fingerprint 作唯一 expected。判断"我改的东西要不要重编译"：改 `examples/<app>/src/` 的 PHP，dev 壳即时生效；改 `src/` 或 `cpp-src/`，必须 T2 重编译。
+T1 能验解释器和壳层逻辑，**验不了 AOT 生成物**。`dual-mode-equivalence` 对解释器与 dev 壳做语义逐值等价，`aot-equivalence` 对解释器与全 AOT 做几何逐值等价，二者共用 fingerprint 作唯一 expected。判断"我改的东西要不要重编译"按[决策表](./testing.md#改什么--跑什么)：常规 PHP 改动由 CI 的 T2 门覆盖，碰 `cpp-src/` 或 AOT 敏感写法才本地重编译。
 
 dev 壳的 `--selftest` 做指纹 + 壳红线自检（含反例），其中一条是 `src/` 不许进壳的 sources。新应用要在 `composer.json` 的 autoload 里有 `App\<名字>\` 的 PSR-4 前缀，dev 壳才知道去哪里 require——漏登记不是"找不到类"的显式报错，而是启动起来一片空白或加载不到你的页面。
 
@@ -117,7 +117,7 @@ php devtools/bin/debug-web.php --open     # 不用参数：自动接当前目录
 
 解释器里桥函数都是替身，跑通不等于真机跑通。只有真机（T2）能覆盖这些：AOT 生成物的类型 / 签名问题（`C2440` 等）、闭包 arity 的 `expects exactly N arguments`、继承字段 `private` 的错值、`?->` 静默读空、整数除法截断、DPI 感知级别、窗口关闭与退出码、UIA provider 的树导航与事件、`PostMessageW` 唤醒、`WM_CLOSE` 守卫链。解释器里的桥都是替身，跑通不等于真机跑通。
 
-真机验证走 `drift-build --full` 加探针：起窗探针量标题、客户区尺寸、非空像素、DPI 感知级别与关窗后的退出码；语义探针按名字定位控件；关窗探针验"拒绝时还在、同意后自己退出"。起窗脚本会在收尾时主动 `App.close()` 并断言退出码，不能只看"窗口出现过"。测性与像素基线见[测试](./testing.md)。
+真机验证走增量 `drift-build` 加探针（发版用 `--full`）：起窗探针量标题、客户区尺寸、非空像素、DPI 感知级别与关窗后的退出码；语义探针按名字定位控件；关窗探针验"拒绝时还在、同意后自己退出"。起窗脚本会在收尾时主动 `App.close()` 并断言退出码，不能只看"窗口出现过"。测性与像素基线见[测试](./testing.md)。
 
 ## 相关
 
