@@ -9,7 +9,7 @@ use Drift\Errors;
  * 画布能力位掩码：每个 `CAP_*` 表示"该后端能发起这个 op"。
  *
  * ★ 只回答"能不能"，不回答画得像不像：Raster 对多数 Extended 位是置位的降级近似，
- *   逐位的语义登记在 `CanvasCapabilityContractTest` 的 `CONTRACT`。
+ *   逐位的语义与降级说明登记在本类 `SEMANTICS`（契约测试消费它）。
  * ★ 缺位怎么处置由调用方决定：`ShadowPainter` 降级形状、`RenderImage` 跳过这一笔、
  *   直接发 op 则 `unsupportedOp` 响亮失败。
  *
@@ -45,6 +45,29 @@ final class CanvasCapabilities
     public const int CAP_SHADOW = 1 << 8;
 
     /**
+     * 逐位语义登记：位名 => [Raster 置位, Skia 置位, 语义档, 降级说明]。
+     *
+     * ★ `exact` / `approx` / `optional` 的唯一事实源：文档与契约测试都消费这张表；
+     *   新增 `CAP_*` 不登记 ⇒ 契约测试红。
+     * ★ 前两列是**期望值**，真值在 `RasterCanvas::supportedCapabilities()` /
+     *   `SkiaCanvas::capabilities()`，契约测试对账两者；本表不是运行时能力查询入口。
+     *
+     * @var array<string, array{0: bool, 1: bool, 2: string, 3: string}>
+     */
+    public const array SEMANTICS = [
+        'CAP_ELLIPSE'   => [true,  true,  'exact',    '两后端同义：外接矩形内切，居中描边口径'],
+        'CAP_LINE'      => [true,  true,  'exact',    '两后端同义：胶囊体谓词，端点一次量化'],
+        'CAP_GRADIENT'  => [true,  true,  'approx',   'Raster 逐像素插值、无抗锯齿，与 Skia 着色器采样口径不同'],
+        'CAP_DASH'      => [true,  true,  'approx',   'Raster 虚线仅线段为真；矩形 / 椭圆 / 路径描边退化为实线'],
+        'CAP_CLIP_PATH' => [true,  true,  'approx',   'Raster 走每行区间掩码、硬边无抗锯齿、奇偶规则'],
+        'CAP_PATH'      => [true,  true,  'approx',   'Raster 硬边无抗锯齿，只做 Miter join + Butt cap'],
+        'CAP_LAYER'     => [true,  true,  'approx',   'Raster 用 alpha 乘数栈而非真离屏，层内重叠子更透'],
+        'CAP_BACKDROP'  => [true,  true,  'approx',   'Raster 是空实现：不模糊，退化为半透明面板'],
+        'CAP_IMAGE'     => [true,  true,  'approx',   'Raster 最近邻采样：1:1 逐字节相同，缩放时与 Skia 双线性不同'],
+        'CAP_SHADOW'    => [false, true,  'optional', 'Raster 未实现，直接 drawShadow 响亮失败；ShadowPainter 降级形状'],
+    ];
+
+    /**
      * 全量位掩码。
      *
      * ★ 必须平铺成叶子常量的一次 `|`，不能引用中间 mask：tpc 对"常量链"会生成
@@ -59,7 +82,7 @@ final class CanvasCapabilities
     public static function assertStrokePaint(Paint $paint, string $op): void
     {
         if (!$paint->isStroke()) {
-            Errors::report(sprintf(
+            Errors::report(\sprintf(
                 '「%s 只支持描边」—— 收到的是填充风格的画笔。两条修法：'
                 . '① 改用 Paint::stroke(颜色, 宽度)；② 要实心形状就用 drawRect 或 Path。',
                 $op,
@@ -70,7 +93,7 @@ final class CanvasCapabilities
     /** 后端遇到未实现 op 时的失败消息（E-OP-UNSUPPORTED）：现象 + op 名 + 两条修法。 */
     public static function unsupportedMessage(string $op, string $backend, string $tier): string
     {
-        return sprintf(
+        return \sprintf(
             '「%s 不支持 %s」—— 绘制时发起了这个操作（%s 层），但当前后端没有实现它。'
             . '两条修法：① 换用实现了该层的后端（如 Skia 后端）；'
             . '② 改用已支持的操作，发起前用画布的 capabilities() 查一次能力位。',
