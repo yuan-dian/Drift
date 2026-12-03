@@ -20,14 +20,15 @@ T1 也能验一部分**真窗口**行为：`verify --device` 的 `window` 档（
 
 ## verify 是唯一入口，清单只在 `--list`
 
-所有 `composer` 脚本都经 `bin/drift` 转发到 `tests/Verify/verify.php`：**不是第二个 runner，也没有第二套退出码口径**。`check` / `check:full` / `checks` / `tooling` 只是历史脚本名别名，一律走同一个 V2 runner。
+所有 `composer` 脚本都经 `bin/drift` 转发到 `tests/Verify/verify.php`：**不是第二个 runner，也没有第二套退出码口径**。`check` / `check:full` / `checks` / `tooling` 只是历史脚本名别名，`verify:pr` 是 PR 行为门别名，一律走同一个 V2 runner。
 
 判据的项数与顺序**只**在 `php bin/drift verify --list` / `composer checks` 里可见，会随新增判据变化，因此不抄进文档、不写进注释——手写白名单会漏掉新增项，漏掉的偏偏是最该进闸门的那批。单点调试用 `composer verify -- --step=<id>`，不要另抄一份白名单。
 
 ```bash
 composer verify                      # T0 日常（static + behavior 快项）
 composer verify -- --step=unit       # 单点调试；-- --json 机器可读
-composer verify:full                 # T0 全量（含 feature / pages / smoke 慢项）
+composer verify:pr                   # T0 PR 行为门（快项 + feature / smoke）
+composer verify:full                 # T0 全量（补 pages / smoke / reopen 慢项）
 composer checks                      # 当前判据清单（--list，顺序即执行顺序）
 composer dev -- <app>                # T1 开发态壳
 composer build -- <app>              # T2 AOT 构建（tpc 增量）
@@ -36,7 +37,7 @@ composer probe -- <app>              # T2 真机探针
 
 裸命令仍在 `tools/` 下（CI、真机探针、调试直接调），但不能据它另抄一份清单：`php bin/drift verify --json`、`php tools/phpunit-run.php unit`、探针脚本都只是转发后的落点。`bin/drift test` 在没装 PHPUnit 时返回 `2`，**不算通过**；AOT 等价检查用 `0 / 1 / 2` 分别表示等价、不等价、无法完成，别把 `2` 当绿。
 
-计划按 `static / behavior / device / corpus` 组织，tier 分 `fast`（日常）、`full`（`--full` 才跑）、`manual`（`--device`）。题库全量对照是 `--layer=corpus` 的独立量具，**不进 verify 报告**。`--shard` 分片只回答"我改的这块还绿吗"，不能当验收报告；覆盖率由 `--full` + corpus 回答。
+计划按 `static / behavior / device / corpus` 组织。tier 有序：`fast`（日常）⊂ `pr`（PR 行为门）⊂ `full`（手动 / 发版）；`manual` 只随 `--device`。题库全量对照是 `--layer=corpus` 的独立量具，**不进 verify 报告**。`--shard` 分片只回答"我改的这块还绿吗"，不能当验收报告；覆盖率由 `--full` + corpus 回答。
 
 判据**实现**继续住在 `tools/`（lint 规则、smoke 夹具、静态对账、真机探针），计划文件 `tests/Verify/VerifyPlan.php` 只声明命令，不复制编排逻辑、不重判据。这样"清单"和"实现"不同源：清单能自动跟随新增判据，实现各自负责自己的牙齿。
 
@@ -81,9 +82,9 @@ DataProvider 的 key 里，那些是给人读的内容，不是标识符。
 
 ## CI 矩阵与全量档
 
-- **PR / push 主分支**：`verify.yml` 跑 `php bin/drift verify --json` 日常档，`windows-2022` + setup-php 的版本矩阵，`coverage: none` / `fail-fast: true`，并有环境与版本 / 扩展断言（不信任安装结果）；不需要 MSVC / tpc。
-- **手动全量**：按需触发 `verify.yml` 的手动档，跑 `--full --json`（含 feature / pages / smoke）；发版 tag 由 `release.yml` 自动跑同一档。题库 `--layer=corpus` 是独立量具，不并进报告。
-- **报告断言**：跑 `verify --json` 的 workflow 都调 `.github/scripts/assert-verify-report.php <报告> [step id...]`。`verify.yml` / `release.yml` 必须给 `unit`（手动全量与发布还给 `feature`）；"PHPUnit 没装"被记成 `skip` 时，断言走独立路径读 `items[].status`，把"没测到"判红，不让整份报告仍显示通过。`windows-deps.yml` 只跑 `--layer=static` 且不传 step id，因为它的职责是产出依赖包，PHPUnit 不在其中——不装 composer 也不会把"没测到"记成通过。
+- **PR / push 主分支**：`verify.yml` 的 `gate-fast` 跑 `php bin/drift verify --json` 日常档，`windows-2022` + setup-php 的 8.4 / 8.5 版本矩阵，`coverage: none` / `fail-fast: true`，并有环境与版本 / 扩展断言（不信任安装结果）；`gate-behavior` 单版本跑 `verify --layer=behavior --tier=pr --json`，补 `feature` / `smoke`。都不需要 MSVC / tpc。
+- **手动全量**：按需触发 `verify.yml` 的手动档，跑 `--full --json`（补 pages / smoke / reopen）；发版 tag 由 `release.yml` 自动跑同一档。题库 `--layer=corpus` 是独立量具，不并进报告。
+- **报告断言**：跑 `verify --json` 的 workflow 都调 `.github/scripts/assert-verify-report.php <报告> [step id...]`。`gate-fast` 钉住 `unit`，`gate-behavior` 钉住 `unit / feature / smoke`，手动全量与发布钉住 `unit / feature`；"PHPUnit 没装"被记成 `skip` 时，断言走独立路径读 `items[].status`，把"没测到"判红，不让整份报告仍显示通过。`windows-deps.yml` 只跑 `--layer=static` 且不传 step id，因为它的职责是产出依赖包，PHPUnit 不在其中——不装 composer 也不会把"没测到"记成通过。
 - **AOT / T2**：`windows-build.yml` 在公开 `windows-2022` runner 上从源码构建 tpc / PHPX，取依赖包，全量编译 `hello` 并跑 `probe-window` 五判据；`linux-build.yml` 在 `ubuntu-24.04` 上按 PHP 8.4 / 8.5 双矩阵编 Linux ELF（工具链取 swoole 官方 TypePHP / PHPX 的钉死 commit，不用 fork），并在 Xvfb + fluxbox 下跑端到端门（外部 `xclip` owner 的剪贴板判据、XSettings/环境外观、假助手验 dialog/tray 接线、XIM 插入符定位、WM/输入/IO/解码/干净退出）。前置是 `deps-v2` 双平台资产已发布。`verify.yml` 的结构判据守着这两条通道不退化。CI 里的纯 PHP 判据不等于 AOT 真机构建通过。
 - **依赖包构建**：`deps.yml` 是唯一监听 `DEPS_VERSION` 的发布编排，等 `windows-deps.yml` / `linux-deps.yml` 两岸构建成功后才组包、提交锁、打 tag、发布并双平台回验；`release.yml` 只消费 artifact，不覆盖公共 deps tag。依赖与发版流程见[依赖与发布](./dependencies-and-release.md)。
 

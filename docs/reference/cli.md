@@ -19,15 +19,16 @@
 | 命令 | 作用 |
 |---|---|
 | `php bin/drift verify` | 日常验证，跑 `static` + `behavior` 的快项 |
-| `php bin/drift verify --full` | 全量口径，补 `feature` / `pages` / `smoke`，CI 用这条 |
+| `php bin/drift verify --tier=pr` | PR 行为门，纳入 `feature` / `smoke`，不跑 `pages` / `reopen` |
+| `php bin/drift verify --full` | 全量口径，补 `pages` / `smoke` / `reopen`，手动档与发版用这条 |
 | `php bin/drift verify --list` | 打印当前判据清单与分层计划，唯一权威 |
 | `php bin/drift verify --layer=corpus` | 跑题库对照，`--full` 之外单独指定 |
 | `php bin/drift verify --step=<id>` | 单点调试某一个步骤 |
 | `php bin/drift test` | PHPUnit unit，缺 PHPUnit 时 exit 2、不算通过 |
 
-对应的 composer 别名：`composer check`、`composer check:full`、`composer verify`、`composer verify:full`、`composer test`。`check` / `check:full` 是历史别名，等价于 `verify` / `verify:full`。`composer tooling` 等价于 `verify --layer=static`。
+对应的 composer 别名：`composer check`、`composer check:full`、`composer verify`、`composer verify:pr`、`composer verify:full`、`composer test`。`check` / `check:full` 是历史别名，等价于 `verify` / `verify:full`。`composer tooling` 等价于 `verify --layer=static`。
 
-验证分三层：`static`、`behavior`、`device`。步骤按档位分 `fast`（日常）、`full`（`--full` 才跑）、`manual`（`--device` 手动跑）。题库 `corpus` 是独立量具，不算在三层里。更细的分层与 CI 用法见[协作流程](../contributing/workflow.md)。
+验证分三层：`static`、`behavior`、`device`。档位有序：`fast`（日常）⊂ `pr`（PR 行为门）⊂ `full`（手动 / 发版）；`manual` 只随 `--device`。题库 `corpus` 是独立量具，不算在三层里。更细的分层与 CI 用法见[协作流程](../contributing/workflow.md)。
 
 退出码三态：`0` 全过 / `1` 有步骤红 / `2` **没测到**（依赖缺失、进程起不来、判据自己报"这次没量成"）。`2` 不能当验收，也不等于产品坏了——单步的 `SKIP` 就是这个码，理由在步骤输出里。`device` 层的 `window` 档走 dev 壳跑真窗口五判据（标题 / 客户区尺寸 / 有内容 / DPI 感知 / shutdown 退出码），改 PHP 不用重编译；无 dev.exe 或无桌面会话时它如实报 `SKIP`。
 

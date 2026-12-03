@@ -166,6 +166,11 @@
 
 ### 已实现
 
+- **验证档位新增 `pr`，PR 补跑行为回归**：tier 改为有序的 `fast ⊂ pr ⊂ full`；
+  `feature` / `smoke` 归 `pr`，`pages` / `reopen` 留 `full`。`verify.yml` 保留双版本
+  `gate-fast`，新增单版本 `gate-behavior` 跑 `--layer=behavior --tier=pr`；手动全量与
+  发版仍走 `--full`。composer 增加 `verify:pr` 别名，判据清单仍只在 `--list`。
+
 - **`Drift\State\Effects` 删除，`Machine::dispatch()` 改为返回新状态（A117）**：`step` 的签名从
   `(state, event, seq) → Effects` 收成 `(state, event, seq) → state`，`dispatch()` 应用新状态并
   返回它。命令数组从头到尾没有执行者 —— 唯一消费者 `RemoteSearchStore::arrive()` 拿"命令非空"
