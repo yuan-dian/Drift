@@ -78,6 +78,14 @@ final class RecordingTaskHost implements TaskHost
     {
     }
 
+    /** `shutdown()` 被调了几次（N8：收尾必须真调到，且只能一次） */
+    public int $shutdowns = 0;
+
+    public function shutdown(): void
+    {
+        $this->shutdowns++;
+    }
+
     /** 按类名筛出提交过的任务（断言用；不筛就得自己数下标）。 */
     public function ofClass(string $class): array
     {

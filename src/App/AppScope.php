@@ -453,4 +453,27 @@ final class AppScope
     {
         return $this->windows;
     }
+
+    /**
+     * 收尾：停掉后台任务端口。**幂等**，组合根在**所有窗口关完**后调一次。
+     *
+     * ★ 调用点只有 `WindowSet::run()` 的 finally：那里是"所有窗口关完"的唯一明确时刻。
+     *   不调 ⇒ 依赖进程退出时 fclose 管道；worker 跑长任务时不读 stdin ⇒ 跑完才退，
+     *   关窗后 CPU 还在烧、任务管理器留孤儿进程（N8）。
+     * ★ 各后端的"停"语义不同（进程池 terminate / 线程池 join / 同步后端空），
+     *   由 `TaskHost::shutdown()` 各自声明。
+     * ★ 清掉两个持有位并置 `taskHostDecided`：收尾后 `taskHost()` 返回 null，
+     *   与"显式不用后台"同形，不会再惰性造一个 `SyncTaskHost`。
+     *
+     * @api 组合根不用直接调 —— `WindowSet::run()` 已经接了
+     */
+    public function dispose(): void
+    {
+        $host = $this->taskHostDecided ? $this->taskHost : $this->defaultTaskHost;
+        $host?->shutdown();
+
+        $this->taskHost = null;
+        $this->defaultTaskHost = null;
+        $this->taskHostDecided = true;
+    }
 }

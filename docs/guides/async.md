@@ -162,6 +162,16 @@ AsyncView::of($command, $dataBuilder)
 
 进程后端是 `Killable`：`pickIdle()` 保证每个 worker 在途严格 ≤1，所以取消一条在途任务可以安全地杀掉独占它的 worker、下帧补池——不连坐别的活，也没有"取消后后台还在烧 CPU"。线程后端摘不回已派发的活，记账不能减（否则 `pending()` 掉 0、帧时钟睡死，结果永远躺在完成队列）。取消不是失败：不投 `Failure`、不触发 onError，`Future` 保持未结算，靠 `AsyncCommand::abandon()` 不再等它。这与 Electron `utilityProcess.kill()` / JavaFX `Future.cancel(true)` 是同一路子——终止执行单元比让任务自己轮询取消标志少一层协议。
 
+## 退出时的收尾
+
+所有窗口关完后，`WindowSet::run()` 的 finally 会调 `AppScope::dispose()` → `TaskHost::shutdown()`。三个后端的"停"语义不同，由后端自己声明：
+
+- `SyncTaskHost`：空。`submit()` 返回时 job 已跑完，只剩"等交付"的结果，随进程退出消失。
+- `ProcessTaskHost`：**立即停**。先 `proc_terminate()` 再 `proc_close()` —— worker 跑长任务时不读 stdin，只 fclose 管道不会中断它，`proc_close` 会一直等。
+- `ThreadTaskHost`：**跑完再退**。`io_pool.cc` 的退出条件是"stop 且队列空"；原生 IO 任务短，中断在途请求没有收益。
+
+要"跑完再退"的业务，在 `WindowSet` 的 `release` 闭包里 await 关键 `Future`，再让框架收尾。**不要**依赖"不调 `shutdown()`、靠进程退出时 fclose 管道"：worker 跑长任务时 UI 已退出，它会跑完才退，任务管理器里留孤儿进程；且帧循环已停、`sweepTimeouts()` 不跑，卡死的 worker 永远不会被杀（N8）。
+
 ## 组合根怎么把能力递给控件
 
 控件与命令不直接拿平台或定时器，全部由组合根在装配时递进来：

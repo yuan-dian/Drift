@@ -4793,6 +4793,21 @@ $procHost->submit(new NamedSumJob(4))->then(function ($v) use (&$sink): void { $
 $pump($procHost, $sink, static fn(array $s): bool => $s !== []);
 check('P3 · 崩溃后自动重启并跑完新任务（1+…+4 = 10）', $sink === [10], json_encode($sink));
 
+// ⑤b 立即停：长任务在跑时 shutdown 不能等它跑完（N8）
+//
+// ★ 判据是墙钟，但**不是**拿它当性能数：只判"远小于任务时长"。5s 的 sleep 与 1s 的
+//   阈值差 5 倍，机器再忙也不会假红；反过来，只 fclose 不 terminate 会实打实等满 5s。
+$procHost->submit(new NamedSleepJob(5000));
+usleep(200000);   // 让它真的跑起来（worker 已就绪，200ms 足够）
+$t0 = microtime(true);
+$procHost->shutdown();
+$elapsed = microtime(true) - $t0;
+check(
+    'P3 · shutdown 立即停（不等 5s 长任务跑完）',
+    $elapsed < 1.0,
+    sprintf('%.2fs', $elapsed),
+);
+
 // ⑥ 收工
 $procHost->shutdown();
 check('P3 · shutdown 之后不再有 worker', !$procHost->isRunning());
@@ -5120,6 +5135,10 @@ $manualHost = new class implements TaskHost {
     public function drain(callable $onEach, ?int $budgetMs = null): void
     {
     }
+
+    public function shutdown(): void
+    {
+    }
 };
 
 $staleStore = new UserStore(new MemoryUserSource(), $manualHost);
@@ -5206,6 +5225,10 @@ $inFlightHost = static fn (bool $needsPolling): TaskHost => new class ($needsPol
     }
 
     public function drain(callable $onEach, ?int $budgetMs = null): void
+    {
+    }
+
+    public function shutdown(): void
     {
     }
 };

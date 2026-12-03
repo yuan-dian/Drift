@@ -11,6 +11,7 @@ use Drift\Dev\Smoke\App\EchoApplication;
 use Drift\Dev\Smoke\App\ThemeApplication;
 use Drift\Dev\Smoke\Commands\EchoCommands;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
+use Drift\Dev\Tests\Support\RecordingTaskHost;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Errors;
 use Drift\Geometry\BoxConstraints;
@@ -278,6 +279,23 @@ final class AppScopeTest extends SmokeTestCase
         $plain = self::app();
         self::attach($plain);
         check('AppScope · 未表态 ⇒ 默认 SyncTaskHost', $plain->taskHost() instanceof SyncTaskHost);
+
+        $this->flushChecks();
+    }
+
+    public function testDisposeShutsDownTaskHostOnce(): void
+    {
+        $host = new RecordingTaskHost();
+        $scope = AppScope::make()->setTaskHost($host);
+
+        check('AppScope · 收尾前端口没被关', $host->shutdowns === 0);
+
+        $scope->dispose();
+        check('AppScope · dispose 真的调了端口 shutdown（N8：关窗即停，不靠进程退出兜底）', $host->shutdowns === 1);
+        check('AppScope · dispose 后 taskHost() 返回 null（不再惰性造 SyncTaskHost）', $scope->taskHost() === null);
+
+        $scope->dispose();
+        check('AppScope · dispose 幂等（调两次也只 shutdown 一次）', $host->shutdowns === 1);
 
         $this->flushChecks();
     }

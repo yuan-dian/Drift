@@ -61,4 +61,19 @@ interface TaskHost
      *                           `null` = 不限，一次取空（框架路径永远传正数）
      */
     public function drain(callable $onEach, ?int $budgetMs = null): void;
+
+    /**
+     * 释放后端资源（进程池 / 线程池 / 唤醒窗）。**幂等**，收尾后不应再提交任务。
+     *
+     * 调用点只有一处：`AppScope::dispose()` ← `WindowSet::run()` 的 finally —— 那里是
+     * "所有窗口关完"的唯一明确时刻。`dispose()` 之后 `AppScope::taskHost()` 返回 null，
+     * 正常路径不会再走到 `submit()`。
+     * ★ 语义是**立即停**：不等在途任务跑完。要"跑完再退"的业务，自己在 `WindowSet`
+     *   的 `release` 闭包里 await 关键 `Future`，再让框架收尾（N8）。
+     * ★ 不调也能跑完，但那是隐式的第三种语义：worker 跑长任务时不读 stdin，
+     *   UI 退出后它跑完才退 ⇒ 关窗后 CPU 还在烧、任务管理器留孤儿进程。
+     *
+     * @api
+     */
+    public function shutdown(): void;
 }
