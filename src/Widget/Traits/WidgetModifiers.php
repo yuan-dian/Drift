@@ -306,7 +306,9 @@ trait WidgetModifiers
     }
 
     /**
-     * 把内容在本盒内按锚点摆放（`Align` / `Stack` 的字段形态）。
+     * 把内容在本盒内按锚点摆放（`Align` / `Center` 的字段形态）。
+     * 只对**单子**有意义：多子容器（`Stack` / `Flex`）用它们自己的对齐 API
+     * （`Stack::alignment()` / `Flex::cross()`），在本类上调它多数场景看不出变化。
      * 与 `alignSelf()` 不同：`alignSelf` 只在 `RenderFlex` 消费（无 Flex 父是死字段），本修饰任何盒都消费。
      * @api
      */
@@ -410,7 +412,7 @@ trait WidgetModifiers
         return $this;
     }
 
-    /** 交叉轴自对齐（覆盖父容器的 `crossAlign`；`null` = 不覆盖） */
+    /** 交叉轴自对齐（覆盖父容器的 `crossAlign`；`null` = 不覆盖）。只在 `Flex` 父下有效。 */
     public function alignSelf(?FlexAlign $align): static
     {
         $this->mutate();

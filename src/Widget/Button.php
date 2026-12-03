@@ -72,12 +72,18 @@ class Button extends RenderBoxWidget implements Activatable
         return new self($label);
     }
 
-    /** 变体工厂，糖只转发 */
+    /**
+     * 变体工厂，糖只转发。
+     *
+     * ★ 预设不是锁死：后续 `->background()` / `->border()` / `->radius()` 仍可覆盖
+     *   （`resolveBoxStyle()` 字段级合并，用户设的优先）。要换主题色别手写整条链。
+     */
     public static function primary(string $label): self
     {
         return self::make($label)->variant(ButtonVariant::Primary);
     }
 
+    /** 同 `primary()`：预设可被后续修饰覆盖 */
     public static function danger(string $label): self
     {
         return self::make($label)->variant(ButtonVariant::Danger);

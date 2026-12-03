@@ -41,7 +41,12 @@ final class SizedBox extends NullableChildRenderObjectWidget
         return self::make()->size(0.0, 0.0);
     }
 
-    /** 两轴一起定（等价于 `->width($w)->height($h)`，只是少一次 mutate） */
+    /**
+     * 两轴一起定（等价于 `->width($w)->height($h)`，只是少一次 mutate）。
+     *
+     * ★ 只服务"无 kid 占位"。有 kid 时别包本类：`SizedBox::make($kid)->size($w, $h)`
+     *   与 `$kid->boxSize($w, $h)` 布局结果相同，后者少一个 Element（见类注释）。
+     */
     public function size(float $width, float $height): static
     {
         return $this->boxSize($width, $height);
