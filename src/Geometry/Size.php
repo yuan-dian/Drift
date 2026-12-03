@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Drift\Geometry;
 
 /**
- * 逻辑尺寸（DIP，§6.1）。
+ * 逻辑尺寸（DIP，单位口径见 `docs/guides/layout.md`）。
  *
  * ★ 尺寸域内没有"无界"这个概念 —— 无界只属于**约束**（`BoxConstraints`，C2）。
  *   所以这里不需要哨兵，`0` 就是"零尺寸"这个合法取值本身。

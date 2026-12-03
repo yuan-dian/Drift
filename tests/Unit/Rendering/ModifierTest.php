@@ -5,6 +5,7 @@ namespace Drift\Dev\Tests\Unit\Rendering;
 
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\Alignment;
+use Drift\Geometry\FlexAlign;
 use Drift\Geometry\Matrix2D;
 use Drift\Layout\RenderBox;
 use Drift\Rendering\BoxStyle;
@@ -98,7 +99,7 @@ final class ModifierTest extends SmokeTestCase
             'withGrow' => [static fn(): Modifier => (new Modifier())->withGrow(1), false, Modifier::DIFF_GEOMETRY],
             'withShrink' => [static fn(): Modifier => (new Modifier())->withShrink(1), false, Modifier::DIFF_GEOMETRY],
             'withBasis' => [static fn(): Modifier => (new Modifier())->withBasis(10.0), false, Modifier::DIFF_GEOMETRY],
-            'withAlignSelf' => [static fn(): Modifier => (new Modifier())->withAlignSelf(RenderBox::ALIGN_CENTER), false, Modifier::DIFF_GEOMETRY],
+            'withAlignSelf' => [static fn(): Modifier => (new Modifier())->withAlignSelf(FlexAlign::Center), false, Modifier::DIFF_GEOMETRY],
             'withContentAlign' => [static fn(): Modifier => (new Modifier())->withContentAlign(Alignment::topRight()), false, Modifier::DIFF_GEOMETRY],
             // ★ 曾漏在 `isDefault()` 之外一整轮（S1 补上，见类注释）
             'withRepaintBoundary' => [static fn(): Modifier => (new Modifier())->withRepaintBoundary(true), false, Modifier::DIFF_VISUAL],
@@ -334,7 +335,7 @@ final class ModifierTest extends SmokeTestCase
         );
     }
 
-    /** 给一个字段造"与原值必然不同"的替代值（按运行时类型分派） */
+    /** 给一个字段造"与原值必然不同"的替代值（按声明类型分派） */
     private static function oneStepFrom(mixed $value, \ReflectionProperty $property): mixed
     {
         if (\is_float($value)) {
@@ -350,10 +351,16 @@ final class ModifierTest extends SmokeTestCase
             return $value->withRadius(2.0);
         }
         if ($value === null) {
-            // 两个可空对象字段：`align`(?Alignment) / `transform`(?Matrix2D)
-            return (string) $property->getType() === '?' . Matrix2D::class
-                ? Matrix2D::rotation(15.0)
-                : Alignment::center();
+            // 可空字段按**声明类型**给非 null 值。新增可空字段必须在这里登记一行：
+            //   按值猜类型会静默赋成别的类（TypeError 只在跑测试时才炸），登记表更早指路。
+            return match ((string) $property->getType()) {
+                '?' . Matrix2D::class => Matrix2D::rotation(15.0),
+                '?' . FlexAlign::class => FlexAlign::Center,
+                '?' . Alignment::class => Alignment::center(),
+                default => throw new \RuntimeException(
+                    '可空字段 `' . $property->getName() . '` 缺探针值：在 oneStepFrom() 补一行',
+                ),
+            };
         }
 
         return $value;

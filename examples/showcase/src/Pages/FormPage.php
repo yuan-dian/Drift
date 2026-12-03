@@ -14,7 +14,7 @@ use Drift\Widget\ButtonVariant;
 use Drift\Widget\Checkbox;
 use Drift\Widget\Column;
 use Drift\Widget\Expanded;
-use Drift\Layout\FlexAlign;
+use Drift\Geometry\FlexAlign;
 use Drift\Widget\Offstage;
 use Drift\Widget\Padding;
 use Drift\Widget\Radio;

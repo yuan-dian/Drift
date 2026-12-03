@@ -18,7 +18,8 @@ use Drift\Text\Paragraph;
  *
  * 有意降级（见各方法）：路径/裁剪硬边无抗锯齿、奇偶规则、只做 Miter+Butt；虚线
  * 仅线段为真虚线；层不透明度是 alpha 乘数而非离屏；图像最近邻、文字只变换原点；
- * 模糊是空实现。像素级 golden 不跨后端比。
+ * 变换只认轴对齐（旋转/斜切取外接框，`CanvasTransformTest` 钉住）；模糊是空实现。
+ * 像素级 golden 不跨后端比。
  *
  * ★ 逻辑 → 物理只走 `Scale::quantizeRect()`；画布是物理像素空间，构造尺寸即像素尺寸。
  *

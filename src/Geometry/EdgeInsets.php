@@ -4,10 +4,10 @@ declare(strict_types=1);
 namespace Drift\Geometry;
 
 /**
- * 四边内 / 外边距（DIP，§6.1）。
+ * 四边内 / 外边距（DIP，单位口径见 `docs/guides/layout.md`）。
  *
- * ★ 内边距属于**几何面**（§13.1），不属于盒样式（§15.7 的 `BoxStyle` 只管
- *   "画成什么样"）—— `->padding(8)` 走这里，`->background($c)` 走 `BoxStyle`。
+ * ★ 内边距属于**几何面**，不属于盒样式 —— 它改变"内容能占多大"，`BoxStyle`
+ *   只管"画成什么样"。`->padding(8)` 走这里，`->background($c)` 走 `BoxStyle`。
  *
  * @api
  */

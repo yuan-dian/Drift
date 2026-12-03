@@ -26,9 +26,9 @@ use Drift\Rendering\RecordingCanvas;
  * ★ 像素判据全部**按公式推**：`scaling(2,2)` 把 `(10,10,20×10)` 变成
  *   `(20,20,40×20)`，每个断言点都能手算，不做"看哪里像"的拟合。
  *
- * ★ 为什么 `RasterCanvas` 的旋转只测"不崩、是 AABB"而不测精确像素：软光栅没有
- *   字形的仿射能力，矩形旋转降级为**外接框**（类注释里写明的取舍）。精确的旋转
- *   像素只有真机 Skia 有 —— 那条判据在 `TransformTest`（真机取证记录）里。
+ * ★ `RasterCanvas` 的旋转只测"画的是外接框"，不测精确像素：软光栅没有字形的仿射
+ *   能力，矩形旋转降级为**外接框**（类注释写明的取舍）。`TransformTest` 测的是布局
+ *   与命中、不含像素 ⇒ 旋转类 golden 只证明"降级没变"，不代表真机。
  */
 final class CanvasTransformTest extends SmokeTestCase
 {
@@ -144,6 +144,85 @@ final class CanvasTransformTest extends SmokeTestCase
         }
 
         check('Transform · 退化矩阵压成零高 ⇒ 零像素', $ink === 0, 'ink=' . $ink);
+    }
+
+    /**
+     * 旋转在软光栅下**降级为外接矩形**：钉住"画的是 AABB"，不是旋转后的形状。
+     *
+     * 40×20 的矩形绕中心 (60,40) 转 45°：外接框半边 `(20+10)/√2 ≈ 21.21`，
+     * 而形状上最远点距中心 `√(20²+10²) ≈ 22.36` ⇒ (78,58) 距中心 25.46，
+     * 落在**外接框内**、旋转形状**外**。填红即证明画的是外接框。
+     */
+    public function testRasterRotationDegradesToAxisAlignedBounds(): void
+    {
+        $rect = new Rect(40.0, 30.0, 40.0, 20.0);
+        $matrix = Matrix2D::rotationAround(45.0, 60.0, 40.0);
+        $aabb = $matrix->applyRect($rect);
+        check(
+            'Transform · 45° 绕中心的外接框 ≈ 42.43²（(20+10)/√2 × 2）',
+            \abs($aabb->width - 42.426) < 0.01 && \abs($aabb->height - 42.426) < 0.01,
+            sprintf('%.3f×%.3f', $aabb->width, $aabb->height),
+        );
+
+        $canvas = new RasterCanvas(120, 120, Color::white(), Scale::of(1.0));
+        $canvas->transform($matrix);
+        $canvas->drawRect($rect, Paint::fill(Color::fromRgb(255, 0, 0)));
+
+        check(
+            'Transform · 旋转降级成外接框：(78,58) 在形状外、框内，被填红',
+            $canvas->pixelAt(78, 58)->toArgb() === self::red(),
+            'argb=' . dechex($canvas->pixelAt(78, 58)->toArgb()),
+        );
+        check(
+            'Transform · 外接框之外不画：(85,65) 仍白',
+            $canvas->pixelAt(85, 65)->toArgb() === self::white(),
+        );
+        check(
+            'Transform · 中心照常填充：(60,40) 红',
+            $canvas->pixelAt(60, 40)->toArgb() === self::red(),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 斜切同样降级为外接框（与旋转共用 `toDevice()` 的 AABB 路径）。
+     *
+     * `x' = x + 0.5y` 把 (20,20,40×20) 的四角送到 x=30/70/80/40，AABB 为
+     * (30,20,50×20)。(78,30) 逆变换回局部 x=63 > 右边界 60 ⇒ 形状外、框内，
+     * 填红即证明画的是外接框。
+     */
+    public function testRasterSkewDegradesToAxisAlignedBounds(): void
+    {
+        $rect = new Rect(20.0, 20.0, 40.0, 20.0);
+        $matrix = new Matrix2D(1.0, 0.0, 0.5, 1.0);
+        $aabb = $matrix->applyRect($rect);
+        check(
+            'Transform · 斜切外接框 = (30,20,50×20)',
+            $aabb->left === 30.0 && $aabb->top === 20.0
+                && $aabb->width === 50.0 && $aabb->height === 20.0,
+            sprintf('(%.0f,%.0f,%.0f×%.0f)', $aabb->left, $aabb->top, $aabb->width, $aabb->height),
+        );
+
+        $canvas = new RasterCanvas(120, 120, Color::white(), Scale::of(1.0));
+        $canvas->transform($matrix);
+        $canvas->drawRect($rect, Paint::fill(Color::fromRgb(255, 0, 0)));
+
+        check(
+            'Transform · 斜切降级成外接框：(78,30) 在形状外、框内，被填红',
+            $canvas->pixelAt(78, 30)->toArgb() === self::red(),
+            'argb=' . dechex($canvas->pixelAt(78, 30)->toArgb()),
+        );
+        check(
+            'Transform · 外接框之外不画：(85,45) 仍白',
+            $canvas->pixelAt(85, 45)->toArgb() === self::white(),
+        );
+        check(
+            'Transform · 形状中心照常填充：(50,30) 红',
+            $canvas->pixelAt(50, 30)->toArgb() === self::red(),
+        );
+
+        $this->flushChecks();
     }
 
     private static function red(): int

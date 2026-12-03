@@ -9,7 +9,7 @@ use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\Axis;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
-use Drift\Layout\FlexAlign;
+use Drift\Geometry\FlexAlign;
 use Drift\Layout\RenderWrap;
 use Drift\Widget\SizedBox;
 use Drift\Widget\Widget;

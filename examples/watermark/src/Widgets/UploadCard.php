@@ -17,7 +17,7 @@ use Drift\Widget\Column;
 use Drift\Widget\Each;
 use Drift\Widget\Element;
 use Drift\Widget\Environment;
-use Drift\Layout\FlexAlign;
+use Drift\Geometry\FlexAlign;
 use Drift\Widget\Icon;
 use Drift\Widget\IconName;
 use Drift\Widget\Progress;

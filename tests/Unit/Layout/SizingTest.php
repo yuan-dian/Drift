@@ -6,7 +6,7 @@ namespace Drift\Dev\Tests\Unit\Layout;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
-use Drift\Layout\FlexAlign;
+use Drift\Geometry\FlexAlign;
 use Drift\Widget\AspectRatio;
 use Drift\Widget\Button;
 use Drift\Widget\ButtonVariant;

@@ -6,7 +6,7 @@ namespace App\Watermark\Widgets;
 use App\Watermark\Api\TaskResult;
 use App\Watermark\Store\WatermarkStore;
 use Drift\Geometry\EdgeInsets;
-use Drift\Layout\FlexAlign;
+use Drift\Geometry\FlexAlign;
 use Drift\Layout\ImageFit;
 use Drift\Widget\Bind;
 use Drift\Widget\BuildContext;

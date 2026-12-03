@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace App\Watermark\Widgets;
 
 use App\Watermark\Store\WatermarkStore;
-use Drift\Layout\FlexAlign;
+use Drift\Geometry\FlexAlign;
 use Drift\Widget\Bind;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Button;

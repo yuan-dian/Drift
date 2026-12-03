@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Drift\Geometry;
 
 /**
- * 逻辑矩形（DIP，§6.1）。
+ * 逻辑矩形（DIP，单位口径见 `docs/guides/layout.md`）。
  *
  * ★ 存储是 `left/top/width/height`，但"右边界"永远由 `right()` 现算 ——
  *   不缓存第二个真相源（A9 的同类问题）。

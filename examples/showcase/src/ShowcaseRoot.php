@@ -16,7 +16,7 @@ use Drift\Widget\ButtonVariant;
 use Drift\Widget\Card;
 use Drift\Widget\Column;
 use Drift\Widget\Dock;
-use Drift\Layout\FlexAlign;
+use Drift\Geometry\FlexAlign;
 use Drift\Widget\Expanded;
 use Drift\Widget\IconButton;
 use Drift\Widget\IconName;
