@@ -5,14 +5,15 @@
 
 ## Commands
 - 开发（改 PHP 不重编壳）：`php tools/drift-dev.php <app>`（`--rebuild` 强编壳，`--selftest` 红线自检，`--no-watch` 跑一次）
-- AOT 构建：`php tools/drift-build.php <app>`（默认走 tpc 增量、不清缓存；`--full` 透传 `--force` 全量重编。脚本只做「环境适配 + 透传 + 产物双判据」）
+- AOT 构建：`php tools/drift-build.php <app>`（默认走 tpc 增量、不清缓存；`--full` 透传 `--force`，只用于发版 / 工具链升级 / 产物可疑。脚本只做「环境适配 + 透传 + 产物双判据」）
 - 验证（唯一入口）：`php bin/drift verify`（日常）/ `php bin/drift verify --full`（CI 口径）；判据清单只在 `php bin/drift verify --list`，别抄项数
+- 调试（T1，免重编）：`php bin/drift debug`（零参数简报）/ `php bin/drift debug web --attach --open`；与终端共用同一份证据链
 - 真机探针（自动起窗/关窗/退出码 0）：`python tools/probe-window.py <app>` / `--dev` / `--dev-runner`
 - AOT 语义等价（T2 手动）：`php tools/aot-equivalence.php`、`php tools/dual-mode-equivalence.php`；解释器侧指纹 `php tools/fingerprint.php`（`probes/frame_tax_aot/build.sh` 会硬调，删不得）
 
 ## Project structure
 - `src/` PHP 框架核心；`examples/<app>/` 应用示例（含 `project.yml`）；`dev/` 开发壳与量具（`dev/bench`、`dev/pacing`）；`cpp-src/` AOT 壳（只编壳+桥）：`core/` 平台无关、`win32/` Win32 全部实现（含 `uia.*`）、`skia/` 渲染后端。接第二个平台 = 新增 `cpp-src/<platform>/`。
-- `docs/guides/testing.md` 权威验证分层；`docs/decisions/README.md` 登记现行裁决与失效条件（开工前先复核条件是否触发）。
+- `docs/guides/testing.md` 权威验证分层与「改什么 → 跑什么」决策表；`docs/decisions/README.md` 登记现行裁决与失效条件（开工前先复核条件是否触发）。
 - 记忆（不进 git）：`.workbuddy-ai/memory/{MEMORY,YYYY-MM-DD,PITFALLS}.md`。
 
 ## Memory location（⚠️ 写错 = 白写 + 被当垃圾清理）
@@ -27,7 +28,7 @@
 - 提交信息含反引号 / `>` / `$` 用 `git commit -F 文件`；不 `git add -A`。
 
 ## Boundaries（三档）
-- ✅ 总是：脚本起窗脚本自关（`probe-window.py` 五条判据+自动关窗，不甩给用户）；复用既有真机探针，不在已有方案反复试错；dev 改业务 PHP 只跑 T0+T1，**碰壳层 / 跨进程取数 / 新增类 / 新枚举·闭包返回枚举才跑 T2（AOT 真机）**。
+- ✅ 总是：脚本起窗脚本自关（`probe-window.py` 五条判据+自动关窗，不甩给用户）；复用既有真机探针，不在已有方案反复试错；按[决策表](docs/guides/testing.md#改什么--跑什么)选层——dev 改业务 PHP 只跑 T0+T1，**碰壳层 / 跨进程取数 / 新增类 / 新枚举·闭包返回枚举 / 编译敏感写法才本地跑 T2**，其余由 CI 两岸 T2 门覆盖；`--full` 只在发版 / 工具链升级 / 产物可疑时用。
 - ⚠️ 先问：破坏性改动、删文件、改 `.gitignore`、记忆落点争议、发版前全 AOT 重建。
 - 🚫 永不：`git rm`；把记忆写进 `.workbuddy/memory/`；dev 壳 `sources` 收业务 PHP（LNK2019 / 「already in use」重声明）；判据与实现写成同源（静默缺口最常见形状）；用 `proc_close` 等窗口消失等窗口关闭。
 

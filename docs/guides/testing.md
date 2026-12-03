@@ -8,11 +8,13 @@
 |---|---|---|
 | **T0** | `bin/drift verify` 的日常档，纯 PHP | 不能 |
 | **T1** | `php bin/drift dev <app>`，开发态壳 | 不能 |
-| **T2** | `drift-build --full` + 真机探针 | 能，唯一能 |
+| **T2** | `drift-build`（增量）+ 真机探针；发版用 `--full` | 能，唯一能 |
 
-T0 装 PHP 就能跑；`composer.json` 声明的 PHP 版本无上界，所以 CI 在公开 runner 上用 8.4 / 8.5 两个版本都跑一遍，只在单版本上验等于承诺没兑现。T1 只编一次壳与 C++ 桥，业务 PHP 由壳内嵌 ZendVM 运行时加载，改 PHP 即时生效；它验解释器和壳层逻辑。T2 在公开 `windows-2022`（`windows-build.yml`）与 `ubuntu-24.04`（`linux-build.yml`，X11）runner 上从源码构建工具链，两条通道都按 PHP 8.4 / 8.5 双矩阵跑，本地也按需跑。
+T0 装 PHP 就能跑；`composer.json` 声明的 PHP 版本无上界，所以 CI 在公开 runner 上用 8.4 / 8.5 两个版本都跑一遍，只在单版本上验等于承诺没兑现。T1 只编一次壳与 C++ 桥，业务 PHP 由壳内嵌 ZendVM 运行时加载，改 PHP 即时生效；它验解释器和壳层逻辑。T2 在公开 `windows-2022`（`windows-build.yml`）与 `ubuntu-24.04`（`linux-build.yml`，X11）runner 上从源码构建工具链，两条通道都按 PHP 8.4 / 8.5 双矩阵跑；**PR 上的这两条 T2 门已经覆盖常规 `src/` 改动**，本地是否重跑按下面的决策表定。
 
 T1 也能验一部分**真窗口**行为：`verify --device` 的 `window` 档（`probe-window --dev`）跑标题 / 客户区尺寸 / 有内容 / DPI 感知 / shutdown 退出码五条判据，不需要重编译。它抓不到 AOT 生成物的语义分叉，但能抓"壳起不来、DPI 感知退档、关窗崩在 shutdown"这三类与生成物无关的现场问题。没有 `dev.exe` 或没有桌面会话时它返回 `2`（没测到），不会被算成通过。
+
+调试器（`bin/drift debug` 与 `debug web`）把过去要"加日志、重编译再看"的观察留在 T1：帧因果简报回答谁让节点重建，检查器叠加把命中与源码落点对上，网络拦截把请求与响应留在同一份证据链里。这些是**观察能力**，不改变层的边界——大部分"画面为什么不对"在 T1 就能定因，但下一节列出的编译期分叉只能靠 T2。
 
 三层各自能抓的东西不同：T0 抓语言级静态问题、集合封闭、错误码贯通、版本锚点一致性，以及行为层的单元测试、IR 快照、整页像素基线和 smoke；T1 抓"真窗口里跑起来"与解释器 / 壳的语义等价；T2 抓 AOT 生成物与 OS 边界的一切。
 
@@ -28,7 +30,7 @@ composer verify -- --step=unit       # 单点调试；-- --json 机器可读
 composer verify:full                 # T0 全量（含 feature / pages / smoke 慢项）
 composer checks                      # 当前判据清单（--list，顺序即执行顺序）
 composer dev -- <app>                # T1 开发态壳
-composer build -- <app> --full       # T2 AOT 构建
+composer build -- <app>              # T2 AOT 构建（tpc 增量）
 composer probe -- <app>              # T2 真机探针
 ```
 
@@ -64,7 +66,18 @@ DataProvider 的 key 里，那些是给人读的内容，不是标识符。
 - 两个原生整数相除 → 截断而非 PHP 语义；
 - `#[Native]` 做树节点、注解漏写反斜杠、新增类未进全量构建 → 启动即崩或注解没效果。
 
-因此：改 `src/` 或 `cpp-src/` 必须 T2 重编译；改 `examples/<app>/src/` 虽在 dev 壳即时生效，发版前仍要 T2。解释器与 AOT 的几何逐值等价由 `aot-equivalence` 守，解释器与 dev 壳的语义逐值等价由 `dual-mode-equivalence` 守，二者共用 fingerprint 作唯一 expected。完整清单见[AOT 约束与代码纪律](../reference/aot-constraints.md)。
+因此不要按"动了哪个目录"决定跑哪层，按**改动是否触发 AOT 独有风险**决定；完整触发清单见[AOT 约束与代码纪律](../reference/aot-constraints.md)。解释器与 AOT 的几何逐值等价由 `aot-equivalence` 守，解释器与 dev 壳的语义逐值等价由 `dual-mode-equivalence` 守，二者共用 fingerprint 作唯一 expected。
+
+### 改什么 → 跑什么
+
+| 改动 | 本地 | CI 会补 | `--full` |
+|---|---|---|---|
+| `examples/<app>/src/` 的业务 PHP（不碰编译敏感写法） | `verify` 日常 + dev 壳；需要时用调试器定因 | `verify.yml` 日常档 | 否 |
+| `src/` 的常规 PHP（不触发上一节列出的条件） | `verify` 日常 + dev 壳 | `verify.yml` + 两岸 T2 门 | 否 |
+| `cpp-src/`、跨进程取数、新增类 / 枚举、编译敏感写法 | 本地 T2：增量 `drift-build` + 真机探针 | 同上 | 仅产物可疑时 |
+| 发版 / 工具链升级 / 怀疑缓存 stale | `drift-build --full` + 探针 | `release.yml` 全量 | 是 |
+
+`--full` 透传 `--force`，只用于发版、工具链升级或产物可疑；日常 T2 用增量。CI 的 T2 只编固定的最小应用（Win32 的 `hello`、X11 的最小应用），**不是全应用矩阵**：改了 showcase 且涉及编译期敏感写法时，本地 T2 要指向那个应用，"CI 绿"不能代替它。
 
 ## CI 矩阵与全量档
 

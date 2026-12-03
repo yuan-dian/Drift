@@ -60,7 +60,7 @@ composer 侧没有单独的 API 脚本，直接用 `php tools/lint.php --api`。
 2. **确认标注写对形式。** 独立标注行或单行 docblock；写在句子里的字样不算，别以为标了其实没标。
 3. **跑生成器看差异。** `php tools/lint.php --api`，对比改动前后 `@api` 面有没有多出或消失的条目，`unmatched` 必须为 0。
 4. **跑 lint 看内部面有没有泄漏。** `php bin/drift lint`，重点看 `internal-leak` 有没有新报。
-5. **按分层验证。** 公开面变化通常改的是 `src/`，按[协作流程](../contributing/workflow.md)要走 T2 重编译，不能只靠 dev 壳。
+5. **按分层验证。** 公开面变化通常改的是 `src/`，按[决策表](../guides/testing.md#改什么--跑什么)选层：常规改动由 CI 的 T2 门覆盖，触发 AOT 敏感条件时本地重编译，不能只靠 dev 壳。
 
 移除或改签名一个已有 `@api`，等于破坏对外承诺，要按发布层面的破坏性变更处理，不能只当普通重构。
 

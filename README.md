@@ -87,11 +87,11 @@ php tools/drift-dev.php hello
 ```bash
 php -v                                  # PHP >= 8.4（含 php.ini）在 PATH
 php tools/doctor.php                    # 体检 MSVC / Win SDK / PHPX / tpc / php.ini
-php tools/drift-build.php hello         # 首次或输入变化时自动全量
+php tools/drift-build.php hello         # 首次全量，之后 tpc 增量
 python tools/probe-window.py hello      # 真窗口：尺寸 / 像素 / DPI / 关窗退出码
 ```
 
-改 `examples/<app>/src/` 的业务 PHP 不必重编译，但发版前仍要跑 T2。工具链组件、路径变量与常见故障见[环境搭建](docs/contributing/setup.md)与[构建排障](docs/guides/build-troubleshooting.md)。
+改 `examples/<app>/src/` 的业务 PHP 不必重编译；日常按[决策表](docs/guides/testing.md#改什么--跑什么)选层，发版前必须跑 T2。工具链组件、路径变量与常见故障见[环境搭建](docs/contributing/setup.md)与[构建排障](docs/guides/build-troubleshooting.md)。
 
 ### Linux x64（X11）
 
@@ -140,7 +140,7 @@ dc444fbdfb168832a4b9d890c9e422f3ba18bce35093b304c86fa93a32e6c73c
 - **三棵树**：不可变 Widget 描述意图，Element 管身份与生命周期，RenderObject 管布局与绘制；单向下行，显式 `setState()`。
 - **平台端口**：`Platform` 是能力端口集合，不是上帝接口；平台名只出现在组合根，壳在 C++ 侧暴露稳定 ABI，`.stub.php` 是唯一事实源，构建期做三向签名对账，运行期不握手。
 - **渲染**：`Canvas` 的扁平 op 流有 `RasterCanvas` / `SkiaCanvas` / `RecordingCanvas` 三实现；X11 走 `X11SkiaSurface`，不退回软光栅冒充通过。
-- **验证**：`php bin/drift verify` 是唯一入口；T0 纯 PHP、T1 dev 壳、T2 AOT 真机，dev 绿不等于 AOT 绿。
+- **验证**：`php bin/drift verify` 是唯一入口；T0 纯 PHP、T1 dev 壳 + 调试器、T2 AOT 真机。按[决策表](docs/guides/testing.md#改什么--跑什么)选层：常规改动由 CI 的 T2 门覆盖，AOT 敏感改动才本地重编译。
 
 心智模型从[心智模型](docs/concepts/model.md)进，再看[帧管线](docs/concepts/frame-pipeline.md)与[渲染模型](docs/concepts/rendering.md)。
 
@@ -153,7 +153,7 @@ dc444fbdfb168832a4b9d890c9e422f3ba18bce35093b304c86fa93a32e6c73c
 | 按任务写控件 / 布局 / 文本 / 交互 / 异步 | [文档总览](docs/README.md) |
 | 第一次用调试器，从简报定位到节点 | [调试器上手](docs/guides/debug-walkthrough.md) |
 | 理解平台端口、多窗口、DPI、ABI | [平台能力端口](docs/guides/platform-ports.md) |
-| 知道什么必须上真机、CI 怎么分层 | [验证体系](docs/guides/testing.md) |
+| 知道什么必须上真机、改什么跑什么、CI 怎么分层 | [验证体系](docs/guides/testing.md) |
 | 查现行裁决与失效条件 | [裁决索引](docs/decisions/README.md) |
 | 提 issue / 提 PR / 看协作纪律 | [CONTRIBUTING.md](CONTRIBUTING.md) · [协作流程](docs/contributing/workflow.md) |
 

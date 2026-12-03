@@ -43,7 +43,7 @@
 - `php tools/drift-build.php <app>`：T2 AOT 构建，出 exe，需要完整工具链（PHPX、tpc、MSVC、Windows SDK、Skia；字体可选）。默认走 tpc 增量（不清缓存）；`--full` 透传 `--force` 全量重编。composer 别名 `composer build`。
 - `python tools/probe-window.py <app>`：T2 真机探针，需要 Python，`DRIFT_PYTHON` 可覆盖路径。composer 别名 `composer probe`。
 
-这三条分别对应"改应用 PHP"、"改框架或 C++ 代码"、"真机验收"三件事。只要动了 `src/` 或 `cpp-src/`，就必须重新跑 `drift-build` 做 T2 验证，dev 壳通过不能代替它。
+这三条分别对应"改应用 PHP"、"改框架或 C++ 代码"、"真机验收"三件事。是否本地重跑 `drift-build` 按[决策表](../guides/testing.md#改什么--跑什么)定：常规 PHP 改动由 CI 的 T2 门覆盖；碰 `cpp-src/` 或 AOT 敏感写法时，dev 壳通过不能代替本地 T2。
 
 ## 手工工具
 

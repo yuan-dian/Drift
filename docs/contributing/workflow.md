@@ -4,14 +4,14 @@
 
 ## 一句话前提
 
-项目是技术预览（Windows x64 与 Linux x64/X11，API 可能变）。改代码前先跑 `php bin/drift verify`；改 PHP 应用代码不用重编译，改 `src/` 或 `cpp-src/` 要重做 AOT。
+项目是技术预览（Windows x64 与 Linux x64/X11，API 可能变）。改代码前先跑 `php bin/drift verify`；改 PHP 应用代码不用重编译，是否本地重做 AOT 按[决策表](../guides/testing.md#改什么--跑什么)定——PR 上 CI 已经跑两岸 T2 门。
 
 ## 改代码的纪律
 
 按改动落在哪一层，决定要做什么验证：
 
-- 改 `src/` 或 `cpp-src/` → 必须 T2 重编译验证：Windows 走 `drift-build --full` 加 `probe-window`，Linux X11 走 `bash probes/linux_x11/build.sh`（Xvfb + fluxbox + xclip + yad）。dev 壳通过不能代替它，因为 dev 壳加载的是 PHP，不经过 AOT 生成物。
-- 改 `examples/<app>/src/` 的 PHP → dev 壳即时生效，日常迭代很方便；但发版前仍要 T2。
+- 改 `cpp-src/`，或改动触发 AOT 敏感条件（跨进程取数、新增类 / 枚举、编译敏感写法）→ 本地 T2：Windows 走增量 `drift-build` 加 `probe-window`，Linux X11 走 `bash probes/linux_x11/build.sh`（Xvfb + fluxbox + xclip + yad）。dev 壳通过不能代替它，因为 dev 壳加载的是 PHP，不经过 AOT 生成物。
+- 改 `src/` 的常规 PHP、改 `examples/<app>/src/` 的业务 PHP → dev 壳即时生效，CI 的 T2 门负责 AOT 侧；发版前仍要 T2。
 - 新增 lint 规则或判据 → 必须能回答"什么变异能让它报红"。答不上来的不上仓——一条永远不响的规则等于没有。
 - 新增或改动文档 → 不写 `file:line` 行号锚点，定位一律用类名、方法名、小节标题这类符号名。行号会随代码挪动，写进文档就失效。
 
@@ -25,11 +25,11 @@
 |---|---|---|---|
 | T0 | `php bin/drift verify` | 纯 PHP 校验，static + behavior 的快项 | 本地与 CI 都跑 |
 | T1 | `php bin/drift dev <app>` | 开发态壳，改 PHP 即时生效、免重编译 | 本地日常 |
-| T2 | `drift-build --full` + `probe-window`（Windows）；`bash probes/linux_x11/build.sh`（Linux X11） | AOT 真机构建与真机探针 | 公开 `windows-2022`（`windows-build.yml`）与 `ubuntu-24.04`（`linux-build.yml`）runner，以及本地 |
+| T2 | `drift-build`（增量）+ `probe-window`（Windows）；`bash probes/linux_x11/build.sh`（Linux X11） | AOT 真机构建与真机探针 | 公开 `windows-2022`（`windows-build.yml`）与 `ubuntu-24.04`（`linux-build.yml`）runner，以及本地 |
 
 要点：
 
-- **dev 绿不等于 AOT 绿**。很多 AOT 约束只在生成物和真机上暴露，属性读、回调 arity、继承字段可见性、可空字段属性访问、整数除法都在这一族，详见[AOT 约束与代码纪律](../reference/aot-constraints.md)。
+- **dev 绿不等于 AOT 绿**。很多 AOT 约束只在生成物和真机上暴露，属性读、回调 arity、继承字段可见性、可空字段属性访问、整数除法都在这一族；按[决策表](../guides/testing.md#改什么--跑什么)决定本地要不要重跑，完整清单见[AOT 约束与代码纪律](../reference/aot-constraints.md)。
 - 判据清单只在 `php bin/drift verify --list`（composer 别名 `composer checks`）。清单的项数和顺序会变，不抄进文档、不抄进注释。要单点调试某个步骤用 `php bin/drift verify --step=<id>`。
 - `composer run --list` 是唯一可发现入口。composer scripts 全部经 `bin/drift` 转发到 `tests/Verify/verify.php`，不是第二个 runner，也没有第二套退出码口径。
 - 验证计划按 `static` / `behavior` / `device` 组织，题库 `corpus` 是独立量具。日常跑快项，全量用 `--full`，题库对照用 `--layer=corpus`。命令细节见[命令速查](../reference/cli.md)。

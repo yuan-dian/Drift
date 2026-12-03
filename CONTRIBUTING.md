@@ -23,7 +23,7 @@
 1. **先开 issue 说清要改什么**，尤其大改动。避免你写了半天发现方向已被裁决否决——现行结论在[裁决索引](docs/decisions/README.md)，每条带失效条件。
 2. Fork → 分支 → 改 → 验证 → PR。不要直接推 main。
 3. 改代码守的纪律见[协作流程](docs/contributing/workflow.md)：新增 lint 规则或判据必须能回答"什么变异让它报红"；文档不写行号锚点。
-4. 按改动层级跑验证：改 `examples/<app>/src/` 跑 T0+T1；碰 `src/` / `cpp-src/` 跑 T2（Windows 为 `drift-build --full` + `probe-window`，Linux X11 为 `bash probes/linux_x11/build.sh`）。公开 CI 覆盖 T0/T1 与两条 T2 真机门，**dev 绿不等于 AOT 绿**。
+4. 按[决策表](docs/guides/testing.md#改什么--跑什么)跑验证：常规 PHP 改动在本地 T0+T1 即可，CI 会补两岸 T2 门；碰 `cpp-src/` 或触发 AOT 敏感条件时才本地跑 T2（增量 `drift-build` + 探针），`--full` 只用于发版 / 工具链升级 / 产物可疑。
 5. 环境怎么配见[环境搭建](docs/contributing/setup.md)；`php tools/doctor.php` 是单一真相源，别照记忆配。
 
 ## PR 会被怎样评审
