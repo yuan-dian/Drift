@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Widget;
 
 use Drift\Geometry\Alignment;
+use Drift\Layout\LayoutTolerance;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderStack;
 use Drift\Layout\StackFit;
@@ -24,6 +25,10 @@ use Drift\Layout\StackFit;
  * 声明**一条边** ⇒ 贴那边；声明**两条对边** ⇒ 那一轴被**拉伸**；没声明的轴按
  * `alignment()`。细节与三条契约见 `RenderStack::layoutPositioned()` 与
  * `tests/Unit/Layout/StackPositionedTest.php`。
+ *
+ * ★ **对齐只认 `alignment()`**：`->alignContent()` 是单子控件的"内容在盒内对齐"，
+ *   在本类里它只在"盒比内容大"时把整块内容平移一次，不改子之间的摆放 —— 写了
+ *   十次有九次看不出变化。走错了会留一条诊断（`stack-align-content`）。
  *
  * ★ **定位子不撑大本盒** ⇒ 只有定位子的 `Stack` 尺寸是 0 ⇒ 那种写法要自己套
  *   `SizedBox`。这是设计决定（解开"套尺寸 ↔ 摆位置"的循环依赖），不是缺陷。
@@ -77,8 +82,25 @@ final class Stack extends MultiChildRenderObjectWidget
         return $this;
     }
 
+    /**
+     * 走错对齐路的留痕（见类注释）。两个建盒入口都要过：`createRenderObject` 只在
+     * "盒不复用"时调，`updateRenderObject` 才是"先 alignment 再 alignContent"的路径。
+     */
+    private function noteContentAlign(): void
+    {
+        if ($this->mods()->alignment() !== null) {
+            LayoutTolerance::noted(
+                'stack-align-content',
+                'Stack 的对齐用 alignment()：alignContent() 是单子控件的"内容在盒内对齐"，'
+                    . '在本类里它只平移整块内容、不改子之间的摆放，多数场景看不出变化。',
+            );
+        }
+    }
+
     public function createRenderObject(BuildContext $context): RenderBox
     {
+        $this->noteContentAlign();
+
         return new RenderStack($this->align, $this->fit);
     }
 
@@ -90,6 +112,8 @@ final class Stack extends MultiChildRenderObjectWidget
     #[\Override]
     public function updateRenderObject(RenderBox $box, BuildContext $context): bool
     {
+        $this->noteContentAlign();
+
         if (!$box instanceof RenderStack) {
             return false;
         }

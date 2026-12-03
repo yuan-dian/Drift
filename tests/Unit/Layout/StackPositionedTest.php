@@ -316,4 +316,95 @@ final class StackPositionedTest extends SmokeTestCase
 
         $this->flushChecks();
     }
+
+    /**
+     * 判据 9：`alignContent()` 在 `Stack` 上留一条诊断，指回 `alignment()`。
+     *
+     * ★ 两者都写 `mods`，但 `RenderStack` 只读 `$this->align` —— `alignContent`
+     *   只在"盒比内容大"时平移整块内容，多数场景看不出变化。静默的"两条对齐路"
+     *   比报错更难查，所以走错要留痕。
+     */
+    public function testAlignContentOnStackLeavesADiagnostic(): void
+    {
+        LayoutTolerance::reset();
+
+        $stack = Stack::make()
+            ->alignContent(Alignment::topRight())
+            ->children([SizedBox::make()->size(10.0, 10.0)]);
+        $stack->createElement()->mount(null, smokeContext());
+
+        $noted = \array_filter(
+            Errors::recentDiagnostics(),
+            static fn(string $line): bool => \str_contains($line, 'alignment()'),
+        );
+        check(
+            'Stack 对齐 · alignContent() 走错路 ⇒ 留一条诊断（不是静默无效）',
+            \count($noted) === 1,
+            \sprintf('诊断 %d 条', \count($noted)),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 判据 10：`alignment()` 不报 —— 否则上一条会退化成"总是报"。
+     */
+    public function testAlignmentOnStackIsQuiet(): void
+    {
+        LayoutTolerance::reset();
+
+        $stack = Stack::make()
+            ->alignment(Alignment::topRight())
+            ->children([SizedBox::make()->size(10.0, 10.0)]);
+        $stack->createElement()->mount(null, smokeContext());
+
+        $noted = \array_filter(
+            Errors::recentDiagnostics(),
+            static fn(string $line): bool => \str_contains($line, 'alignment()'),
+        );
+        check(
+            'Stack 对齐 · alignment() 是正路 ⇒ 不报诊断',
+            \count($noted) === 0,
+            \sprintf('诊断 %d 条', \count($noted)),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 判据 11：**盒复用**那条路也要留诊断。
+     *
+     * ★ 两个入口各守一半：`createRenderObject` 只在"盒不复用"时调；这里 `align` 前后
+     *   相同 ⇒ 盒复用、走 `updateRenderObject`。少守这一处，"先 alignment 再 alignContent"
+     *   就静默了。
+     */
+    public function testAlignContentOnReusedBoxIsAlsoDiagnosed(): void
+    {
+        LayoutTolerance::reset();
+
+        $first = Stack::make()
+            ->alignment(Alignment::topRight())
+            ->children([SizedBox::make()->size(10.0, 10.0)]);
+        $element = $first->createElement();
+        $element->mount(null, smokeContext());
+
+        // `align` 相同 ⇒ 盒复用；只有 `mods.align` 变了
+        $second = Stack::make()
+            ->alignment(Alignment::topRight())
+            ->alignContent(Alignment::topRight())
+            ->children([SizedBox::make()->size(10.0, 10.0)]);
+        $element->update($second);
+
+        $noted = \array_filter(
+            Errors::recentDiagnostics(),
+            static fn(string $line): bool => \str_contains($line, 'alignment()'),
+        );
+        check(
+            'Stack 对齐 · 盒复用路径（update）也要留诊断（不是只守首次建盒）',
+            \count($noted) === 1,
+            \sprintf('诊断 %d 条', \count($noted)),
+        );
+
+        $this->flushChecks();
+    }
 }

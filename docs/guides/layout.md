@@ -53,6 +53,19 @@ DIP → 设备像素有三类量，口径不同，别混：
 
 `->width()` 只给宽度、让高度交给内容更稳：高度小于内容会触发 C6，把整帧拖垮。
 
+### 四种对齐，各管一层
+
+这一块最容易混的是"名字像、管的层不同"。按"管谁"记：
+
+| 写法 | 管什么 | 用在哪 |
+|---|---|---|
+| `Column::cross(FlexAlign)` | 交叉轴上的子排列 | `Flex` 容器 |
+| `->alignSelf(FlexAlign)` | 单个子覆盖父的交叉轴对齐 | `Flex` 的子 |
+| `Stack::alignment(Alignment)` | 非定位子相对**盒**的位置 | `Stack` |
+| `->alignContent(Alignment)` | 单个内容在**盒内**的位置 | 单子控件（`Align` / `Center` 是它的类形态） |
+
+`alignContent` 用在 `Stack` 上不报错，但语义是"整块内容在盒里怎么放"——盒不比内容大时看不出变化。写错会留一条 `stack-align-content` 诊断。
+
 ## 无界用 INF，不用 0 哨兵
 
 `BoxConstraints`（在 `src/Geometry/`）用 `INFINITY = INF` 表示无界：`__construct()` 默认两轴 `min = 0.0`、`max = INF`。`unbounded()` 给两轴都无界，`capWidth($maxWidth)` 给"只限宽"的松约束，`tight(Size)` / `loose(Size)` 给紧/松约束，`hasBoundedWidth()` / `hasInfiniteHeight()` 等回答查询。
