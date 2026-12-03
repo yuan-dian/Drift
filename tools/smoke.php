@@ -76,7 +76,7 @@ use Drift\Input\PointerEvent;
 use Drift\Input\SemanticsInvokeEvent;
 use Drift\Input\SemanticsSetValueEvent;
 use Drift\Input\SemanticsRole;
-use Drift\Layout\FlexAlign;
+use Drift\Geometry\FlexAlign;
 use Drift\Layout\Overflow;
 use Drift\Layout\RenderAppBar;
 use Drift\Layout\RenderBox;
@@ -2991,12 +2991,12 @@ check(
         && $modProbe->mods()->composeDy() === -2.0
 );
 
-$modProbe->grow(2)->shrink(1)->basis(40.0)->alignSelf(RenderBox::ALIGN_CENTER);
+$modProbe->grow(2)->shrink(1)->basis(40.0)->alignSelf(FlexAlign::Center);
 check(
     'Modifier · 弹性意图四项（Expanded / Flexible 的字段形态）',
     $modProbe->mods()->flexGrow() === 2 && $modProbe->mods()->flexShrink() === 1
         && $modProbe->mods()->flexBasis() === 40.0
-        && $modProbe->mods()->flexAlign() === RenderBox::ALIGN_CENTER
+        && $modProbe->mods()->flexAlign() === FlexAlign::Center
 );
 
 // ★★ 合成初值落到盒上。
@@ -3008,12 +3008,18 @@ check('Modifier · setMods 把合成初值落到盒上', $flexKeep->composeOpaci
 //   那时份额住在 `RenderFlexible` 的构造器里，按 mods 默认值再写一次会清零、
 //   `Expanded` 全失效且不报错。M2-4 删掉那个类之后，`mods.grow` 成了份额的
 //   **唯一**来源 ⇒ 断言反转：`setMods()` 必须把份额写到盒上。
-$flexKeep->setMods((new Modifier())->withGrow(2)->withShrink(1)->withBasis(40.0)->withAlignSelf(RenderBox::ALIGN_CENTER));
+$flexKeep->setMods((new Modifier())->withGrow(2)->withShrink(1)->withBasis(40.0)->withAlignSelf(FlexAlign::Center));
 check(
     'Modifier · setMods 把 mods 的弹性意图写到盒上（M2-4 起份额只有一个来源）',
     $flexKeep->grow() === 2 && $flexKeep->shrink() === 1
-        && $flexKeep->basis() === 40.0 && $flexKeep->alignSelf() === RenderBox::ALIGN_CENTER,
-    sprintf('grow=%d shrink=%d basis=%.1f align=%d', $flexKeep->grow(), $flexKeep->shrink(), $flexKeep->basis(), $flexKeep->alignSelf())
+        && $flexKeep->basis() === 40.0 && $flexKeep->alignSelf() === FlexAlign::Center,
+    sprintf(
+        'grow=%d shrink=%d basis=%.1f align=%s',
+        $flexKeep->grow(),
+        $flexKeep->shrink(),
+        $flexKeep->basis(),
+        $flexKeep->alignSelf()?->name ?? 'inherit',
+    )
 );
 $flexKeep->setMods(new Modifier());
 check(

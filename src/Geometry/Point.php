@@ -4,7 +4,8 @@ declare(strict_types=1);
 namespace Drift\Geometry;
 
 /**
- * 逻辑坐标点（DIP，§6.1）。布局 / 控件 / 主题全程只说逻辑单位。
+ * 逻辑坐标点（DIP）。布局 / 控件 / 主题全程只说逻辑单位，单位口径见
+ * `docs/guides/layout.md`。
  *
  * @api
  */

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Layout;
 
 use Drift\Geometry\EdgeInsets;
+use Drift\Geometry\FlexAlign;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Size;
 use Drift\Rendering\BoxChrome;

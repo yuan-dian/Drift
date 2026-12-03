@@ -7,6 +7,7 @@ use Drift\Errors;
 use Drift\Geometry\Alignment;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\EdgeInsets;
+use Drift\Geometry\FlexAlign;
 use Drift\Geometry\Matrix2D;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Size;
@@ -94,7 +95,7 @@ final class Modifier
 
     private float $basis = \NAN;
 
-    private int $alignSelf = 0;      // RenderBox::ALIGN_* 常量
+    private ?FlexAlign $alignSelf = null;  // null = 未设，跟父容器的 crossAlign
 
     // ── 层叠定位意图（`Stack` 的 `Positioned`）────────────────────────
     //
@@ -357,7 +358,7 @@ final class Modifier
         return $this->basis;
     }
 
-    public function flexAlign(): int
+    public function flexAlign(): ?FlexAlign
     {
         return $this->alignSelf;
     }
@@ -521,7 +522,7 @@ final class Modifier
             && $this->grow === 0
             && $this->shrink === 0
             && \is_nan($this->basis)
-            && $this->alignSelf === 0
+            && $this->alignSelf === null
             && !$this->hasInset()
             && $this->align === null
             && !$this->clip
@@ -1026,7 +1027,7 @@ final class Modifier
         return $c;
     }
 
-    public function withAlignSelf(int $alignSelf): self
+    public function withAlignSelf(?FlexAlign $alignSelf): self
     {
         $c = clone $this;
         $c->alignSelf = $alignSelf;

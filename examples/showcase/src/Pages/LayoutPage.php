@@ -18,7 +18,7 @@ use Drift\Widget\Card;
 use Drift\Widget\Center;
 use Drift\Widget\Column;
 use Drift\Widget\Dock;
-use Drift\Layout\FlexAlign;
+use Drift\Geometry\FlexAlign;
 use Drift\Layout\StackFit;
 use Drift\Widget\LayoutBuilder;
 use Drift\Widget\Padding;

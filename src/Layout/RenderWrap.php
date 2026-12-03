@@ -6,6 +6,7 @@ namespace Drift\Layout;
 use Drift\Errors;
 use Drift\Geometry\Axis;
 use Drift\Geometry\BoxConstraints;
+use Drift\Geometry\FlexAlign;
 use Drift\Geometry\Size;
 use Drift\Rendering\Canvas;
 

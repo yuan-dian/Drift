@@ -7,7 +7,7 @@ use Drift\Geometry\EdgeInsets;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Center;
 use Drift\Widget\Column;
-use Drift\Layout\FlexAlign;
+use Drift\Geometry\FlexAlign;
 use Drift\Widget\Row;
 use Drift\Widget\SizedBox;
 use Drift\Widget\StatelessWidget;

@@ -9,7 +9,7 @@ use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\EdgeInsets;
 use Drift\Geometry\Size;
-use Drift\Layout\FlexAlign;
+use Drift\Geometry\FlexAlign;
 use Drift\Layout\Overflow;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderFlex;
@@ -35,7 +35,7 @@ final class FlexTest extends SmokeTestCase
     private static function flexProxy(int $share): RenderProxy
     {
         $box = new RenderProxy();
-        $box->setFlexIntent($share, 0, \NAN, RenderBox::ALIGN_INHERIT);
+        $box->setFlexIntent($share, 0, \NAN, null);
 
         return $box;
     }
@@ -43,7 +43,7 @@ final class FlexTest extends SmokeTestCase
     private static function flexIntent(int $grow, int $shrink, float $basis): RenderProxy
     {
         $box = new RenderProxy();
-        $box->setFlexIntent($grow, $shrink, $basis, RenderBox::ALIGN_INHERIT);
+        $box->setFlexIntent($grow, $shrink, $basis, null);
 
         return $box;
     }
@@ -147,7 +147,7 @@ final class FlexTest extends SmokeTestCase
     public function testShrinkChildMeasuresTwiceWithInfiniteAxis(): void
     {
         $naturalSpy = new ConstraintSpy(new Size(300.0, 20.0));
-        $naturalSpy->setFlexIntent(0, 1, \NAN, RenderBox::ALIGN_INHERIT);
+        $naturalSpy->setFlexIntent(0, 1, \NAN, null);
         $naturalRow = new RenderFlex(false, 0.0, new EdgeInsets(), FlexAlign::Start, Overflow::Clip);
         $naturalRow->addChild($naturalSpy);
         $naturalRow->layout(BoxConstraints::tight(new Size(100.0, 40.0)));
@@ -214,7 +214,7 @@ final class FlexTest extends SmokeTestCase
     public function testBasisOverridesNatural(): void
     {
         $basisBox = new RenderProxy();
-        $basisBox->setFlexIntent(0, 0, 80.0, RenderBox::ALIGN_INHERIT);
+        $basisBox->setFlexIntent(0, 0, 80.0, null);
         $basisBox->setChild(new SolidBox(new Size(50.0, 10.0), 50.0, 10.0));
         $basisRow = new RenderFlex(false, 0.0, new EdgeInsets(), FlexAlign::Start, Overflow::Clip);
         $basisRow->addChild($basisBox);
@@ -241,12 +241,12 @@ final class FlexTest extends SmokeTestCase
 
         $row = new RenderFlex(false, 0.0, new EdgeInsets(), FlexAlign::Start, Overflow::Clip);
         $grow = new RenderProxy();
-        $grow->setFlexIntent(1, 0, \NAN, RenderBox::ALIGN_INHERIT);
+        $grow->setFlexIntent(1, 0, \NAN, null);
         $grow->setChild($typical);
 
         // 兄弟 `shrink(1)`，自然宽 80：合计 120 > 100 ⇒ 走压缩路径，起点差异才可见
         $shrinker = new RenderProxy();
-        $shrinker->setFlexIntent(0, 1, \NAN, RenderBox::ALIGN_INHERIT);
+        $shrinker->setFlexIntent(0, 1, \NAN, null);
         $shrinker->setChild(new ConstraintSpy(new Size(80.0, 20.0)));
 
         $row->addChild($grow);
@@ -271,11 +271,11 @@ final class FlexTest extends SmokeTestCase
 
         $row = new RenderFlex(false, 0.0, new EdgeInsets(), FlexAlign::Start, Overflow::Clip);
         $grow = new RenderProxy();
-        $grow->setFlexIntent(1, 0, \NAN, RenderBox::ALIGN_INHERIT);
+        $grow->setFlexIntent(1, 0, \NAN, null);
         $grow->setChild($spy);
 
         $shrinker = new RenderProxy();
-        $shrinker->setFlexIntent(0, 1, \NAN, RenderBox::ALIGN_INHERIT);
+        $shrinker->setFlexIntent(0, 1, \NAN, null);
         $shrinker->setChild(new ConstraintSpy(new Size(60.0, 20.0)));
 
         $row->addChild($grow);
@@ -312,7 +312,7 @@ final class FlexTest extends SmokeTestCase
     {
         // 父 Center、子 alignSelf(END) ⇒ 子贴交叉轴末端
         $selfEnd = new SolidBox(new Size(30.0, 10.0), 30.0, 10.0);
-        $selfEnd->setFlexIntent(0, 0, \NAN, RenderBox::ALIGN_END);
+        $selfEnd->setFlexIntent(0, 0, \NAN, FlexAlign::End);
         $selfEndRow = new RenderFlex(false, 0.0, new EdgeInsets(), FlexAlign::Center, Overflow::Clip);
         $selfEndRow->addChild($selfEnd);
         $selfEndRow->layout(BoxConstraints::tight(new Size(100.0, 40.0)));
@@ -324,7 +324,7 @@ final class FlexTest extends SmokeTestCase
 
         // 父 Start、子 alignSelf(CENTER) ⇒ 居中
         $selfCenter = new SolidBox(new Size(30.0, 10.0), 30.0, 10.0);
-        $selfCenter->setFlexIntent(0, 0, \NAN, RenderBox::ALIGN_CENTER);
+        $selfCenter->setFlexIntent(0, 0, \NAN, FlexAlign::Center);
         $selfCenterRow = new RenderFlex(false, 0.0, new EdgeInsets(), FlexAlign::Start, Overflow::Clip);
         $selfCenterRow->addChild($selfCenter);
         $selfCenterRow->layout(BoxConstraints::tight(new Size(100.0, 40.0)));
@@ -336,7 +336,7 @@ final class FlexTest extends SmokeTestCase
 
         // 子 alignSelf(STRETCH) ⇒ 尺寸拉满交叉轴（不是只改偏移）
         $selfStretch = new SolidBox(new Size(30.0, 10.0), 30.0, 10.0);
-        $selfStretch->setFlexIntent(0, 0, \NAN, RenderBox::ALIGN_STRETCH);
+        $selfStretch->setFlexIntent(0, 0, \NAN, FlexAlign::Stretch);
         $selfStretchRow = new RenderFlex(false, 0.0, new EdgeInsets(), FlexAlign::Start, Overflow::Clip);
         $selfStretchRow->addChild($selfStretch);
         $selfStretchRow->layout(BoxConstraints::tight(new Size(100.0, 40.0)));
@@ -346,7 +346,7 @@ final class FlexTest extends SmokeTestCase
             sprintf('实际高 %.1f，偏移 %.1f', $selfStretch->size()?->height ?? -1.0, $selfStretch->offsetY())
         );
 
-        // 未设（ALIGN_INHERIT）⇒ 跟容器
+        // 未设（null）⇒ 跟容器
         $inheritKid = new SolidBox(new Size(30.0, 10.0), 30.0, 10.0);
         $inheritRow = new RenderFlex(false, 0.0, new EdgeInsets(), FlexAlign::End, Overflow::Clip);
         $inheritRow->addChild($inheritKid);

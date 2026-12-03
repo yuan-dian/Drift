@@ -6,6 +6,7 @@ namespace Drift\Widget\Traits;
 use Drift\Errors;
 use Drift\Geometry\Alignment;
 use Drift\Geometry\EdgeInsets;
+use Drift\Geometry\FlexAlign;
 use Drift\Geometry\Matrix2D;
 use Drift\Rendering\Color;
 use Drift\Rendering\DashPattern;
@@ -409,12 +410,8 @@ trait WidgetModifiers
         return $this;
     }
 
-    /**
-     * 交叉轴自对齐（覆盖父容器的 `crossAlign`）。
-     * @param int $align `RenderBox::ALIGN_INHERIT` / `ALIGN_START` / `ALIGN_CENTER`
-     *                   / `ALIGN_END` / `ALIGN_STRETCH`
-     */
-    public function alignSelf(int $align): static
+    /** 交叉轴自对齐（覆盖父容器的 `crossAlign`；`null` = 不覆盖） */
+    public function alignSelf(?FlexAlign $align): static
     {
         $this->mutate();
         $this->mods = $this->mods->withAlignSelf($align);

@@ -7,7 +7,7 @@ use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Scale;
 use Drift\Geometry\Size;
-use Drift\Layout\FlexAlign;
+use Drift\Geometry\FlexAlign;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderProxy;
 use Drift\Rendering\Color;

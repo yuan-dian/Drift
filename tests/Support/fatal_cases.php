@@ -65,7 +65,7 @@ use Drift\Geometry\Rect;
 use Drift\Geometry\Size;
 use Drift\Input\AcceleratorTable;
 use Drift\Input\KeyChord;
-use Drift\Layout\FlexAlign;
+use Drift\Geometry\FlexAlign;
 use Drift\Layout\LayoutTolerance;
 use Drift\Layout\Overflow;
 use Drift\Layout\RenderBox;
@@ -448,7 +448,7 @@ $cases = [
         $row = new RenderFlex(false, 20.0, new EdgeInsets(), FlexAlign::Start, Overflow::Report);
         $row->addChild(new SolidBox(new Size(40.0, 10.0), 40.0, 10.0));
         $intent = new RenderProxy();
-        $intent->setFlexIntent(0, 1, 10.0, RenderBox::ALIGN_INHERIT);
+        $intent->setFlexIntent(0, 1, 10.0, null);
         $row->addChild($intent);
         $row->addChild(new SolidBox(new Size(40.0, 10.0), 40.0, 10.0));
         $row->layout(BoxConstraints::tight(new Size(100.0, 40.0)));

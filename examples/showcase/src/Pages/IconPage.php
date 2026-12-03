@@ -7,7 +7,7 @@ use App\Showcase\Pages\Base\ShowcasePage;
 
 
 use Drift\Geometry\EdgeInsets;
-use Drift\Layout\FlexAlign;
+use Drift\Geometry\FlexAlign;
 use Drift\Rendering\Color;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Card;

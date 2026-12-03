@@ -15,7 +15,7 @@ use Drift\Input\KeyEvent;
 use Drift\Input\PointerEvent;
 use Drift\Input\SemanticsRole;
 use Drift\Layout\ColumnWidths;
-use Drift\Layout\FlexAlign;
+use Drift\Geometry\FlexAlign;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderTable;
 use Drift\Layout\RenderTextField;

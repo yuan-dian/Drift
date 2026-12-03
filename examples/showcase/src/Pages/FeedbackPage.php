@@ -19,7 +19,7 @@ use Drift\Widget\Expanded;
 use Drift\Widget\Modal;
 use Drift\Widget\Progress;
 use Drift\Widget\ErrorPlaceholder;
-use Drift\Layout\FlexAlign;
+use Drift\Geometry\FlexAlign;
 use Drift\Widget\Offstage;
 use Drift\Widget\Row;
 use Drift\Widget\Spinner;

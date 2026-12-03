@@ -24,6 +24,7 @@
 ## Code style / 铁律
 - 项目名是 `Drift`；`Drift2/` 只是本机目录名，文档 / 注释 / UI 文案一律用 `Drift`（路径与历史文件名除外，`lint project-name` 守）。
 - 中文串单引号（双引号里 `$n` 遇 CJK 被当标识符，lint `cjk-var-name` 守）；docblock 内 `*/` 会提前终止；注释尽量简洁。
+- 内置函数调用加 `\` 根限定（`\sprintf` / `\min` / `\is_infinite`）：**仅 `src/` 强制**（走 tpc AOT，C15：命名空间内非限定调用不回退全局，AOT 后 `Call to undefined function`）；`tests/` 与 `tools/` 跑解释器，不强制。
 - 改语义先出方案等裁决；同一文件多处编辑必须串行（并行 Edit 基于陈旧副本 ⇒ 静默丢失）。
 - 提交信息含反引号 / `>` / `$` 用 `git commit -F 文件`；不 `git add -A`。
 

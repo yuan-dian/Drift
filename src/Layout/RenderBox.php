@@ -5,6 +5,7 @@ namespace Drift\Layout;
 
 use Drift\Errors;
 use Drift\Geometry\BoxConstraints;
+use Drift\Geometry\FlexAlign;
 use Drift\Geometry\Matrix2D;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Size;
@@ -170,7 +171,7 @@ abstract class RenderBox extends RenderObject
     private int $grow = 0;        // 0 = 不参与放大
     private int $shrink = 0;      // 0 = 不参与压缩
     private float $basis = \NAN;  // NAN = 用自然尺寸
-    private int $alignSelf = self::ALIGN_INHERIT;
+    private ?FlexAlign $alignSelf = null;  // null = 跟父容器的 crossAlign
 
     // 层叠定位意图（`RenderStack` 读）。**NAN = 未声明**（不是 0）：`left(0)` 与"没说
     // 左边在哪"是两件事；没有对应的父容器就是死字段、不报错。
@@ -566,19 +567,11 @@ abstract class RenderBox extends RenderObject
     /** 内容的内禀高（**不含** padding、**不看** `height` 修饰） */
     abstract protected function contentIntrinsicHeight(float $width): float;
 
-    // `alignSelf` 的取值。★ **int 哨兵而不是 enum**：要表达"未设"（INHERIT），
-    // 而 `FlexAlign` 没有这个 case；加一个会让 `placeChildren()` 的 match 多一条死分支。
-    public const int ALIGN_INHERIT = 0;   // 跟父容器的 crossAlign
-    public const int ALIGN_START   = 1;
-    public const int ALIGN_CENTER  = 2;
-    public const int ALIGN_END     = 3;
-    public const int ALIGN_STRETCH = 4;
-
     /**
      * 一次性写四个弹性意图（`Element::syncBox()` 唯一调用点）：四个 setter 就是四次
      * "漏调一个"的机会，而漏调不报错。
      */
-    public function setFlexIntent(int $grow, int $shrink, float $basis, int $alignSelf): void
+    public function setFlexIntent(int $grow, int $shrink, float $basis, ?FlexAlign $alignSelf): void
     {
         $this->grow = $grow;
         $this->shrink = $shrink;
@@ -604,8 +597,8 @@ abstract class RenderBox extends RenderObject
         return $this->basis;
     }
 
-    /** 交叉轴自对齐（ALIGN_INHERIT = 跟父容器） */
-    public function alignSelf(): int
+    /** 交叉轴自对齐（`null` = 未设，跟父容器的 `crossAlign`） */
+    public function alignSelf(): ?FlexAlign
     {
         return $this->alignSelf;
     }

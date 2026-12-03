@@ -7,7 +7,7 @@ use Drift\Errors;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
 use Drift\Input\KeyResult;
-use Drift\Layout\FlexAlign;
+use Drift\Geometry\FlexAlign;
 
 /**
  * 月历（日 / 月 / 年三档视图）。

@@ -27,6 +27,17 @@
   `tools/ProjectCatalog.php` 解析工程，`php tools/drift-build.php <app>` 仍按名字工作；
   依赖旧 `apps/` 路径的脚本、文档或本地分支需要同步迁移。命名空间不变，Composer 的
   PSR-4 路径已更新。
+- **`alignSelf` 收成 `?FlexAlign`（A127）**：`Widget::alignSelf()` / `Modifier::withAlignSelf()` /
+  `RenderBox::setFlexIntent()` 的末参从 `int` 改为 `?Drift\Geometry\FlexAlign`，`null` = 跟父容器的
+  `crossAlign`；`RenderBox::ALIGN_*` 五个常量删除。`FlexAlign` 从 `Drift\Layout` 迁到
+  `Drift\Geometry`（`Modifier` 要持有它，渲染层不能反向依赖布局层）。手写 `int` 的调用点
+  改成枚举常量或 `null`。
+- **删三个无消费者的几何方法**：`Matrix2D::singularHint()`（注释声称"供 `Errors::report`
+  复用、避免两处文案漂移"，而全仓既无第二处文案也无调用；`inverted()` 返 `null` 时命中
+  测试是**有意静默**，没有可挂载的报错点）、`Matrix2D::decomposeAxisAligned()`（为"光栅
+  后端按轴对齐走改尺寸"准备，该优化从未落地，真实路径是 AABB 降级）、
+  `BoxConstraints::enforce()`（零调用零测试；`LayoutSelfCheck` 检查的是布局纯函数性，
+  接不上"子约束 ⊆ 父约束"）。其余零内部调用的几何方法作为公共工具 API 保留。
 
 - **示例改为 Composer 工程布局**：根 `composer.json` 的 `autoload.psr-4` 只留框架前缀
   （`Drift\` / `Drift\Dev\` / `Drift\DevTools\` / `Drift\Dev\Tests\`），五个示例各自带

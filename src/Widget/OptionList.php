@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Drift\Widget;
 
 use Drift\Input\KeyEvent;
-use Drift\Layout\FlexAlign;
+use Drift\Geometry\FlexAlign;
 
 /**
  * 选项面板的**内容**（`Select` / `ComboBox` 共用）。`OptionPanel` 管外壳，这里管内容。

@@ -5,6 +5,7 @@ namespace Drift\Layout;
 
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\EdgeInsets;
+use Drift\Geometry\FlexAlign;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Size;
 use Drift\Rendering\Canvas;
@@ -61,7 +62,7 @@ final class RenderMenuItem extends RenderProxyBox
             // 份额 1 的纯转发盒（`RenderFlexible` 在 M2-4 删除）。它不经 Element
             // ⇒ 没有 `setMods()` 这一步，直接写盒上的意图字段。
             $gap = new RenderProxy();
-            $gap->setFlexIntent(1, 0, \NAN, RenderBox::ALIGN_INHERIT);
+            $gap->setFlexIntent(1, 0, \NAN, null);
             $row->addChild($gap);
             $row->addChild(new RenderText($chord, TextStyle::of($fontSize), $chordColor, $metrics));
         }

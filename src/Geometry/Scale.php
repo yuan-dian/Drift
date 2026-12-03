@@ -4,10 +4,16 @@ declare(strict_types=1);
 namespace Drift\Geometry;
 
 /**
- * 显示缩放（§6.1）：`dpr = dpi / 96.0`。
+ * 显示缩放：`dpr = dpi / 96.0`，DIP → 设备像素的**位置量入口**。
  *
- * ★ 全框架**只有这一个量化函数**。逻辑单位与物理像素之间那条边界，
- *   就在 `quantize()` 里，别处一律不许取整。
+ * ★ 三类量别混（口径见 `docs/guides/layout.md`）：**布局值的量化**只有
+ *   `quantize()` / `quantizeRect()`，加画布偏移走 `deviceX()` / `deviceY()` /
+ *   `deviceRect()`（偏移与量化同步，拆成两步会差半个像素）。**长度量**（字号、
+ *   半径、虚线、模糊）只乘 `dpr`，不偏移不取整，所以绘制侧那些 `* $dpr` 不算
+ *   绕过这里。**落点取整**是第三件事 —— 字形位图与位图目标像素要整数（缓存键、
+ *   位图已在设备空间），绘制侧自己 `round()`。
+ *
+ * 口径见 `docs/guides/layout.md` 的「单位与量化」。
  *
  * @api
  */
@@ -39,7 +45,7 @@ final readonly class Scale
         return $this->dpr === 1.0;
     }
 
-    /** 唯一的量化函数：`physical = round(logical * dpr)` */
+    /** 布局值量化：`physical = round(logical * dpr)` */
     public function quantize(float $logical): float
     {
         return round($logical * $this->dpr);

@@ -6,6 +6,7 @@ namespace Drift\Layout;
 use Drift\Errors;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\EdgeInsets;
+use Drift\Geometry\FlexAlign;
 use Drift\Geometry\Size;
 use Drift\Rendering\Canvas;
 
@@ -290,27 +291,14 @@ class RenderFlex extends RenderBox implements ChildContainer
     }
 
     /**
-     * 解析某个子的交叉轴对齐：`alignSelf` 声明了就用它，否则跟容器的 `crossAlign`。
+     * 某个子的交叉轴对齐：声明了就用它，否则跟容器。
      *
-     * 用 `int` 哨兵而非 enum：`alignSelf` 要表达"未设"（`ALIGN_INHERIT`），
-     *   enum 没有这个 case，会逼出一条"不该走到"的分支。
      * 三处都要用它（约束 / 紧主轴 / 定位）：只在 `placeChildren()` 解析的话，
      *   `STRETCH` 会变成"偏移算 0、尺寸没拉满"的假实现。
-     * `default` 兜 `ALIGN_START` 与非法值（非法值可能从 `setFlexIntent()` 直接写进来）。
      */
     private function resolveAlign(RenderBox $kid): FlexAlign
     {
-        $self = $kid->alignSelf();
-        if ($self === RenderBox::ALIGN_INHERIT) {
-            return $this->crossAlign;
-        }
-
-        return match ($self) {
-            RenderBox::ALIGN_CENTER  => FlexAlign::Center,
-            RenderBox::ALIGN_END     => FlexAlign::End,
-            RenderBox::ALIGN_STRETCH => FlexAlign::Stretch,
-            default                  => FlexAlign::Start,
-        };
+        return $kid->alignSelf() ?? $this->crossAlign;
     }
 
     /**
@@ -321,7 +309,7 @@ class RenderFlex extends RenderBox implements ChildContainer
     {
         $crossBounded = !is_infinite($crossMax);
         // 按**子**解析而非按容器：`alignSelf(STRETCH)` 要能单独拉满某一个子；
-        //   默认 `ALIGN_INHERIT` ⇒ 与容器一致，零行为变化。
+        //   未设（null）⇒ 与容器一致，零行为变化。
         $stretch = $this->resolveAlign($kid) === FlexAlign::Stretch && $crossBounded;
 
         // `Stretch` 拉的是交叉轴不是主轴：`Column` ⇒ 宽拉满、`Row` ⇒ 高拉满。

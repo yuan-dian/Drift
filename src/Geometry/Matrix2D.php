@@ -6,7 +6,7 @@ namespace Drift\Geometry;
 use Drift\Errors;
 
 /**
- * 2×3 仿射矩阵（逻辑单位，§6.1）。
+ * 2×3 仿射矩阵（逻辑单位，单位口径见 `docs/guides/layout.md`）。
  *
  * ```
  * | a  c  tx |      x' = a·x + c·y + tx
@@ -159,8 +159,10 @@ final readonly class Matrix2D
      * 变换矩形 ⇒ **轴对齐外接矩形**（AABB）。
      *
      * ★ 返回的不是"变换后的矩形"（旋转后那不是矩形）—— 用途只有两个：语义/无障碍
-     *   报告范围、以及"这个盒大概占了哪块地方"的估算。**不要**拿它做命中测试，
-     *   命中走 `inverted()->applyPoint()`。
+     *   报告范围、以及"这个盒大概占了哪块地方"的估算。**不要**拿它做命中测试
+     *   （命中走 `inverted()->applyPoint()`），也**不要**拿它当绘制代理：光栅后端在
+     *   非轴对齐变换下确实这么做（`RasterCanvas::toDevice()`），但那是已登记的降级
+     *   （`CanvasTransformTest` 钉住"画的是外接框"），不构成这个方法的通用语义。
      */
     public function applyRect(Rect $r): Rect
     {
@@ -248,8 +250,10 @@ final readonly class Matrix2D
     }
 
     /**
-     * 轴对齐（无旋转/斜切，可有缩放）。轴对齐的矩形画出来仍是矩形 ⇒
-     * 光栅后端可以走"改尺寸"而不是"多边形填充"。
+     * 轴对齐（无旋转/斜切，可有缩放）。
+     *
+     * 90° 旋转的 `b`/`c` 非零 ⇒ 判为**非**轴对齐（保守）：放 90° 进来会让人以为
+     * "矩形还是矩形、可以按轴对齐读宽高"，而读出来的宽高是旋转前的。
      */
     public function isAxisAligned(): bool
     {
@@ -265,16 +269,6 @@ final readonly class Matrix2D
     public function scaleY(): float
     {
         return $this->d;
-    }
-
-    /**
-     * 拆成"纯缩放 + 平移"（仅在轴对齐时精确）。
-     *
-     * @return array{0: float, 1: float, 2: float, 3: float}
-     */
-    public function decomposeAxisAligned(): array
-    {
-        return [$this->a, $this->d, $this->tx, $this->ty];
     }
 
     /**
@@ -326,10 +320,4 @@ final readonly class Matrix2D
         return $back->isIdentity();
     }
 
-    /** 供 `Errors::report` 的修法提示复用（避免两处文案漂移） */
-    public static function singularHint(): string
-    {
-        return '矩阵退化（行列式为 0）⇒ 该盒在视觉上压成一条线/一个点，命中测试不参与；'
-            . '若这是意外，检查旋转/缩放是否乘了 0';
-    }
 }
