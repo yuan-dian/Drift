@@ -6,6 +6,7 @@ namespace Drift\Dev\Lint\Rules;
 use Drift\Dev\Lint\ClassTable;
 use Drift\Dev\Lint\Diagnostic;
 use Drift\Dev\Lint\Project;
+use Drift\Dev\Lint\RepoScope;
 use Drift\Dev\Lint\Rule;
 use Drift\Dev\Lint\SourceFile;
 
@@ -45,7 +46,7 @@ use Drift\Dev\Lint\SourceFile;
  * 服务 G2（契约破坏要响亮）：一条"说了会缺"的声明，和一条"补上了"的事实不能
  *   同时为真 —— 打破时必须响，且前移到构建期而不是等读代码的人撞见。
  */
-final class StaleCapabilityClaim implements Rule
+final class StaleCapabilityClaim implements Rule, RepoScope
 {
     private const MARKER = '@capability-gap:';
 

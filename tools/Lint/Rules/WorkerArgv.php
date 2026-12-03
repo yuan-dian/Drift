@@ -5,6 +5,7 @@ namespace Drift\Dev\Lint\Rules;
 
 use Drift\Dev\Lint\Diagnostic;
 use Drift\Dev\Lint\Project;
+use Drift\Dev\Lint\RepoScope;
 use Drift\Dev\Lint\Rule;
 
 /**
@@ -26,7 +27,7 @@ use Drift\Dev\Lint\Rule;
  *
  * @api 闸门：`tools/lint.php`
  */
-final class WorkerArgv implements Rule
+final class WorkerArgv implements Rule, RepoScope
 {
     private const SWITCH = '--drift-worker';
 

@@ -91,6 +91,46 @@ PHP Fatal error:  Unable to start curl module in Unknown on line 0
 
 看到这行是**正常**的，不用管；没看到说明环境本来就干净。
 
+## 翻译期就停：`Duplicate class`
+
+**症状**：构建 0.4 秒退出，`tpc` 的日志里是
+
+```
+Fatal error: Duplicate class App\Music\Bootstrap
+```
+
+构建根本没开始 —— 是 tpc 在翻译期发现同一个 FQCN 被两份文件声明。
+
+**原因**：`sources` 收得太宽。最直觉的写法 `sources: - .` 会把两个组合根一起收进来：
+
+```
+bin/win32/Bootstrap.php     ← App\Music\Bootstrap
+bin/x11/Bootstrap.php       ← App\Music\Bootstrap
+```
+
+它们本来就该按平台二选一（换平台 = 换这个文件），整目录扫就撞了。
+
+**修法**：逐项列，平台目录带 `if:`。
+
+```yaml
+sources:
+  - main.php
+  - src
+  - path: bin/win32
+    if: PHP_OS_FAMILY == 'Windows'
+  - path: bin/x11
+    if: PHP_OS_FAMILY == 'Linux'
+  - vendor/yuan-dian/drift/src
+  - vendor/yuan-dian/drift/cpp-src/core
+  - vendor/yuan-dian/drift/cpp-src/skia
+  - path: vendor/yuan-dian/drift/cpp-src/win32
+    if: PHP_OS_FAMILY == 'Windows'
+```
+
+判据：`sources` 里每一项要么"全平台共用"，要么带 `if:`。收目录时问一句"这里面有没有按平台分家的同名文件"——组合根是唯一常见的一处，`cpp-src` 的两套 stub 同理。
+
+本仓 CI 的 Windows 门就被这个撞挂过一次（见 `examples/hello/project.yml` 的注释）。
+
 **判据**：`php tools/env-budget-check.php`（含反例：注入 20KB 假变量必须被剔掉，
 以及用裁剪后的 env 真起一个 PHP 验证 curl 能加载）。
 

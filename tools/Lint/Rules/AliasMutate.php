@@ -22,6 +22,9 @@ use Drift\Dev\Lint\SourceQuery;
  *   `Each::make(fn($u) => $u->name())` 里的 `$u` 出现在 `fn(` 之后 ⇒ 不误响。
  * ★ **`$this` 豁免**（2026-10-17）：`children([$this->pageA(), $this->pageB()])` 的方法
  *   工厂每次返回**新** Widget，不构成别名；不加豁免每个多子节点页都误响。
+ * ★ **`$this` 的别名同样豁免**（2026-12-03，外部工程实测）：`$root = $this;` 之后
+ *   `children([$root->label(), $root->label()])` 与直接写 `$this->label()` 是同一件事，
+ *   而豁免只认字面 `$this` 时，把 `$this` 存进局部变量这个**最常见**的写法就全成了误报。
  * ★ 只扫 `children(`（§15.6.1 的批量子节点入口）；`->child(...)` 无此问题。
  */
 final class AliasMutate implements Rule
@@ -50,6 +53,7 @@ final class AliasMutate implements Rule
                 continue; // 工具跑在 php.exe 里、不进 AOT 产物 ⇒ 产物纪律不适用（同 nano-hygiene）
             }
             $tokens = $file->tokens();
+            $aliases = self::thisAliases($tokens);
 
             for ($i = 0, $n = count($tokens); $i < $n; $i++) {
                 $tok = $tokens[$i];
@@ -74,7 +78,7 @@ final class AliasMutate implements Rule
                     continue;
                 }
 
-                foreach ($this->duplicateRoots($tokens, $argI, $closeI) as $hit) {
+                foreach ($this->duplicateRoots($tokens, $argI, $closeI, $aliases) as $hit) {
                     $found[] = new Diagnostic(
                         $this->name(),
                         Diagnostic::ERROR,
@@ -99,9 +103,10 @@ final class AliasMutate implements Rule
      * 数组字面量里，出现在**元素起点**的变量根；同一个根出现 ≥2 次且至少一处跟写链即报。
      *
      * @param list<mixed> $tokens
+     * @param array<string, true> $aliases `$x = $this;` 的变量名（与 `$this` 同待遇）
      * @return list<array{name: string, line: int, count: int}>
      */
-    private function duplicateRoots(array $tokens, int $open, int $close): array
+    private function duplicateRoots(array $tokens, int $open, int $close, array $aliases): array
     {
         $seen = [];      // name => first line
         $dupes = [];     // name => [line, count]
@@ -118,8 +123,8 @@ final class AliasMutate implements Rule
                 }
                 if ($expectRoot && $arrDepth === 1 && $parenDepth === 0 && $tok[0] === T_VARIABLE) {
                     $name = ltrim($tok[1], '$');
-                    if ($name === 'this') {
-                        $expectRoot = false; // $this->工厂() 每次返回新实例 ⇒ 别名不成立（见类注释）
+                    if ($name === 'this' || isset($aliases[$name])) {
+                        $expectRoot = false; // `$this->工厂()` 每次返回新实例 ⇒ 别名不成立（见类注释）
                         continue;
                     }
                     if (isset($seen[$name])) {
@@ -164,6 +169,41 @@ final class AliasMutate implements Rule
                 continue; // 纯只读共享：`children([$t, $t])` 合法（见类注释）
             }
             $out[] = ['name' => $name, 'line' => $hit['line'], 'count' => $hit['count']];
+        }
+
+        return $out;
+    }
+
+    /**
+     * 文件里 `$x = $this;` 形态的变量名。
+     *
+     * 只要这一处赋值就豁免：`$this` 的方法工厂返回新控件，把 `$this` 存进局部变量
+     * 不改变这件事。反过来的形状（`$w = $this->card();`）不受影响 —— 赋值右侧不是 `$this`。
+     *
+     * @param list<mixed> $tokens
+     * @return array<string, true>
+     */
+    private static function thisAliases(array $tokens): array
+    {
+        $out = [];
+        $count = count($tokens);
+
+        for ($i = 0; $i < $count; ++$i) {
+            $tok = $tokens[$i];
+            if (!is_array($tok) || $tok[0] !== T_VARIABLE || $tok[1] === '$this') {
+                continue;
+            }
+            $assign = SourceQuery::nextIndex($tokens, $i + 1);
+            if ($assign === null || $tokens[$assign] !== '=') {
+                continue;
+            }
+            $value = SourceQuery::nextIndex($tokens, $assign + 1);
+            if ($value === null || !is_array($tokens[$value])) {
+                continue;
+            }
+            if ($tokens[$value][0] === T_VARIABLE && $tokens[$value][1] === '$this') {
+                $out[ltrim($tok[1], '$')] = true;
+            }
         }
 
         return $out;

@@ -71,8 +71,19 @@ final class LayoutTolerance
      */
     public static function clipped(string $scope, string $message): void
     {
-        // 去重键是"类名 + 消息"：只按类名会把第一处之后同类的其余溢出全吞掉。
-        // 同一处每帧消息逐字相同，仍只报一次，拖动不刷屏。
+        self::noted($scope, $message, "\n（同一处裁剪只报告一次，避免拖动时每像素一条把日志刷满）");
+    }
+
+    /**
+     * 记一条"同一处只报一次"的布局诊断（不限窗口裁剪）。
+     *
+     * 去重键是"类名 + 消息"：只按类名会把第一处之后同类的其余情形全吞掉。
+     * 同一处每帧消息逐字相同 ⇒ 仍只报一次，拖动不刷屏。
+     *
+     * @param string $tail 附在消息末尾的口径说明（裁剪与塌陷的说明不同，别互相借用）
+     */
+    public static function noted(string $scope, string $message, string $tail = ''): void
+    {
         $key = $scope . "\0" . $message;
         if (isset(self::$noted[$key])) {
             return;
@@ -80,7 +91,7 @@ final class LayoutTolerance
 
         self::$noted[$key] = true;
 
-        Errors::report($message . "\n（同一处裁剪只报告一次，避免拖动时每像素一条把日志刷满）", Errors::DIAGNOSTIC);
+        Errors::report($message . $tail, Errors::DIAGNOSTIC);
     }
 
     /** @internal 测试清场（每条用例都要从"没报过"开始，否则第二条恒真） */

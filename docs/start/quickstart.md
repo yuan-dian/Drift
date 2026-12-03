@@ -41,6 +41,8 @@ php bin/drift test            # PHPUnit 单元测试
 
 这一档无 OS 窗口、可进 CI、结果确定。改了 `examples/` 或 `src/` 的代码就跑它，但它不编译业务 PHP，因此看不见 AOT 编译期语义。
 
+**你自己的工程里也跑得动**：`lint` 的作用域跟着你站在哪走（A132）—— 在工程根调用（`vendor/bin/drift lint`）只判这个工程的 `src/` 与 `bin/`，世界仍是"框架 + 工程"，所以继承框架类、引用框架类型都判得准；`verify` / `test` 判的是框架自己，工程里用不上。详见[命令行](./../reference/cli.md#静态检查)。
+
 ## 路 A：dev 壳（改 PHP 不重编译）
 
 **Windows 10/11 x64 的默认路径是 CI 预编译壳**：壳由产品版本 `v*` 的发布流水线构建，

@@ -38,7 +38,7 @@ final class NamespaceMismatch implements Rule
                 continue; // PSR-4 管的是类文件；入口脚本（main.php / tools/*.php）不归它管
             }
 
-            $expected = $file->expectedNamespace($project->dirToPrefix());
+            $expected = $file->expectedNamespace($project->dirToPrefixFor($file));
             if ($expected === null) {
                 continue; // 不归任何 PSR-4 前缀管
             }

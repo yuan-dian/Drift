@@ -72,6 +72,8 @@ Image::make()->asset('https://cdn.example.com/a.png')->width(300.0);          //
 
 本地相对路径的候选目录按顺序是：显式基目录（`ImageLoader::setBaseDir()`）→ 工作目录下的 `assets` → 工作目录下的 `images` → 仓库根 `assets`。绝对路径原样使用，不进候选拼接（否则在 Windows 上会拼出永不存在的路径且不报错）。
 
+**dev 壳替你设好了基目录**：壳以 Drift 包为 cwd（`dev/dev-entry.php` 的 `require getcwd()`），工程的 `assets/` 本来不在候选链里；启动器会把 `<工程>/assets`（没有则退回 `<appRelative>/assets`）经 `DRIFT_DEV_ASSETS` 递进去，`dev-entry.php` 收到就 `setBaseDir()`，启动日志打一行 `[dev] cwd=… assets=…`。所以同一份 `Image::asset()` 在 dev 与 AOT 下命中同一批文件，不需要在业务代码里写 `setBaseDir(__DIR__.'/assets')`。
+
 ## 常见静默坑
 
 - 网络图没给 `width`：按 2048 上限解码，显著费内存且只留一条诊断。

@@ -6,8 +6,10 @@ namespace Drift\Dev\Tests\Unit\Layout;
 use Drift\Dev\Smoke\Layout\LayoutCountBox;
 use Drift\Dev\Smoke\Layout\SolidBox;
 use Drift\Dev\Tests\Support\SmokeTestCase;
+use Drift\Errors;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
+use Drift\Layout\LayoutTolerance;
 use Drift\Layout\RenderStack;
 use Drift\Geometry\Alignment;
 use Drift\Widget\SizedBox;
@@ -227,6 +229,9 @@ final class StackPositionedTest extends SmokeTestCase
      */
     public function testStackOfOnlyPositionedChildrenIsZero(): void
     {
+        // 塌陷诊断是"同一处只报一次"的进程级状态 ⇒ 从没报过开始，否则第二条用例恒真
+        LayoutTolerance::reset();
+
         // ★ 用**会夹约束**的夹具（`LayoutCountBox`），不用 `SolidBox`：后者故意
         //   无视约束（它是 C6 的正向夹具）⇒ 在这里会撞"尺寸超出可用空间"的 Fatal，
         //   而真控件（文本 / 代理盒）是**静默被压到 0** —— 那才是用户会遇到的画面。
@@ -242,6 +247,18 @@ final class StackPositionedTest extends SmokeTestCase
             'Stack 定位 · 那个子被压到 0×0（不是 20×10）⇒ 画面上什么都没有，也不报错',
             $kid->size()?->width === 0.0 && $kid->size()?->height === 0.0,
             \sprintf('实际 %.1f × %.1f', $kid->size()?->width ?? -1.0, $kid->size()?->height ?? -1.0),
+        );
+
+        // 契约之外补一条"不许静默"：0×0 是合法布局结果，但用户看不见任何东西，
+        // 所以必须留一条诊断指路（A132 那轮外部反馈的第一手症状）。
+        $noted = \array_filter(
+            Errors::recentDiagnostics(),
+            static fn(string $line): bool => \str_contains($line, '只有定位子'),
+        );
+        check(
+            'Stack 定位 · 塌陷留了一条诊断（不是静默的 0×0）',
+            \count($noted) === 1,
+            \sprintf('诊断 %d 条', \count($noted)),
         );
 
         $this->flushChecks();

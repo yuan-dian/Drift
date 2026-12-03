@@ -183,6 +183,12 @@ if ($out !== '') {
     fwrite(STDOUT, $payload . "\n");
 }
 
+// ── 字模边界：预览与真机用的**不是同一套字体**，必须说出来 ────────────
+// 预览走 `DeterministicFontManager`（拉丁 5×8 + CJK 16×16 子集，按本仓字面量生成），
+// 真机走系统字体。外部应用的汉字必然不在子集里 ⇒ 缺字是预览的边界，不是应用 bug。
+// 走 stderr：stdout 可能正是 SVG 载荷本身。
+fwrite(STDERR, "字模：内置点阵子集（CJK 16×16）—— 缺字不代表真机行为，真机查系统字体。\n");
+
 // ── 尺寸摘要：终端里确认"这页真的排开了" ────────────────────
 if (($args['ascii'] ?? null) === 'true') {
     $box = $renderer->effectiveRoot();

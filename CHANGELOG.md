@@ -178,11 +178,23 @@
 
 ### 修复
 
+- **`drift lint` 在应用工程里判的是应用，不是框架包（A132）**：`tools/lint.php` 的扫描根原先是包根，装成依赖后 `vendor/bin/drift lint` 扫的是框架自己 —— 跑出来是绿的，而这个绿没有任何含义（外部工程复刻实验的两条 P0 就是这么漏掉的）。现在 `Project` 分「世界 / 受检」双根：受检 = 工程的 `src/` + `bin/`，世界 = 框架 `src/` + 工程源码，所以 `extends` 框架类、`use` 框架类型、`nonbox-decoration` 这类跨根判据都成立。作用域跟着调用者 cwd 走，输出末行印出这次判了谁；受检 0 个文件时退出码 `2`（没测到）而不是 `0`。只判仓库自身的规则以 `RepoScope` 标记，`--list` 第三列可见。
+
+- **`alias-mutate` 不再把 `$root = $this` 判成别名**：豁免只认字面 `$this`，而"把 `$this` 存进局部变量再用"是最常见写法 ⇒ 每个多子节点页都误报。现在 `$x = $this;` 的变量与 `$this` 同待遇（外部工程实测的第一条误报）。
+
+- **`Stack` 全定位子塌成 0×0 时留诊断**：这是契约行为（定位子不撑大本盒），但屏幕上什么都没有、一个错都不报。现在有子、全定位、两轴落 0 时留一条 DIAGNOSTIC，指路到 `SizedBox` 或"留一个非定位子当主内容"。
+
 - **Flex 起点由子自己的声明决定（A123）**：旧实现遇到同层有 `shrink()` 子时，会把整行弹性子都先量自然尺寸，纯 grow 子（`Expanded` / `Spacer`）因此从「拿剩余」变成「自然尺寸 + 份额」，且多量一次。现在 `basis` 显式用它、纯 grow 起点恒 0、只有 `shrink` 子才预量；`grow` 与 `shrink` 同层的行不再随兄弟变化。
 
 - **子控件的 `onActivate()` 不再静默漏跑（A126）**：旧 `isActive()` 靠逐层查父的 `children` 判断"有效在树里"，而 mount 期间自己还没进那个数组 ⇒ 作为子节点挂载的 State 永远收不到首次激活，深层子树同样中招。活跃性改为挂载/卸载/Offstage 摘挂三处写的显式位，查询只沿父链走；宽列表里的 `isActive()` 也不再随兄弟数线性变慢。
 
 ### 已实现
+
+- **新 lint 规则 `static-closure-this`（A88 同类）**：`static function` / `static fn` 里的 `$this` —— `php -l` 全绿，执行到那行才报 `Using $this when not in object context`，而 tpc 在翻译期就拒。判据按"往外走找第一个有对象的作用域"，所以静态闭包里的匿名类方法不误报。
+
+- **dev 壳自动设资源基目录**：壳以 Drift 包为 cwd，工程的 `assets/` 不在 `ImageLoader` 的候选链里，从前必须手写 `setBaseDir(__DIR__.'/assets')` 才能让 dev 与 AOT 一致。启动器现在把 `<工程>/assets` 经 `DRIFT_DEV_ASSETS` 递进去，启动日志打一行 `[dev] cwd=… assets=…`。
+
+- **无头预览声明字模边界**：`drift-preview` 用的是内置点阵子集（按本仓字面量生成），真机走系统字体 ⇒ 外部应用的汉字缺字是预览的边界。每次运行在 stderr 说明这一点，避免被当成应用 bug。
 
 - **验证档位新增 `pr`，PR 补跑行为回归**：tier 改为有序的 `fast ⊂ pr ⊂ full`；
   `feature` / `smoke` 归 `pr`，`pages` / `reopen` 留 `full`。`verify.yml` 保留双版本

@@ -250,6 +250,15 @@ function drift_lint_selftest(string $root, Linter $linter): bool
         'conversion-method-arity' => [
             'apps/ConversionMethodBad.php:' . Diagnostic::ERROR,
         ],
+        // static 闭包里的 `$this`（2026-12-03）：闭包 / 箭头函数 / 静态闭包内的非 static 嵌套闭包三条。
+        //   ★ `apps/StaticClosureGood.php` 一条都不该响 —— 钉住"方法声明不是闭包"这条分辨：
+        //     只按 `static function` 前缀判的话，`public static function named()` 会立刻咬红。
+        'static-closure-this' => [
+            'apps/StaticClosureBad.php:' . Diagnostic::ERROR,
+            'apps/StaticClosureBad.php:' . Diagnostic::ERROR,
+            'apps/StaticClosureBad.php:' . Diagnostic::ERROR,
+            'apps/StaticClosureBad.php:' . Diagnostic::ERROR,
+        ],
         // 能力 payload 只读（2026-11-30 A100）：`interaction()->field =` 与
         //   `semanticsSpec()->field =` 各一条 ⇒ 该响。
         //   ★ `apps/SpecWriteGood.php` 一条都不该响 —— 它钉住"读字段 / 比较 / 写侧方法"

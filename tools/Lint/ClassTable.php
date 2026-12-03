@@ -18,7 +18,7 @@ final class ClassTable
 {
     /**
      * @param array<string, array<string, mixed>> $all  FQN ⇒ 类信息
-     * @param array<string, list<array<string, mixed>>> $byFile 文件路径 ⇒ 该类里的全部类
+     * @param array<string, list<array<string, mixed>>> $byFile 根 + 路径 ⇒ 该类里的全部类
      */
     private function __construct(
         private readonly array $all,
@@ -26,13 +26,17 @@ final class ClassTable
     ) {
     }
 
+    /**
+     * 读**世界**不读受检（A132）：应用类 extends 框架类，只看受检那一半
+     * 会让 `descendsFrom()` 认不出 `Widget` 家族 —— `nonbox-decoration` 之类整体失效。
+     */
     public static function fromProject(Project $project): self
     {
         $all = [];
         $byFile = [];
-        foreach ($project->files() as $file) {
+        foreach ($project->world() as $file) {
             $infos = SourceQuery::classes($file);
-            $byFile[$file->path()] = $infos;
+            $byFile[self::keyOf($file)] = $infos;
             foreach ($infos as $info) {
                 $all[$info['fqn']] = $info;
             }
@@ -47,10 +51,22 @@ final class ClassTable
         return $this->all;
     }
 
-    /** @return array<string, list<array<string, mixed>>> */
-    public function byFile(): array
+    /**
+     * 某个文件里声明的全部类。
+     *
+     * ★ 键含根：应用 `src/Foo.php` 与框架 `src/Foo.php` 的 `path()` 相同，
+     *   只按路径存会互相覆盖（A132）。
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function forFile(SourceFile $file): array
     {
-        return $this->byFile;
+        return $this->byFile[self::keyOf($file)] ?? [];
+    }
+
+    private static function keyOf(SourceFile $file): string
+    {
+        return $file->root() . "\0" . $file->path();
     }
 
     /**

@@ -69,7 +69,7 @@ final class DeadSubscription implements Rule
             }
             $severity = $file->hasInternalUseExemption() ? Diagnostic::WARN : Diagnostic::ERROR;
 
-            foreach ($table->byFile()[$file->path()] ?? [] as $info) {
+            foreach ($table->forFile($file) as $info) {
                 $build = $info['methods']['build'] ?? null;
                 if ($build === null) {
                     continue;
