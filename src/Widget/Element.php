@@ -43,6 +43,14 @@ abstract class Element
     /** 本节点是否在动效活跃表里（语义："表里现在有没有我"，由收/出表两处写）。 */
     protected bool $animationActive = false;
 
+    /**
+     * 本子树里有没有脏节点（build 侧）。
+     *
+     * `State::markDirty()` 沿父链置位，`settlePass()` 消费后清除：帧末重建因此只走
+     * 脏路径，干净兄弟整棵跳过。漏置位 = 该子树永不被重建（静默不更新）。
+     */
+    private bool $dirtySubtree = false;
+
     /** @internal 根节点在 attach 时绑；子节点在 mount 时继承 */
     public function bindPipeline(Pipeline $pipeline): void
     {
@@ -221,6 +229,7 @@ abstract class Element
         $this->widget->seal(); // Seal-on-Mount
         $this->mounted = true;
         $this->pipeline()->bumpStructure(); // 结构变了
+        $this->markDirtyUp(); // 新子树要进 settle（adoptBoxes 靠它）
         $this->onMount();
         $this->syncBox();
         // 首建不记重建因果（它不是"重建"，Recorder 的 rebuild 列表只收已建节点的再建）
@@ -517,6 +526,7 @@ abstract class Element
     {
         $this->widget = $newWidget;
         $this->widget->seal();
+        $this->markDirtyUp(); // 本节点要进 settle：StatefulElement 的 adoptBoxes 只在那里跑
         $this->pipeline()->bumpContent(); // ★ 声明可能变了（`focusOrder` / `disabled` / 标签）
         $this->syncBox(); // 新描述到了 ⇒ 盒按配置判等决定复用还是换新
         $this->didUpdateWidget($newWidget);
@@ -622,6 +632,27 @@ abstract class Element
         return $this->pipeline()->rebuiltCount() > $before;
     }
 
+    /** @internal 判据读位；`settlePass()` 直读字段，不走方法 */
+    protected function subtreeDirty(): bool
+    {
+        return $this->dirtySubtree;
+    }
+
+    /**
+     * 标"本子树有脏节点"，沿父链置位（已置位即停：上面必然也置过了）。
+     *
+     * @internal 只有 `State::markDirty()` / `mount()` / `update()` 调（新增脏源必须加在这里）
+     */
+    public function markDirtyUp(): void
+    {
+        for ($node = $this; $node !== null; $node = $node->parent) {
+            if ($node->dirtySubtree) {
+                return;
+            }
+            $node->dirtySubtree = true;
+        }
+    }
+
     /**
      * 单遍收敛（前序：先自己、再子节点、最后挂接）。
      *
@@ -629,6 +660,13 @@ abstract class Element
      */
     protected function settlePass(): void
     {
+        // 先清再走：本遍里子层再标脏（build 里 setState / 新挂载）会重新置位，留给
+        //   下一轮；反过来会把它们一起清掉 —— 脏节点被跳过，静默不更新。
+        if (!$this->dirtySubtree) {
+            return;
+        }
+        $this->dirtySubtree = false;
+
         if ($this instanceof StatefulElement && $this->state()?->needsBuild()) {
             Recorder::tapRebuild($this); // 帧因果：脏节点在 settle 里重建
             $this->rebuild(); // rebuild() 内部消费脏标记
