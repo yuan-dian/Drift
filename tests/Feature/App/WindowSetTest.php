@@ -4,9 +4,11 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Feature\App;
 
 use Drift\App\AppPaths;
+use Drift\App\AppScope;
 use Drift\App\Application;
 use Drift\App\WindowSet;
 use Drift\Dev\Smoke\App\EchoApplication;
+use Drift\Dev\Tests\Support\RecordingTaskHost;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
 use Drift\Platform\Win32\Win32Platform;
@@ -239,8 +241,11 @@ final class WindowSetTest extends SmokeTestCase
             $sawFile = \is_file($this->statePath());
         });
 
-        $set->open('main', 320, 240, static function (): Application {
-            return new EchoApplication();
+        $host = new RecordingTaskHost();
+        $scope = AppScope::make()->setTaskHost($host);
+
+        $set->open('main', 320, 240, static function () use ($scope): Application {
+            return new EchoApplication([], $scope);
         }, '主窗');
 
         winPumpScript([['type' => 'quit']]);
@@ -255,6 +260,11 @@ final class WindowSetTest extends SmokeTestCase
             'WindowSet · `release` 在 `persist()` **之后**（它看得见刚写出的状态文件）',
             $sawFile,
             $this->statePath(),
+        );
+        check(
+            'WindowSet · 所有窗口关完后端口被 shutdown（N8：关窗即停）',
+            $host->shutdowns === 1,
+            \sprintf('shutdowns=%d', $host->shutdowns),
         );
 
         $this->flushChecks();

@@ -254,7 +254,13 @@ final class ThreadTaskHost implements TaskHost
 
     /**
      * 关池：join 全部 worker、销毁唤醒窗。**幂等**。
-     * 不调也不会崩（`core/io_pool.cc` 注册 `atexit` 兜底），但那是退出时才收；多窗口"所有窗关完"是明确时刻，早收早干净。
+     *
+     * ★ 与 `ProcessTaskHost` 的"立即停"不同：这里**跑完再退**（`io_pool.cc` 的退出条件
+     *   是"stop 且队列空"）。原生 IO 任务短，中断在途请求没有收益（数据已经发出去了）；
+     *   而 AOT 任务可能几分钟，所以那边 terminate（N8）。
+     * ★ 不调也不会崩（`core/io_pool.cc` 注册 `atexit` 兜底），但那是退出时才收；
+     *   多窗口"所有窗关完"是明确时刻，早收早干净。
+     *
      * @api
      */
     public function shutdown(): void

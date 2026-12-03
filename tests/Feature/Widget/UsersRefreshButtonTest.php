@@ -84,6 +84,10 @@ final class UsersRefreshButtonTest extends SmokeTestCase
             public function drain(callable $onEach, ?int $budgetMs = null): void
             {
             }
+
+            public function shutdown(): void
+            {
+            }
         };
     }
 

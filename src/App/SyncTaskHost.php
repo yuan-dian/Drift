@@ -171,4 +171,12 @@ final class SyncTaskHost implements TaskHost
         //   `CompletionQueue::drain()` —— 三个后端共用**同一份**算法。
         $this->queue->drain($traced, $deadline);
     }
+
+    /**
+     * 同步后端没有后台资源：`submit()` 返回时 `Job::run()` 已跑完，只剩"已就绪、
+     * 等交付"的结果 —— 它随进程退出消失，不需要显式清理。
+     */
+    public function shutdown(): void
+    {
+    }
 }

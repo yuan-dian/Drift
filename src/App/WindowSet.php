@@ -177,10 +177,12 @@ final class WindowSet
         } finally {
             $host = $this->platform->window();
             $restoration = null;
+            $scope = null;
             foreach ($this->windows as $handle => $window) {
                 $window->state()?->persist($host, $handle);
                 // 进程一份：多窗口共享同一个 AppScope ⇒ 取到的一定是同一个 store
                 $restoration ??= $window->app()->scope()->restorationStore();
+                $scope ??= $window->app()->scope();
             }
             $restoration?->persist();
 
@@ -189,9 +191,16 @@ final class WindowSet
             $this->windows = [];
             \gc_collect_cycles();
 
-            if ($this->release !== null) {
-                ($this->release)();
+            // 业务清理抛异常也要收端口：`release` 可能正在等后台任务，
+            // 它失败时 worker 更需要停（N8）。
+            try {
+                if ($this->release !== null) {
+                    ($this->release)();
+                }
+            } finally {
+                $scope?->dispose();
             }
+
             $this->hooks->release();
         }
     }

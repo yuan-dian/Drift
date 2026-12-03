@@ -388,14 +388,21 @@ final class ProcessTaskHost implements TaskHost
     }
 
     /**
-     * 收工：关管道 + 收进程（组合根在退出时调；不调也不会泄漏 —— worker 会因 stdin 关闭退出）。
+     * 收工：**立即停** —— 先 terminate 再关管道（N8）。
      *
-     * 先 fclose stdin 再 proc_close：worker 的 fgets 返回 false ⇒ 正常收工，不变成被杀的僵尸。
+     * ★ 不能只 fclose：worker 跑长任务时不读 stdin，管道关闭不会中断它；`proc_close`
+     *   会一直等它跑完 ⇒ 关窗后进程卡住。terminate 是"立即停"的唯一手段。
+     * ★ terminate 之后仍走 fclose + proc_close：给已退出的 worker 一个干净 EOF，
+     *   也让 `proc_close` 能回收句柄。
      *
      * @api
      */
     public function shutdown(): void
     {
+        foreach ($this->workers as $worker) {
+            @proc_terminate($worker['proc']);
+        }
+
         foreach ($this->workers as $worker) {
             @fclose($worker['in']);
             @fclose($worker['out']);
@@ -405,6 +412,8 @@ final class ProcessTaskHost implements TaskHost
 
         $this->workers = [];
         $this->inflight = [];
+        $this->queue = [];
+        $this->traces = [];
     }
 
     private function noteCompletion(Completion $completion): void

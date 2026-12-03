@@ -53,6 +53,13 @@
   `DRIFT_SKIA_HOME`（默认 `<仓库根>/cpp/skia`）追加 `-I` / `-L`，`ld-flags` 只留库名。
   `dev/` 家族没有 vendor，由新增的 `dev/base.yml` 把框架包内路径换回仓库相对路径。
 
+- **`TaskHost` 增加 `shutdown()`（N8）**：接口多一个生命周期方法，所有实现都要补
+  （`SyncTaskHost` 空实现，测试替身同理）。`WindowSet::run()` 的 finally 现在会在所有
+  窗口关完后调 `AppScope::dispose()` → `TaskHost::shutdown()`：`ProcessTaskHost` 改为
+  **先 terminate 再 close**（以前只 fclose，worker 跑长任务时关窗后会跑完才退、留下
+  孤儿进程），`ThreadTaskHost` 保持 join（原生 IO 任务短，跑完再退）。要"关窗后跑完"
+  的业务，自己在 `WindowSet` 的 `release` 闭包里 await 关键 `Future`。
+
 - **帧诊断与指针捕获从门面收回各自的归属（A111）**：`Application` 与 `AppShell` 上按字段
   平铺的十个方法删除。帧诊断（`frameCount` / `frameCostMs` / `worstFrameMs` / `overBudget` /
   `zeroViewportFrames` / `animationVisits` / `activeAnimationCount`）收成一次快照
