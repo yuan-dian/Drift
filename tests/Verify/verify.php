@@ -50,11 +50,13 @@ function verify_opt(array $args, string $name): ?string
 function verify_usage(): never
 {
     \fwrite(STDERR, <<<'TXT'
-用法：php bin/drift verify [--full] [--layer=static|behavior|device|corpus|all]
+用法：php bin/drift verify [--full | --tier=fast|pr|full]
+                          [--layer=static|behavior|device|corpus|all]
                           [--shard=<unit|feature>:<目录>] [--step=<id>]
                           [--device] [--app=<name>] [--json] [--list]
 
-  --full      把 tier=full 的 step 纳入（CI 只认这个；默认只跑快项）
+  --tier=pr   纳入 fast + pr（PR 行为门）；默认 fast
+  --full      等价于 --tier=full（手动档 / 发版）
   --device    把 device 层纳入（需 MSVC + SDK，人工触发）
   --shard     增量选跑一个 PHPUnit 目录；裁剪结果不能当验收报告
   --step      单通道透传（供 tests/Contracts/run-corpus.php --suite=v2 使用）
@@ -177,6 +179,12 @@ $json     = \in_array('--json', $args, true);
 $full     = \in_array('--full', $args, true);
 $device   = \in_array('--device', $args, true);
 $layer    = verify_opt($args, 'layer') ?? 'all';
+$tierOpt  = verify_opt($args, 'tier');
+if ($tierOpt !== null && ($full || !in_array($tierOpt, ['fast', 'pr', 'full'], true))) {
+    verify_usage();
+}
+$full     = $full || $tierOpt === 'full';
+$tier     = $tierOpt ?? ($full ? 'full' : 'fast');
 $stepId   = verify_opt($args, 'step');
 $shardId  = verify_opt($args, 'shard');
 $app      = verify_opt($args, 'app') ?? 'hello';
@@ -239,18 +247,14 @@ if ($stepId !== null) {
     ]];
     $mode = 'corpus';
 } else {
-    $selected = \array_filter($steps, static function (array $s) use ($layer, $full, $device): bool {
+    $selected = \array_filter($steps, static function (array $s) use ($layer, $device, $tier): bool {
         if ($s['layer'] === 'device') {
             return $device;
         }
         if ($layer !== 'all' && $s['layer'] !== $layer) {
             return false;
         }
-        if ($s['tier'] === 'full' && !$full) {
-            return false;
-        }
-
-        return true;
+        return VerifyPlan::tierRank($s['tier']) <= VerifyPlan::tierRank($tier);
     });
     $mode = 'run';
 }
@@ -293,6 +297,7 @@ if ($json) {
     echo \json_encode([
         'ok'       => $code === 0,
         'layer'    => $layer,
+        'tier'     => $tier,
         'full'     => $full,
         'partial'  => $mode === 'shard',
         'items'    => \array_map(static fn(array $r): array => [

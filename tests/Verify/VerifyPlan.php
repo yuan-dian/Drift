@@ -22,13 +22,22 @@ namespace Drift\Dev\Tests\Verify;
  *   device   —— AOT 构建，人工触发，绝不进日常闸门
  *   corpus   —— 缺陷题库对照（独立量具，见 `bin/drift verify --layer=corpus`）
  *
- * ★ tier：`fast` = 日常；`full` = `--full` 才跑（CI 只认这个）；`manual` = `--device`。
+ * ★ tier 有序：fast ⊂ pr ⊂ full；manual 只随 --device。
  *   文档检查已按 §8.1 显式退役，V2 里**没有** `docref` / `apidoc` 的位置。
  */
 final class VerifyPlan
 {
     /** @var list<string> --list 的层顺序 */
     public const LAYERS = ['static', 'behavior', 'device'];
+
+    /** @var list<string> 由低到高；pr 是 PR 行为门，full 留给手动/发版 */
+    public const TIERS = ['fast', 'pr', 'full', 'manual'];
+
+    public static function tierRank(string $tier): int
+    {
+        $rank = array_search($tier, self::TIERS, true);
+        return $rank === false ? 0 : $rank;
+    }
 
     /**
      * @return array<string, array{
@@ -159,7 +168,7 @@ final class VerifyPlan
             'feature' => [
                 'id'      => 'feature',
                 'layer'   => 'behavior',
-                'tier'    => 'full',
+                'tier'    => 'pr',
                 'class'   => 'behavior',
                 'label'   => 'PHPUnit feature 全量（最贵，也最不可替代）',
                 'command' => [...self::phpunitBase($root), '--testsuite=feature'],
@@ -175,7 +184,7 @@ final class VerifyPlan
             'smoke' => [
                 'id'      => 'smoke',
                 'layer'   => 'behavior',
-                'tier'    => 'full',
+                'tier'    => 'pr',
                 'class'   => 'behavior',
                 'label'   => '行为 smoke（渲染 / 布局 / 输入 / 异步）',
                 'command' => [$php, $root . '/tools/smoke.php'],
@@ -274,7 +283,7 @@ final class VerifyPlan
                 $out[$id] = [
                     'id'      => $id,
                     'layer'   => 'behavior',
-                    'tier'    => $kind === 'feature' ? 'full' : 'fast',
+                    'tier'    => $kind === 'feature' ? 'pr' : 'fast',
                     'class'   => 'behavior',
                     'label'   => '分片 ' . $rel . '/' . $name,
                     'command' => [...self::phpunitBase($root), $dir],

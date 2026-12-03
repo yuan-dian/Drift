@@ -118,7 +118,44 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # ── 手动全量：T0 全量（含 feature / pages / smoke 慢项），仍纯 PHP ──
+  # ── PR 行为门：单版本跑 feature / smoke，不把像素基线与跨会话判据塞进每个 PR ──
+  gate-behavior:
+    name: Verify (behavior, single PHP)
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+          extensions: mbstring, gd
+          tools: composer:v2
+        env:
+          fail-fast: true
+          update: true
+      - name: Install PHPUnit (pinned by composer.lock)
+        shell: bash
+        run: composer install --prefer-dist --no-progress
+      - name: Run verify (PR behavior tier)
+        shell: bash
+        run: |
+          set -o pipefail
+          php bin/drift verify --layer=behavior --tier=pr --json | tee verify-report.json
+      - name: Assert behavior gate really ran
+        shell: bash
+        run: php .github/scripts/assert-verify-report.php verify-report.json unit feature smoke
+      - name: Upload verify report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-report-behavior
+          path: verify-report.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # ── 手动全量：T0 全量（补 pages / smoke / reopen 慢项），仍纯 PHP ──
   #    不设定时：提交构建是主闸门，全量档按需手动触发；发版 tag 由 release.yml 自动跑。
   #    题库全量对照是 --layer=corpus 的独立量具，不在这个 runner 的报告里。
   gate-full:

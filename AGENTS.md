@@ -6,7 +6,7 @@
 ## Commands
 - 开发（改 PHP 不重编壳）：`php tools/drift-dev.php <app>`（`--rebuild` 强编壳，`--selftest` 红线自检，`--no-watch` 跑一次）
 - AOT 构建：`php tools/drift-build.php <app>`（默认走 tpc 增量、不清缓存；`--full` 透传 `--force`，只用于发版 / 工具链升级 / 产物可疑。脚本只做「环境适配 + 透传 + 产物双判据」）
-- 验证（唯一入口）：`php bin/drift verify`（日常）/ `php bin/drift verify --full`（CI 口径）；判据清单只在 `php bin/drift verify --list`，别抄项数
+- 验证（唯一入口）：`php bin/drift verify`（日常）/ `php bin/drift verify --tier=pr`（PR 行为门，复用日常项 + feature/smoke）/ `php bin/drift verify --full`（手动 / 发版全量）；判据清单只在 `php bin/drift verify --list`，别抄项数
 - 调试（T1，免重编）：`php bin/drift debug`（零参数简报）/ `php bin/drift debug web --attach --open`；与终端共用同一份证据链
 - 真机探针（自动起窗/关窗/退出码 0）：`python tools/probe-window.py <app>` / `--dev` / `--dev-runner`
 - AOT 语义等价（T2 手动）：`php tools/aot-equivalence.php`、`php tools/dual-mode-equivalence.php`；解释器侧指纹 `php tools/fingerprint.php`（`probes/frame_tax_aot/build.sh` 会硬调，删不得）
