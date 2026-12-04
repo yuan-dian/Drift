@@ -3,10 +3,10 @@ declare(strict_types=1);
 
 namespace Drift\DevTools\App;
 
-use Drift\Debug\Session\InputScript;
-use Drift\Debug\Session\Script;
+use Drift\DevTools\Debug\InputScript;
+use Drift\DevTools\Debug\Script;
 use Drift\DevTools\Session\SessionDriver;
-use Drift\Debug\Session\Step;
+use Drift\DevTools\Debug\Step;
 
 /**
  * 把一份 {@see Script} 重新喂给一个**新会话**。

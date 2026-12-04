@@ -9,8 +9,8 @@ use Drift\DevTools\App\DebugSession;
 use Drift\App\DebugTicker;
 use Drift\DevTools\Protocol\Server;
 use Drift\DevTools\Session\History;
-use Drift\Debug\Session\RecordOptions;
-use Drift\Debug\Session\Script;
+use Drift\DevTools\Debug\RecordOptions;
+use Drift\DevTools\Debug\Script;
 use Drift\Geometry\BoxConstraints;
 use Drift\Input\InputEvent;
 use Drift\Input\KeyChord;
@@ -119,7 +119,7 @@ final class LiveTicker implements DebugTicker, DebugInputInterceptor
         if (!$app instanceof Application) {
             return;
         }
-        if ($app->debugRecorder() !== null) {
+        if ($app->traceSink() !== null) {
             $this->report?->__invoke('这个窗口已经有调试会话：live attach 不接管它');
 
             return;

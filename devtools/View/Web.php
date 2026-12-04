@@ -8,7 +8,7 @@ use Drift\DevTools\Protocol\ProtocolError;
 use Drift\DevTools\Protocol\RemoteSession;
 use Drift\DevTools\Session\SessionQueries;
 use Drift\DevTools\Session\SourceCatalog;
-use Drift\Debug\Session\Thresholds;
+use Drift\DevTools\Debug\Thresholds;
 use Drift\DevTools\View\Rules\RuleSelection;
 use Drift\DevTools\View\Rules\Severity;
 

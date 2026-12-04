@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Debug\Session;
+namespace Drift\DevTools\Debug;
 
 /**
  * 一条因果边：本帧某个节点**为什么**被重建。

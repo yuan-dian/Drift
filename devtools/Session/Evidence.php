@@ -3,17 +3,17 @@ declare(strict_types=1);
 
 namespace Drift\DevTools\Session;
 
-use Drift\Debug\Session\AsyncRecord;
-use Drift\Debug\Session\EvidenceBag;
-use Drift\Debug\Session\FrameRecord;
-use Drift\Debug\Session\GeometryCapture;
-use Drift\Debug\Session\GeometryRecord;
-use Drift\Debug\Session\NetworkBodyRecord;
-use Drift\Debug\Session\NetworkRecord;
-use Drift\Debug\Session\PaintRecord;
-use Drift\Debug\Session\RecordOptions;
-use Drift\Debug\Session\Recorder;
-use Drift\Debug\Session\Script;
+use Drift\DevTools\Debug\AsyncRecord;
+use Drift\DevTools\Debug\EvidenceBag;
+use Drift\DevTools\Debug\FrameRecord;
+use Drift\DevTools\Debug\GeometryCapture;
+use Drift\DevTools\Debug\GeometryRecord;
+use Drift\DevTools\Debug\NetworkBodyRecord;
+use Drift\DevTools\Debug\NetworkRecord;
+use Drift\DevTools\Debug\PaintRecord;
+use Drift\DevTools\Debug\RecordOptions;
+use Drift\DevTools\Debug\Recorder;
+use Drift\DevTools\Debug\Script;
 use Drift\DevTools\Json;
 
 /**

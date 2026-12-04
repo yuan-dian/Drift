@@ -85,7 +85,7 @@ L1 证据        FrameStore   NodeRegistry   GeometryStore   NetworkStore   Asyn
 L0 采集        frame  state-write  rebuild  input  network  geometry  props  pick  paint  memory  async
 ```
 
-这张图是**语义分层**，不是物理分布。编译边界（A54，A72 换了机制）横切它：L0 的写面与 L1 的记录类型在产物里（`src/Debug/Session`，17 个文件）；L1 的读面（`Query` / `History` / `Evidence` / `Digest`）和 L3 的协议与会话物理住 `devtools/`，不在任何应用的 `sources` 里，所以不需要 `ignore`；L2 内省（属性 / 内存 / 报文 / 调用链）只在 dev 存在，不属于这张图的任何一层。
+这张图是**语义分层**，不是物理分布。编译边界（A54，A72 换了机制）横切它：L0 驻留面（事件总线与契约，`src/Debug`，2 个文件）在产物里；记录类型已随观察者住 `devtools/Debug/`；L1 的读面（`Query` / `History` / `Evidence` / `Digest`）和 L3 的协议与会话物理住 `devtools/`，不在任何应用的 `sources` 里，所以不需要 `ignore`；L2 内省（属性 / 内存 / 报文 / 调用链）只在 dev 存在，不属于这张图的任何一层。
 
 四条不变量沿用[裁决索引](../decisions/README.md)：
 

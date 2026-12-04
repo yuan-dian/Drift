@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Debug\Session;
+namespace Drift\DevTools\Debug;
 
 /**
  * 一次异步 HTTP 请求的骨架事实 —— 能做帧对齐，不含报文。

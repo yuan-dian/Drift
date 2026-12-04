@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Feature\Debug;
 
 use Drift\DevTools\App\DebugSession;
-use Drift\Debug\Session\Script;
+use Drift\DevTools\Debug\Script;
 use Drift\DevTools\Host\Plan;
 use Drift\DevTools\Host\Reopen;
 use Drift\DevTools\Host\Runner;

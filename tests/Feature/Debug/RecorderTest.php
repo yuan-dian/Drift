@@ -4,11 +4,11 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Feature\Debug;
 
 use Drift\App\Application;
-use Drift\Debug\Session\Edge;
-use Drift\Debug\Session\FrameRecord;
+use Drift\DevTools\Debug\Edge;
+use Drift\DevTools\Debug\FrameRecord;
 use Drift\DevTools\Session\History;
-use Drift\Debug\Session\Recorder;
-use Drift\Debug\Session\RecordOptions;
+use Drift\DevTools\Debug\Recorder;
+use Drift\DevTools\Debug\RecordOptions;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;

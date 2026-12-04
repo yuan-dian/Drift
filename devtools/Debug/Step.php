@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Debug\Session;
+namespace Drift\DevTools\Debug;
 
 /**
  * 脚本里的一步：**一个时间戳 + 一个种类 + 一份扁平标量数据**。

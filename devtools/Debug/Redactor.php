@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Debug\Session;
+namespace Drift\DevTools\Debug;
 
 /**
  * 证据里的凭证脱敏 —— 唯一规则表。

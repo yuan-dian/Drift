@@ -3,8 +3,10 @@ declare(strict_types=1);
 
 namespace Drift\App;
 
+use Drift\Debug\Trace;
+
 use Drift\Core\Pipeline;
-use Drift\Debug\Session\Recorder;
+use Drift\Debug\TraceSink;
 use Drift\Rendering\Canvas;
 use Drift\Rendering\ColorToken;
 use Drift\Rendering\Paint;
@@ -48,7 +50,7 @@ final class DebugRuntime
      *   窗口的帧就是串证据（节点表混进别人的节点、帧号被别人的帧推走、指纹跟着变）。
      *   存这里而不是每次问静态的"当前录制器"：静态那个在帧外没有窗口上下文。
      */
-    private ?Recorder $recorder = null;
+    private ?TraceSink $sink = null;
 
     /**
      * 帧出口观察者（`null` = 没人看）。在 `afterPaint` 最末调用，画布尚有效。
@@ -101,19 +103,19 @@ final class DebugRuntime
     /**
      * 绑定 / 解绑这个窗口的录制器（`null` = 解绑）。
      *
-     * ★ 只改"这个窗口归谁记账"，不动 `Recorder::current()`：帧内的当前录制器由
+     * ★ 只改"这个窗口归谁记账"，不动 `Trace::current()`：帧内的当前录制器由
      *   门面压栈决定，帧外那个是进程默认值。两件事混在一起写，就会出现"绑定顺手
      *   改全局"的副作用 —— 那等于把"录制器属于窗口"又变回进程单例。
      */
-    public function setRecorder(?Recorder $recorder): void
+    public function setSink(?TraceSink $sink): void
     {
-        $this->recorder = $recorder;
+        $this->sink = $sink;
     }
 
     /** 这个窗口**绑定**的录制器（不走"借无主的"那条兜底）。 */
-    public function boundRecorder(): ?Recorder
+    public function boundSink(): ?TraceSink
     {
-        return $this->recorder;
+        return $this->sink;
     }
 
     /**
@@ -122,9 +124,9 @@ final class DebugRuntime
      * 自己的优先；没有自己的就只能借**无主**的那一份（测试 / bench 手工装的）。
      * 有主的一律不借：那是另一个窗口的证据，借到了就是静默串证据。
      */
-    public function frameRecorder(): ?Recorder
+    public function frameSink(): ?TraceSink
     {
-        return $this->recorder ?? Recorder::unowned();
+        return $this->sink ?? Trace::unowned();
     }
 
     /**
@@ -261,7 +263,7 @@ final class DebugRuntime
             return;
         }
 
-        ($this->frameObserver)($canvas, $this->recorder?->frameId() ?? 0);
+        ($this->frameObserver)($canvas, $this->sink?->frameId() ?? 0);
     }
 
     /**

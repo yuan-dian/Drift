@@ -44,8 +44,8 @@ declare(strict_types=1);
 
 require __DIR__ . '/../autoload.php';
 
-use Drift\Debug\Session\Script;
-use Drift\Debug\Session\Step;
+use Drift\DevTools\Debug\Script;
+use Drift\DevTools\Debug\Step;
 use Drift\DevTools\Cli\Commands;
 use Drift\DevTools\Report\ReportRunner;
 use Drift\DevTools\View\Report;

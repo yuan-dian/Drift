@@ -32,27 +32,12 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/ProjectCatalog.php';
 
-/** 允许留在 `src/Debug` 的写面文件（L1：热路径 tap + 记录类型）。 */
+/** 允许留在 `src/Debug` 的驻留面：只有事件总线与观察者契约。 */
 function writeFace(): array
 {
     return [
-        'src/Debug/Session/AsyncRecord.php',
-        'src/Debug/Session/Edge.php',
-        'src/Debug/Session/EvidenceBag.php',
-        'src/Debug/Session/FrameRecord.php',
-        'src/Debug/Session/GeometryCapture.php',
-        'src/Debug/Session/GeometryRecord.php',
-        'src/Debug/Session/InputScript.php',
-        'src/Debug/Session/NetworkBodyRecord.php',
-        'src/Debug/Session/NetworkRecord.php',
-        'src/Debug/Session/PaintRecord.php',
-        'src/Debug/Session/RecordOptions.php',
-        'src/Debug/Session/Recorder.php',
-        'src/Debug/Session/Redactor.php',
-        'src/Debug/Session/Script.php',
-        'src/Debug/Session/SessionState.php',
-        'src/Debug/Session/Step.php',
-        'src/Debug/Session/Thresholds.php',
+        'src/Debug/Trace.php',
+        'src/Debug/TraceSink.php',
     ];
 }
 
@@ -166,10 +151,10 @@ function auditDebugDir(array $actual, array $allowed): array
 {
     $errors = [];
     foreach (array_diff($actual, $allowed) as $extra) {
-        $errors[] = "src 出现审查面：{$extra}（A72 后审查面住 devtools/，留在 src 会进 AOT 产物）";
+        $errors[] = "src 出现审查面：{$extra}（驻留面只有 Trace/TraceSink，其余住 devtools/）";
     }
     foreach (array_diff($allowed, $actual) as $missing) {
-        $errors[] = "写面文件缺失：{$missing}（热路径 tap 会炸；或者清单过期了）";
+        $errors[] = "驻留面文件缺失：{$missing}（热路径 tap 会炸；或者清单过期了）";
     }
     return $errors;
 }
@@ -297,13 +282,13 @@ function selftest(string $root): int
     $extra = array_merge($allowed, ['src/Debug/Session/Query.php']);
     $got = auditDebugDir($extra, $allowed);
     $check('审查面搬回 src ⇒ 咬红', in_array(
-        'src 出现审查面：src/Debug/Session/Query.php（A72 后审查面住 devtools/，留在 src 会进 AOT 产物）',
+        'src 出现审查面：src/Debug/Session/Query.php（驻留面只有 Trace/TraceSink，其余住 devtools/）',
         $got,
         true
     ));
     $got = auditDebugDir(array_slice($allowed, 1), $allowed);
     $check('写面文件缺失 ⇒ 咬红', in_array(
-        '写面文件缺失：src/Debug/Session/AsyncRecord.php（热路径 tap 会炸；或者清单过期了）',
+        '驻留面文件缺失：src/Debug/Trace.php（热路径 tap 会炸；或者清单过期了）',
         $got,
         true
     ));
@@ -348,7 +333,7 @@ if (in_array('--selftest', $argv, true)) {
     exit(selftest($root));
 }
 
-echo "[check-debug-scope] 结构断言：src/Debug = 写面白名单（" . count(writeFace()) . " 项），审查面住 devtools/\n";
+echo "[check-debug-scope] 结构断言：src/Debug = 驻留面白名单（" . count(writeFace()) . " 项），审查面住 devtools/\n";
 $failed = 0;
 
 // 全仓断言：src/Debug 目录、src 的代码引用。

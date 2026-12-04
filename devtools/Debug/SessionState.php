@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Debug\Session;
+namespace Drift\DevTools\Debug;
 
 /**
  * 一次会话的**身份与状态**：令牌、当前状态、状态的原因。

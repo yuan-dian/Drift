@@ -3,10 +3,11 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Debug;
 
+use Drift\Debug\Trace;
 use Drift\App\Application;
 use Drift\DevTools\Session\Query;
 use Drift\DevTools\Session\History;
-use Drift\Debug\Session\Recorder;
+use Drift\DevTools\Debug\Recorder;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
@@ -98,8 +99,8 @@ final class FindTest extends SmokeTestCase
         try {
             $queries = new Query($recorder);
 
-            Recorder::tapNetworkStart('GET', 'https://api.example.com/rows.php', 'inline');
-            Recorder::tapNetworkStart('POST', 'https://api.example.com/save.php', 'inline');
+            Trace::networkStart('GET', 'https://api.example.com/rows.php', 'inline');
+            Trace::networkStart('POST', 'https://api.example.com/save.php', 'inline');
 
             $byUrl = $queries->find('rows', 'request');
             check('按 URL 片段命中一条', $byUrl['total'] === 1, 'total=' . $byUrl['total']);
@@ -160,8 +161,8 @@ final class FindTest extends SmokeTestCase
         try {
             $app->frame(16.0, $this->constraints());
             $queries = new Query($recorder);
-            Recorder::tapNetworkStart('GET', 'https://a.example.com/one', 'inline');
-            Recorder::tapNetworkStart('GET', 'https://a.example.com/two', 'inline');
+            Trace::networkStart('GET', 'https://a.example.com/one', 'inline');
+            Trace::networkStart('GET', 'https://a.example.com/two', 'inline');
 
             $full = $queries->find('example.com');
             $capped = $queries->find('example.com', 'all', 1);

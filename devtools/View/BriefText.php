@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Drift\DevTools\View;
 
 use Drift\DevTools\Session\Digest;
-use Drift\Debug\Session\Thresholds;
+use Drift\DevTools\Debug\Thresholds;
 
 /**
  * 终端呈现：把投影排成一段预算内的文本，并自报裁了多少。

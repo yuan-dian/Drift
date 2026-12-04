@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Drift\DevTools\Host;
 
 use Drift\DevTools\App\Replay;
-use Drift\Debug\Session\Script;
+use Drift\DevTools\Debug\Script;
 use Drift\DevTools\Session\Session;
 
 /**

@@ -4,10 +4,10 @@ declare(strict_types=1);
 namespace Drift\DevTools\App;
 
 use Drift\App\Application;
-use Drift\Debug\Session\RecordOptions;
-use Drift\Debug\Session\Recorder;
-use Drift\Debug\Session\Script;
-use Drift\Debug\Session\SessionState;
+use Drift\DevTools\Debug\RecordOptions;
+use Drift\DevTools\Debug\Recorder;
+use Drift\DevTools\Debug\Script;
+use Drift\DevTools\Debug\SessionState;
 use Drift\DevTools\Inspect\Inspector;
 use Drift\DevTools\Session\History;
 use Drift\DevTools\Session\Query;
@@ -124,7 +124,7 @@ final class DebugSession implements Session
         //   后者会把多窗口挡在门外（一个进程两个窗口是常态），而挡不住真正的
         //   污染源 —— 第二个窗口的帧从来不走 `open()`，它只要开始跑帧就会写进
         //   进程里那一份录制器。真正的隔离靠 `Recorder::bindTo()` + 帧内压栈。
-        if ($app->debugRecorder() !== null) {
+        if ($app->traceSink() !== null) {
             throw new \LogicException('这个窗口已经有会话在跑：先关闭它，避免两路写进同一份记录');
         }
         if ($app->root() === null) {
@@ -141,7 +141,7 @@ final class DebugSession implements Session
         $recorder = Recorder::install($options);
         // 认主 + 绑到窗口：从这一刻起这个应用的帧只写这一份，别的窗口借不到。
         $recorder->bindTo($app);
-        $app->setDebugRecorder($recorder);
+        $app->setTraceSink($recorder);
         $queries = new Query($recorder);
 
         // 令牌每次 open 新生成：帧号与节点号都是每会话重发的，观察者只能靠它
@@ -511,7 +511,7 @@ final class DebugSession implements Session
 
         // ★ 解绑而不是 `uninstall()`：`uninstall()` 是进程级硬重置，同进程里可能还有
         //   另一个窗口在录 —— 它清的是"这个世界"，不是"这个会话"。
-        $this->app->setDebugRecorder(null);
+        $this->app->setTraceSink(null);
         $this->recorder->unbind();
     }
 }

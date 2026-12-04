@@ -3,8 +3,8 @@ declare(strict_types=1);
 
 namespace Drift\DevTools\Report;
 
-use Drift\Debug\Session\Script;
-use Drift\Debug\Session\Step;
+use Drift\DevTools\Debug\Script;
+use Drift\DevTools\Debug\Step;
 use Drift\DevTools\App\Replay;
 use Drift\DevTools\Host\Plan;
 use Drift\DevTools\Host\ProcessTransport;

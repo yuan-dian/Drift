@@ -5,7 +5,7 @@ namespace Drift\Dev\Tests\Feature\Debug;
 
 use Drift\DevTools\App\Replay;
 use Drift\DevTools\Protocol\RemoteSession;
-use Drift\Debug\Session\Script;
+use Drift\DevTools\Debug\Script;
 use Drift\DevTools\Session\SessionQueries;
 use Drift\DevTools\Host\Plan;
 use Drift\DevTools\Host\ProcessTransport;

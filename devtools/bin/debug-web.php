@@ -33,7 +33,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/../autoload.php';
 
-use Drift\Debug\Session\Thresholds;
+use Drift\DevTools\Debug\Thresholds;
 use Drift\DevTools\View\Rules\RuleSelection;
 use Drift\DevTools\View\Rules\Severity;
 use Drift\DevTools\Cli\Commands;

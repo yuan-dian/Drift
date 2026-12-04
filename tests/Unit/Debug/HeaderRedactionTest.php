@@ -3,8 +3,8 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Unit\Debug;
 
-use Drift\Debug\Session\NetworkBodyRecord;
-use Drift\Debug\Session\Redactor;
+use Drift\DevTools\Debug\NetworkBodyRecord;
+use Drift\DevTools\Debug\Redactor;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 
 /**

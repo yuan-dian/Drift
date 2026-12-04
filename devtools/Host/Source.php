@@ -7,9 +7,9 @@ use Drift\DevTools\App\Replay;
 use Drift\DevTools\Protocol\RemoteSession;
 use Drift\DevTools\Session\Evidence;
 use Drift\DevTools\Session\QueryRouter;
-use Drift\Debug\Session\Recorder;
-use Drift\Debug\Session\RecordOptions;
-use Drift\Debug\Session\Script;
+use Drift\DevTools\Debug\Recorder;
+use Drift\DevTools\Debug\RecordOptions;
+use Drift\DevTools\Debug\Script;
 use Drift\DevTools\Session\SessionQueries;
 
 /**

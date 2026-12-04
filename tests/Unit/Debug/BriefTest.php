@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Unit\Debug;
 
-use Drift\Debug\Session\Thresholds;
+use Drift\DevTools\Debug\Thresholds;
 use Drift\DevTools\View\Brief;
 use Drift\DevTools\View\BriefText;
 use Drift\DevTools\View\Finding;

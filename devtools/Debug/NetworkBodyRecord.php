@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Debug\Session;
+namespace Drift\DevTools\Debug;
 
 /**
  * 一次请求的报文存档 —— 骨架的**可选附件**，不进指纹、不进简报默认视图。

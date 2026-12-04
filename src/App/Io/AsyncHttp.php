@@ -3,10 +3,12 @@ declare(strict_types=1);
 
 namespace Drift\App\Io;
 
+use Drift\Debug\Trace;
+
 use Drift\App\HttpRequestJob;
 use Drift\App\TaskDispatch;
 use Drift\Async\Future;
-use Drift\Debug\Session\Recorder;
+
 
 /**
  * 异步 HTTP 门面 —— 应用侧唯一的异步 HTTP 入口，返回 Future<HttpResponse>。
@@ -143,9 +145,9 @@ final class AsyncHttp
         //   body > 64KB）根本不走 transport，装饰器会漏掉最常出问题的一类请求。
         //   两条路径都从这里出去，用 Future 的结算观察钩子一次覆盖。
         $worker = $this->needsWorker($opts);
-        $requestId = Recorder::tapNetworkStart($method, $url, $worker ? 'worker' : 'inline');
+        $requestId = Trace::networkStart($method, $url, $worker ? 'worker' : 'inline');
         // 报文是预算域：默认只记骨架，不读请求 / 响应正文。
-        $captureBodies = Recorder::current()?->options()->bodies() ?? false;
+        $captureBodies = Trace::subscribes('bodies');
         // 请求体摘要：callable 进不了证据，文件只留名字与字节数（不读上传内容）。
         $requestSummary = $captureBodies ? self::requestSummary($opts) : '';
         // 请求头只随报文一起采（bodies 预算）；脱敏在 NetworkBodyRecord 里做。
@@ -160,7 +162,7 @@ final class AsyncHttp
             // 观察者在 then() 之前跑 ⇒ 结算同帧的 setState 能被记成这条请求的落地。
             $future->onSettle(static function (bool $ok, mixed $payload) use ($requestId, $requestSummary, $captureBodies, $requestHeaders): void {
                 if ($payload instanceof HttpResponse) {
-                    Recorder::tapNetworkSettle(
+                    Trace::networkSettle(
                         $requestId,
                         $payload->status(),
                         \strlen($payload->body()),
@@ -168,7 +170,7 @@ final class AsyncHttp
                         $ok,
                     );
                     if ($captureBodies) {
-                        Recorder::tapNetworkBody(
+                        Trace::networkBody(
                             $requestId,
                             $requestSummary,
                             $payload->body(),
@@ -181,9 +183,9 @@ final class AsyncHttp
                 }
                 // 失败路径：payload 是 \Throwable；不记 message（可能含隐私 / 瞬时主机名），
                 // 只记"这条请求没成"——骨架要的是对齐，不是错误全文。正文按预算决定。
-                Recorder::tapNetworkSettle($requestId, 0, 0, 0.0, false);
+                Trace::networkSettle($requestId, 0, 0, 0.0, false);
                 if ($captureBodies) {
-                    Recorder::tapNetworkBody($requestId, $requestSummary, '', $requestHeaders);
+                    Trace::networkBody($requestId, $requestSummary, '', $requestHeaders);
                 }
             });
         }
@@ -198,18 +200,18 @@ final class AsyncHttp
      */
     private function noteMock(HttpRequest $request, Future $future): void
     {
-        $requestId = Recorder::tapNetworkStart($request->method, $request->url, 'middleware', true);
+        $requestId = Trace::networkStart($request->method, $request->url, 'middleware', true);
         if ($requestId <= 0) {
             return;
         }
         // 短路可能同步结算（Future::resolved），onSettle 会立刻补发。
         $future->onSettle(static function (bool $ok, mixed $payload) use ($requestId): void {
             if ($payload instanceof HttpResponse) {
-                Recorder::tapNetworkSettle($requestId, $payload->status(), \strlen($payload->body()), 0.0, $ok);
+                Trace::networkSettle($requestId, $payload->status(), \strlen($payload->body()), 0.0, $ok);
 
                 return;
             }
-            Recorder::tapNetworkSettle($requestId, 0, 0, 0.0, false);
+            Trace::networkSettle($requestId, 0, 0, 0.0, false);
         });
     }
 
@@ -349,7 +351,7 @@ final class AsyncHttp
         //   录制器未装时 requestId=0，跳过这次订阅。
         if ($requestId > 0) {
             $future->onProgress(static function (float $fraction) use ($requestId): void {
-                Recorder::tapNetworkProgress($requestId, $fraction);
+                Trace::networkProgress($requestId, $fraction);
             });
         }
 

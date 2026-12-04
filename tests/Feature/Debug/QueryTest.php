@@ -5,7 +5,7 @@ namespace Drift\Dev\Tests\Feature\Debug;
 
 use Drift\App\Application;
 use Drift\DevTools\Session\Query;
-use Drift\Debug\Session\Recorder;
+use Drift\DevTools\Debug\Recorder;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
@@ -680,7 +680,7 @@ final class QueryTest extends SmokeTestCase
     /**
      * 驱动分叉夹具到"一帧内全树重建"，返回查询面与该帧记录。
      *
-     * @return array{0: Query, 1: \Drift\Debug\Session\FrameRecord}
+     * @return array{0: Query, 1: \Drift\DevTools\Debug\FrameRecord}
      */
     private function driveFanOut(): array
     {

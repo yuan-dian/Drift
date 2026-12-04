@@ -12,7 +12,7 @@ use Drift\DevTools\Session\PaintQuery;
 use Drift\DevTools\Session\Query;
 use Drift\DevTools\Session\QueryRouter;
 use Drift\DevTools\Session\SemanticsQuery;
-use Drift\Debug\Session\Recorder;
+use Drift\DevTools\Debug\Recorder;
 use Drift\DevTools\Session\StructureQuery;
 use Drift\DevTools\Session\TrafficQuery;
 use Drift\Dev\Tests\Support\SmokeTestCase;

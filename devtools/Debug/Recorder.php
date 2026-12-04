@@ -1,9 +1,10 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Debug\Session;
+namespace Drift\DevTools\Debug;
 
-use Drift\Core\PaintObserver;
+use Drift\Debug\Trace;
+use Drift\Debug\TraceSink;
 use Drift\Input\InputEvent;
 use Drift\Rendering\SurfaceProfile;
 use Drift\Widget\Element;
@@ -45,7 +46,7 @@ use Drift\Widget\State;
  *
  * @api
  */
-final class Recorder implements PaintObserver
+final class Recorder implements TraceSink
 {
     /** 保留的最大帧数；超出丢最旧的一帧 */
     public const int DEFAULT_CAPACITY = 600;
@@ -89,18 +90,6 @@ final class Recorder implements PaintObserver
     /** 每 N 帧扫一次节点表：摊薄扫描成本，上界仍由 TTL + 活动窗口决定。 */
     private const int NODE_RECYCLE_EVERY = 60;
 
-    private static ?self $current = null;
-
-    /**
-     * 帧内栈：{@see self::enter()} 压、{@see self::leave()} 弹；空 = 不在任何帧里。
-     *
-     * `null` 也是合法的一层，表示"这一帧的应用没有录制器"。**必须能压 null**：
-     * 不压的话，第二个窗口的帧会从栈里拿不到东西，落到 {@see self::$current} 上，
-     * 也就是**上一个窗口的录制器** —— 那正是这一层要堵的静默污染。
-     *
-     * @var list<?self>
-     */
-    private static array $frameStack = [];
 
     /**
      * 还活着的**有主**录制器（{@see self::bindTo()} 之后进、{@see self::unbind()} 之后出）。
@@ -117,14 +106,6 @@ final class Recorder implements PaintObserver
      * @var array<int, self> 对象号 => 实例
      */
     private static array $live = [];
-
-    /**
-     * 量具是不是我们打开的。
-     *
-     * 只有自己打开的量具才能帧首清零、帧末读账：调用方本来开着（bench 的 M4）
-     * 时那是他的跨帧累计，清一个字都是替他毁数据 —— 那种情况宁可不记段耗时。
-     */
-    private static bool $ownsProfile = false;
 
     /**
      * 这份录制器的**主人**（`spl_object_id` 的 {@see \Drift\App\Application}）；`null` = 无主。
@@ -359,53 +340,49 @@ final class Recorder implements PaintObserver
 
     // ---------------------------------------------------------------- 生命周期
 
-    /**
-     * 安装录制器。旧的三参数位置 / 命名调用仍可用，但统一归一成 {@see RecordOptions}。
-     */
+    /** 造一份并注册到总线。总线不认识本类，注册动作在这一侧。 */
     public static function install(
         RecordOptions|int|null $options = null,
         ?Script $script = null,
         bool $redactBodies = true,
     ): self {
-        $options = RecordOptions::fromLegacy($options, $script, $redactBodies);
-        // 段耗时不用第二套计时：`SurfaceProfile` 已经是全仓唯一的"计一段"入口
-        // （九段里的 settle/layout/paint 在 `Frame::run()` 里记，壳的 stage() 拿不到）。
-        // 装录制器就把量具打开，帧首清零、帧末读账 —— 两条驱动路径拿到同一份数据。
-        if (self::$current === null && $options->profileStages()) {
-            self::$ownsProfile = !SurfaceProfile::$on;
-            if (self::$ownsProfile) {
-                SurfaceProfile::$on = true;
-            }
-        }
+        $recorder = new self(RecordOptions::fromLegacy($options, $script, $redactBodies));
+        Trace::install($recorder);
 
-        return self::$current = new self($options);
+        return $recorder;
     }
 
     public static function uninstall(): void
     {
-        if (self::$current !== null && self::$ownsProfile) {
-            SurfaceProfile::$on = false;
-            SurfaceProfile::reset();
-        }
-        self::$ownsProfile = false;
-        // 硬重置：测试夹具在 `finally` 里用它把"这个世界"清干净，所以三样一起清。
-        // 会话自己关的话走 {@see self::unbind()} —— 那里要照顾"还有别的窗口活着"。
-        self::$current = null;
         self::$live = [];
-        self::$frameStack = [];
+        Trace::uninstall();
     }
 
-    /**
-     * 把这份录制器**绑到一个应用**上（一个窗口一份）。
-     *
-     * 绑定之后：① 这个应用的帧内 `current()` 一定指向它（见 {@see self::enter()}）；
-     * ② 别的应用没有自己的录制器时**借不到**它 —— 借到了就是串证据。
-     */
+    /** @internal 帧外读当前观察者；测试与离线出口用。 */
+    public static function current(): ?self
+    {
+        $sink = Trace::current();
+
+        return $sink instanceof self ? $sink : null;
+    }
+
+    public function enabled(string $domain): bool
+    {
+        return match ($domain) {
+            'profile' => $this->options->profileStages(),
+            'paint' => $this->options->paint(),
+            'bodies' => $this->options->bodies(),
+            'network' => $this->options->network(),
+            'async' => $this->options->async(),
+            default => true,
+        };
+    }
+
     public function bindTo(object $owner): void
     {
         $this->ownerId = \spl_object_id($owner);
         self::$live[\spl_object_id($this)] = $this;
-        self::$current = $this;
+        Trace::setCurrent($this);
     }
 
     /** 应用与会话解绑：`current()` 落到另一个还活着的会话上，量具只留到最后一个。 */
@@ -414,15 +391,13 @@ final class Recorder implements PaintObserver
         unset(self::$live[\spl_object_id($this)]);
         $this->ownerId = null;
 
-        if (self::$current === $this) {
+        if (Trace::current() === $this) {
             $remaining = \end(self::$live);
-            self::$current = $remaining === false ? null : $remaining;
-        }
-
-        if (self::$live === [] && self::$ownsProfile) {
-            SurfaceProfile::$on = false;
-            SurfaceProfile::reset();
-            self::$ownsProfile = false;
+            if ($remaining === false) {
+                Trace::uninstall();
+            } else {
+                Trace::setCurrent($remaining);
+            }
         }
     }
 
@@ -432,51 +407,6 @@ final class Recorder implements PaintObserver
         return $this->ownerId;
     }
 
-    /**
-     * "无主的那一份" —— 没有绑定应用的应用能借用的录制器。
-     *
-     * 有主的一律不借：那是另一个窗口的证据。这条判断是整个多窗口隔离的**分界点**，
-     * 去掉它 {@see self::$current} 就会重新变成"进程里最后装的那份"。
-     */
-    public static function unowned(): ?self
-    {
-        return self::$current !== null && self::$current->ownerId === null ? self::$current : null;
-    }
-
-    /**
-     * 进入一帧：帧内的 {@see self::current()} 变成 `$recorder`（`null` 也算一层）。
-     *
-     * 由 {@see \Drift\App\Application::frame()} 成对调用，`finally` 里 {@see self::leave()}。
-     * 用栈而不是"存一个旧值再写回"：后者在重入（帧里再跑一帧，例如离屏预热）时会把
-     * 中间那一层冲掉，而冲掉的表现是"某几帧写进了别人的记录"，事后无从归因。
-     */
-    public static function enter(?self $recorder): void
-    {
-        self::$frameStack[] = $recorder;
-    }
-
-    public static function leave(): void
-    {
-        if (self::$frameStack !== []) {
-            \array_pop(self::$frameStack);
-        }
-    }
-
-    public static function current(): ?self
-    {
-        if (self::$frameStack !== []) {
-            return self::$frameStack[\count(self::$frameStack) - 1];
-        }
-
-        return self::$current;
-    }
-
-    public static function installed(): bool
-    {
-        return self::current() !== null;
-    }
-
-    /** 代际号：`reset()` 自增。派生缓存以它为键，帧号重用也不会命中旧数据。 */
     public function generation(): int
     {
         return $this->generation;
@@ -584,7 +514,7 @@ final class Recorder implements PaintObserver
         // 同一串时刻，而墙钟每跑一次都不一样。
         $this->options->script()?->add(Step::frame($t));
         // 量具是累计账：不清零就会把上一帧的耗时记到这一帧头上。
-        if (self::$ownsProfile) {
+        if (Trace::ownsProfile()) {
             SurfaceProfile::reset();
         }
     }
@@ -631,7 +561,7 @@ final class Recorder implements PaintObserver
             $this->openRebuilt,
             $facts['stages'] ?? [],
             // 读累计账而不是 perCall()：一段一帧跑多次时平均会低估，累计才是花掉的时间。
-            self::$ownsProfile ? SurfaceProfile::$ns : [],
+            Trace::ownsProfile() ? SurfaceProfile::$ns : [],
             (bool) ($facts['settleSkipped'] ?? false),
             (bool) ($facts['paintSkipped'] ?? false),
             $incomplete,
@@ -1403,88 +1333,7 @@ final class Recorder implements PaintObserver
         $this->tag = ++self::$sessionSeq;
     }
 
-    // ------------------------------------------------------------ 静态热路径入口
 
-    public static function tapStateWrite(State $state): void
-    {
-        self::$current?->noteStateWrite($state);
-    }
-
-    public static function tapInput(InputEvent $event, ?float $t): void
-    {
-        self::$current?->noteInput($event, $t);
-    }
-
-    public static function tapRebuild(Element $element): void
-    {
-        self::$current?->noteRebuild($element);
-    }
-
-    /**
-     * 网络请求发起：未安装录制器时返回 0，调用方据此跳过结算记录。
-     *
-     * 与三个热路径 tap 同款静态入口，只是多一个返回值（requestId 要交给结算钩子）。
-     */
-    public static function tapNetworkStart(
-        string $method,
-        string $url,
-        string $path,
-        bool $mock = false,
-    ): int {
-        $recorder = self::$current;
-        if ($recorder === null || !$recorder->options->network()) {
-            return 0;
-        }
-
-        return $recorder->noteNetworkStart($method, $url, $path, $mock);
-    }
-
-    public static function tapNetworkSettle(
-        int $requestId,
-        int $status,
-        int $bytes,
-        float $elapsedMs,
-        bool $ok,
-    ): void {
-        self::$current?->noteNetworkSettle($requestId, $status, $bytes, $elapsedMs, $ok);
-    }
-
-    public static function tapNetworkProgress(int $requestId, float $fraction): void
-    {
-        self::$current?->noteNetworkProgress($requestId, $fraction);
-    }
-
-    public static function tapNetworkBody(
-        int $requestId,
-        string $requestRaw,
-        string $responseRaw,
-        array $requestHeaders = [],
-        array $responseHeaders = [],
-    ): void {
-        self::$current?->noteNetworkBody($requestId, $requestRaw, $responseRaw, $requestHeaders, $responseHeaders);
-    }
-
-    public static function tapAsyncSubmit(string $backend, string $job, int $worker): int
-    {
-        $recorder = self::$current;
-        if ($recorder === null || !$recorder->options->async()) {
-            return 0;
-        }
-
-        return $recorder->noteAsyncSubmit($backend, $job, $worker);
-    }
-
-    public static function tapAsyncStart(int $id, int $worker): void
-    {
-        self::$current?->noteAsyncStart($id, $worker);
-    }
-
-    public static function tapAsyncSettle(int $id, string $state, string $code, float $elapsedMs): void
-    {
-        self::$current?->noteAsyncSettle($id, $state, $code, $elapsedMs);
-    }
-
-    // ------------------------------------------------------------------ 内部
 
     /**
      * 回收长期不出现的节点元数据；id 不复用，回收地址仍可查成 `node-evicted`。
@@ -1658,7 +1507,12 @@ final class Recorder implements PaintObserver
         $trace = \debug_backtrace(\DEBUG_BACKTRACE_IGNORE_ARGS, 8);
         foreach ($trace as $frame) {
             $class = isset($frame['class']) ? (string) $frame['class'] : '';
-            if ($class !== '' && (\str_starts_with($class, 'Drift\\Debug\\') || $class === 'Drift\\Widget\\State')) {
+            // 观测栈跨两层命名空间：总线在 Debug，观察者在 DevTools\Debug，都不能当业务帧。
+            if ($class !== '' && (
+                \str_starts_with($class, 'Drift\\Debug\\')
+                || \str_starts_with($class, 'Drift\\DevTools\\Debug\\')
+                || $class === 'Drift\\Widget\\State'
+            )) {
                 continue;
             }
             if ($class !== '') {

@@ -3,8 +3,8 @@ declare(strict_types=1);
 
 namespace Drift\DevTools\Session;
 
-use Drift\Debug\Session\GeometryCapture;
-use Drift\Debug\Session\Recorder;
+use Drift\DevTools\Debug\GeometryCapture;
+use Drift\DevTools\Debug\Recorder;
 
 /**
  * 结构域查询：第 N 帧那棵树（谁在、谁已消失、谁这一帧重建了）。

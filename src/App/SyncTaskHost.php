@@ -3,10 +3,12 @@ declare(strict_types=1);
 
 namespace Drift\App;
 
+use Drift\Debug\Trace;
+
 use Drift\Async\Failure;
 use Drift\Async\Future;
-use Drift\Debug\Session\AsyncRecord;
-use Drift\Debug\Session\Recorder;
+use Drift\Core\AsyncState;
+
 use Drift\Errors;
 
 /**
@@ -72,10 +74,10 @@ final class SyncTaskHost implements TaskHost
 
         $costMs = (\hrtime(true) - $startedAt) / 1_000_000;
         $name = $job instanceof NamedJob ? $job->name() : \get_class($job);
-        $trace = Recorder::tapAsyncSubmit('sync', $name, 0);
+        $trace = Trace::asyncSubmit('sync', $name, 0);
         if ($trace > 0) {
             $this->traces[\spl_object_id($future)] = ['id' => $trace, 'elapsed' => $costMs];
-            Recorder::tapAsyncStart($trace, 0);
+            Trace::asyncStart($trace, 0);
         }
         $this->reportIfSlow($job, $costMs);
 
@@ -157,9 +159,9 @@ final class SyncTaskHost implements TaskHost
             if ($record !== null) {
                 unset($this->traces[$key]);
                 $error = $completion->error;
-                Recorder::tapAsyncSettle(
+                Trace::asyncSettle(
                     $record['id'],
-                    $error === null ? AsyncRecord::OK : AsyncRecord::FAILED,
+                    $error === null ? AsyncState::OK : AsyncState::FAILED,
                     $error === null ? '' : Failure::codeOf($error),
                     $record['elapsed'],
                 );

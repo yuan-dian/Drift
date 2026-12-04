@@ -8,7 +8,7 @@ use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\DevTools\App\DebugSession;
 use Drift\DevTools\Inspect\BoxLayers;
-use Drift\Debug\Session\FrameRecord;
+use Drift\DevTools\Debug\FrameRecord;
 use Drift\DevTools\Inspect\Hud;
 use Drift\DevTools\Inspect\Label;
 use Drift\Geometry\BoxConstraints;

@@ -3,8 +3,8 @@ declare(strict_types=1);
 
 namespace Drift\DevTools\Session;
 
-use Drift\Debug\Session\Recorder;
-use Drift\Debug\Session\SessionState;
+use Drift\DevTools\Debug\Recorder;
+use Drift\DevTools\Debug\SessionState;
 use Drift\Input\SemanticsTree;
 
 /**

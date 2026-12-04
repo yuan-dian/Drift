@@ -42,7 +42,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/../autoload.php';
 
-use Drift\Debug\Session\Script;
+use Drift\DevTools\Debug\Script;
 use Drift\DevTools\Cli\Commands;
 use Drift\DevTools\Host\Discovery;
 use Drift\DevTools\Host\Drive;

@@ -6,7 +6,8 @@ namespace Drift\Dev\Tests\Feature\Debug;
 use Drift\DevTools\App\DebugSession;
 use Drift\DevTools\Session\Digest;
 use Drift\DevTools\Session\History;
-use Drift\Debug\Session\Recorder;
+use Drift\DevTools\Debug\Recorder;
+use Drift\Debug\Trace;
 use Drift\DevTools\Host\Runner;
 use Drift\DevTools\Host\Target;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
@@ -28,7 +29,7 @@ use Drift\Geometry\Size;
  * 交错跑的每一份记录与它单独跑逐值相同；第二个窗口的帧不进第一个窗口的任何账；
  * 老的无主路径（测试 / bench 手工装录制器）逐值不变。
  *
- * @see \Drift\Debug\Session\Recorder::bindTo()
+ * @see \Drift\DevTools\Debug\Recorder::bindTo()
  */
 final class MultiWindowTest extends SmokeTestCase
 {
@@ -211,7 +212,7 @@ final class MultiWindowTest extends SmokeTestCase
 
         $b['session']->close();
         check('全关之后没有当前录制器', Recorder::current() === null);
-        check('全关之后 installed() 为假', !Recorder::installed());
+        check('全关之后 installed() 为假', !Trace::installed());
     }
 
     /**
@@ -227,7 +228,7 @@ final class MultiWindowTest extends SmokeTestCase
         $opened['session']->close();
 
         check('reset 过之后关会话，当前录制器仍会被清掉', Recorder::current() === null);
-        check('reset 过之后关会话，installed() 为假', !Recorder::installed());
+        check('reset 过之后关会话，installed() 为假', !Trace::installed());
     }
 
     public function testSecondSessionOnTheSameWindowIsStillRejected(): void

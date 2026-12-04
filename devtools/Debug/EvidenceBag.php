@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Debug\Session;
+namespace Drift\DevTools\Debug;
 
 /**
  * 一份**离线的证据**：从文件读回来、尚未装进 {@see Recorder} 的那堆记录。

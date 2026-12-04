@@ -3,9 +3,9 @@ declare(strict_types=1);
 
 namespace Drift\DevTools\Protocol;
 
-use Drift\Debug\Session\InputScript;
-use Drift\Debug\Session\RecordOptions;
-use Drift\Debug\Session\Script;
+use Drift\DevTools\Debug\InputScript;
+use Drift\DevTools\Debug\RecordOptions;
+use Drift\DevTools\Debug\Script;
 use Drift\DevTools\Session\Session;
 use Drift\Input\InputEvent;
 

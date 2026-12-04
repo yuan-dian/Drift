@@ -3,10 +3,10 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Debug;
 
-use Drift\Debug\Session\GeometryCapture;
-use Drift\Debug\Session\RecordOptions;
-use Drift\Debug\Session\Recorder;
-use Drift\Debug\Session\Script;
+use Drift\DevTools\Debug\GeometryCapture;
+use Drift\DevTools\Debug\RecordOptions;
+use Drift\DevTools\Debug\Recorder;
+use Drift\DevTools\Debug\Script;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 
 /** 采集预算判据：预算是一份不可变的值，不是散在门面里的布尔。 */

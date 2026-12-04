@@ -3,9 +3,10 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Debug;
 
+use Drift\Debug\Trace;
 use Drift\DevTools\App\Replay;
 use Drift\DevTools\Session\History;
-use Drift\Debug\Session\Recorder;
+use Drift\DevTools\Debug\Recorder;
 use Drift\DevTools\Host\Plan;
 use Drift\DevTools\Host\Runner;
 use Drift\Dev\Tests\Support\SmokeTestCase;
@@ -167,9 +168,9 @@ final class AlignTest extends SmokeTestCase
         try {
             $recorder = $session->recorder();
             $history = new History($recorder);
-            $id = Recorder::tapNetworkStart('GET', 'https://api.example.com/rows.php', 'inline');
+            $id = Trace::networkStart('GET', 'https://api.example.com/rows.php', 'inline');
             $recorder->beginFrame(16.0);
-            Recorder::tapNetworkSettle($id, 200, 10, 5.0, true);
+            Trace::networkSettle($id, 200, 10, 5.0, true);
             CounterState::$last?->increment(); // 结算同帧写状态 ⇒ 这条边是请求的落地
             $app->frame(16.0, $constraints);
             $recorder->endFrame([], 0.0);
@@ -187,9 +188,9 @@ final class AlignTest extends SmokeTestCase
                 \json_encode($a['network']));
 
             // 同一节点再落一条请求：反查必须给全部，不能只给第一条。
-            $id2 = Recorder::tapNetworkStart('POST', 'https://api.example.com/save', 'inline');
+            $id2 = Trace::networkStart('POST', 'https://api.example.com/save', 'inline');
             $recorder->beginFrame(32.0);
-            Recorder::tapNetworkSettle($id2, 201, 3, 2.0, true);
+            Trace::networkSettle($id2, 201, 3, 2.0, true);
             CounterState::$last?->increment();
             $app->frame(32.0, $constraints);
             $recorder->endFrame([], 0.0);

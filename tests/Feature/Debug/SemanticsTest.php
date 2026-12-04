@@ -4,10 +4,10 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Feature\Debug;
 
 use Drift\App\Application;
-use Drift\Debug\Session\EvidenceBag;
+use Drift\DevTools\Debug\EvidenceBag;
 use Drift\DevTools\Session\Evidence;
-use Drift\Debug\Session\RecordOptions;
-use Drift\Debug\Session\Recorder;
+use Drift\DevTools\Debug\RecordOptions;
+use Drift\DevTools\Debug\Recorder;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\DevTools\App\DebugSession;
 use Drift\DevTools\Session\History;

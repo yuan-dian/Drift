@@ -3,15 +3,16 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Debug;
 
+use Drift\Debug\Trace;
 use Drift\App\HttpRequestJob;
 use Drift\App\Io\AsyncHttp;
 use Drift\App\Io\HttpResponse;
 use Drift\App\Io\HttpTransport;
 use Drift\App\TaskDispatch;
 use Drift\Async\Future;
-use Drift\Debug\Session\RecordOptions;
+use Drift\DevTools\Debug\RecordOptions;
 use Drift\DevTools\Session\History;
-use Drift\Debug\Session\Recorder;
+use Drift\DevTools\Debug\Recorder;
 use Drift\Dev\Tests\Support\RecordingTaskHost;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 
@@ -136,10 +137,10 @@ final class NetworkTest extends SmokeTestCase
         $history = new History($recorder);
         try {
             $recorder->beginFrame(0.0);
-            $id = Recorder::tapNetworkStart('POST', 'https://api.example.com/upload', 'worker');
+            $id = Trace::networkStart('POST', 'https://api.example.com/upload', 'worker');
             $recorder->endFrame([], 0.0);
-            Recorder::tapNetworkProgress($id, 0.42);
-            Recorder::tapNetworkSettle($id, 200, 10, 5.0, true);
+            Trace::networkProgress($id, 0.42);
+            Trace::networkSettle($id, 200, 10, 5.0, true);
 
             $row = $history->networkAt($id);
             check('进度标量结算后仍在（不被空串擦掉）', $row?->progress === '42%', 'progress=' . ($row?->progress ?? '?'));
@@ -160,11 +161,11 @@ final class NetworkTest extends SmokeTestCase
             $app->attach(new \Drift\Dev\Smoke\Frame\SurfaceProbe(), $constraints);
             $app->frame(0.0, $constraints); // 挂载出 state 与其宿主元素
 
-            $id = Recorder::tapNetworkStart('GET', 'https://api.example.com/rows.php', 'inline');
+            $id = Trace::networkStart('GET', 'https://api.example.com/rows.php', 'inline');
             // 手工帧边界：结算标记压住后立刻写状态 —— 这正是 Future 观察者在
             // resolve→links 之间压标记、用户 then() 里 setState 的真实时序。
             $recorder->beginFrame(16.0);
-            Recorder::tapNetworkSettle($id, 200, 10, 5.0, true);
+            Trace::networkSettle($id, 200, 10, 5.0, true);
             CounterState::$last?->increment();
             $recorder->endFrame([], 0.0);
 
@@ -206,10 +207,10 @@ final class NetworkTest extends SmokeTestCase
             $app->attach(new \Drift\Dev\Smoke\Frame\SurfaceProbe(), $constraints);
             $app->frame(0.0, $constraints);
 
-            $id = Recorder::tapNetworkStart('GET', 'https://api.example.com/rows.php', 'inline');
+            $id = Trace::networkStart('GET', 'https://api.example.com/rows.php', 'inline');
             // 帧 2：结算，但不写状态 —— landed 应为空
             $recorder->beginFrame(16.0);
-            Recorder::tapNetworkSettle($id, 200, 10, 5.0, true);
+            Trace::networkSettle($id, 200, 10, 5.0, true);
             $recorder->endFrame([], 0.0);
             // 帧 3：无关的状态写入 —— 绝不能算到帧 2 那次结算头上
             CounterState::$last?->increment();
@@ -246,7 +247,7 @@ final class NetworkTest extends SmokeTestCase
         try {
             for ($i = 1; $i <= 3; ++$i) {
                 $recorder->beginFrame((float) $i);
-                Recorder::tapNetworkStart('GET', 'https://api.example.com/r' . $i, 'inline');
+                Trace::networkStart('GET', 'https://api.example.com/r' . $i, 'inline');
                 $recorder->endFrame([], 0.0);
             }
             $coverage = $history->networkCoverage();
@@ -267,7 +268,7 @@ final class NetworkTest extends SmokeTestCase
         try {
             $query = new \Drift\DevTools\Session\Query($recorder);
             $recorder->beginFrame(0.0);
-            Recorder::tapNetworkStart('GET', 'https://api.example.com/ok', 'inline');
+            Trace::networkStart('GET', 'https://api.example.com/ok', 'inline');
             $recorder->endFrame([], 0.0);
 
             $all = $query->network();
@@ -307,7 +308,7 @@ final class NetworkTest extends SmokeTestCase
 
             for ($i = 1; $i <= 5; ++$i) {
                 $recorder->beginFrame((float) $i);
-                Recorder::tapNetworkStart('GET', 'https://api.example.com/r' . $i, 'inline');
+                Trace::networkStart('GET', 'https://api.example.com/r' . $i, 'inline');
                 $recorder->endFrame([], 0.0);
             }
 
@@ -328,7 +329,7 @@ final class NetworkTest extends SmokeTestCase
     public function testBodyCaptureTruncatesAndReportsSecretCount(): void
     {
         $big = \str_repeat('x', 100);
-        $rec = \Drift\Debug\Session\NetworkBodyRecord::capture(
+        $rec = \Drift\DevTools\Debug\NetworkBodyRecord::capture(
             7,
             '{"password":"' . $big . '"}',
             \str_repeat('y', 100),
@@ -349,7 +350,7 @@ final class NetworkTest extends SmokeTestCase
         check('脱敏在截断之前：被截断的请求体也换掉了密码', $rec->request['redacted'] === 1,
             \json_encode($rec->request));
 
-        $json = \Drift\Debug\Session\NetworkBodyRecord::capture(
+        $json = \Drift\DevTools\Debug\NetworkBodyRecord::capture(
             8,
             '{"user":"bob","password":"hunter2"}',
             '{"token":"abc","rows":[]}',
@@ -373,11 +374,11 @@ final class NetworkTest extends SmokeTestCase
      */
     public function testRedactionCanBeTurnedOffAndSaysSo(): void
     {
-        $off = \Drift\Debug\Session\NetworkBodyRecord::capture(
+        $off = \Drift\DevTools\Debug\NetworkBodyRecord::capture(
             9,
             '{"password":"hunter2"}',
             '{"token":"abc"}',
-            \Drift\Debug\Session\NetworkBodyRecord::MAX_BYTES,
+            \Drift\DevTools\Debug\NetworkBodyRecord::MAX_BYTES,
             false,
         );
         check('关掉脱敏时明文原样保留', \str_contains($off->requestBody, 'hunter2'), $off->requestBody);
