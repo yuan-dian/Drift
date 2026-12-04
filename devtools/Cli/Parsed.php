@@ -4,8 +4,8 @@ declare(strict_types=1);
 namespace Drift\DevTools\Cli;
 
 use Drift\DevTools\Host\Plan;
-use Drift\Debug\Session\RecordOptions;
-use Drift\Debug\Session\Script;
+use Drift\DevTools\Debug\RecordOptions;
+use Drift\DevTools\Debug\Script;
 
 /** 解析结果。出口只读这里，不再回头看 argv。 */
 final class Parsed

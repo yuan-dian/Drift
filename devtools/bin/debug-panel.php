@@ -30,7 +30,7 @@ require __DIR__ . '/../autoload.php';
 
 use Drift\DevTools\App\Replay;
 use Drift\DevTools\Protocol\RemoteSession;
-use Drift\Debug\Session\Script;
+use Drift\DevTools\Debug\Script;
 use Drift\DevTools\Cli\Commands;
 use Drift\DevTools\Host\ProcessTransport;
 use Drift\DevTools\Host\Runner;

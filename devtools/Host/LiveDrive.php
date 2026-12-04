@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Drift\DevTools\Host;
 
 use Drift\DevTools\App\DebugSession;
-use Drift\Debug\Session\Script;
+use Drift\DevTools\Debug\Script;
 
 /**
  * 真窗口的"驱动"：**不推帧**，只回答暂停与单步预算。

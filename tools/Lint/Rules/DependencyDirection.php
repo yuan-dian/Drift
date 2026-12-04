@@ -103,7 +103,7 @@ final class DependencyDirection implements Rule, RepoScope
         //   绘制事实的总线 `Pipeline` 住在 `Core`，而 `Layout` 不能反向依赖 `Debug`，
         //   所以观察者契约只能放在总线所在层。这是**真实流量**（不是预留），
         //   也是本表允许"事后加行"的那种情况：先有边，再登记，写清理由。
-        'Debug'     => ['Debug', 'Widget', 'Rendering', 'Input', 'Geometry', 'Core'],
+        'Debug'     => ['Debug', 'Widget', 'Rendering', 'Input', 'Core'],
         'Logging'   => ['Logging'],
     ];
 

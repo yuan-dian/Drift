@@ -12,10 +12,10 @@ use Drift\DevTools\Protocol\ProtocolError;
 use Drift\DevTools\Protocol\Server;
 use Drift\DevTools\Protocol\Wire;
 use Drift\DevTools\Session\History;
-use Drift\Debug\Session\InputScript;
-use Drift\Debug\Session\RecordOptions;
-use Drift\Debug\Session\Script;
-use Drift\Debug\Session\Step;
+use Drift\DevTools\Debug\InputScript;
+use Drift\DevTools\Debug\RecordOptions;
+use Drift\DevTools\Debug\Script;
+use Drift\DevTools\Debug\Step;
 
 /**
  * 宿主进程的循环：消息进、响应出；可以顺带自走。

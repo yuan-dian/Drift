@@ -4,8 +4,8 @@ declare(strict_types=1);
 namespace Drift\DevTools\Host;
 
 use Drift\DevTools\App\DebugSession;
-use Drift\Debug\Session\RecordOptions;
-use Drift\Debug\Session\Script;
+use Drift\DevTools\Debug\RecordOptions;
+use Drift\DevTools\Debug\Script;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;

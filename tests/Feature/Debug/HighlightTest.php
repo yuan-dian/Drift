@@ -5,8 +5,8 @@ namespace Drift\Dev\Tests\Feature\Debug;
 
 use Drift\DevTools\App\Replay;
 use Drift\DevTools\Session\Digest;
-use Drift\Debug\Session\Script;
-use Drift\Debug\Session\Step;
+use Drift\DevTools\Debug\Script;
+use Drift\DevTools\Debug\Step;
 use Drift\DevTools\Host\Plan;
 use Drift\DevTools\Host\Runner;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;

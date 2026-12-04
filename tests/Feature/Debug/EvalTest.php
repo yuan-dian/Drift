@@ -7,7 +7,7 @@ use Drift\DevTools\App\DebugSession;
 use Drift\DevTools\Protocol\Methods;
 use Drift\DevTools\Protocol\ProtocolError;
 use Drift\DevTools\Protocol\Wire;
-use Drift\Debug\Session\Script;
+use Drift\DevTools\Debug\Script;
 use Drift\DevTools\Cli\Commands;
 use Drift\DevTools\Cli\Registry;
 use Drift\DevTools\Host\Host;

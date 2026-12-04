@@ -686,12 +686,11 @@ final class Pipeline
     /**
      * 绘制事实的观察者；未安装调试器时恒 `null`。
      *
-     * 放在管线而不是让 `Layout` 直接 import `Debug`：绘制层只报事实，谁消费由
-     * 组合根决定。每帧由壳按"当前录制器是否开了绘制域"设置一次。
+     * Core 不能依赖 Debug：这里只认 PaintObserver，壳按帧把总线的当前 sink 装进来。
      */
     private ?PaintObserver $paintObserver = null;
 
-    /** @internal 组合根/壳每帧设置一次；`null` = 不采集。 */
+    /** @internal 壳每帧设置；`null` = 不采集。 */
     public function setPaintObserver(?PaintObserver $observer): void
     {
         $this->paintObserver = $observer;
@@ -701,11 +700,7 @@ final class Pipeline
     public function bumpPaint(object $box, string $reason): void
     {
         ++$this->paintCount;
-
-        $observer = $this->paintObserver;
-        if ($observer !== null) {
-            $observer->notePaint($box, false, $reason);
-        }
+        $this->paintObserver?->notePaint($box, false, $reason);
     }
 
     /**
@@ -718,10 +713,7 @@ final class Pipeline
      */
     public function notePaintNode(object $box): void
     {
-        $observer = $this->paintObserver;
-        if ($observer !== null) {
-            $observer->notePaint($box, false, 'direct');
-        }
+        $this->paintObserver?->notePaint($box, false, 'direct');
     }
 
     public function paintCount(): int
@@ -734,10 +726,7 @@ final class Pipeline
     {
         ++$this->replayCount;
 
-        $observer = $this->paintObserver;
-        if ($observer !== null) {
-            $observer->notePaint($box, true, 'hit');
-        }
+        $this->paintObserver?->notePaint($box, true, 'hit');
     }
 
     public function replayCount(): int

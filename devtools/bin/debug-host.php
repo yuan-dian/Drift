@@ -19,8 +19,8 @@ declare(strict_types=1);
 
 require __DIR__ . '/../autoload.php';
 
-use Drift\Debug\Session\RecordOptions;
-use Drift\Debug\Session\Script;
+use Drift\DevTools\Debug\RecordOptions;
+use Drift\DevTools\Debug\Script;
 use Drift\DevTools\Host\Host;
 use Drift\DevTools\Host\OutputGuard;
 use Drift\DevTools\Host\Runner;

@@ -10,7 +10,7 @@ use Drift\App\Io\HttpResponse;
 use Drift\App\Io\HttpTransport;
 use Drift\App\TaskDispatch;
 use Drift\Async\Future;
-use Drift\Debug\Session\Recorder;
+use Drift\DevTools\Debug\Recorder;
 use Drift\DevTools\Session\History;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 

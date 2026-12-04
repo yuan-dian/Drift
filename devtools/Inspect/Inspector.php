@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Drift\DevTools\Inspect;
 
 use Drift\App\Application;
-use Drift\Debug\Session\Recorder;
+use Drift\DevTools\Debug\Recorder;
 use Drift\DevTools\Session\History;
 use Drift\Geometry\Rect;
 use Drift\Layout\RenderBox;

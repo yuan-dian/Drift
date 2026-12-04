@@ -3,8 +3,10 @@ declare(strict_types=1);
 
 namespace Drift\Widget;
 
+use Drift\Debug\Trace;
+
 use Drift\Core\Pipeline;
-use Drift\Debug\Session\Recorder;
+
 use Drift\Errors;
 use Drift\Layout\RenderBox;
 
@@ -83,7 +85,7 @@ abstract class Element
      * 元素生命周期内不变，跨帧 diff 与 `why()` 寻址都用它；`key` 属于调和身份，
      * 位置一变就不稳，不能拿来当调试引用。
      *
-     * 号由**录制器**发（{@see \Drift\Debug\Session\Recorder::idOf()}），不在这里分配：
+     * 号由**录制器**发（{@see \Drift\Core\TraceSink} 的发号实现），不在这里分配：
      * 编号必须"每个会话从 1 开始、按首次出现顺序递增"，否则 `Digest` 的
      * "两次重放逐值相同" 判据永远红（它拿 id 序列当同一批控件的证据）。
      *
@@ -541,7 +543,7 @@ abstract class Element
         // ★ 调和更新**也是一次重建**：父节点产出新描述 ⇒ 本节点重新 `build()`。
         //   这条路不经 `settlePass()`，所以记录点必须在这里也挂一次；漏了它，
         //   "哪些节点重建了"就只剩"自己 setState 的"，父带子的传播全部不可见。
-        Recorder::tapRebuild($this);
+        Trace::rebuild($this);
         $this->rebuild();
     }
 
@@ -588,7 +590,7 @@ abstract class Element
         if ($this instanceof StatefulElement) {
             $this->state()?->markDirty(); // 帧末 settlePass() 里补记因果
         } else {
-            Recorder::tapRebuild($this); // 主题切换对无状态节点也是一次真重建
+            Trace::rebuild($this); // 主题切换对无状态节点也是一次真重建
             $this->rebuild(); // 内部 adoptBoxes() 挂的是上面刚造的**新盒**
         }
     }
@@ -676,7 +678,7 @@ abstract class Element
         $this->dirtySubtree = false;
 
         if ($this instanceof StatefulElement && $this->state()?->needsBuild()) {
-            Recorder::tapRebuild($this); // 帧因果：脏节点在 settle 里重建
+            Trace::rebuild($this); // 帧因果：脏节点在 settle 里重建
             $this->rebuild(); // rebuild() 内部消费脏标记
         }
 
@@ -736,7 +738,7 @@ abstract class Element
      *   `node-unmounted`，那句话是**错的**：节点明明挂着，是查找没往下走。
      *   表象是"读到一半的 props 突然没了"，看着像反射坏了。
      *
-     * ★ `$owns` 判"这个号是不是本会话发的"（{@see \Drift\Debug\Session\Recorder::owns()}）：
+     * ★ `$owns` 判"这个号是不是本会话发的"（{@see \Drift\Core\TraceSink}）：
      *   两个会话可能把同一个号发给不同元素，只比数字会把证据串味。
      *
      * @param (callable(Element): bool)|null $owns null = 只比数字（调用方已确认只有一个会话）

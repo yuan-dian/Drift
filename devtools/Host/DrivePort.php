@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Drift\DevTools\Host;
 
 use Drift\DevTools\App\DebugSession;
-use Drift\Debug\Session\Script;
+use Drift\DevTools\Debug\Script;
 
 /**
  * 宿主的"谁在推帧"端口：脚本自走与真窗口 live 各一份实现。

@@ -22,6 +22,12 @@
 
 ### Breaking
 
+- **观测面重做（A134）**：`Application::setDebugRecorder()` / `debugRecorder()` 改为
+  `setTraceSink()` / `traceSink()`，参数是 `Drift\Debug\TraceSink` 而非 `Recorder`。
+  `Recorder` 及其 15 个证据类型从 `src/Debug/Session` 搬到 `devtools/Debug`，命名空间
+  `Drift\Debug\Session` → `Drift\DevTools\Debug`。`src/Debug` 只剩 `Trace`（事件总线）与
+  `TraceSink`（契约）；`Recorder::install()` 保留为 devtools 侧薄工厂，用法不变。
+
 - **阴影公开面重做（A133）**：`Widget::shadow(float $alpha)` 改为 `shadow(BoxShadow ...$layers)`
   （零参 = 清空，顺序即绘制顺序）；`Modifier::withShadow(float)` 改为 `withShadows(array)`；
   `ShadowPainter::paintOutside()` / `tryPaint()` 合并为 `paint(Canvas, Rect, float, BoxShadow)`。

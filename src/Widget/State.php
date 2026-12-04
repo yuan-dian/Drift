@@ -3,11 +3,12 @@ declare(strict_types=1);
 
 namespace Drift\Widget;
 
+use Drift\Debug\Trace;
+
 use Drift\Commands\CommandArg;
 use Drift\Core\Computed;
 use Drift\Core\Pipeline;
 use Drift\Core\Tracker;
-use Drift\Debug\Session\Recorder;
 use Drift\Errors;
 use Drift\State\AsyncCommand;
 use Drift\State\Subject;
@@ -150,7 +151,7 @@ abstract class State
         }
         $this->dirty = true;
         $this->element?->markDirtyUp(); // 帧末重建只走脏路径（干净兄弟整棵跳过）
-        Recorder::tapStateWrite($this); // 帧因果：状态写入的 clean→dirty 跳变
+        Trace::stateWrite($this); // 帧因果：状态写入的 clean→dirty 跳变
 
         $pipeline = $this->pipeline();
         $pipeline->markDirty();

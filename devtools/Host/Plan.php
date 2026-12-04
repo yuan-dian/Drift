@@ -3,9 +3,9 @@ declare(strict_types=1);
 
 namespace Drift\DevTools\Host;
 
-use Drift\Debug\Session\InputScript;
-use Drift\Debug\Session\Script;
-use Drift\Debug\Session\Step;
+use Drift\DevTools\Debug\InputScript;
+use Drift\DevTools\Debug\Script;
+use Drift\DevTools\Debug\Step;
 use Drift\Geometry\Axis;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;

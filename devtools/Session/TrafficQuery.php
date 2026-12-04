@@ -3,8 +3,8 @@ declare(strict_types=1);
 
 namespace Drift\DevTools\Session;
 
-use Drift\Debug\Session\AsyncRecord;
-use Drift\Debug\Session\NetworkRecord;
+use Drift\DevTools\Debug\AsyncRecord;
+use Drift\DevTools\Debug\NetworkRecord;
 
 /**
  * 外部工作域查询：请求与后端任务怎么落到帧上。

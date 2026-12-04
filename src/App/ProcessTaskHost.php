@@ -3,10 +3,12 @@ declare(strict_types=1);
 
 namespace Drift\App;
 
+use Drift\Debug\Trace;
+
 use Drift\Async\Failure;
 use Drift\Async\Future;
-use Drift\Debug\Session\AsyncRecord;
-use Drift\Debug\Session\Recorder;
+use Drift\Core\AsyncState;
+
 use Drift\Errors;
 
 /**
@@ -149,7 +151,7 @@ final class ProcessTaskHost implements TaskHost
         $future = Future::pending(function () use ($id): void {
             $this->cancelTask($id);
         });
-        $trace = Recorder::tapAsyncSubmit('process', $job instanceof NamedJob ? $job->name() : \get_class($job), 0);
+        $trace = Trace::asyncSubmit('process', $job instanceof NamedJob ? $job->name() : \get_class($job), 0);
         if ($trace > 0) {
             $this->traces[\spl_object_id($future)] = ['id' => $trace, 'startedAt' => 0];
         }
@@ -427,12 +429,12 @@ final class ProcessTaskHost implements TaskHost
         $error = $completion->error;
         $code = $error === null ? '' : Failure::codeOf($error);
         $state = $error === null
-            ? AsyncRecord::OK
-            : ($code === Failure::CODE_TIMEOUT ? AsyncRecord::TIMEOUT : AsyncRecord::FAILED);
+            ? AsyncState::OK
+            : ($code === Failure::CODE_TIMEOUT ? AsyncState::TIMEOUT : AsyncState::FAILED);
         $elapsed = $record['startedAt'] > 0
             ? (\hrtime(true) - $record['startedAt']) / 1_000_000.0
             : 0.0;
-        Recorder::tapAsyncSettle($record['id'], $state, $code, $elapsed);
+        Trace::asyncSettle($record['id'], $state, $code, $elapsed);
     }
 
     private function noteCancelled(Future $future): void
@@ -446,7 +448,7 @@ final class ProcessTaskHost implements TaskHost
         $elapsed = $record['startedAt'] > 0
             ? (\hrtime(true) - $record['startedAt']) / 1_000_000.0
             : 0.0;
-        Recorder::tapAsyncSettle($record['id'], AsyncRecord::CANCELLED, '', $elapsed);
+        Trace::asyncSettle($record['id'], AsyncState::CANCELLED, '', $elapsed);
     }
 
     // ── 内部实现 ────────────────────────────────────────────────────────────
@@ -576,7 +578,7 @@ final class ProcessTaskHost implements TaskHost
         $key = \spl_object_id($item['future']);
         if (isset($this->traces[$key])) {
             $this->traces[$key]['startedAt'] = $startedAt;
-            Recorder::tapAsyncStart($this->traces[$key]['id'], $index);
+            Trace::asyncStart($this->traces[$key]['id'], $index);
         }
 
         return true;

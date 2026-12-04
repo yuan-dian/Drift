@@ -15,7 +15,7 @@ use Drift\DevTools\Protocol\Methods;
 use Drift\DevTools\Protocol\ProtocolError;
 use Drift\DevTools\Protocol\RemoteSession;
 use Drift\DevTools\Protocol\Wire;
-use Drift\Debug\Session\Script;
+use Drift\DevTools\Debug\Script;
 use Drift\Dev\Tests\Support\FakeTransport;
 use Drift\Dev\Tests\Support\PollingServer;
 use Drift\Dev\Tests\Support\SmokeTestCase;

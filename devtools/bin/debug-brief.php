@@ -55,7 +55,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/../autoload.php';
 
-use Drift\Debug\Session\Thresholds;
+use Drift\DevTools\Debug\Thresholds;
 use Drift\DevTools\Cli\Commands;
 use Drift\DevTools\Cli\SessionScope;
 use Drift\DevTools\View\Baseline;

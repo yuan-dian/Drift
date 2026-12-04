@@ -3,8 +3,8 @@ declare(strict_types=1);
 
 namespace Drift\DevTools\Session;
 
-use Drift\Debug\Session\FrameRecord;
-use Drift\Debug\Session\Recorder;
+use Drift\DevTools\Debug\FrameRecord;
+use Drift\DevTools\Debug\Recorder;
 
 /**
  * 记录的**指纹**：两份运行是不是同一份因果。

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Debug\Session;
+namespace Drift\DevTools\Debug;
 
 /**
  * 一份**可重放的驱动脚本**：目标 + 视口 + 环境 + 步骤序列。

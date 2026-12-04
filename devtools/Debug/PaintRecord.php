@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Debug\Session;
+namespace Drift\DevTools\Debug;
 
 /**
  * 一帧的绘制事实：画了哪些节点、层缓存命中几次、哪些边界因什么重录。

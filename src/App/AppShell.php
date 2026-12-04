@@ -3,12 +3,14 @@ declare(strict_types=1);
 
 namespace Drift\App;
 
+use Drift\Debug\Trace;
+
 use Drift\App\Io\IoPoller;
 use Drift\Commands\CommandArg;
 use Drift\Commands\CommandHandler;
 use Drift\Commands\CommandRouter;
 use Drift\Core\Pipeline;
-use Drift\Debug\Session\Recorder;
+use Drift\Debug\TraceSink;
 use Drift\Errors;
 use Drift\Geometry\BoxConstraints;
 use Drift\Input\AcceleratorTable;
@@ -548,10 +550,9 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
 
         // 绘制域是可选预算：只有当前录制器显式开了它，才把观察者接到管线上。
         // 每帧设一次而不是安装时设一次：会话可能在两个帧之间开 / 关。
-        $recorder = Recorder::current();
-        $this->pipeline->setPaintObserver(
-            $recorder !== null && $recorder->options()->paint() ? $recorder : null,
-        );
+        // Core 只认 PaintObserver；总线按帧压栈，这里把当前 sink 投影过去。
+        $sink = Trace::current();
+        $this->pipeline->setPaintObserver($sink instanceof \Drift\Core\PaintObserver ? $sink : null);
 
         // 帧开始的请求记为已服务，帧内新增的留给下一帧；必须在四个泵之前。
         $this->pipeline->beginFrame();
@@ -569,7 +570,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
 
         // 段名与分段计时同源：两者都只经 `stage()` 推一次，手写两份必漂。
         $this->frameTrace = FramePhase::begin();
-        $this->devFacts = Recorder::installed() ? ['stages' => [], 'settleSkipped' => false, 'paintSkipped' => false, 'overlays' => []] : null;
+        $this->devFacts = Trace::installed() ? ['stages' => [], 'settleSkipped' => false, 'paintSkipped' => false, 'overlays' => []] : null;
 
         // ① 外部数据先到，回调里 setState 的脏标记由紧随的 settle 消费。
         $this->stage(FrameStage::PUMP_IO, function (): void {
@@ -1222,7 +1223,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     public function handleSystemEvent(InputEvent $event, ?float $timestampMs = null): bool
     {
         if ($event instanceof WindowDeactivatedEvent) {
-            Recorder::tapInput($event, $timestampMs);
+            Trace::input($event, $timestampMs);
 
             // 拖到一半切走时 up / leave 都不会来（系统不发消息），只能靠窗口级信号收口
             $this->interaction->cancelGestures();
@@ -1231,7 +1232,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         }
 
         if ($event instanceof ThemeChangedEvent) {
-            Recorder::tapInput($event, $timestampMs);
+            Trace::input($event, $timestampMs);
 
             if ($this->root === null) {
                 return true;   // 未挂载：消费但不换（换主题要下发给树）
@@ -1274,7 +1275,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
             //   真窗口）录出来的脚本形状一致。
             //   ★ 必须在交互片 `annotate()` **之前**：脚本记输入、重放重算；记结果会让
             //   重放再标一次（双击变三击）。
-            Recorder::tapInput($event, $timestampMs);
+            Trace::input($event, $timestampMs);
 
             return $this->interaction->dispatch($event, $timestampMs);
         } finally {

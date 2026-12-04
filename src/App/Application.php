@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Drift\App;
 
+use Drift\Debug\Trace;
+
 use Drift\App\Io\AsyncHttp;
 use Drift\App\Io\IoPoller;
 use Drift\Async\Future;
@@ -11,7 +13,7 @@ use Drift\Commands\CommandGate;
 use Drift\Commands\CommandHandler;
 use Drift\Commands\CommandRegistry;
 use Drift\Core\Pipeline;
-use Drift\Debug\Session\Recorder;
+use Drift\Debug\TraceSink;
 use Drift\Geometry\BoxConstraints;
 use Drift\Input\AcceleratorTable;
 use Drift\Input\CursorShape;
@@ -301,7 +303,7 @@ abstract class Application implements ApplicationHost, FrameDriver
     /**
      * 跑一帧：平台每帧调一次。
      *
-     * ★ 帧内"当前录制器"= 本窗口那一份（`null` 也压，见 {@see Recorder::enter()}）。
+     * ★ 帧内"当前录制器"= 本窗口那一份（`null` 也压，见 {@see Trace::enter()}）。
      *   不压的话，这个窗口的帧会从栈里拿不到东西、落到进程默认值上 —— 也就是
      *   **另一个窗口**的录制器：它的节点表会混进这一页的节点、帧号被推走、指纹
      *   跟着变，而两份报告各自看起来都正常。
@@ -316,13 +318,13 @@ abstract class Application implements ApplicationHost, FrameDriver
      */
     public function frame(float $timestampMs, BoxConstraints $constraints): void
     {
-        Recorder::enter($this->shell->debug()->frameRecorder());
+        Trace::enter($this->shell->debug()->frameSink());
 
         try {
             // ★ 不把上面那个值另存一份交给下面：帧内"用谁的账本"只由栈回答。
             //   另存一份就有两个可以分别写错的地方（"栈说什么"与"这一帧用谁"），
             //   而它们分叉时的表现正是这一层要堵的那种静默串证据。
-            $recorder = Recorder::current();
+            $recorder = Trace::current();
             if ($recorder === null) {
                 $this->shell->frame($timestampMs, $constraints);
 
@@ -344,7 +346,7 @@ abstract class Application implements ApplicationHost, FrameDriver
                 );
             }
         } finally {
-            Recorder::leave();
+            Trace::leave();
         }
     }
 
@@ -357,21 +359,21 @@ abstract class Application implements ApplicationHost, FrameDriver
     /**
      * 把这个窗口的录制器交给壳（`null` = 解绑）。
      *
-     * ★ 为什么参数是 `?Recorder` 而不是 `bool $recording`：录制器是有状态的实例，
+     * ★ 为什么参数是 `?TraceSink` 而不是 `bool $recording`：录制器是有状态的实例，
      *   同进程可以有第二个（另一个窗口）。壳只要"记账时用哪一份"，不需要知道
-     *   有几份、谁是当前 —— 那两件事归 {@see Recorder::current()}。
+     *   有几份、谁是当前 —— 那两件事归 {@see Trace::current()}。
      *
      * @internal 调试会话专用（`DebugSession::open()` / `close()`）
      */
-    public function setDebugRecorder(?Recorder $recorder): void
+    public function setTraceSink(?TraceSink $sink): void
     {
-        $this->shell->debug()->setRecorder($recorder);
+        $this->shell->debug()->setSink($sink);
     }
 
     /**
      * 挂/摘帧出口观察者（`null` = 摘）—— 每帧画完之后拿到画布与帧号。
      *
-     * ★ 与 {@see self::setDebugRecorder()} 是两件事：录制器记**事实**（几何、重画、因果），
+     * ★ 与 {@see self::setTraceSink()} 是两件事：录制器记**事实**（几何、重画、因果），
      *   观察者拿**画面**。事实是证据，画面只能看 —— 所以它不参与任何判据，
      *   也不进包（见 `docs/concepts/evidence-model.md`）。
      *
@@ -423,15 +425,15 @@ abstract class Application implements ApplicationHost, FrameDriver
      * 与 {@see self::frame()} 实际用的那一份不同：帧里还可能借用无主的录制器
      * （测试 / bench），而"这个窗口有没有自己的会话"只看绑定的这一份。
      */
-    public function debugRecorder(): ?Recorder
+    public function traceSink(): ?TraceSink
     {
-        return $this->shell->debug()->boundRecorder();
+        return $this->shell->debug()->boundSink();
     }
 
     /**
      * 让调试叠加层描边这个元素（`null` = 清除）。
      *
-     * ★ 为什么参数是 `?Element` 而不是节点号：号是调试层的词汇（`Recorder` 发、
+     * ★ 为什么参数是 `?Element` 而不是节点号：号是调试层的词汇（`TraceSink` 的发号实现、
      *   每会话重发、只在发它的会话里有效）。应用层不必懂它，调试会话把号解析成
      *   活元素再交过来 —— 解析只此一份（{@see Element::findInRoots()}）。
      * ★ 它**不改结构**：只影响下一帧多画一层描边。见 `AppShell::setDebugHighlight()`。

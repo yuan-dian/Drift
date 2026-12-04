@@ -3,10 +3,10 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Bench;
 
-use Drift\Debug\Session\GeometryCapture;
+use Drift\DevTools\Debug\GeometryCapture;
 use Drift\DevTools\Session\History;
-use Drift\Debug\Session\RecordOptions;
-use Drift\Debug\Session\Recorder;
+use Drift\DevTools\Debug\RecordOptions;
+use Drift\DevTools\Debug\Recorder;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;

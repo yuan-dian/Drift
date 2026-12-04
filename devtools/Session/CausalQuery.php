@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\DevTools\Session;
 
-use Drift\Debug\Session\FrameRecord;
+use Drift\DevTools\Debug\FrameRecord;
 
 /**
  * 因果域查询：这一帧变了什么、因为谁、跨帧看谁最贵。

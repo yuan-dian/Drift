@@ -7,8 +7,9 @@ use Drift\DevTools\App\DebugSession;
 use Drift\DevTools\Protocol\Methods;
 use Drift\DevTools\Protocol\ProtocolError;
 use Drift\DevTools\Protocol\Wire;
-use Drift\Debug\Session\Recorder;
-use Drift\Debug\Session\Script;
+use Drift\DevTools\Debug\Recorder;
+use Drift\Debug\Trace;
+use Drift\DevTools\Debug\Script;
 use Drift\DevTools\Host\Drive;
 use Drift\DevTools\Host\Host;
 use Drift\DevTools\Host\Plan;
@@ -353,7 +354,7 @@ final class HostTest extends SmokeTestCase
     {
         $this->serve([self::call(1, Methods::OPEN, ['script' => $this->script()->toArray()])]);
 
-        check('宿主退出后不该留着录制器', !Recorder::installed());
+        check('宿主退出后不该留着录制器', !Trace::installed());
     }
 
     /**

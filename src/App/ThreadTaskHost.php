@@ -3,10 +3,12 @@ declare(strict_types=1);
 
 namespace Drift\App;
 
+use Drift\Debug\Trace;
+
 use Drift\Async\Failure;
 use Drift\Async\Future;
-use Drift\Debug\Session\AsyncRecord;
-use Drift\Debug\Session\Recorder;
+use Drift\Core\AsyncState;
+
 
 use function drift_io_handled;
 use function drift_io_poll;
@@ -74,10 +76,10 @@ final class ThreadTaskHost implements TaskHost
         // 钩子只标记（`Future::isCancelled()` 即标记），不从 `$inflight` 摘 —— 见类注释"记账不减"。
         $future = Future::pending();
         $this->inflight[$id] = $future;
-        $trace = Recorder::tapAsyncSubmit('thread', $job instanceof NamedJob ? $job->name() : \get_class($job), 0);
+        $trace = Trace::asyncSubmit('thread', $job instanceof NamedJob ? $job->name() : \get_class($job), 0);
         if ($trace > 0) {
             $this->traces[\spl_object_id($future)] = ['id' => $trace, 'startedAt' => \hrtime(true)];
-            Recorder::tapAsyncStart($trace, 0);
+            Trace::asyncStart($trace, 0);
         }
 
         if (!$job instanceof NamedJob) {
@@ -235,9 +237,9 @@ final class ThreadTaskHost implements TaskHost
         unset($this->traces[$key]);
         $error = $completion->error;
         $code = $error === null ? '' : Failure::codeOf($error);
-        $state = $error === null ? AsyncRecord::OK : AsyncRecord::FAILED;
+        $state = $error === null ? AsyncState::OK : AsyncState::FAILED;
         $elapsed = (\hrtime(true) - $record['startedAt']) / 1_000_000.0;
-        Recorder::tapAsyncSettle($record['id'], $state, $code, $elapsed);
+        Trace::asyncSettle($record['id'], $state, $code, $elapsed);
     }
 
     private function noteCancelled(Future $future): void
@@ -249,7 +251,7 @@ final class ThreadTaskHost implements TaskHost
         }
         unset($this->traces[$key]);
         $elapsed = (\hrtime(true) - $record['startedAt']) / 1_000_000.0;
-        Recorder::tapAsyncSettle($record['id'], AsyncRecord::CANCELLED, '', $elapsed);
+        Trace::asyncSettle($record['id'], 'cancelled', '', $elapsed);
     }
 
     /**

@@ -3,15 +3,16 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Debug;
 
+use Drift\Debug\Trace;
 use Drift\App\Application;
 use Drift\App\Completion;
 use Drift\App\NamedJob;
 use Drift\App\SyncTaskHost;
-use Drift\Debug\Session\AsyncRecord;
+use Drift\DevTools\Debug\AsyncRecord;
 use Drift\DevTools\Session\Query;
-use Drift\Debug\Session\RecordOptions;
+use Drift\DevTools\Debug\RecordOptions;
 use Drift\DevTools\Session\History;
-use Drift\Debug\Session\Recorder;
+use Drift\DevTools\Debug\Recorder;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
@@ -50,7 +51,7 @@ final class AsyncTimelineTest extends SmokeTestCase
         $recorder = Recorder::install();
         $history = new History($recorder);
         try {
-            check('没开预算时提交 tap 立刻返回 0', Recorder::tapAsyncSubmit('sync', 'job', 0) === 0);
+            check('没开预算时提交 tap 立刻返回 0', Trace::asyncSubmit('sync', 'job', 0) === 0);
             $answer = (new Query($recorder))->async();
             check('没开预算不报空任务表', ($answer['captured'] ?? true) === false);
             check('没开预算的窗口自报 jobs=0', ($answer['window']['jobs'] ?? -1) === 0);
@@ -125,10 +126,10 @@ final class AsyncTimelineTest extends SmokeTestCase
             $node = $state?->element()?->debugId ?? 0;
             check('夹具拿到节点号', $node > 0);
 
-            $id = Recorder::tapAsyncSubmit('process', 'load.page', 0);
+            $id = Trace::asyncSubmit('process', 'load.page', 0);
             check('预算开启时 tap 发号', $id > 0);
-            Recorder::tapAsyncStart($id, 1);
-            Recorder::tapAsyncSettle($id, AsyncRecord::OK, '', 2.0);
+            Trace::asyncStart($id, 1);
+            Trace::asyncSettle($id, AsyncRecord::OK, '', 2.0);
             $state?->bump();
             $app->frame(16.0, $this->constraints());
 

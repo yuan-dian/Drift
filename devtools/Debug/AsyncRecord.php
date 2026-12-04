@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Debug\Session;
+namespace Drift\DevTools\Debug;
 
 /**
  * 一条被 TaskHost 调度的工作的状态跃迁 —— 异步时间线的最小事实。
@@ -17,12 +17,12 @@ namespace Drift\Debug\Session;
  */
 final readonly class AsyncRecord
 {
-    public const string QUEUED = 'queued';
-    public const string RUNNING = 'running';
-    public const string OK = 'ok';
-    public const string FAILED = 'failed';
-    public const string CANCELLED = 'cancelled';
-    public const string TIMEOUT = 'timeout';
+    public const string QUEUED = \Drift\Core\AsyncState::QUEUED;
+    public const string RUNNING = \Drift\Core\AsyncState::RUNNING;
+    public const string OK = \Drift\Core\AsyncState::OK;
+    public const string FAILED = \Drift\Core\AsyncState::FAILED;
+    public const string CANCELLED = \Drift\Core\AsyncState::CANCELLED;
+    public const string TIMEOUT = \Drift\Core\AsyncState::TIMEOUT;
 
     /**
      * @param list<int> $landed 结算同帧被写状态的节点 id（去重、按发生序）

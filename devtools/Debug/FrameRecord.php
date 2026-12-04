@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Debug\Session;
+namespace Drift\DevTools\Debug;
 
 /**
  * 一帧的不可变记录：时间、跑了哪些段、哪些节点重建、每条因果边。

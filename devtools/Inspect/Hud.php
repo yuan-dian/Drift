@@ -3,8 +3,8 @@ declare(strict_types=1);
 
 namespace Drift\DevTools\Inspect;
 
-use Drift\Debug\Session\FrameRecord;
-use Drift\Debug\Session\Recorder;
+use Drift\DevTools\Debug\FrameRecord;
+use Drift\DevTools\Debug\Recorder;
 use Drift\Geometry\BoxConstraints;
 use Drift\Rendering\FrameStage;
 use Drift\Geometry\Rect;

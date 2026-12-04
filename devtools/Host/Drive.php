@@ -5,8 +5,8 @@ namespace Drift\DevTools\Host;
 
 use Drift\DevTools\App\DebugSession;
 use Drift\DevTools\App\Replay;
-use Drift\Debug\Session\Script;
-use Drift\Debug\Session\Step;
+use Drift\DevTools\Debug\Script;
+use Drift\DevTools\Debug\Step;
 
 /**
  * 自走宿主的**驱动**：按脚本推帧，并且能被外部叫停。
