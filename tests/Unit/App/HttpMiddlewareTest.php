@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Unit\App;
 
+use Drift\App\Io\HttpTiming;
 use Drift\App\Io\AsyncHttp;
 use Drift\App\Io\HttpMiddleware;
 use Drift\App\Io\HttpRequest;
@@ -141,7 +142,7 @@ final class EchoTransport implements HttpTransport
     {
         $this->submitted[] = ['method' => $method, 'url' => $url, 'opts' => $opts];
 
-        return Future::resolved(new HttpResponse(200, ['x-echo' => '1'], 'raw', $url, 1.0));
+        return Future::resolved(new HttpResponse(200, ['x-echo' => '1'], 'raw', $url, HttpTiming::totalOnly(1.0)));
     }
 
     public function pump(): void
@@ -181,7 +182,7 @@ final class MockMiddleware implements HttpMiddleware
 {
     public function handle(HttpRequest $request, callable $next): Future
     {
-        return Future::resolved(new HttpResponse(200, [], 'mocked', $request->url, 0.0));
+        return Future::resolved(new HttpResponse(200, [], 'mocked', $request->url, HttpTiming::totalOnly(0.0)));
     }
 }
 

@@ -118,13 +118,13 @@ final class CurlMultiTransport implements HttpTransport
         $error = (string) \curl_error($handle);
         $status = (int) \curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
         $effective = (string) \curl_getinfo($handle, CURLINFO_EFFECTIVE_URL);
-        $elapsedMs = ((float) \curl_getinfo($handle, CURLINFO_TOTAL_TIME)) * 1000.0;
+        $timing = Http::readTiming($handle);
 
         // 读完再摘：此刻 resolve 还没跑，回调里若再 submit()，inflight 是干净的。
         $this->drop($id);
 
         try {
-            $response = Http::finish($prepared, $raw, $errno, $error, $status, $effective, $elapsedMs);
+            $response = Http::finish($prepared, $raw, $errno, $error, $status, $effective, $timing);
             $future->resolve($response);
         } catch (\Throwable $e) {
             $future->reject($e);

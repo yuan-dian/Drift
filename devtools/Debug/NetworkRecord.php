@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Drift\DevTools\Debug;
 
+use Drift\App\Io\HttpTiming;
+
 /**
  * 一次异步 HTTP 请求的骨架事实 —— 能做帧对齐，不含报文。
  *
@@ -29,6 +31,7 @@ final readonly class NetworkRecord
 {
     /**
      * @param list<int> $landed 结算同帧被写状态的节点 id（去重、按发生序）
+     * @param ?HttpTiming $timing 耗时分解；`null` 表示尚未结算或旧包无此字段
      */
     public function __construct(
         public int $requestId,
@@ -40,13 +43,19 @@ final readonly class NetworkRecord
         public int $settledAtFrame,
         public int $status,
         public int $bytes,
-        public float $elapsedMs,
         public string $initiator,
         public bool $ok,
         public array $landed = [],
         public string $progress = '',
         public bool $mock = false,
+        public ?HttpTiming $timing = null,
     ) {
+    }
+
+    /** 端到端毫秒 —— `timing` 的投影，不另存一份（否则改一个忘一个就自相矛盾） */
+    public function elapsedMs(): float
+    {
+        return $this->timing?->totalMs ?? 0.0;
     }
 
     /**
@@ -62,8 +71,7 @@ final readonly class NetworkRecord
         return new self(
             $this->requestId, $this->method, $this->url, $this->host, $this->path,
             $this->startedAtFrame, $this->settledAtFrame, $this->status, $this->bytes,
-            $this->elapsedMs, $this->initiator, $this->ok, $landed, $this->progress,
-            $this->mock,
+            $this->initiator, $this->ok, $landed, $this->progress, $this->mock, $this->timing,
         );
     }
 
@@ -91,7 +99,8 @@ final readonly class NetworkRecord
             'pendingFrames' => $this->pendingFrames(),
             'status' => $this->status,
             'bytes' => $this->bytes,
-            'elapsedMs' => $this->elapsedMs,
+            'elapsedMs' => $this->elapsedMs(),
+            'timing' => $this->timing?->toArray(),
             'initiator' => $this->initiator,
             'ok' => $this->ok,
             'landed' => $this->landed,
@@ -120,7 +129,8 @@ final readonly class NetworkRecord
             'settledAtFrame' => $this->settledAtFrame,
             'status' => $this->status,
             'bytes' => $this->bytes,
-            'elapsedMs' => $this->elapsedMs,
+            'elapsedMs' => $this->elapsedMs(),
+            'timing' => $this->timing?->toArray(),
             'initiator' => $this->initiator,
             'ok' => $this->ok,
             'landed' => $this->landed,
@@ -142,12 +152,15 @@ final readonly class NetworkRecord
             (int) ($raw['settledAtFrame'] ?? 0),
             (int) ($raw['status'] ?? 0),
             (int) ($raw['bytes'] ?? 0),
-            (float) ($raw['elapsedMs'] ?? 0.0),
             (string) ($raw['initiator'] ?? ''),
             (bool) ($raw['ok'] ?? false),
             \array_map('\intval', \array_values((array) ($raw['landed'] ?? []))),
             (string) ($raw['progress'] ?? ''),
             (bool) ($raw['mock'] ?? false),
+            // 旧包无 timing：退回只有总时长的对象，分段为 null 而不是 0。
+            \is_array($raw['timing'] ?? null)
+                ? HttpTiming::fromArray($raw['timing'])
+                : (isset($raw['elapsedMs']) ? HttpTiming::totalOnly((float) $raw['elapsedMs']) : null),
         );
     }
 }

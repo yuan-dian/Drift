@@ -128,9 +128,40 @@ final class Http
 
         $status = (int) \curl_getinfo($prepared->handle, CURLINFO_RESPONSE_CODE);
         $effective = (string) \curl_getinfo($prepared->handle, CURLINFO_EFFECTIVE_URL);
-        $elapsedMs = ((float) \curl_getinfo($prepared->handle, CURLINFO_TOTAL_TIME)) * 1000.0;
 
-        return self::finish($prepared, $raw, $errno, $error, $status, $effective, $elapsedMs);
+        return self::finish($prepared, $raw, $errno, $error, $status, $effective, self::readTiming($prepared->handle));
+    }
+
+    /**
+     * 从 handle 读耗时分解 —— 阻塞与异步两条路径共用，取值口径只此一份。
+     *
+     * 必须在 `curl_multi_remove_handle` 之前调：摘掉后 `curl_getinfo` 是未定义行为。
+     *
+     * @param mixed $handle CurlHandle
+     * @internal 框架内用
+     */
+    public static function readTiming(mixed $handle): HttpTiming
+    {
+        $ms = static fn(int $info): float => ((float) \curl_getinfo($handle, $info)) * 1000.0;
+        $protocol = match ((int) \curl_getinfo($handle, CURLINFO_HTTP_VERSION)) {
+            CURL_HTTP_VERSION_2_0, CURL_HTTP_VERSION_2 => 'HTTP/2',
+            CURL_HTTP_VERSION_3, CURL_HTTP_VERSION_3ONLY => 'HTTP/3',
+            default => 'HTTP/1.1',
+        };
+
+        return HttpTiming::fromCurl([
+            'dns' => $ms(CURLINFO_NAMELOOKUP_TIME),
+            'connect' => $ms(CURLINFO_CONNECT_TIME),
+            'appconnect' => $ms(CURLINFO_APPCONNECT_TIME),
+            'pretransfer' => $ms(CURLINFO_PRETRANSFER_TIME),
+            'starttransfer' => $ms(CURLINFO_STARTTRANSFER_TIME),
+            'total' => $ms(CURLINFO_TOTAL_TIME),
+            'redirect' => $ms(CURLINFO_REDIRECT_TIME),
+            'redirects' => (int) \curl_getinfo($handle, CURLINFO_REDIRECT_COUNT),
+            'numconnects' => (int) \curl_getinfo($handle, CURLINFO_NUM_CONNECTS),
+            'protocol' => $protocol,
+            'ip' => (string) \curl_getinfo($handle, CURLINFO_PRIMARY_IP),
+        ]);
     }
 
     /**
@@ -325,7 +356,7 @@ final class Http
         string $error,
         int $status,
         string $effective,
-        float $elapsedMs,
+        HttpTiming $timing,
     ): HttpResponse {
         $method = $prepared->method;
         $url = $prepared->url;
@@ -343,7 +374,7 @@ final class Http
             $prepared->headers->all(),
             $raw,
             $effective !== '' ? $effective : $url,
-            $elapsedMs,
+            $timing,
         );
 
         if ($prepared->expectOk && !$response->ok()) {

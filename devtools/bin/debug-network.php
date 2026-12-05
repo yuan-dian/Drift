@@ -24,6 +24,7 @@ declare(strict_types=1);
  *
  * 参数：
  *   --request=N       按 requestId 取报文；不给则列请求骨架
+ *   --timing          与 --request 合用：打印该请求的耗时分解（六段 + 首字节）
  *   --part=both|request|response  只要一侧（默认 both）
  *   --limit=N         骨架列表条数（默认 50，0=不截断）
  *   --maxBytes=N      查询侧每条 body 的上限（默认 8192，0=不截断）
@@ -54,7 +55,11 @@ SessionScope::open('network', $argv)->run(static function (SessionScope $scope):
         ? $args->str('part')
         : 'both';
 
-    if ($request !== null) {
+    if ($request !== null && $args->has('timing')) {
+        // 分段只在骨架里有，报文里没有 —— 走 network() 而不是 networkBody()。
+        $answer = $scope->query('network', ['request' => $request]);
+        $scope->emit($answer, Network::timing(...));
+    } elseif ($request !== null) {
         $answer = $scope->query('networkBody', [
             'request' => $request,
             'part' => $part,

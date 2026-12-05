@@ -663,6 +663,7 @@ function renderNetwork() {
     bar.title = `#${r.request} ${r.method || ''} ${r.url || ''} · ${r.status ?? '?'} · ${r.elapsedMs ?? '?'}ms`
       + ` · 帧 #${r.startedAtFrame ?? '?'}→#${r.settledAtFrame || '在飞'}`
       + (r.pendingFrames ? ` · 等 ${r.pendingFrames} 帧` : '')
+      + timingHint(r.timing)
       + (r.mock ? ' · 中间件短路（未发网络）' : '');
     bar.onclick = () => showRequest(Number(r.request));
     host.appendChild(bar);
@@ -747,7 +748,7 @@ function renderNetworkList() {
 
   const table = el('table');
   const head = el('tr');
-  for (const h of ['ID', '方法', 'URL', '状态', '耗时', '帧', '触发', '标记']) {
+  for (const h of ['ID', '方法', 'URL', '状态', '耗时', '瓶颈', '帧', '触发', '标记']) {
     head.appendChild(el('th', '', h));
   }
   table.appendChild(head);
@@ -761,12 +762,42 @@ function renderNetworkList() {
     tr.appendChild(el('td', 'url', r.url || r.path || '?'));
     tr.appendChild(el('td', '', r.status ? String(r.status) : 'ERR'));
     tr.appendChild(el('td', '', `${Number(r.elapsedMs || 0).toFixed(1)}ms`));
+    tr.appendChild(el('td', '', bottleneck(r.timing)));
     tr.appendChild(el('td', '', `#${r.startedAtFrame ?? '?'}→${r.settledAtFrame || '在飞'}`));
     tr.appendChild(el('td', '', r.mock ? '中间件短路' : (r.path === 'worker' ? '进程池' : '帧内')));
     tr.appendChild(el('td', 'flag', r.mock ? 'mock' : ''));
     table.appendChild(tr);
   }
   host.appendChild(table);
+}
+
+/**
+ * 最慢段简称；未分段返回 '-'。与 View\Network::bottleneck 同口径 ——
+ * 两处算法若分家，同一个请求在终端与网页会显示不同瓶颈，读者只会信一边。
+ */
+function bottleneck(timing) {
+  if (!timing || timing.dnsMs == null) return '-';
+  const seg = {
+    dns: timing.dnsMs, tcp: timing.connectMs, tls: timing.tlsMs,
+    send: timing.sendMs, wait: timing.waitMs, dl: timing.downloadMs,
+  };
+  let name = '-';
+  let max = -1;
+  for (const [k, v] of Object.entries(seg)) {
+    const n = Number(v || 0);
+    if (n > max) { max = n; name = k; }
+  }
+  return name;
+}
+
+/** 列表里没地方画六段，title 里给一眼能读的摘要（只有分段存在时）。 */
+function timingHint(timing) {
+  if (!timing || timing.dnsMs == null) return '';
+  const parts = ['dns', 'tcp', 'tls', 'send', 'wait', 'dl']
+    .map((k, i) => [k, Number(timing[['dnsMs', 'connectMs', 'tlsMs', 'sendMs', 'waitMs', 'downloadMs'][i]] || 0)])
+    .filter(([, v]) => v >= 0.05)
+    .map(([k, v]) => `${k}${v.toFixed(0)}`);
+  return parts.length ? ` · 分段 ${parts.join(' ')}` : '';
 }
 
 /** 内存 L2 内省：走查询面，不进证据。离线包没有活树，拒绝要说清楚而不是画空表。 */

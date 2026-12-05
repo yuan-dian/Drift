@@ -166,7 +166,7 @@ final class AsyncHttp
                         $requestId,
                         $payload->status(),
                         \strlen($payload->body()),
-                        $payload->elapsedMs(),
+                        $payload->timing()->toArray(),
                         $ok,
                     );
                     if ($captureBodies) {
@@ -183,7 +183,7 @@ final class AsyncHttp
                 }
                 // 失败路径：payload 是 \Throwable；不记 message（可能含隐私 / 瞬时主机名），
                 // 只记"这条请求没成"——骨架要的是对齐，不是错误全文。正文按预算决定。
-                Trace::networkSettle($requestId, 0, 0, 0.0, false);
+                Trace::networkSettle($requestId, 0, 0, [], false);
                 if ($captureBodies) {
                     Trace::networkBody($requestId, $requestSummary, '', $requestHeaders);
                 }
@@ -207,11 +207,11 @@ final class AsyncHttp
         // 短路可能同步结算（Future::resolved），onSettle 会立刻补发。
         $future->onSettle(static function (bool $ok, mixed $payload) use ($requestId): void {
             if ($payload instanceof HttpResponse) {
-                Trace::networkSettle($requestId, $payload->status(), \strlen($payload->body()), 0.0, $ok);
+                Trace::networkSettle($requestId, $payload->status(), \strlen($payload->body()), [], $ok);
 
                 return;
             }
-            Trace::networkSettle($requestId, 0, 0, 0.0, false);
+            Trace::networkSettle($requestId, 0, 0, [], false);
         });
     }
 
@@ -360,12 +360,17 @@ final class AsyncHttp
                 throw new \RuntimeException('HttpRequestJob 回传的不是数组（无法重建 HttpResponse）');
             }
 
+            // 旧 worker 只回 elapsedMs：退化成总时长，不因缺分段而失败。
+            $timing = \is_array($wire['timing'] ?? null)
+                ? HttpTiming::fromArray($wire['timing'])
+                : HttpTiming::totalOnly((float) ($wire['elapsedMs'] ?? 0.0));
+
             return new HttpResponse(
                 (int) ($wire['status'] ?? 0),
                 \is_array($wire['headers'] ?? null) ? $wire['headers'] : [],
                 (string) ($wire['body'] ?? ''),
                 (string) ($wire['url'] ?? ''),
-                (float) ($wire['elapsedMs'] ?? 0.0),
+                $timing,
             );
         });
     }

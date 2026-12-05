@@ -26,14 +26,14 @@ final class HttpResponse
      * @param array<string, string> $headers 原始头（大小写随便，构造时统一小写）
      * @param string $body 响应体（curl 已解压）
      * @param string $url **最终** URL（跟随重定向后是最后一跳；不跟随则等于入参）
-     * @param float $elapsedMs 端到端耗时（毫秒）
+     * @param HttpTiming $timing 耗时分解；只要总时长时用 `HttpTiming::totalOnly()`
      */
     public function __construct(
         private readonly int $status,
         array $headers,
         private readonly string $body,
         private readonly string $url,
-        private readonly float $elapsedMs,
+        private readonly HttpTiming $timing,
     ) {
         $normalized = [];
         foreach ($headers as $name => $value) {
@@ -105,12 +105,22 @@ final class HttpResponse
     }
 
     /**
-     * 端到端毫秒（DNS + 连接 + TLS + 传输；`CURLINFO_TOTAL_TIME`，由 curl 计）
+     * 端到端毫秒（`CURLINFO_TOTAL_TIME`，由 curl 计）
      * @api
      */
     public function elapsedMs(): float
     {
-        return $this->elapsedMs;
+        return $this->timing->totalMs;
+    }
+
+    /**
+     * 耗时分解（dns / connect / tls / send / wait / download）。
+     * 只有总时长时 `segmented()` 为 false —— 调用方据此区分「没测」与「都是 0」。
+     * @api
+     */
+    public function timing(): HttpTiming
+    {
+        return $this->timing;
     }
 
     /**
@@ -119,13 +129,13 @@ final class HttpResponse
      */
     public function withBody(string $body): self
     {
-        return new self($this->status, $this->headers, $body, $this->url, $this->elapsedMs);
+        return new self($this->status, $this->headers, $body, $this->url, $this->timing);
     }
 
     /** @api */
     public function withStatus(int $status): self
     {
-        return new self($status, $this->headers, $this->body, $this->url, $this->elapsedMs);
+        return new self($status, $this->headers, $this->body, $this->url, $this->timing);
     }
 
     /**
@@ -137,19 +147,19 @@ final class HttpResponse
         $headers = $this->headers;
         $headers[\strtolower(\trim($name))] = \trim($value);
 
-        return new self($this->status, $headers, $this->body, $this->url, $this->elapsedMs);
+        return new self($this->status, $headers, $this->body, $this->url, $this->timing);
     }
 
     /** @api */
     public function withUrl(string $url): self
     {
-        return new self($this->status, $this->headers, $this->body, $url, $this->elapsedMs);
+        return new self($this->status, $this->headers, $this->body, $url, $this->timing);
     }
 
     /** @api */
-    public function withElapsedMs(float $elapsedMs): self
+    public function withTiming(HttpTiming $timing): self
     {
-        return new self($this->status, $this->headers, $this->body, $this->url, $elapsedMs);
+        return new self($this->status, $this->headers, $this->body, $this->url, $timing);
     }
 
     /**

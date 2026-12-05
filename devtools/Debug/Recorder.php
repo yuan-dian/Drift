@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\DevTools\Debug;
 
+use Drift\App\Io\HttpTiming;
 use Drift\Debug\Trace;
 use Drift\Debug\TraceSink;
 use Drift\Input\InputEvent;
@@ -898,7 +899,6 @@ final class Recorder implements TraceSink
             0,
             0,
             0,
-            0.0,
             // 发起者取业务代码行，跳过门面自身（否则 initiator 永远是 AsyncHttp.php）。
             self::callSite(['Drift\\App\\Io\\']),
             false,
@@ -921,7 +921,7 @@ final class Recorder implements TraceSink
         int $requestId,
         int $status,
         int $bytes,
-        float $elapsedMs,
+        array $timing,
         bool $ok,
     ): void {
         $record = $this->network[$requestId] ?? null;
@@ -939,12 +939,12 @@ final class Recorder implements TraceSink
             $this->frameId,
             $status,
             $bytes,
-            $elapsedMs,
             $record->initiator,
             $ok,
             $record->landed,
             $record->progress,
             $record->mock,
+            HttpTiming::fromArray($timing),
         );
         // 一个 pump 循环里可能连续结算多条：后者覆盖前者是刻意的。归因贴着"此刻
         // 正在处理哪个响应"，一条 state 写入只属于一条请求；前一条的写入已在它
@@ -965,9 +965,9 @@ final class Recorder implements TraceSink
         $this->network[$requestId] = new NetworkRecord(
             $record->requestId, $record->method, $record->url, $record->host, $record->path,
             $record->startedAtFrame, $record->settledAtFrame, $record->status, $record->bytes,
-            $record->elapsedMs, $record->initiator, $record->ok, $record->landed,
+            $record->initiator, $record->ok, $record->landed,
             \sprintf('%.0f%%', \max(0.0, \min(1.0, $fraction)) * 100.0),
-            $record->mock,
+            $record->mock, $record->timing,
         );
     }
 

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Debug;
 
+use Drift\App\Io\HttpTiming;
 use Drift\Debug\Trace;
 use Drift\DevTools\App\Replay;
 use Drift\DevTools\Session\History;
@@ -170,7 +171,7 @@ final class AlignTest extends SmokeTestCase
             $history = new History($recorder);
             $id = Trace::networkStart('GET', 'https://api.example.com/rows.php', 'inline');
             $recorder->beginFrame(16.0);
-            Trace::networkSettle($id, 200, 10, 5.0, true);
+            Trace::networkSettle($id, 200, 10, HttpTiming::totalOnly(5.0)->toArray(), true);
             CounterState::$last?->increment(); // 结算同帧写状态 ⇒ 这条边是请求的落地
             $app->frame(16.0, $constraints);
             $recorder->endFrame([], 0.0);
@@ -190,7 +191,7 @@ final class AlignTest extends SmokeTestCase
             // 同一节点再落一条请求：反查必须给全部，不能只给第一条。
             $id2 = Trace::networkStart('POST', 'https://api.example.com/save', 'inline');
             $recorder->beginFrame(32.0);
-            Trace::networkSettle($id2, 201, 3, 2.0, true);
+            Trace::networkSettle($id2, 201, 3, HttpTiming::totalOnly(2.0)->toArray(), true);
             CounterState::$last?->increment();
             $app->frame(32.0, $constraints);
             $recorder->endFrame([], 0.0);

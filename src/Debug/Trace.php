@@ -127,14 +127,15 @@ final class Trace
             : $sink->noteNetworkStart($method, $url, $path, $mock);
     }
 
+    /** @param array<string, mixed> $timing 形状见 {@see \Drift\App\Io\HttpTiming::toArray()} */
     public static function networkSettle(
         int $requestId,
         int $status,
         int $bytes,
-        float $elapsedMs,
+        array $timing,
         bool $ok,
     ): void {
-        self::current()?->noteNetworkSettle($requestId, $status, $bytes, $elapsedMs, $ok);
+        self::current()?->noteNetworkSettle($requestId, $status, $bytes, $timing, $ok);
     }
 
     public static function networkProgress(int $requestId, float $fraction): void

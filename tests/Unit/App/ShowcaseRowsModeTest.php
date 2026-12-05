@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Unit\App;
 
+use Drift\App\Io\HttpTiming;
 use App\Showcase\Jobs\FetchRowsJob;
 use App\Showcase\Pages\AsyncTablePage;
 use App\Showcase\ShowcaseApplication;
@@ -31,7 +32,7 @@ final class ShowcaseRowsModeTest extends TestCase
             ['content-type' => 'application/json'],
             (string) \json_encode(['ok' => true, 'items' => [['id' => 1]], 'total' => 137]),
             'http://127.0.0.1:8098/api/rows?page=1&per=20',
-            12.0,
+            HttpTiming::totalOnly(12.0),
         );
         [$app, $transport, $host] = $this->make(ShowcaseApplication::ROWS_HTTP, $response);
 
@@ -71,7 +72,7 @@ final class ShowcaseRowsModeTest extends TestCase
     #[Test]
     public function http档服务端错误进error态(): void
     {
-        $response = new HttpResponse(500, [], '{"ok":false}', 'http://127.0.0.1:8098/api/rows', 3.0);
+        $response = new HttpResponse(500, [], '{"ok":false}', 'http://127.0.0.1:8098/api/rows', HttpTiming::totalOnly(3.0));
         [$app] = $this->make(ShowcaseApplication::ROWS_HTTP, $response);
 
         $error = null;
@@ -86,7 +87,7 @@ final class ShowcaseRowsModeTest extends TestCase
     #[Test]
     public function http档给异步页注入上传演示local档不注入(): void
     {
-        [$http] = $this->make(ShowcaseApplication::ROWS_HTTP, new HttpResponse(200, [], '{}', '', 0.0));
+        [$http] = $this->make(ShowcaseApplication::ROWS_HTTP, new HttpResponse(200, [], '{}', '', HttpTiming::totalOnly(0.0)));
         [$local] = $this->make(ShowcaseApplication::ROWS_LOCAL, [], FetchRowsJob::class);
 
         $httpFactory = $http->pageFactories()[AsyncTablePage::class];
