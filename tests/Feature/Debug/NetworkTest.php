@@ -14,6 +14,7 @@ use Drift\Async\Future;
 use Drift\DevTools\Debug\RecordOptions;
 use Drift\DevTools\Session\History;
 use Drift\DevTools\Debug\Recorder;
+use Drift\Dev\Tests\Support\CounterApplication;
 use Drift\Dev\Tests\Support\RecordingTaskHost;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 
@@ -158,8 +159,7 @@ final class NetworkTest extends SmokeTestCase
         $history = new History($recorder);
         try {
             $constraints = \Drift\Geometry\BoxConstraints::loose(new \Drift\Geometry\Size(200.0, 120.0));
-            $app = new CounterApplication();
-            $app->attach(new \Drift\Dev\Smoke\Frame\SurfaceProbe(), $constraints);
+            $app = CounterApplication::boot($constraints);
             $app->frame(0.0, $constraints); // 挂载出 state 与其宿主元素
 
             $id = Trace::networkStart('GET', 'https://api.example.com/rows.php', 'inline');
@@ -167,10 +167,10 @@ final class NetworkTest extends SmokeTestCase
             // resolve→links 之间压标记、用户 then() 里 setState 的真实时序。
             $recorder->beginFrame(16.0);
             Trace::networkSettle($id, 200, 10, HttpTiming::totalOnly(5.0)->toArray(), true);
-            CounterState::$last?->increment();
+            $app->state()?->increment();
             $recorder->endFrame([], 0.0);
 
-            $nodeId = CounterState::$last?->element()?->debugId ?? 0;
+            $nodeId = $app->state()?->element()?->debugId ?? 0;
             $row = $history->networkAt($id);
             check('结算同帧的状态写入回填到 landed', $row !== null && \in_array($nodeId, $row->landed, true),
                 'node=' . $nodeId . ' landed=' . \json_encode($row?->landed ?? []));
@@ -204,8 +204,7 @@ final class NetworkTest extends SmokeTestCase
         $history = new History($recorder);
         try {
             $constraints = \Drift\Geometry\BoxConstraints::loose(new \Drift\Geometry\Size(200.0, 120.0));
-            $app = new CounterApplication();
-            $app->attach(new \Drift\Dev\Smoke\Frame\SurfaceProbe(), $constraints);
+            $app = CounterApplication::boot($constraints);
             $app->frame(0.0, $constraints);
 
             $id = Trace::networkStart('GET', 'https://api.example.com/rows.php', 'inline');
@@ -214,7 +213,7 @@ final class NetworkTest extends SmokeTestCase
             Trace::networkSettle($id, 200, 10, HttpTiming::totalOnly(5.0)->toArray(), true);
             $recorder->endFrame([], 0.0);
             // 帧 3：无关的状态写入 —— 绝不能算到帧 2 那次结算头上
-            CounterState::$last?->increment();
+            $app->state()?->increment();
             $app->frame(32.0, $constraints);
 
             $row = $history->networkAt($id);

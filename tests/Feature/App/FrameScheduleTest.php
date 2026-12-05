@@ -7,17 +7,15 @@ use Drift\App\Application;
 use Drift\App\FrameClock;
 use Drift\Core\Pipeline;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
+use Drift\Dev\Tests\Support\CounterApplication;
+use Drift\Dev\Tests\Support\CounterState;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
-use Drift\Widget\BuildContext;
-use Drift\Widget\State;
 use Drift\Widget\Button;
 use Drift\Widget\Column;
-use Drift\Widget\StatefulWidget;
-use Drift\Widget\Text;
 use Drift\Widget\Widget;
 
 /**
@@ -51,16 +49,9 @@ final class FrameScheduleTest extends SmokeTestCase
         return BoxConstraints::tight(new Size(200.0, 80.0));
     }
 
-    private function counterApp(): Application
+    private function counterApp(): CounterApplication
     {
-        $app = new class extends Application {
-            public function buildRoot(): Widget
-            {
-                return CounterWidget::make();
-            }
-        };
-
-        $app->attach(new SurfaceProbe(), self::constraints());
+        $app = CounterApplication::boot(self::constraints());
         $app->frame(0.0, self::constraints());
 
         return $app;
@@ -70,7 +61,7 @@ final class FrameScheduleTest extends SmokeTestCase
     public function testOffFrameSetStateArmsTheClock(): void
     {
         $app = $this->counterApp();
-        $state = CounterState::$last;
+        $state = $app->state();
 
         check(
             'D1 · 计数夹具挂上了（前置：没有它后面全是假绿）',
@@ -82,7 +73,7 @@ final class FrameScheduleTest extends SmokeTestCase
             'wantsFrame=true ⇒ 前置不成立，后面的断言没有意义',
         );
 
-        $state?->bump();
+        $state?->increment();
 
         check(
             'D1 · 帧外 setState() ⇒ wantsFrame() = true（旧模型这里恒为 false）',
@@ -103,7 +94,7 @@ final class FrameScheduleTest extends SmokeTestCase
     public function testOneRequestIsServedByExactlyOneFrame(): void
     {
         $app = $this->counterApp();
-        CounterState::$last?->bump();
+        $app->state()?->increment();
 
         $app->frame(16.0, self::constraints());
 
@@ -114,8 +105,8 @@ final class FrameScheduleTest extends SmokeTestCase
         );
         check(
             'D1 · setState() 真的生效了（值变了 ⇒ 那一帧确实重建过）',
-            CounterState::$last?->n === 1,
-            'n=' . (string) CounterState::$last?->n,
+            $app->state()?->count === 1,
+            'count=' . (string) $app->state()?->count,
         );
 
         $this->flushChecks();
@@ -257,7 +248,7 @@ final class FrameScheduleTest extends SmokeTestCase
         );
 
         // ① 一次性欠账（帧外标脏像素）⇒ 0
-        CounterState::$last?->bump();
+        $app->state()?->increment();
         $urgent = $clock->nextWaitMs($app, 0.0);
         check(
             'D1 · 一次性欠账 ⇒ 等 0（马上去跑）',
@@ -276,47 +267,5 @@ final class FrameScheduleTest extends SmokeTestCase
         );
 
         $this->flushChecks();
-    }
-}
-
-/** 一个最小的有态控件：只有它能证明"帧外 setState 会不会叫醒帧时钟" */
-final class CounterWidget extends StatefulWidget
-{
-    public static function make(): self
-    {
-        return new self();
-    }
-
-    public function createState(): State
-    {
-        return new CounterState();
-    }
-}
-
-/** @internal 见 `CounterWidget`；`$last` 是夹具取实例的唯一途径 */
-final class CounterState extends State
-{
-    public static ?CounterState $last = null;
-
-    public int $n = 0;
-
-    public function initState(): void
-    {
-        self::$last = $this;
-
-        parent::initState();
-    }
-
-    public function build(BuildContext $ctx): Widget
-    {
-        return Text::make('n=' . $this->n);
-    }
-
-    /** 夹具用：模拟"帧外发生了一次状态变化" */
-    public function bump(): void
-    {
-        $this->setState(function (): void {
-            ++$this->n;
-        });
     }
 }

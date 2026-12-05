@@ -41,12 +41,9 @@ final class QueryTest extends SmokeTestCase
         return BoxConstraints::loose(new Size(200.0, 120.0));
     }
 
-    private function boot(): Application
+    private function boot(): QueryApplication
     {
-        $app = new QueryApplication();
-        $app->attach(new SurfaceProbe(), $this->constraints());
-
-        return $app;
+        return QueryApplication::boot($this->constraints());
     }
 
     public function testFramesAndExplainSplitRootFromPropagation(): void
@@ -58,9 +55,9 @@ final class QueryTest extends SmokeTestCase
 
         try {
             $app->frame(0.0, $this->constraints());   // 1：挂载，不产生重建
-            QueryState::$last?->increment();
+            $app->state()?->increment();
             $app->frame(16.0, $this->constraints());  // 2：自己 setState
-            QueryState::$last?->increment();
+            $app->state()?->increment();
             $app->frame(32.0, $this->constraints());  // 3：同上
 
             $query = new Query($recorder);
@@ -131,7 +128,7 @@ final class QueryTest extends SmokeTestCase
         try {
             $app->frame(0.0, $this->constraints());
             for ($i = 0; $i < 3; ++$i) {
-                QueryState::$last?->increment();
+                $app->state()?->increment();
                 $app->frame(16.0 * ($i + 1), $this->constraints());
             }
 
@@ -188,7 +185,7 @@ final class QueryTest extends SmokeTestCase
 
         try {
             $app->frame(0.0, $this->constraints());
-            QueryState::$last?->increment();
+            $app->state()?->increment();
             $app->frame(16.0, $this->constraints());
             $app->frame(32.0, $this->constraints());
             $app->frame(48.0, $this->constraints());
@@ -227,7 +224,7 @@ final class QueryTest extends SmokeTestCase
 
         try {
             $app->frame(0.0, $this->constraints());
-            QueryState::$last?->increment();
+            $app->state()?->increment();
             $app->frame(16.0, $this->constraints());
             $app->frame(32.0, $this->constraints());
             $app->frame(48.0, $this->constraints());
@@ -288,7 +285,7 @@ final class QueryTest extends SmokeTestCase
 
         try {
             $app->frame(0.0, $this->constraints());
-            QueryState::$last?->increment();
+            $app->state()?->increment();
             $app->frame(16.0, $this->constraints());
             for ($i = 3; $i <= 20; ++$i) {
                 $app->frame($i * 16.0, $this->constraints());
@@ -839,7 +836,7 @@ final class QueryTest extends SmokeTestCase
 
         try {
             $app->frame(0.0, $this->constraints());   // 1：挂载
-            QueryState::$last?->increment();
+            $app->state()?->increment();
             $app->frame(16.0, $this->constraints());  // 2：一次写入 → 建骨架
 
             $query = new Query($recorder);
@@ -920,49 +917,6 @@ final class QueryTest extends SmokeTestCase
         }
 
         return $bad;
-    }
-}
-
-/** @internal 判据夹具：一层有状态父节点 + 一个由父产生的子节点 */
-final class QueryApplication extends Application
-{
-    public function buildRoot(): Widget
-    {
-        return Column::make()->children([new QueryProbe()]);
-    }
-}
-
-/** @internal 判据夹具 */
-final class QueryProbe extends StatefulWidget
-{
-    public function createState(): State
-    {
-        return new QueryState();
-    }
-}
-
-/** @internal 判据夹具：`build()` 每次产出新的 `Text`，于是子元素走 update → rebuild */
-final class QueryState extends State
-{
-    public static ?self $last = null;
-
-    public int $count = 0;
-
-    public function initState(): void
-    {
-        self::$last = $this;
-    }
-
-    public function increment(): void
-    {
-        $this->setState(function (): void {
-            ++$this->count;
-        });
-    }
-
-    public function build(BuildContext $ctx): Widget
-    {
-        return Text::make('q=' . $this->count);
     }
 }
 

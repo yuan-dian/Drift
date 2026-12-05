@@ -20,6 +20,17 @@
 
 ## Unreleased
 
+- **判据夹具不再靠文件加载顺序共享**：扫全仓「定义在 `*Test.php` 尾部、被别的文件引用」
+  的类，修掉三组 —— `CounterApplication` / `CounterProbe` / `CounterState` 下沉
+  `tests/Support/`；`QueryApplication` / `QueryProbe` / `QueryState` 下沉
+  `tests/Feature/Debug/`；`DeferredHost` 下沉 `tests/Feature/Watermark/`。
+  此前 `NetworkTest` / `AlignTest` / `DebugSessionTest` / `BusyGateTest` 单跑分别报
+  2 / 1 / 8 / 4 个 `Class not found`，全量能过只是加载顺序的巧合。
+  取状态改走 `Application::state()`（`root()->findStateOf()`），删掉静态 `$last`：
+  同进程连跑用例时它会把上一个用例的实例留给下一个，症状是状态写到陌生节点而不报错。
+  `FrameScheduleTest` 自建的那套 `CounterWidget` / `CounterState` 一并删掉、复用同一夹具
+  （`bump()` / `n` 即 `increment()` / `count`）。判据条数不变。
+
 - **网络耗时分解（A145）**：一次请求的耗时从「一个总时长」变成互斥六段 ——
   `dns` / `connect` / `tls` / `send` / `wait` / `download`，加和恒等于总时长
   （三场景实测误差 0.00）。TLS 单列而不是像 HAR 那样藏在 connect 里：实测

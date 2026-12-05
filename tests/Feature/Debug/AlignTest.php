@@ -10,6 +10,7 @@ use Drift\DevTools\Session\History;
 use Drift\DevTools\Debug\Recorder;
 use Drift\DevTools\Host\Plan;
 use Drift\DevTools\Host\Runner;
+use Drift\Dev\Tests\Support\CounterApplication;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 
 /**
@@ -160,8 +161,7 @@ final class AlignTest extends SmokeTestCase
     public function testNetworkAttributionCanBeFoundFromItsLandedNode(): void
     {
         $constraints = \Drift\Geometry\BoxConstraints::loose(new \Drift\Geometry\Size(200.0, 120.0));
-        $app = new CounterApplication();
-        $app->attach(new \Drift\Dev\Smoke\Frame\SurfaceProbe(), $constraints);
+        $app = CounterApplication::boot($constraints);
         $app->frame(0.0, $constraints);
 
         // 会话自己装录制器；再开一个会拒绝覆盖，故从会话取同一实例。
@@ -172,11 +172,11 @@ final class AlignTest extends SmokeTestCase
             $id = Trace::networkStart('GET', 'https://api.example.com/rows.php', 'inline');
             $recorder->beginFrame(16.0);
             Trace::networkSettle($id, 200, 10, HttpTiming::totalOnly(5.0)->toArray(), true);
-            CounterState::$last?->increment(); // 结算同帧写状态 ⇒ 这条边是请求的落地
+            $app->state()?->increment(); // 结算同帧写状态 ⇒ 这条边是请求的落地
             $app->frame(16.0, $constraints);
             $recorder->endFrame([], 0.0);
 
-            $node = CounterState::$last?->element()?->debugId ?? 0;
+            $node = $app->state()?->element()?->debugId ?? 0;
             $landed = $history->requestsLandingOn($node);
             check('节点能反查到归因请求', $landed === [$id], \json_encode($landed));
 
@@ -192,7 +192,7 @@ final class AlignTest extends SmokeTestCase
             $id2 = Trace::networkStart('POST', 'https://api.example.com/save', 'inline');
             $recorder->beginFrame(32.0);
             Trace::networkSettle($id2, 201, 3, HttpTiming::totalOnly(2.0)->toArray(), true);
-            CounterState::$last?->increment();
+            $app->state()?->increment();
             $app->frame(32.0, $constraints);
             $recorder->endFrame([], 0.0);
             $all = $history->requestsLandingOn($node);
