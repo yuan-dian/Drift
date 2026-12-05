@@ -20,6 +20,13 @@
 
 ## Unreleased
 
+- **静态守门器收进验证唯一清单**：`check-debug-scope` / `check-web-routes` 从 CI 手写 gate
+  改为 `VerifyPlan` 的 static/fast step —— `verify --list` 可见、`verify --fast` 真跑，
+  缺陷题库也从同一清单生成通道（此前这两条的「牙」无人回答）。
+  `check-web-routes` 判据主体抽成 `Build\WebRoutes`、合成用例迁 unit 档，
+  移除 `--selftest`；CI 加反向断言禁止 gate 写回 YAML，报告断言钉住两条 step 真跑。
+  fast 13 ⇒ 15 步。
+
 - **盒样式唯一存储判据归 lint（A143）**：删掉 `smoke.php` 里反射遍历 `[Button, PopupPanel, AppBar]` 的窄判据，换成 lint 规则 `box-style-storage` —— 覆盖**全部 41 个产盒 Widget**（两条工厂路径都算），类型走 FQN 比对，可空 / 限定名不再漏。判据从 `pr` 档提到 `fast`，档位前移；射程严格限 `src/Widget/**`，不误伤 `src/Layout/Render*::$box` 与 `Modifier::$style`。
 
 ### Breaking
