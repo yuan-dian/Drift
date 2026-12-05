@@ -39,7 +39,7 @@ sources:
   #
   # ★★ **必须逐文件列，不能写 `../../tools`**（2026-11-04 实测）：
   #   tpc 的 `sources` 是「**翻译单元白名单**」，不是「类解析路径」——
-  #   目录里**所有** .php 都会被当程序的一部分去预处理。而 `tools/Lint/fixtures/`
+  #   目录里**所有** .php 都会被当程序的一部分去预处理。而 `tools/Lint/Fixture/`
   #   里全是**故意写坏的**夹具，其中
   #   `fixtures/apps/Loop/bin/win32/Bootstrap.php:15` 有裸执行语句，
   #   于是整条构建死在 `All execution code must be within a function`。

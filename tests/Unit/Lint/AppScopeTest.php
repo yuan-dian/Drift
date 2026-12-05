@@ -113,7 +113,7 @@ final class AppScopeTest extends SmokeTestCase
     {
         $linter = Linter::defaultRules();
         $app = $linter->applicable(self::project());
-        $repo = $linter->applicable(Project::scan(self::root(), ['tools/Lint/fixtures/']));
+        $repo = $linter->applicable(Project::scan(self::root(), ['tools/Lint/Fixture/']));
 
         $names = \array_map(static fn($rule): string => $rule->name(), $app);
         check('A132 · 应用模式少跑规则', \count($app) < \count($repo), \count($app) . ' / ' . \count($repo));

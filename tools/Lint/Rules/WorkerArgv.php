@@ -23,7 +23,7 @@ use Drift\Dev\Lint\Rule;
  * 豁免（精确路径，不按文件名通配）：
  * - `src/App/WorkerProcess.php`：原语自身，`SWITCH` 常量在这里定义；
  * - `tests/Unit/App/WorkerProcessTest.php`：判据要断言常量值，必须写出字面量；
- * - `tools/Lint/fixtures/`：本规则的夹具（Bad 侧故意写它，见 selftest）。
+ * - `tools/Lint/Fixture/`：本规则的夹具（Bad 侧故意写它，见 selftest）。
  *
  * @api 闸门：`tools/lint.php`
  */
@@ -36,7 +36,7 @@ final class WorkerArgv implements Rule, RepoScope
         'src/App/WorkerProcess.php',
         'tests/Unit/App/WorkerProcessTest.php',
         'tools/Lint/Rules/WorkerArgv.php', // 规则自身定义了 SWITCH 常量与诊断文案
-        'tools/Lint/fixtures/',
+        'tools/Lint/Fixture/',
     ];
 
     public function name(): string
