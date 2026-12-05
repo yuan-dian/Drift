@@ -74,18 +74,9 @@ jobs:
             *) echo "::error::setup-php installed an unexpected PHP version" >&2; exit 1 ;;
           esac
           php -r 'foreach (["mbstring", "gd"] as $e) { if (!extension_loaded($e)) { fwrite(STDERR, "missing extension: $e\n"); exit(1); } }'
-      # A54：tpc 全量编译 sources、没有死码消除，ignore 写漏一条不会报错，
-      # 只会把审查面（查询 / 证据 / 协议 / 驱动）白扛进 AOT 产物。
-      # 纯 PHP、亚秒级；合成用例在 unit，这里只对账 8 个应用。
-      - name: Debug scope gate
-        shell: bash
-        run: php tools/check-debug-scope.php
-      # Web 调试页的前后端路由对账：死路由与断链都是"平时不报错、用时才炸"的那类。
-      - name: Web route gate
-        shell: bash
-        run: |
-          php tools/check-web-routes.php --selftest
-          php tools/check-web-routes.php
+      # 两条静态守门器（调试面物理边界 / Web 前后端清单）不在这里手写 step：
+      # 它们登记在 tests/Verify/VerifyPlan.php，由下面的 verify 统一消费 ——
+      # 清单只有一份，fast 档和缺陷题库才都覆盖得到。合成用例已进 unit 档。
       # ★ PHPUnit 二进制不入库（`/vendor/` 被 .gitignore 排除），CI 必须自己装。
       #   不装 ⇒ verify 的 unit / feature step 进程起不来（exitCode 127）、
       #   顶层 ok=false，绝不会伪装成"通过"（2026-11-12 查出的假绿）。
@@ -106,7 +97,7 @@ jobs:
       # 读 items[].status，钉住 unit 确实跑到了（判据与 runner 不同源）。
       - name: Assert PHPUnit really ran (not measured is not ok)
         shell: bash
-        run: php .github/scripts/assert-verify-report.php verify-report.json unit
+        run: php .github/scripts/assert-verify-report.php verify-report.json unit debugscope webroutes
       - name: Upload verify report
         if: always()
         uses: actions/upload-artifact@v4

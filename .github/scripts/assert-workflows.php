@@ -402,6 +402,11 @@ foreach (['NotoSansSC-Regular.ttf', 'NotoSansSC-Bold.ttf'] as $font) {
 if (!str_contains($verify, 'assert-workflows.php')) {
     fail('verify.yml 没跑 workflow 结构判据 —— 通道退化不会被发现');
 }
+// 静态守门器只能从 VerifyPlan 派生：写回 YAML 就成了第二份清单，
+// fast 档和缺陷题库都看不到它们。
+if (preg_match('~php tools/check-[a-z-]+\.php~', $verify, $m) === 1) {
+    fail('verify.yml 又手写静态守门器 ' . $m[0] . ' —— 它该登记在 VerifyPlan，由 verify 统一跑');
+}
 
 // Linux 门：工具链必须钉死到本地验证过的 commit，且必须真跑端到端脚本（不是只编一下）。
 $linuxAnchors = [

@@ -74,6 +74,25 @@ final class VerifyPlan
                 'label'   => 'CI workflow 结构判据（与 verify.yml 同一份脚本）',
                 'command' => [$php, $root . '/.github/scripts/assert-workflows.php'],
             ],
+            // 静态守门器也走清单：从前这两条直接写在 verify.yml 的独立 step 里，
+            // `verify --list` 看不到、fast 档不跑、缺陷题库也不生成通道（它读本表）。
+            // 判据实现住 tools/，这里只登记入口 —— 与 S4「重编排不重判据」同口径。
+            'debugscope' => [
+                'id'      => 'debugscope',
+                'layer'   => 'static',
+                'tier'    => 'fast',
+                'class'   => 'static',
+                'label'   => '调试面物理边界（src/Debug 驻留面 + devtools 编译隔离）',
+                'command' => [$php, $root . '/tools/check-debug-scope.php'],
+            ],
+            'webroutes' => [
+                'id'      => 'webroutes',
+                'layer'   => 'static',
+                'tier'    => 'fast',
+                'class'   => 'static',
+                'label'   => 'Web 调试页前后端清单对账（路由 / asset / id）',
+                'command' => [$php, $root . '/tools/check-web-routes.php'],
+            ],
             'sceneset' => [
                 'id'      => 'sceneset',
                 'layer'   => 'static',
