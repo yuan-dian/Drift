@@ -286,6 +286,12 @@ function drift_lint_selftest(string $root, Linter $linter): bool
             //   `dead-widget-property` 下，就是"产盒归 box-field-alignment"这条边界的判据
             'src/Widget/BoxFieldAlignmentDeadField.php:' . Diagnostic::ERROR,
         ],
+        'box-style-storage' => [
+            // 产盒 + 可空 BoxStyle：旧 smoke 反射判据恰好漏这一种
+            'src/Widget/BoxStyleStorageBad.php:' . Diagnostic::ERROR,
+            // 有态产盒的另一条工厂路径
+            'src/Widget/BoxStyleStorageStateBad.php:' . Diagnostic::ERROR,
+        ],
         'dead-widget-property' => [
             'src/Widget/DeadWidgetPropertyBad.php:' . Diagnostic::ERROR,
             // 特征不读 ⇒ 仍然死（"有 use 就算读"会让这条静默变绿）

@@ -14,6 +14,7 @@ use Drift\Dev\Lint\Rules\AwaitScope;
 use Drift\Dev\Lint\Rules\BackendBranch;
 use Drift\Dev\Lint\Rules\BoxFactoryPath;
 use Drift\Dev\Lint\Rules\BoxFieldAlignment;
+use Drift\Dev\Lint\Rules\BoxStyleStorage;
 use Drift\Dev\Lint\Rules\CallbackArity;
 use Drift\Dev\Lint\Rules\CancelGuard;
 use Drift\Dev\Lint\Rules\ClassMissingUse;
@@ -165,6 +166,8 @@ final class Linter
             new BoxFactoryPath(),
             new BoxFieldAlignment(),
             new DeadWidgetProperty(),
+            // 样式唯一存储（S1/A143）：从 smoke 的 3 类反射白名单换成全产盒类 token 判据
+            new BoxStyleStorage(),
         ]);
     }
 
