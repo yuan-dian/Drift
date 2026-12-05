@@ -80,6 +80,8 @@ declare(strict_types=1);
 //     Unit/Text/TtfFaceTest
 //   控件稳定身份（Key::same 判据源 + Seal-on-Mount 触点自证）
 //     Unit/Widget/KeyTest
+//   盒样式唯一存储 —— 3 类反射白名单判据已删（A143），换成 lint 的
+//     box-style-storage：覆盖全部产盒控件 + 可空 / FQN，档位 pr ⇒ fast。
 //   系统外观快照 —— 8 条**重复判据已删**（A139），不是迁出：
 //     Unit/Theme/SystemAppearanceTest（假桥读色 / 槽号拆 Color / 七个 token / HC 正交 / 回退）
 //     PHPUnit 侧原有等价物，删的是第二份实现；唯一缺的 Dark+HC 输入面已补进
@@ -2834,20 +2836,6 @@ fresh($log);
 $boxProbe = new BoxProbe();
 check('盒样式 · 不用样式 ⇒ 派生结果为 null（零成本）', $boxProbe->mods()->boxStyle() === null);
 
-// 结构判据：产盒控件上**没有** `BoxStyle` 类型的字段 ⇒ 不可能有第二份存储。
-$strayStyleFields = [];
-foreach ([Button::class, PopupPanel::class, AppBar::class] as $cls) {
-    foreach ((new \ReflectionClass($cls))->getProperties() as $prop) {
-        if ((string) $prop->getType() === BoxStyle::class) {
-            $strayStyleFields[] = $cls . '::$' . $prop->getName();
-        }
-    }
-}
-check(
-    '盒样式 · 产盒控件上没有 BoxStyle 字段（唯一存储是 $mods）',
-    $strayStyleFields === [],
-    \implode(', ', $strayStyleFields)
-);
 
 // 裸 Widget 与产盒控件**走同一条路**
 $plainProbe = new SealProbe();
