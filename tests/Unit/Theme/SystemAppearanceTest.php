@@ -40,6 +40,15 @@ final class SystemAppearanceTest extends SmokeTestCase
             $hcDark->theme === SystemTheme::Dark && $hcDark->highContrast,
             'orthogonal',
         );
+        // ★ 对称输入面：`testHcUsesUserSystemColors` 钉的是 Light + HC ⇒ 仍 light；
+        //   这里钉 Dark + HC ⇒ 仍 dark。只测一侧的话，forAppearance() 里一句
+        //   "HC 一律按 light 处理" 会悄悄把暗色用户改亮，而单侧判据全绿。
+        $hcDarkTheme = ThemeData::forAppearance($hcDark);
+        check(
+            '外观 · 暗色 + HC 经 forAppearance 后仍是暗色（HC 不改写明暗）',
+            $hcDarkTheme->isHighContrast() && $hcDarkTheme->isDark(),
+            'dark-hc-stays-dark',
+        );
         check(
             '外观 · 非 HC 快照不带系统色',
             SystemAppearance::light()->window === null
