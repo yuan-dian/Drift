@@ -138,6 +138,12 @@ final class Web
                 'job' => (int) ($query['job'] ?? 0) ?: null,
                 'limit' => (int) ($query['limit'] ?? 100),
             ])),
+            // 内存是 L2 内省（A55）：不进包、不进指纹，读的是当下活树。
+            // 离线包没有活树可注入，查询面会明确拒绝 —— 前端必须把"这个会话
+            // 不支持"与"没有对象"分开，不能拿空表冒充前者。
+            '/api/memory' => $this->json($this->queries->query('memory', [
+                'limit' => (int) ($query['limit'] ?? 40),
+            ])),
             // 树与节点卡分工：树只给可导航的扁平先序行，几何已经按同一帧贴好；
             // 点中一行再问 /api/node 拿盒模型 / 约束 / 因果，不在前端拼第二棵树。
             '/api/tree' => $this->json($this->queries->query('tree', [

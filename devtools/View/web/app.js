@@ -9,6 +9,9 @@ const state = {
   frame: 0,
   boxes: [],
   paint: null,
+  // 内存是 L2 内省，离线包没有活树 ⇒ null 表示"这个会话不支持"，
+  // 不能与"没有对象活过"混成一张空表。
+  memory: null,
   // 选中节点的 `boxModel`：四层图的唯一输入。换选中先清空 —— 旧节点的四层
   // 留在屏上比不画更糟，读者会拿它解释新选中的盒子。
   boxModel: null,
@@ -761,6 +764,67 @@ function renderNetworkList() {
     tr.appendChild(el('td', '', `#${r.startedAtFrame ?? '?'}→${r.settledAtFrame || '在飞'}`));
     tr.appendChild(el('td', '', r.mock ? '中间件短路' : (r.path === 'worker' ? '进程池' : '帧内')));
     tr.appendChild(el('td', 'flag', r.mock ? 'mock' : ''));
+    table.appendChild(tr);
+  }
+  host.appendChild(table);
+}
+
+/** 内存 L2 内省：走查询面，不进证据。离线包没有活树，拒绝要说清楚而不是画空表。 */
+async function loadMemory() {
+  try {
+    state.memory = await get('/api/memory?limit=40');
+  } catch (e) {
+    state.memory = null;
+  }
+  renderMemory();
+}
+
+function renderMemory() {
+  const host = document.getElementById('memrows');
+  if (!host) return;
+  host.textContent = '';
+  const count = document.getElementById('memcount');
+  const answer = state.memory;
+  if (answer === null || answer.found !== true) {
+    if (count) count.textContent = '';
+    host.appendChild(el('div', 'empty',
+      answer === null ? '这个会话不支持内存内省（需要活树）' : (answer.reason || '内存内省不可用')));
+    return;
+  }
+
+  // 排序与截断都在查询层做过：这里只按给定顺序画，不再 sort。
+  const live = answer.live || {};
+  if (count) {
+    count.textContent = `${live.types || 0} 类 / ${live.objects || 0} 个对象`
+      + (live.omitted ? `（另 ${live.omitted} 类未列）` : '');
+  }
+  const process = answer.process || {};
+  const gc = process.gc || {};
+  const scope = document.getElementById('memscope');
+  if (scope) {
+    scope.textContent = `进程占用 ${Number(process.usage || 0).toLocaleString()} B · 峰值 `
+      + `${Number(process.peak || 0).toLocaleString()} B · GC roots ${gc.roots || 0}`
+      + ` · 不是证据、不进指纹`;
+  }
+
+  const rows = live.rows || [];
+  if (!rows.length) {
+    host.appendChild(el('div', 'empty', '活树里没有可统计的对象'));
+    return;
+  }
+  const table = el('table');
+  const head = el('tr');
+  for (const h of ['类型', '种类', '对象数', '最大跨度', '本帧新增']) {
+    head.appendChild(el('th', '', h));
+  }
+  table.appendChild(head);
+  for (const r of rows) {
+    const tr = el('tr');
+    tr.appendChild(el('td', '', r.type || '?'));
+    tr.appendChild(el('td', '', r.kind || '?'));
+    tr.appendChild(el('td', '', String(r.objects ?? 0)));
+    tr.appendChild(el('td', '', `${r.maxAge ?? 0} 帧`));
+    tr.appendChild(el('td', '', String(r.fresh ?? 0)));
     table.appendChild(tr);
   }
   host.appendChild(table);
@@ -2069,7 +2133,7 @@ async function pollShot() {
 }
 
 async function refresh() {
-  await Promise.all([loadScript(), loadCapabilities(), loadBrief(), loadFrames(), loadNetwork(), loadAsync()]);
+  await Promise.all([loadScript(), loadCapabilities(), loadBrief(), loadFrames(), loadNetwork(), loadAsync(), loadMemory()]);
   await loadFrame(state.frame);
   await poll();
 }

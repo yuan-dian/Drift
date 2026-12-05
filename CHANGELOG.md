@@ -20,6 +20,11 @@
 
 ## Unreleased
 
+- **Web 内存面板接上已注册的查询面**：新增 `/api/memory`（走 `QueryRouter` 已有的
+  `memory` 查询，透传 limit）+ 侧栏面板，进程标量与活树对象存活跨度按 CLI 同源字段呈现。
+  离线包没有活树时明确报"不支持"，不画空表冒充"没有对象"。不新增采集、不进证据/schema/指纹；
+  契约判据 3 条 / 22 断言，limit 写死与路由缺失两处变异均咬红。
+
 - **静态守门器收进验证唯一清单**：`check-debug-scope` / `check-web-routes` 从 CI 手写 gate
   改为 `VerifyPlan` 的 static/fast step —— `verify --list` 可见、`verify --fast` 真跑，
   缺陷题库也从同一清单生成通道（此前这两条的「牙」无人回答）。
