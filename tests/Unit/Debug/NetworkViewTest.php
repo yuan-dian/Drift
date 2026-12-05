@@ -72,6 +72,58 @@ final class NetworkViewTest extends TestCase
         self::assertStringContainsString('ERR', \implode("\n", $lines));
     }
 
+    public function testSkeletonMarksBottleneckColumn(): void
+    {
+        // 列表只答"慢在哪一段"：有分段就给段名，没有就是 '-'（不能编一个段名）。
+        $timing = ['totalMs' => 39.91, 'dnsMs' => 0.2, 'connectMs' => 1.44, 'tlsMs' => 0.0,
+            'sendMs' => 0.09, 'waitMs' => 37.89, 'downloadMs' => 0.29];
+        $row = [
+            'request' => 1, 'method' => 'GET', 'status' => 200, 'bytes' => 10,
+            'elapsedMs' => 39.91, 'startedAtFrame' => 1, 'settledAtFrame' => 2,
+            'path' => '/x', 'initiator' => 'a.php:1', 'timing' => $timing,
+        ];
+        $text = \implode("\n", Network::skeleton(['window' => [], 'total' => 1, 'rows' => [$row]]));
+        self::assertStringContainsString('瓶颈', $text, '表头要有这一列，否则读者不知道数字是什么');
+        self::assertStringContainsString('wait', $text);
+
+        $without = $row;
+        $without['timing'] = null;
+        $text2 = \implode("\n", Network::skeleton(['window' => [], 'total' => 1, 'rows' => [$without]]));
+        self::assertStringContainsString('-', $text2, '未分段不能显示成某个段名');
+        self::assertStringNotContainsString('wait', $text2);
+    }
+
+    public function testTimingViewPrintsSegmentsAndNotesRedirectOverlap(): void
+    {
+        $answer = ['rows' => [[
+            'request' => 3, 'elapsedMs' => 39.91,
+            'timing' => [
+                'totalMs' => 39.91, 'dnsMs' => 0.2, 'connectMs' => 1.44, 'tlsMs' => 0.0,
+                'sendMs' => 0.09, 'waitMs' => 37.89, 'downloadMs' => 0.29,
+                'redirects' => 2, 'redirectMs' => 4.42, 'connectionReused' => false,
+                'protocol' => 'HTTP/1.1',
+            ],
+        ]]];
+        $text = \implode("\n", Network::timing($answer));
+        self::assertStringContainsString('请求 #3', $text);
+        self::assertStringContainsString('39.91ms', $text);
+        self::assertStringContainsString('HTTP/1.1', $text);
+        self::assertStringContainsString('2 次重定向', $text);
+        self::assertStringContainsString('37.89ms', $text, 'wait 段要如实印出来');
+        self::assertStringContainsString('不参与分段加和', $text, '重定向是重叠项，必须写明');
+        self::assertSame(Network::timing($answer), Network::timing($answer), '纯函数：同样输入逐字节相同');
+    }
+
+    public function testTimingViewSaysWhenSegmentsAreMissing(): void
+    {
+        // 未分段不是"各段都是 0"：那会让读者以为连接与等待都不耗时。
+        $answer = ['rows' => [['request' => 7, 'elapsedMs' => 18.2, 'timing' => null]]];
+        $lines = Network::timing($answer);
+        self::assertCount(1, $lines);
+        self::assertStringContainsString('未采集分段', $lines[0]);
+        self::assertStringContainsString('18.20ms', $lines[0]);
+    }
+
     public function testBodyShowsMetadataAndRedactedTextVerbatim(): void
     {
         $answer = [

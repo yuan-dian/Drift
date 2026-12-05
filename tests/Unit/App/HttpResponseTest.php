@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Unit\App;
 
+use Drift\App\Io\HttpTiming;
 use Drift\App\Io\HttpException;
 use Drift\App\Io\HttpResponse;
 use Drift\Dev\Tests\Support\SmokeTestCase;
@@ -33,7 +34,7 @@ final class HttpResponseTest extends SmokeTestCase
     /** 造一个只有状态码与 body 够用的响应（其余字段取固定值） */
     private static function res(int $status, string $body = '', array $headers = []): HttpResponse
     {
-        return new HttpResponse($status, $headers, $body, 'http://example.test/x', 12.5);
+        return new HttpResponse($status, $headers, $body, 'http://example.test/x', HttpTiming::totalOnly(12.5));
     }
 
     public function testOkCoversOnly2xx(): void
@@ -58,7 +59,7 @@ final class HttpResponseTest extends SmokeTestCase
             ['Content-Type' => 'application/json', 'X-Total-Count' => '42'],
             '{}',
             'http://example.test/x',
-            1.0,
+            HttpTiming::totalOnly(1.0),
         );
 
         check('HttpResponse · 原样名取得着', $res->header('Content-Type') === 'application/json', (string) $res->header('Content-Type'));
@@ -83,7 +84,7 @@ final class HttpResponseTest extends SmokeTestCase
             ['Set-Cookie' => 'a=1', 'set-cookie' => 'b=2'],
             '',
             'http://example.test/x',
-            1.0,
+            HttpTiming::totalOnly(1.0),
         );
 
         check('HttpResponse · 同名头按 ", " 合并', $res->header('set-cookie') === 'a=1, b=2', (string) $res->header('set-cookie'));
@@ -144,7 +145,7 @@ final class HttpResponseTest extends SmokeTestCase
 
     public function testAccessorsPassThrough(): void
     {
-        $res = new HttpResponse(404, [], 'nope', 'http://example.test/final', 33.25);
+        $res = new HttpResponse(404, [], 'nope', 'http://example.test/final', HttpTiming::totalOnly(33.25));
 
         check('HttpResponse · status', $res->status() === 404, (string) $res->status());
         check('HttpResponse · body', $res->body() === 'nope', $res->body());

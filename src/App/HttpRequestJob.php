@@ -64,6 +64,8 @@ final class HttpRequestJob implements NamedJob, TimedJob
             'body' => $response->body(),
             'url' => $response->url(),
             'elapsedMs' => $response->elapsedMs(),
+            // 分段随骨架过进程边界：主进程不重算，避免两条路径算出不同数字。
+            'timing' => $response->timing()->toArray(),
         ];
     }
 }

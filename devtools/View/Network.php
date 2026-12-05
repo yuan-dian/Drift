@@ -53,22 +53,127 @@ final class Network
             return $lines;
         }
 
-        $lines[] = '  ID  方法   状态  字节   耗时     帧      路径、来源';
+        $lines[] = '  ID  方法   状态  字节   耗时     瓶颈  帧      路径、来源';
         foreach ($rows as $row) {
             $status = (int) ($row['status'] ?? 0);
             $lines[] = \sprintf(
-                '  #%-3d %-6s %-4s %-6d %-7.1f %d→%d  %s %s',
+                '  #%-3d %-6s %-4s %-6d %-7.1f %-4s  %d→%d  %s %s',
                 (int) ($row['request'] ?? 0),
                 (string) ($row['method'] ?? ''),
                 $status === 0 ? 'ERR' : (string) $status,
                 (int) ($row['bytes'] ?? 0),
                 (float) ($row['elapsedMs'] ?? 0.0),
+                self::bottleneck(\is_array($row['timing'] ?? null) ? $row['timing'] : null),
                 (int) ($row['startedAtFrame'] ?? 0),
                 (int) ($row['settledAtFrame'] ?? 0),
                 (string) ($row['path'] ?? ''),
                 (string) ($row['initiator'] ?? ''),
             );
         }
+
+        return $lines;
+    }
+
+    /**
+     * 最慢段的简称；未分段返回 `-`。
+     *
+     * 列表只答「慢在哪一段」，具体毫秒用 {@see self::timing()}。把数字也塞进来
+     * 会撑爆这一行，而扫列表的人此刻要的是"哪条值得深看"。
+     *
+     * @param array<string, mixed>|null $timing
+     */
+    private static function bottleneck(?array $timing): string
+    {
+        if ($timing === null || !isset($timing['dnsMs'])) {
+            return '-';
+        }
+        $labels = [
+            'dnsMs' => 'dns', 'connectMs' => 'tcp', 'tlsMs' => 'tls',
+            'sendMs' => 'send', 'waitMs' => 'wait', 'downloadMs' => 'dl',
+        ];
+        $slow = '-';
+        $max = -1.0;
+        foreach ($labels as $key => $label) {
+            $value = $timing[$key] ?? null;
+            if (\is_numeric($value) && (float) $value > $max) {
+                $max = (float) $value;
+                $slow = $label;
+            }
+        }
+
+        return $slow;
+    }
+
+    /**
+     * 一条请求的耗时分解：六段条形 + 合计 + 首字节。
+     *
+     * 未分段时直说「只有总时长」—— 空白不是「各段都是 0」，那是相反的事实。
+     *
+     * @param array<string, mixed> $answer `network(request: N)` 的返回
+     * @return list<string>
+     */
+    public static function timing(array $answer): array
+    {
+        $rows = $answer['rows'] ?? [];
+        if (!\is_array($rows[0] ?? null)) {
+            // 查不到 ≠ 没采集分段：前者是 ID 错了，后者是这条请求没测。
+            return [\sprintf(
+                '耗时分解查不到：%s（ID 取自骨架列表）',
+                (string) ($answer['miss'] ?? 'unknown-request'),
+            )];
+        }
+        $row = $rows[0];
+        $request = (int) ($row['request'] ?? 0);
+        $total = (float) ($row['elapsedMs'] ?? 0.0);
+        $timing = \is_array($row['timing'] ?? null) ? $row['timing'] : null;
+
+        if ($timing === null || !isset($timing['dnsMs'])) {
+            return [\sprintf(
+                '请求 #%d 耗时分解  %.2fms —— 未采集分段（旧证据包，或 worker 未回传）',
+                $request,
+                $total,
+            )];
+        }
+
+        $protocol = (string) ($timing['protocol'] ?? '');
+        $redirects = (int) ($timing['redirects'] ?? 0);
+        $reused = ($timing['connectionReused'] ?? false) === true;
+        $notes = \array_filter([
+            $protocol !== '' ? $protocol : null,
+            $redirects > 0 ? $redirects . ' 次重定向' : null,
+            $reused ? '连接复用' : null,
+        ]);
+
+        $lines = [\sprintf(
+            '请求 #%d 耗时分解  合计 %.2fms%s',
+            $request,
+            $total,
+            $notes === [] ? '' : '  （' . \implode(' · ', $notes) . '）',
+        )];
+
+        $segments = [
+            'dns' => $timing['dnsMs'] ?? 0.0,
+            'tcp' => $timing['connectMs'] ?? 0.0,
+            'tls' => $timing['tlsMs'] ?? 0.0,
+            'send' => $timing['sendMs'] ?? 0.0,
+            'wait' => $timing['waitMs'] ?? 0.0,
+            'dl' => $timing['downloadMs'] ?? 0.0,
+        ];
+        $max = \max(0.01, \max(\array_map('\floatval', $segments)));
+        foreach ($segments as $name => $ms) {
+            $ms = (float) $ms;
+            $lines[] = \sprintf(
+                '  %-5s %8.2fms  %s',
+                $name,
+                $ms,
+                \str_repeat('█', (int) \round($ms / $max * 20)),
+            );
+        }
+
+        $ttfb = $total - (float) $segments['dl'];
+        $redirectMs = (float) ($timing['redirectMs'] ?? 0.0);
+        $lines[] = \sprintf('  首字节 %.2fms', $ttfb)
+            . ($redirects > 0 ? \sprintf(' · 重定向 %.2fms（已含在合计内，不参与分段加和）', $redirectMs) : '');
 
         return $lines;
     }

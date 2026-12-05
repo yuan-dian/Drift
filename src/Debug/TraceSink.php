@@ -40,7 +40,11 @@ interface TraceSink extends \Drift\Core\PaintObserver
 
     public function noteNetworkStart(string $method, string $url, string $path, bool $mock = false): int;
 
-    public function noteNetworkSettle(int $requestId, int $status, int $bytes, float $elapsedMs, bool $ok): void;
+    /**
+     * @param array<string, mixed> $timing 耗时分解，形状即 `App\Io\HttpTiming::toArray()`。
+     *        用数组而非对象：本层是观察面，不该反向依赖 `App\Io`（`Debug` 的允许集不含 `App`）。
+     */
+    public function noteNetworkSettle(int $requestId, int $status, int $bytes, array $timing, bool $ok): void;
 
     public function noteNetworkProgress(int $requestId, float $fraction): void;
 

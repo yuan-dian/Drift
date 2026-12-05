@@ -20,6 +20,16 @@
 
 ## Unreleased
 
+- **网络耗时分解（A145）**：一次请求的耗时从「一个总时长」变成互斥六段 ——
+  `dns` / `connect` / `tls` / `send` / `wait` / `download`，加和恒等于总时长
+  （三场景实测误差 0.00）。TLS 单列而不是像 HAR 那样藏在 connect 里：实测
+  HTTPS 的 TLS 是 518ms、最大段，藏起来等于把最大瓶颈报成「连接慢」。
+  `redirectMs` 是重叠项（实测含它加和 44.33 > total 39.91），只作参考、不进加和。
+  分段可空：worker 回传与旧证据包只有总时长，此时五段为 `null` 而非 `0` ——
+  0 会被读成「这段不耗时」，是相反的事实。出口三处同口径：CLI 列表加「瓶颈」列、
+  `debug-network --request=N --timing` 给六段条形明细、Web 列表同一列且与 PHP 同算法。
+  值对象 `App\Io\HttpTiming`；`HttpResponse::elapsedMs()` 降为 `timing->totalMs` 的投影。
+
 - **Web 内存面板接上已注册的查询面**：新增 `/api/memory`（走 `QueryRouter` 已有的
   `memory` 查询，透传 limit）+ 侧栏面板，进程标量与活树对象存活跨度按 CLI 同源字段呈现。
   离线包没有活树时明确报"不支持"，不画空表冒充"没有对象"。不新增采集、不进证据/schema/指纹；

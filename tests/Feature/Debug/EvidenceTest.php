@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Debug;
 
+use Drift\App\Io\HttpTiming;
 use Drift\App\Application;
 use Drift\DevTools\Json;
 use Drift\DevTools\Session\Digest;
@@ -131,7 +132,8 @@ final class EvidenceTest extends SmokeTestCase
 
         $network = new NetworkRecord(
             3, 'GET', 'https://api.example.com/items?page=1', 'api.example.com', '/items',
-            4, 9, 200, 1024, 12.5, 'TableState', true, [11, 12], '0.5',
+            4, 9, 200, 1024, 'TableState', true, [11, 12], '0.5',
+            timing: HttpTiming::totalOnly(12.5),
         );
         check(
             '网络往返',
@@ -424,7 +426,8 @@ final class EvidenceTest extends SmokeTestCase
     public function testExternalDigestIgnoresTimingAndSignatureButKeepsStatus(): void
     {
         $record = static fn(string $url, int $status, float $elapsed, int $settled): NetworkRecord => new NetworkRecord(
-            1, 'GET', $url, 'api.example.com', '/items', 1, $settled, $status, 10, $elapsed, 'Table', true,
+            1, 'GET', $url, 'api.example.com', '/items', 1, $settled, $status, 10, 'Table', true,
+            timing: HttpTiming::totalOnly($elapsed),
         );
 
         $digestOf = static function (NetworkRecord $one): string {

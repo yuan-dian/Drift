@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Debug;
 
+use Drift\App\Io\HttpTiming;
 use Drift\Debug\Trace;
 use Drift\App\HttpRequestJob;
 use Drift\App\Io\AsyncHttp;
@@ -49,7 +50,7 @@ final class NetworkTest extends SmokeTestCase
             check('结算前在途', $row->settledAtFrame === 0 && !$row->ok, \json_encode($row->toArray()));
 
             $recorder->beginFrame(16.0);
-            $transport->settle(new HttpResponse(200, [], '{"rows":[]}', 'https://api.example.com/rows.php', 18.2));
+            $transport->settle(new HttpResponse(200, [], '{"rows":[]}', 'https://api.example.com/rows.php', HttpTiming::totalOnly(18.2)));
             $recorder->endFrame([], 0.0);
 
             $settled = $history->networkAt($row->requestId);
@@ -57,7 +58,7 @@ final class NetworkTest extends SmokeTestCase
             check('pendingFrames 可复算', $settled?->pendingFrames() === 1, 'pending=' . ($settled?->pendingFrames() ?? -1));
             $json = \json_encode($settled?->toArray()) ?: '';
             check('记状态码 / 字节 / 耗时，不记 body', $settled?->status === 200
-                && $settled?->bytes === \strlen('{"rows":[]}') && \abs(($settled?->elapsedMs ?? 0.0) - 18.2) < 0.001
+                && $settled?->bytes === \strlen('{"rows":[]}') && \abs(($settled?->elapsedMs() ?? 0.0) - 18.2) < 0.001
                 && !\str_contains($json, '{"rows":[]}'), $json);
             check('Future 正常结算，观测没改语义', $future->isDone(), 'done=' . \var_export($future->isDone(), true));
             check('窗口自报独立', $history->networkCoverage()['capacity'] === Recorder::NETWORK_CAPACITY,
@@ -93,7 +94,7 @@ final class NetworkTest extends SmokeTestCase
             $row = $history->networkRows()[0] ?? null;
             check('worker 路径也记了请求', $row !== null, '请求数=' . \count($history->networkRows()));
             check('路径标 worker（不是 inline）', $row?->path === 'worker', 'path=' . ($row?->path ?? '?'));
-            check('补发的结算记下真实 status / 耗时', $row?->status === 201 && \abs(($row?->elapsedMs ?? 0.0) - 42.0) < 0.001,
+            check('补发的结算记下真实 status / 耗时', $row?->status === 201 && \abs(($row?->elapsedMs() ?? 0.0) - 42.0) < 0.001,
                 \json_encode($row?->toArray()));
         } finally {
             Recorder::uninstall();
@@ -140,7 +141,7 @@ final class NetworkTest extends SmokeTestCase
             $id = Trace::networkStart('POST', 'https://api.example.com/upload', 'worker');
             $recorder->endFrame([], 0.0);
             Trace::networkProgress($id, 0.42);
-            Trace::networkSettle($id, 200, 10, 5.0, true);
+            Trace::networkSettle($id, 200, 10, HttpTiming::totalOnly(5.0)->toArray(), true);
 
             $row = $history->networkAt($id);
             check('进度标量结算后仍在（不被空串擦掉）', $row?->progress === '42%', 'progress=' . ($row?->progress ?? '?'));
@@ -165,7 +166,7 @@ final class NetworkTest extends SmokeTestCase
             // 手工帧边界：结算标记压住后立刻写状态 —— 这正是 Future 观察者在
             // resolve→links 之间压标记、用户 then() 里 setState 的真实时序。
             $recorder->beginFrame(16.0);
-            Trace::networkSettle($id, 200, 10, 5.0, true);
+            Trace::networkSettle($id, 200, 10, HttpTiming::totalOnly(5.0)->toArray(), true);
             CounterState::$last?->increment();
             $recorder->endFrame([], 0.0);
 
@@ -210,7 +211,7 @@ final class NetworkTest extends SmokeTestCase
             $id = Trace::networkStart('GET', 'https://api.example.com/rows.php', 'inline');
             // 帧 2：结算，但不写状态 —— landed 应为空
             $recorder->beginFrame(16.0);
-            Trace::networkSettle($id, 200, 10, 5.0, true);
+            Trace::networkSettle($id, 200, 10, HttpTiming::totalOnly(5.0)->toArray(), true);
             $recorder->endFrame([], 0.0);
             // 帧 3：无关的状态写入 —— 绝不能算到帧 2 那次结算头上
             CounterState::$last?->increment();
@@ -417,7 +418,7 @@ final class NetworkTest extends SmokeTestCase
             $http->get('https://api.example.com/x');
             $recorder->endFrame([], 0.0);
             $recorder->beginFrame(16.0);
-            $transport->settle(new HttpResponse(200, [], 'secret-body', 'https://api.example.com/x', 1.0));
+            $transport->settle(new HttpResponse(200, [], 'secret-body', 'https://api.example.com/x', HttpTiming::totalOnly(1.0)));
             $recorder->endFrame([], 0.0);
 
             $answer = (new \Drift\DevTools\Session\Query($recorder))->networkBody(1);
@@ -452,7 +453,7 @@ final class NetworkTest extends SmokeTestCase
             $http->get('https://api.example.com/x');  // id=1，结算后有 body
             $recorder->endFrame([], 0.0);
             $recorder->beginFrame(16.0);
-            $transport->settle(new HttpResponse(200, [], 'ok', 'https://api.example.com/x', 1.0));
+            $transport->settle(new HttpResponse(200, [], 'ok', 'https://api.example.com/x', HttpTiming::totalOnly(1.0)));
             $recorder->endFrame([], 0.0);
             check('真的存进一条报文，窗口才非空', ($query->networkBody(1)['found'] ?? false) === true,
                 \json_encode($query->networkBody(1)));
@@ -466,7 +467,7 @@ final class NetworkTest extends SmokeTestCase
             $recorder->endFrame([], 0.0);
             check('骨架在但没存报文报 body-not-retained', ($query->networkBody(2)['miss'] ?? '') === 'body-not-retained',
                 \json_encode($query->networkBody(2)));
-            $transport->futures[1]->resolve(new HttpResponse(200, [], 'ok', 'https://api.example.com/inflight', 1.0));
+            $transport->futures[1]->resolve(new HttpResponse(200, [], 'ok', 'https://api.example.com/inflight', HttpTiming::totalOnly(1.0)));
         } finally {
             Recorder::uninstall();
         }
@@ -497,7 +498,7 @@ final class NetworkTest extends SmokeTestCase
                 [],
                 '{"data":{"token":"abc123","rows":[{"name":"ok"}]}}',
                 'https://api.example.com/login',
-                7.5,
+                HttpTiming::totalOnly(7.5),
             ));
             $recorder->endFrame([], 0.0);
 
@@ -536,7 +537,7 @@ final class NetworkTest extends SmokeTestCase
         $http = new AsyncHttp(TaskDispatch::sync(), $transport);
         $future = $http->get('https://api.example.com/x');
         check('未装录制器时门面照常工作', !$future->isDone() && \count($transport->futures) === 1);
-        $transport->settle(new HttpResponse(200, [], 'ok', 'https://api.example.com/x', 1.0));
+        $transport->settle(new HttpResponse(200, [], 'ok', 'https://api.example.com/x', HttpTiming::totalOnly(1.0)));
         check('未装录制器时 Future 正常结算', $future->isDone());
 
         $this->flushChecks();
