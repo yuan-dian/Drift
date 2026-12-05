@@ -270,6 +270,15 @@ echo '[check-web-routes] 后端 ' . count($routes) . " 条路由 / 前端引用 
 $errors = diffRoutes($routes, $refs, externalRoutes());
 $errors = [...$errors, ...diffIds($ids, parseHtmlIds($html))];
 
+// ★ "0 项全过"是没扫描的假绿：解析器一旦跟不上 `Web.php` / `app.js` 的写法，
+//   三张表会同时变空，下面的对账一条错也挑不出来，闸门照样绿。三张表都非空
+//   是这份判据的前提，缺一条就得红 —— 与 `CheckReport` 的"items 不能为空"同一条。
+foreach (['后端路由' => $routes, '前端 /api 引用' => $refs, '元素 id' => $ids] as $what => $rows) {
+    if ($rows === []) {
+        $errors[] = "{$what}解析出 0 条 —— 解析器退化了，这份绿没有含义";
+    }
+}
+
 foreach (parseAssets($php) as $name) {
     if (!is_file($webDir . '/web/' . $name)) {
         $errors[] = "asset 缺文件：{$name}（Web.php 里在 serve 它，web/ 下没有）";

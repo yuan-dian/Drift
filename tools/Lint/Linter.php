@@ -12,6 +12,8 @@ use Drift\Dev\Lint\Rules\AttributeUnqualified;
 use Drift\Dev\Lint\Rules\AwaitProgress;
 use Drift\Dev\Lint\Rules\AwaitScope;
 use Drift\Dev\Lint\Rules\BackendBranch;
+use Drift\Dev\Lint\Rules\BoxFactoryPath;
+use Drift\Dev\Lint\Rules\BoxFieldAlignment;
 use Drift\Dev\Lint\Rules\CallbackArity;
 use Drift\Dev\Lint\Rules\CancelGuard;
 use Drift\Dev\Lint\Rules\ClassMissingUse;
@@ -20,9 +22,9 @@ use Drift\Dev\Lint\Rules\CjkVarName;
 use Drift\Dev\Lint\Rules\DeadCommand;
 use Drift\Dev\Lint\Rules\DeadField;
 use Drift\Dev\Lint\Rules\DeadSubscription;
+use Drift\Dev\Lint\Rules\DeadWidgetProperty;
 use Drift\Dev\Lint\Rules\DependencyDirection;
 use Drift\Dev\Lint\Rules\InternalLeak;
-use Drift\Dev\Lint\Rules\InstanceofMissingUse;
 use Drift\Dev\Lint\Rules\IntLiteralDivision;
 use Drift\Dev\Lint\Rules\NamespaceMismatch;
 use Drift\Dev\Lint\Rules\NestedSubscribe;
@@ -72,14 +74,11 @@ final class Linter
             // §16.6.3 第三批（2026-10-15 按优先级补）
             new StrConcatLoop(),
             new NestedSubscribe(),
-            // instanceof 漏 use（2026-10-19：静默恒 false 缺陷模式，本仓咬过 ≥3 次）
-            new InstanceofMissingUse(),
-            // 同类病，另外三处语境（2026-11-02 真事故）：`new` / `::` / `catch (X $e)`
-            //   ★ 事故：`WatermarkStore` 漏 `use DownloadResultsJob` ⇒ 真机点下载报
-            //     `class 'App\Watermark\Store\DownloadResultsJob' is undefined`。
-            //     （该类已随下载职责迁到 `Image` 而删除，事故形态与现存任何 Job 相同。）
-            //     四道闸门全绿的原因：该分支只在 `$host !== null`（真机）可达，
-            //     smoke / phpunit 全走 `$host === null` 的同步降级路径。
+            // 短名漏 use（G1）：`new` / `::` / `catch` / `instanceof` 是同一判据的四个落点
+            //   ★ 2026-11-02 真事故：`WatermarkStore` 漏 `use DownloadResultsJob` ⇒
+            //     真机点下载报 `class ... is undefined`；四道闸门全绿，因为该分支
+            //     只在 `$host !== null`（真机）可达，smoke / phpunit 走同步降级路径。
+            //   ★ `instanceof` 那处是**静默恒 false**（本仓咬过 ≥3 次），另三处是炸/不命中。
             new ClassMissingUse(),
             // I2 闸门（2026-10-25 S1 第 10 步）：App 层不得认下层实现的具体类
             //   ★ 判据是"不许认具体类"，不是"只许接口" —— 见规则类头的两条反例
@@ -159,6 +158,13 @@ final class Linter
             //   ★ 真缺口：`$b->interaction()->tooltipText = 'x'` 写的是**静态共享空实例**，
             //     所有没声明过交互的控件一起被改，且绕过 clone 与封存校验。
             new SpecWrite(),
+            // 控件族的三条形状判据（2026-12-04，逐条迁自 tools/M2Conformance.php 的 W1–W3）：
+            //   它们原本挂在 `verify` 的 **manual** 档 —— 纯静态源码判据却在日常闸门之外，
+            //   等于只有人手动全量时才生效。判据的形状决定归属，源码形状归 lint。
+            //   运行时那半场（W4–W8）迁 smoke，见 `tools/smoke.php`。
+            new BoxFactoryPath(),
+            new BoxFieldAlignment(),
+            new DeadWidgetProperty(),
         ]);
     }
 

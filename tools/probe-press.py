@@ -3,13 +3,17 @@
 单测已经证明「盒会画按下态」「down 事件会推到盒上」，但它证明不了最后一段：
 **AOT 产物里，按下动画会把帧时钟重新上膛、像素真的变了。**
 盒级动画走的是 `RenderObject::tickAnimations()` ⇒ `Application::wantsFrame()` 的
-第四条判据，那条路径只有真机跑得到（同 `probe-motion.py` 的悬停）。
+第四条判据，那条路径只有真机跑得到。
 
-判据设计的三条纪律：
-- 只判「**按钮盒内**的像素怎么变」，不判「多了某种颜色」；
-- 必须有**对照**：悬停帧先与基线不同，否则「按下帧不同」可能只是页面自己变了；
-- 必须判**方向**：`Pressed` 比 `Hover` 深一档，Primary 变体是同一白、更高 alpha
-  ⇒ 按下帧盒内更**亮**。只判「变了」会把「配反了」也放过去。
+判据只留四条（其余归内省层，见 A139 / A140）：
+  · 定位得到 Primary 按钮块；
+  · 对照：悬停帧与基线不同（否则「按下帧变了」可能只是页面自己在动）；
+  · 按下帧与悬停帧不同 —— 本棒的全部主张：真实输入送到了、AOT 把帧时钟重新上膛了；
+  · 松开后回到悬停帧（不是回到原色）。
+
+★ 方向（`Pressed` 比 `Hover` 深一档 ⇒ Primary 更亮）与「移开回基线」**不在这里判**：
+  `PressPixelTest` / `HoverPixelTest` 用真光栅判得动，且能变异自证。同一主张两处
+  实现时，改一处忘一处就静默漂移 —— 探针只留外部独有的部分。
 
 ★ 焦点的处理（第一版会踩的坑）：`down` 会 `focusHit()` ⇒ 按钮首次获得焦点，
   焦点环若落在盒内，则「松开后应回到悬停帧」永远不成立。所以先 `click()` 一次
@@ -21,24 +25,11 @@
 import sys
 
 from probe_check import check, run
-from probe_pixels import color_blocks, diff_count, px
+from probe_pixels import color_blocks, diff_count
 from probe_win import App
 
 # showcase 的 ThemeScope 把 Accent 覆盖成墨绿（LayUI 风）—— Primary 实心按钮就是这个色
 PRIMARY = (0x00, 0x96, 0x88)
-
-
-def inner_luma(data, w, box):
-    """按钮盒内（去掉圆角外圈）的平均亮度。"""
-    total = 0.0
-    n = 0
-    for y in range(box[1] + 4, box[3] - 3):
-        for x in range(box[0] + 6, box[2] - 5):
-            r, g, b = px(data, w, x, y)
-            total += (r + g + b) / 3.0
-            n += 1
-
-    return total / n if n else 0.0
 
 
 def main():
@@ -86,12 +77,6 @@ def main():
         check("按下态 · 按下帧与悬停帧在盒内不同（这是本棒的全部主张）",
               d_press > 60, f"inner diff = {d_press} px")
 
-        l_hover = inner_luma(hovered, w, blob)
-        l_down = inner_luma(down, w, blob)
-        check("按下态 · 方向对：Primary 按下比悬停更亮（同一白、alpha 40→70）",
-              l_down - l_hover > 3.0,
-              f"luma 悬停={l_hover:.1f} 按下={l_down:.1f} 差={l_down - l_hover:+.1f}")
-
         # ── ③ 松开 ⇒ 落回**悬停**档，不是落回原色 ──
         app.release(settle=0.8)
         w, h, up = app.grab()
@@ -99,19 +84,6 @@ def main():
         d_up = diff_count(hovered, up, w, x0, y0, x1, y1, step=1)
         check("按下态 · 松开后回到悬停档（与悬停帧逐像素相同，差 < 40px）",
               d_up < 40, f"inner diff = {d_up} px")
-
-        # ★ 反例：松开后**不能**等于基线 —— 指针还在按钮上，悬停色应该还在。
-        #   只判"回到悬停"会被"两帧都错成原色"骗过，这条把方向钉住。
-        d_base = diff_count(before, up, w, x0, y0, x1, y1, step=1)
-        check("按下态 · 松开后指针仍在按钮上 ⇒ 不等于基线（悬停色没被一起清掉）",
-              d_base > 60, f"inner diff = {d_base} px")
-
-        # ── ④ 移开 ⇒ 悬停与按下都没有残留 ──
-        app.move(w - 40, h - 40, settle=0.8)
-        w, h, after = app.grab()
-        d_after = diff_count(before, after, w, x0, y0, x1, y1, step=1)
-        check("按下态 · 移开后盒内回到基线（不留下按住态）",
-              d_after < 40, f"inner diff = {d_after} px")
 
     return 0
 

@@ -17,7 +17,7 @@ use Drift\Dev\Lint\SourceQuery;
  * 于是命名空间内写 `#[Override]` ⇒ 解析成 `当前命名空间\Override` ——
  * **既不是内建注解，也没有那个类**：静默无效、能编译通过、`drift-build` 抓不到。
  *
- * 这与 `instanceof-missing-use` 是同一个坑（PHP 不报未导入类的名），
+ * 这与 `class-missing-use` 的 `instanceof` 落点是同一个坑（PHP 不报未导入类的名），
  * 而且更阴：`instanceof` 漏 use 至少还有"分支不执行"可观察，
  * 注解漏 `\` 的表现是"我以为加了保护"。
  *

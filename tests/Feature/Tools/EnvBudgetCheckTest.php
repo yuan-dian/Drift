@@ -35,13 +35,16 @@ final class EnvBudgetCheckTest extends TestCase
         fclose($pipes[2]);
         $code = proc_close($proc);
 
-        self::assertSame(0, $code, $out . $err);
-
+        // ★ 没测到 ≠ 通过：SKIP 必须报 2（`Triage::unmeasured()` 只认 2 / 127）。
+        //   这条断言反过来钉住脚本 —— 脚本把 SKIP 写成 exit(0)，这里就红。
         if (str_contains($out, 'SKIP')) {
             self::assertStringContainsString('SKIP 无构建环境', $out);
+            self::assertSame(2, $code, 'SKIP 必须报 2（没测到），不许当成通过');
 
             return;
         }
+
+        self::assertSame(0, $code, $out . $err);
 
         // 锚点：根因判据与被裁项的反例，缺了它可能退化成只断言返回值。
         self::assertStringContainsString('20KB 宿主前缀变量被剔除', $out);

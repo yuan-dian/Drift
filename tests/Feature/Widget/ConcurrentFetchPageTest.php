@@ -6,7 +6,6 @@ namespace Drift\Dev\Tests\Feature\Widget;
 use App\Showcase\Models\ConcurrentResult;
 use App\Showcase\Pages\ConcurrentFetchPage;
 use Drift\App\Application;
-use Drift\Async\AsyncValue;
 use Drift\Async\Future;
 use Drift\Dev\Smoke\App\ConcurrentFetchApplication;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;

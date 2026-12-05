@@ -9,7 +9,6 @@ use Drift\Dev\Smoke\Layout\SolidBox;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
-use Drift\Layout\RenderBox;
 
 /**
  * 层缓存的**失效判据**（`Rendering\LayerCache`），单元级。

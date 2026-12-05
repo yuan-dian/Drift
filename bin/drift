@@ -15,9 +15,10 @@ declare(strict_types=1);
  *   `exit()`，开发者得记住「改了 X 该跑哪条」。`composer run --list` 现在是
  *   唯一可发现入口，`composer.json` 的 scripts 全部转发到这里。
  *
- * ★ 手工工具（8 个）也是子命令，但**不进 `VerifyPlan`**：它们是 AOT / 双模等价、
+ * ★ 手工工具也是子命令，但**不进 `VerifyPlan`**：它们是 AOT / 双模等价、
  *   预览、字模与报告生成这类「按需调用、要特定环境」的开发工具，不是判据通道；
- *   把它们塞进 `--list` 只会让 CI 清单多出 8 条没人跑的项。
+ *   把它们塞进 `--list` 只会让 CI 清单多出几条没人跑的项。
+ *   （不在这里数个数 —— 项数会漂，`drift help` 的清单才是现状。）
  *   `dual-mode-fingerprint-entry.php` 故意不路由 —— 它由 `DRIFT_DEV_ENTRY` 指向，
  *   是被 dev.exe 加载的无头入口，不是给人敲的命令。
  *
@@ -158,6 +159,7 @@ $cmd = match ($name) {
     'codegen'       => $build('drift-codegen.php', $rest, $root),
     'preview'       => $build('drift-preview.php', $rest, $root),
     'aot-equiv'     => $build('aot-equivalence.php', $rest, $root),
+    'aot-micro'     => $build('aot-micro.php', $rest, $root),
     'dual-equiv'    => $build('dual-mode-equivalence.php', $rest, $root),
     'fingerprint'   => $build('fingerprint.php', $rest, $root),
     'font-scan'     => $build('font-scan-chars.php', $rest, $root),
@@ -198,6 +200,7 @@ drift —— 统一开发入口
 __DRIFT_DEBUG_VERBS__
   composer codegen                            T1 tpc 翻译层门（秒级，不编译）
   composer aot-equiv                          T2 解释器 ↔ 全 AOT 逐值几何等价
+  composer aot-micro                          微基准阶梯：量解释器侧，或与 AOT 捕获逐级相除
   composer dual-equiv                         T2 解释器 ↔ dev 壳逐值语义等价
   composer fingerprint                        解释器侧 27 页双通道指纹
   composer font-scan                          扫字面量非 ASCII 字符集（字模生成）

@@ -35,7 +35,7 @@ final class ClassTable
         $all = [];
         $byFile = [];
         foreach ($project->world() as $file) {
-            $infos = SourceQuery::classes($file);
+            $infos = $file->classes();
             $byFile[self::keyOf($file)] = $infos;
             foreach ($infos as $info) {
                 $all[$info['fqn']] = $info;

@@ -536,7 +536,7 @@ S3a 的 `boxModel` / `constraints` 若只有测试在问，就还是"能力有�
 
 三层的界最初是靠 `ignore` 清单维持的，而清单本身有一串坑：它是 list 型项、合并时**整体替换**（`ProjectYamlLoader::mergeConfig` 的 `array_is_list` 分支），任何应用一重写就把基础排除整张顶掉；排父接口必须连子接口一起排（`Session extends SessionQueries, SessionDriver`）；排完还要查孤儿（`Json` 排掉两个消费者之后只剩自己）；而 tpc 对不存在的 ignore 条目静默跳过，拼错路径零报错。A54 当时的做法是「唯一声明在 `build/base.yml` + `check-debug-scope` 守等集」，但清单只会越写越长（A69/A70 各加一个域类），且它有一个静默口子：把审查面类误加进写面白名单永远不报。
 
-A72 把界从「清单」换成「位置」：审查面 28 个文件物理搬到 `devtools/`（命名空间 `Drift\DevTools\`），写面 17 个留 `src/Debug/Session`。各应用的 `sources` 只有 `../../src` ⇒ 审查面**不在编译范围里**，`ignore` 的 24 条调试条目全部删除。守门器随之改判四条结构断言：`src/Debug` 只许写面、`src/` 的代码不得引用 `Drift\DevTools\`（注释不算）、没有任何 sources 把 `devtools/` 收进编译范围、`ignore` 不得再有遗留调试条目；`--selftest` 16 条合成用例全咬红，8 个应用全绿。新增一个审查面类从此不需要改配置——它在 `devtools/` 里，就天然不进产物。
+A72 把界从「清单」换成「位置」：审查面 28 个文件物理搬到 `devtools/`（命名空间 `Drift\DevTools\`），写面 17 个留 `src/Debug/Session`。各应用的 `sources` 只有 `../../src` ⇒ 审查面**不在编译范围里**，`ignore` 的 24 条调试条目全部删除。守门器随之改判四条结构断言：`src/Debug` 只许写面、`src/` 的代码不得引用 `Drift\DevTools\`（注释不算）、没有任何 sources 把 `devtools/` 收进编译范围、`ignore` 不得再有遗留调试条目；合成用例住 `tests/Unit/Build/DebugScopeTest.php`（unit 档），8 个应用全绿。新增一个审查面类从此不需要改配置——它在 `devtools/` 里，就天然不进产物。
 
 ## 与既有裁决的关系
 

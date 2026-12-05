@@ -49,7 +49,7 @@ std::wstring toWide(const char *utf8)
     return out;
 }
 
-/** 色带图的期望颜色（**手写**，来源是 make-fixture.py 里那块 BANDS 表） */
+/** 色带图的期望颜色（**手写**，来源是 make-fixture.php 里那块 BANDS 表） */
 struct Band
 {
     const char *name;

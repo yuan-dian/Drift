@@ -29,7 +29,6 @@ declare(strict_types=1);
 
 use Drift\Dev\Preview\Renderer;
 use Drift\Dev\Preview\SvgSurface;
-use Drift\Rendering\Color;
 use Drift\Text\DeterministicFontManager;
 use Drift\Text\DeterministicMetricsProvider;
 use Drift\Text\DeterministicShaper;

@@ -43,13 +43,18 @@ final class PressPixelTest extends SmokeTestCase
     }
 
     /** @return array{0: Application, 1: SurfaceProbe} */
-    private function open(): array
+    private function open(ButtonVariant $variant = ButtonVariant::Default): array
     {
-        $app = new class extends Application {
+        $app = new class($variant) extends Application {
+            public function __construct(private readonly ButtonVariant $variant)
+            {
+                parent::__construct();
+            }
+
             public function buildRoot(): Widget
             {
                 return Column::make()->paddingAll(20.0)->children([
-                    Button::make('按下我')->variant(ButtonVariant::Default),
+                    Button::make('按下我')->variant($this->variant),
                 ]);
             }
         };
@@ -96,6 +101,22 @@ final class PressPixelTest extends SmokeTestCase
         }
 
         return $changed;
+    }
+
+    /**
+     * 掩码上各点的平均亮度。
+     *
+     * `shot()` 存的是 `r/g/b` 串（拍一次像素要 120×60 次 `pixelAt`，存对象太重）。
+     */
+    private static function meanLuma(array $frame, array $mask): float
+    {
+        $sum = 0.0;
+        foreach ($mask as $i) {
+            [$r, $g, $b] = \array_map('intval', \explode('/', $frame[$i]));
+            $sum += ($r + $g + $b) / 3.0;
+        }
+
+        return $mask === [] ? 0.0 : $sum / \count($mask);
     }
 
     /** 把过渡跑到收口（40 帧 × 16ms 足够任何斜坡走完） */
@@ -269,6 +290,55 @@ final class PressPixelTest extends SmokeTestCase
             '按下像素 · 重建后进度从原处续上（不是 0 也不是瞬跳 1.0）',
             $seen[1] > 0.0 && $seen[1] < 1.0,
             '第二帧=' . $seen[1] . ' 序列=' . $seq,
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * **方向**：Primary 变体按下比悬停更亮（同一白，alpha 40→70）。
+     *
+     * ★ 只判"按下与悬停不是同一幅画"会奖励"配反了"：把两个 overlay 对调，画面
+     *   照样不同，而用户看到的是"按下去反而变淡"。真机上验这条的是
+     *   `tools/probe-press.py` ③ —— 但它属于**渲染主张**，内省层判得动，就不该
+     *   只在真机上判（探针只留外部独有项）。
+     * ★ 取样掩码取"悬停让画面变了的那批点"（= 按钮自身），不按坐标算盒：
+     *   坐标随主题内边距 / 字号漂，掩码不漂。
+     */
+    public function testPrimaryPressIsBrighterThanHover(): void
+    {
+        [$app, $probe] = $this->open(ButtonVariant::Primary);
+
+        $base = self::shot($app, $probe, 1000.0);
+        $box = $this->buttonBox($app);
+        $box->setHovered(true);
+        $this->settle($app, 1000.0);
+        $hover = self::shot($app, $probe, 2000.0);
+
+        $box->setPressed(true);
+        $this->settle($app, 2000.0);
+        $pressed = self::shot($app, $probe, 3000.0);
+
+        $mask = [];
+        foreach ($hover as $i => $v) {
+            if ($v !== $base[$i]) {
+                $mask[] = $i;
+            }
+        }
+
+        check(
+            '按下像素 · 悬停改到了按钮上（方向判据的取样掩码非空）',
+            \count($mask) > 50,
+            '掩码点数=' . \count($mask),
+        );
+
+        $hoverLuma = self::meanLuma($hover, $mask);
+        $pressLuma = self::meanLuma($pressed, $mask);
+
+        check(
+            '按下像素 · Primary 按下比悬停更亮（同一白 alpha 40→70，方向别配反）',
+            $pressLuma - $hoverLuma > 3.0,
+            \sprintf('luma 悬停=%.1f 按下=%.1f 差=%+.1f', $hoverLuma, $pressLuma, $pressLuma - $hoverLuma),
         );
 
         $this->flushChecks();

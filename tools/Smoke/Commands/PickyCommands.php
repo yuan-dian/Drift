@@ -5,11 +5,7 @@ namespace Drift\Dev\Smoke\Commands;
 
 use Drift\Commands\CommandArg;
 use Drift\Commands\CommandHandler;
-use Drift\Widget\BuildContext;
-use Drift\Dev\Smoke\LeafProbe;
 use Drift\Widget\State;
-use Drift\Widget\StatefulWidget;
-use Drift\Widget\Widget;
 
 /**
  * @internal 冒烟夹具：把"收到过什么命令"记下来的 handler。

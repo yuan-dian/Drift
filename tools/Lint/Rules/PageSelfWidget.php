@@ -45,7 +45,7 @@ final class PageSelfWidget implements Rule
     public function check(Project $project): array
     {
         $found = [];
-        $table = ClassTable::fromProject($project);
+        $table = $project->classTable();
 
         foreach ($project->files() as $file) {
             $pageClasses = $this->pageClassesIn($file, $table);
@@ -83,7 +83,7 @@ final class PageSelfWidget implements Rule
     private function pageClassesIn(\Drift\Dev\Lint\SourceFile $file, ClassTable $table): array
     {
         $names = [];
-        foreach (SourceQuery::classes($file) as $class) {
+        foreach ($file->classes() as $class) {
             $fqn = \ltrim((string) $class['fqn'], '\\');
             if ($fqn === self::PAGE || !$table->descendsFrom($fqn, self::PAGE)) {
                 continue;

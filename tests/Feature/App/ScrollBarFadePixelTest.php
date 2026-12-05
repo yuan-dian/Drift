@@ -229,6 +229,100 @@ final class ScrollBarFadePixelTest extends SmokeTestCase
     }
 
     /**
+     * **胶囊圆角**：两端比中段窄。
+     *
+     * ★ 这条原来只在真机探针（已删，见 A140）里判。只判"条 6px 宽"
+     *   会把**方角矩形**放过去 —— 那看起来像一截黑胶带，而圆角是这套视觉的
+     *   一部分（`ScrollBarGeometry::paint()` 传的半径是 `THICKNESS / 2`）。
+     * ★ 只量**墨迹**（`luma < 240`）不量精确色：端的抗锯齿边本来就比中段浅，
+     *   按 `Muted` 精确匹配会把两端整行吃掉 ⇒ 永远"没有端"。
+     */
+    public function testThumbEndsAreNarrowerThanMiddle(): void
+    {
+        [$app, $probe, $state] = $this->open();
+        $x = self::barColumn();
+
+        $t = 0.0;
+        $state->glideByAxis(Axis::Vertical, 200.0);
+        self::advance($app, $t, 60.0);
+
+        $raster = $probe->raster();
+        if ($raster === null) {
+            check('滚动条 · 光栅可取（否则下面的形状判据是空转）', false);
+
+            return;
+        }
+
+        $inked = static function (int $px, int $py) use ($raster): bool {
+            $c = $raster->pixelAt($px, $py);
+
+            return ($c->r + $c->g + $c->b) / 3.0 < 240.0;
+        };
+
+        // 中列上最长的一段连续墨迹 = 条（页面上别处可能有 1~2 行的边框噪声）
+        $runs = [];
+        $start = -1;
+        for ($y = 0; $y < (int) self::H; $y++) {
+            if ($inked($x, $y)) {
+                if ($start < 0) {
+                    $start = $y;
+                }
+            } elseif ($start >= 0) {
+                $runs[] = [$start, $y - 1];
+                $start = -1;
+            }
+        }
+        if ($start >= 0) {
+            $runs[] = [$start, (int) self::H - 1];
+        }
+
+        $longest = null;
+        foreach ($runs as $run) {
+            if ($longest === null || ($run[1] - $run[0]) > ($longest[1] - $longest[0])) {
+                $longest = $run;
+            }
+        }
+        if ($longest === null) {
+            check('滚动条 · 中列上找得到那条（找不到就没法判形状）', false, 'x=' . $x);
+
+            return;
+        }
+
+        [$top, $bottom] = $longest;
+        $mid = \intdiv($top + $bottom, 2);
+
+        $barLeft = (int) \floor(self::W - ScrollBarGeometry::THICKNESS - ScrollBarGeometry::MARGIN);
+        $barRight = $barLeft + (int) ScrollBarGeometry::THICKNESS - 1;
+        $cols = static function (int $py) use ($inked, $barLeft, $barRight): int {
+            $n = 0;
+            for ($px = $barLeft; $px <= $barRight; $px++) {
+                if ($inked($px, $py)) {
+                    $n++;
+                }
+            }
+
+            return $n;
+        };
+
+        $midCols = $cols($mid);
+        $topCols = $cols($top);
+        $bottomCols = $cols($bottom);
+
+        check(
+            '滚动条 · 中段满宽（6px 粗 ⇒ 至少 5 列算墨）',
+            $midCols >= 5,
+            \sprintf('y=%d..%d 中段 %d 列', $top, $bottom, $midCols),
+        );
+        check(
+            '滚动条 · 两端比中段窄（胶囊圆角；方角矩形两端会一样宽）',
+            $topCols < $midCols && $bottomCols < $midCols,
+            \sprintf('端 %d / %d 列，中段 %d 列', $topCols, $bottomCols, $midCols),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
      * 内容区采样（**避开条那 6 列**）。
      *
      * @return list<string>

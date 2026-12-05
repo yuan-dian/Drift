@@ -6,11 +6,11 @@
 
   | 探针 | 输入通道 | 后果 |
   |---|---|---|
-  | `probe-motion.py` | `SetCursorPos` + `mouse_event` | 对 |
-  | `probe-scroll-diag.py` | 真的输入，但**不验前台** | 前台抢不到 ⇒ 假 SKIP |
-  | `probe-modal.py` | 纯 `PostMessage`，光标都不挪 | **假红** |
+  | 悬停探针（已删） | `SetCursorPos` + `mouse_event` | 对 |
+  | `probe-scroll-diag.py`（已删） | 真的输入，但**不验前台** | 前台抢不到 ⇒ 假 SKIP |
+  | 模态探针（已删） | 纯 `PostMessage`，光标都不挪 | **假红** |
   | `probe-uia.py` | 真光标 + 假消息，混着 | 半对，最贵的一种错 |
-  | `probe-scrollbar.py` | `PostMessage(WM_MOUSEWHEEL)` | **假红** |
+  | 滚动条探针（已删） | `PostMessage(WM_MOUSEWHEEL)` | **假红** |
 
   而 `PostMessage` 那条路已经被证伪过两次：它只让应用"知道"指针在哪，
   而 `TrackMouseEvent(TME_LEAVE)` 与 `ScrollBarFade::noteScroll()` 认的是
@@ -154,7 +154,7 @@ def focus(hwnd):
     ★ `SetForegroundWindow` 对"非前台进程"会被系统**静默拒绝**（返回 0 也不报错）。
       解锁办法是把本线程的输入队列临时挂到目标线程上（`AttachThreadInput`），切完再摘。
     ★ 必须**回读** `GetForegroundWindow()` 确认：只信返回值是这里最贵的错
-      （`probe-scroll-diag.py` 就只调不复核 ⇒ 抢不到前台时它报"滚轮没生效"，
+      （早先的 `probe-scroll-diag.py` 就只调不复核 ⇒ 抢不到前台时它报"滚轮没生效"，
       听起来像产品坏了）。
     """
     user32.ShowWindow(hwnd, SW_RESTORE)

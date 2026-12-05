@@ -10,7 +10,7 @@ declare(strict_types=1);
  *   同样的命令却正常 —— 差别只在环境块大小，现象极难指向真因。
  * ★ 两侧都判：该剔的必须剔（否则再超限），不该剔的一个不能少（否则构建缺 PATH/INCLUDE）。
  *
- * 用法：php tools/env-budget-check.php   （exit 0/1）
+ * 用法：php tools/env-budget-check.php   （exit 0/1；没有构建环境 ⇒ 2 = 没测到）
  */
 
 use Drift\Dev\Doctor\Environment;
@@ -38,14 +38,15 @@ $blockSize = static function (array $env): int {
 };
 
 // ① 真实环境：裁剪后必须在硬上限内
-//   ★ 没有构建环境（CI 的非发行版 PHP、缺 PHPX）就明确 SKIP 退出：
-//     本判据的前提是 `prepare()` 能跑通，硬判会变成"环境没装好"的红灯，
-//     那不是它要守的东西。
+//   ★ 没有构建环境（CI 的非发行版 PHP、缺 PHPX）就明确 SKIP：本判据的前提是
+//     `prepare()` 能跑通，硬判会变成"环境没装好"的红灯，那不是它要守的东西。
+//   ★ SKIP 必须报 **2**（没测到），不许报 0 —— 0 是"量过了且通过"，写成 0 会让
+//     这条判据在 CI 上永远绿（`Triage::unmeasured()` 只认 2 / 127）。
 try {
     $prepared = Environment::prepare($root, withToolchain: false);
 } catch (\Throwable $e) {
     fwrite(STDOUT, 'SKIP 无构建环境：' . $e->getMessage() . "\n");
-    exit(0);
+    exit(2);
 }
 $realSize = $blockSize($prepared->env);
 $check($realSize <= ENV_HARD_LIMIT, sprintf('真实环境块 %d 字节 ≤ %d', $realSize, ENV_HARD_LIMIT));

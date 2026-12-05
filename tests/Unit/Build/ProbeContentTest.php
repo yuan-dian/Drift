@@ -33,6 +33,17 @@ final class ProbeContentTest extends SmokeTestCase
     {
         $root = dirname(__DIR__, 3);
         $py = getenv('PYTHON_BIN') ?: 'python';
+
+        // ★ T0 不依赖 Python：`docs/contributing/setup.md` 只说"Python 只给真机探针用"。
+        //   缺解释器时这条是**没测到**，不是产品坏了 —— 三态里 SKIP 才是它的位置，
+        //   否则 `verify --fast` 在只有 PHP 的机器上恒红，红的原因还与本仓无关。
+        $version = [];
+        $probeCode = 0;
+        exec(escapeshellarg($py) . ' -V 2>&1', $version, $probeCode);
+        if ($probeCode !== 0) {
+            self::markTestSkipped("本机没有 Python（{$py}）：像素判据契约的自检留给装了 Python 的机器 / CI");
+        }
+
         $cmd = escapeshellarg($py) . ' ' . escapeshellarg($root . '/tools/probe_pixels.py') . ' --selftest 2>&1';
         // ★ 显式 cp1252：CI runner 就是这么开 stdout 的，本地默认 UTF-8 会漏掉这层。
         //   用 putenv（不是 `VAR=value cmd` 前缀）—— Windows 上 exec 走 cmd.exe，前缀语法无效。

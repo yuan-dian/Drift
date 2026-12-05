@@ -67,7 +67,7 @@ final class StaleCapabilityClaim implements Rule, RepoScope
 
     public function check(Project $project): array
     {
-        $table = ClassTable::fromProject($project);
+        $table = $project->classTable();
         $out = [];
 
         foreach ($project->files() as $file) {

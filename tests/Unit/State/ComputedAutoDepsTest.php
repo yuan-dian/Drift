@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Unit\State;
 
 use Drift\Core\Computed;
-use Drift\Core\Readable;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\State\Cell;
 

@@ -9,7 +9,6 @@ use Drift\Dev\Preview\SvgSurface;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
-use Drift\Layout\RenderBox;
 
 /**
  * 行区的层缓存（A 批② `RepaintBoundary`）：**滚动帧命中、换窗帧失效**。

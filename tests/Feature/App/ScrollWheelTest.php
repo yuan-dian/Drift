@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\App;
 
-use Drift\App\Application;
 use Drift\Dev\Smoke\App\ScrollApplication;
 use Drift\Dev\Smoke\App\TableScrollApplication;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
@@ -21,7 +20,6 @@ use Drift\Widget\Element;
 use Drift\Widget\Table\Table;
 use Drift\Widget\Table\TableColumn;
 use Drift\Widget\Table\TableColumnWidth;
-use Drift\Widget\Table\TableState;
 
 /**
  * 滚轮的**应用级全链**：`ScrollEvent → dispatchInput → scrollAt → scrollBy →

@@ -85,10 +85,10 @@ final class AppSubclassCtorParent implements Rule
     public function check(Project $project): array
     {
         $found = [];
-        $table = ClassTable::fromProject($project);
+        $table = $project->classTable();
 
         foreach ($project->files() as $file) {
-            foreach (SourceQuery::classes($file) as $class) {
+            foreach ($file->classes() as $class) {
                 $base = $this->requiredBase($table, $class['fqn']);
                 if ($base === null) {
                     continue; // 不是那几个基类的后代（含基类自己）

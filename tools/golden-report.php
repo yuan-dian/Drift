@@ -154,10 +154,8 @@ foreach ($meta['scenes'] as $s) {
             if (is_file($ij)) {
                 $snap = json_decode((string) file_get_contents($ij), true);
                 if (is_array($snap)) {
-                    $entry['tree'] = [
-                        'elements' => $snap['trees']['elements'] ?? [],
-                        'boxes' => $snap['trees']['boxes'] ?? [],
-                    ];
+                    // 与 `Golden\PageTree::SCHEMA` 同版本：只有元素树（报告只画它）。
+                    $entry['tree'] = ['elements' => $snap['elements'] ?? []];
                 }
             }
         }

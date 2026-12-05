@@ -13,9 +13,7 @@ use App\Showcase\Pages\LoadMorePage;
 use App\Showcase\Pages\SnackbarPage;
 use App\Showcase\Stores\ButtonsStore;
 use Drift\Async\Future;
-use Drift\Widget\Modal;
 use Drift\Widget\Page;
-use Drift\Widget\Snackbar;
 use Drift\Widget\Widget;
 
 /**

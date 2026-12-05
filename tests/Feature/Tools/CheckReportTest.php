@@ -12,8 +12,8 @@ use PHPUnit\Framework\TestCase;
  *
  * ## 为什么要测一个"打印格式"
  *
- * `tools/` 里"编号 + 过没过 + 一行说明"这套三元组此前手写了 **6 份**：
- * `frame-tax-probe`（两处）、`rva2sym`、`M2Conformance`、`smoke` 的 `check()`、
+ * `tools/` 里"编号 + 过没过 + 一行说明"这套三元组此前手写了 **5 份**：
+ * `frame-tax-probe`（两处）、`rva2sym`、`smoke` 的 `check()`、
  * `gate` 的编排项。每份自带 `$fail++` 和自己的收尾打印 ⇒「判了几条」「红了几条」
  * 「退出码」是三个各自维护的数。`golden-raster` 更典型：它**已经**有结构化账本
  * （`_build/golden-manifest.json`，呈现层按它消费），但那份账本是另 push 的 ——

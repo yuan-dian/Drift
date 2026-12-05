@@ -107,18 +107,16 @@ function drift_lint_selftest(string $root, Linter $linter): bool
             'apps/NestedSubscribeFixture.php:' . Diagnostic::WARN,
             'apps/LazySubscribeFixture.php:' . Diagnostic::WARN,
         ],
-        // instanceof 漏 use（2026-10-19）
-        'instanceof-missing-use' => [
-            'apps/InstanceofBad.php:' . Diagnostic::ERROR,
-        ],
-        // 漏 use 的另外三处语境（2026-11-02 真事故：watermark 下载结果图）
-        // ★ Bad 三条：new / `::` / catch 各一条；`ClassMissingUseGood.php` 一条都不该有 ——
-        //   它验的五件"看着像但不是"：use 过的新建与静态访问、全限定名、内建类 catch、
-        //   `self::` 与变量左侧、匿名类。
+        // 短名漏 use（G1）：`new` / `::` / `catch` / `instanceof` 四处同一个判据
+        // ★ `ClassMissingUseBad.php` 三条：new / `::` / catch 各一条；
+        //   `InstanceofBad.php` 一条：instanceof 恒 false。
+        //   `ClassMissingUseGood.php` 一条都不该有 —— 它验的五件"看着像但不是"：
+        //   use 过的新建与静态访问、全限定名、内建类 catch、`self::` 与变量左侧、匿名类。
         'class-missing-use' => [
             'apps/ClassMissingUseBad.php:' . Diagnostic::ERROR,
             'apps/ClassMissingUseBad.php:' . Diagnostic::ERROR,
             'apps/ClassMissingUseBad.php:' . Diagnostic::ERROR,
+            'apps/InstanceofBad.php:' . Diagnostic::ERROR,
         ],
         // 内建编译期注解漏 \（2026-10-21 W0/A0）
         'attribute-unqualified' => [
@@ -266,6 +264,32 @@ function drift_lint_selftest(string $root, Linter $linter): bool
         'spec-write' => [
             'apps/SpecWriteBad.php:' . Diagnostic::ERROR,
             'apps/SpecWriteBad.php:' . Diagnostic::ERROR,
+        ],
+        // ── 控件族形状三条（2026-12-04，逐条迁自 tools/M2Conformance.php 的 W1–W3）──
+        // 它们原本挂在 `verify` 的 manual 档：纯静态源码判据却在日常闸门之外。
+        // 反例/正例一一对应原 M2 的量具自检（W1/W1b/W1c、W2、W3b–W3f），
+        // 只是承载机制从"写临时文件再 require_once"换成 fixtures + 这张期望表。
+        'box-factory-path' => [
+            'src/Widget/BoxFactoryPathBad.php:' . Diagnostic::ERROR,
+        ],
+        'box-field-alignment' => [
+            'src/Widget/BoxFieldAlignmentBad.php:' . Diagnostic::ERROR,
+            // 产盒类里完全没读的字段：只该这条报 —— 期望表里**没有**它出现在
+            //   `dead-widget-property` 下，就是"产盒归 box-field-alignment"这条边界的判据
+            'src/Widget/BoxFieldAlignmentDeadField.php:' . Diagnostic::ERROR,
+        ],
+        'dead-widget-property' => [
+            'src/Widget/DeadWidgetPropertyBad.php:' . Diagnostic::ERROR,
+            // 特征不读 ⇒ 仍然死（"有 use 就算读"会让这条静默变绿）
+            'src/Widget/DeadWidgetPropertyTraitBad.php:' . Diagnostic::ERROR,
+            // 有子类但子类不读 ⇒ 仍然死
+            'src/Widget/DeadWidgetPropertySubclassBad.php:' . Diagnostic::ERROR,
+            // 同名字段一死一活 ⇒ 只报死的那一个
+            'src/Widget/DeadWidgetPropertyDuplicate.php:' . Diagnostic::ERROR,
+            // ★ 下面两条不是本规则的夹具：它们是 `dependency-direction` 的夹具，
+            //   构造函数提升参数声明了却没被读 —— 本规则如实报出，比给规则开豁免诚实。
+            'src/Widget/UsesCommands.php:' . Diagnostic::ERROR,
+            'src/Widget/UsesTheme.php:' . Diagnostic::ERROR,
         ],
     ];
 

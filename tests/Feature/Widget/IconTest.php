@@ -14,7 +14,6 @@ use Drift\Widget\Icon;
 use Drift\Widget\IconName;
 use Drift\Widget\IconSet;
 use Drift\Widget\SemanticsBuilder;
-use Drift\Widget\Text;
 
 /**
  * 图标控件（Icon / IconName / IconSet）。

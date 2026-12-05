@@ -65,6 +65,9 @@ final class SourceFile
     /** @var list<array<int, mixed>> */
     private array $tokens = [];
 
+    /** @var null|list<array<string, mixed>> `classes()` 的 memo（`null` = 还没算过） */
+    private ?array $classes = null;
+
     public function __construct(
         private readonly string $root,
         private readonly string $path,
@@ -175,6 +178,21 @@ final class SourceFile
     public function calls(): array
     {
         return $this->calls;
+    }
+
+    /**
+     * 文件内每个类的结构（`SourceQuery::classes()` 的结果，**按文件缓存一次**）。
+     *
+     * ★ 为什么 memo 在这里：类结构是**文件级事实**，和 `uses()` / `types()` 同级；
+     *   而它被至少四处各算一遍（`ClassTable` 读世界、`WidgetShape` 建控件索引 ×3、
+     *   六个规则扫受检）—— 同一份 tokens 重复解析，lint 10s 里近半耗在这。
+     * ★ 实现仍在 `SourceQuery`（token 解析算法），这里只持有结果，不复制逻辑。
+     *
+     * @return list<array<string, mixed>> 见 `SourceQuery::classes()` 的返回形状
+     */
+    public function classes(): array
+    {
+        return $this->classes ??= SourceQuery::classes($this);
     }
 
     /** 文件里是否出现过 `@internal-use-allowed:` 豁免 */

@@ -190,9 +190,9 @@ final class SourceQuery
     /**
      * 全部 `instanceof` 右侧的候选类名（短名 / 相对限定名）+ 行号。
      *
-     * ★ 抽在这里的理由：两条规则都要它 —— `instanceof-missing-use`（短名看不看得见）
-     *   与 `app-instanceof-concrete`（认的是接口还是下层具体类）。同一份 token 遍历
-     *   写两遍，判据迟早会漂移（一处补了边界、另一处没补）。
+     * ★ 抽在这里的理由：两条规则都要它 —— `class-missing-use` 的 `instanceof` 落点
+     *   （短名看不看得见）与 `app-instanceof-concrete`（认的是接口还是下层具体类）。
+     *   同一份 token 遍历写两遍，判据迟早会漂移（一处补了边界、另一处没补）。
      *
      * 边界（两条规则共用，改这里就是两条一起改）：
      * - 右侧是变量（`$x instanceof $y`）⇒ 不判
@@ -852,5 +852,150 @@ final class SourceQuery
         }
 
         return $file->resolveName($bare);
+    }
+
+    /**
+     * 区间内 `$this->name` / `$this?->name` 的读点集合（名字保留原文大小写）。
+     *
+     * ★ `$this->m()` 也记 `m` —— 读点表不区分"属性还是方法"，调用方按自己的
+     *   声明面过滤。`$this->a->b` 只记 `a`：`b` 是另一个对象的事。
+     *
+     * @return array<string, true>
+     */
+    public static function thisReads(SourceFile $file, int $from, int $to): array
+    {
+        $tokens = $file->tokens();
+        $reads = [];
+        $end = min($to, count($tokens));
+
+        for ($i = $from; $i < $end; $i++) {
+            $tok = $tokens[$i];
+            if (!is_array($tok) || $tok[0] !== T_VARIABLE || $tok[1] !== '$this') {
+                continue;
+            }
+            $op = self::nextIndex($tokens, $i + 1);
+            if ($op === null || !is_array($tokens[$op])) {
+                continue;
+            }
+            if (!in_array($tokens[$op][0], [T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR], true)) {
+                continue;
+            }
+            $name = self::nextIndex($tokens, $op + 1);
+            if ($name !== null && is_array($tokens[$name]) && $tokens[$name][0] === T_STRING) {
+                $reads[$tokens[$name][1]] = true;
+            }
+        }
+
+        return $reads;
+    }
+
+    /**
+     * 类体自有的属性与方法可见性（构造函数提升属性也算属性）。
+     *
+     * ★ 静态属性与常量不算：它们不参与"声明了就必须被读"。
+     * ★ 修饰语顺序任意（`public static function` / `abstract public function`），
+     *   所以只按"向后撞到什么"定归属，不按位置数令牌。
+     *
+     * @param array<string, mixed> $class `classes()` 的元素
+     * @return array{properties: array<string, array{visibility: string, line: int}>, methods: array<string, string>}
+     */
+    public static function memberVisibility(SourceFile $file, array $class): array
+    {
+        $tokens = $file->tokens();
+        $properties = [];
+        $methods = [];
+        $end = min((int) $class['bodyEnd'], count($tokens) - 1);
+
+        for ($i = (int) $class['bodyStart']; $i < $end; $i++) {
+            $tok = $tokens[$i];
+            if (!is_array($tok)) {
+                continue;
+            }
+            $vis = match ($tok[0]) {
+                T_PRIVATE => 'private',
+                T_PROTECTED => 'protected',
+                T_PUBLIC, T_READONLY => 'public',
+                default => null,
+            };
+            if ($vis === null) {
+                continue;
+            }
+
+            $static = false;
+            for ($j = $i + 1; $j < min($i + 16, $end); $j++) {
+                $next = $tokens[$j];
+                if (!is_array($next)) {
+                    if ($next === ';' || $next === '{') {
+                        break;
+                    }
+                    continue;
+                }
+                if ($next[0] === T_STATIC) {
+                    $static = true;
+                    continue;
+                }
+                if ($next[0] === T_CONST) {
+                    break;
+                }
+                if ($next[0] === T_VARIABLE) {
+                    if (!$static) {
+                        $properties[ltrim($next[1], '$')] = ['visibility' => $vis, 'line' => $next[2]];
+                    }
+                    break;
+                }
+                if ($next[0] === T_FUNCTION) {
+                    $nameI = self::nextIndex($tokens, $j + 1);
+                    if ($nameI !== null && is_array($tokens[$nameI]) && $tokens[$nameI][0] === T_STRING) {
+                        $methods[strtolower($tokens[$nameI][1])] = $vis;
+                    }
+                    break;
+                }
+            }
+        }
+
+        return ['properties' => $properties, 'methods' => $methods];
+    }
+
+    /**
+     * 类体自有的 `use A, B;` 特征名（`use` 子句里的短名）。
+     *
+     * ★ 闭包捕获列表也带 T_USE，紧跟 `(` 的排除掉；命名空间 use 在类体之外。
+     *
+     * @param array<string, mixed> $class `classes()` 的元素
+     * @return list<string>
+     */
+    public static function traitUses(SourceFile $file, array $class): array
+    {
+        $tokens = $file->tokens();
+        $names = [];
+        $end = min((int) $class['bodyEnd'], count($tokens) - 1);
+
+        for ($i = (int) $class['bodyStart']; $i < $end; $i++) {
+            $tok = $tokens[$i];
+            if (!is_array($tok) || $tok[0] !== T_USE) {
+                continue;
+            }
+            $first = self::nextIndex($tokens, $i + 1);
+            if ($first === null || $tokens[$first] === '(') {
+                continue;
+            }
+            for ($j = $first; $j < $end; $j++) {
+                $next = $tokens[$j];
+                if (is_array($next)) {
+                    if ($next[0] === T_STRING) {
+                        $names[] = $next[1];
+                    } elseif ($next[0] === T_NAME_QUALIFIED || $next[0] === T_NAME_FULLY_QUALIFIED) {
+                        $parts = explode('\\', ltrim($next[1], '\\'));
+                        $names[] = end($parts);
+                    }
+                    continue;
+                }
+                if ($next === ';' || $next === '{') {
+                    break;
+                }
+            }
+        }
+
+        return $names;
     }
 }

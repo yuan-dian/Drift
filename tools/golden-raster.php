@@ -12,7 +12,6 @@ declare(strict_types=1);
 // 覆盖路径：opaque/半透明/圆角/描边-hole/裁剪/save-translate/段落字形。
 require __DIR__ . '/../tools/autoload.php';
 
-use Drift\App\Frame;
 use Drift\Dev\Support\CheckItem;
 use Drift\Dev\Support\CheckReport;
 use Drift\Dev\Support\SceneSet;
@@ -35,20 +34,18 @@ use Drift\Theme\ThemeData;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Card;
 use Drift\Widget\CustomPaint;
-use Drift\Widget\CustomPainter;
 use Drift\Widget\Page;
 use Drift\Dev\Golden\PageScenes;
-use Drift\Dev\Inspect\Snapshot;
+use Drift\Dev\Golden\PageTree;
+use Drift\Dev\Golden\SceneFrame;
 use Drift\Dev\Smoke\App\FakeEnvironment;
 use Drift\Dev\Smoke\Golden\GoldenGaugePainter;
 use Drift\Dev\Smoke\Golden\GoldenSparkPainter;
 use App\Showcase\Stores\ButtonsStore;
 use Drift\Async\Future;
 use Drift\Widget\Column;
-use Drift\Widget\Modal;
 use Drift\Widget\Row;
 use Drift\Widget\ScrollView;
-use Drift\Widget\Snackbar;
 use Drift\Widget\Text;
 use Drift\Widget\Widget;
 
@@ -92,58 +89,24 @@ function mountablePage(object $page): Widget
     return $page instanceof Page ? $page->host() : $page;
 }
 
-// ─────────────────── S2：像素差异区域 → 节点反查（DevTools 方向的"快照说谁"）───────────────────
+// ─────────────────── S2：像素差异区域 → 节点反查（像素说哪里，树说谁）───────────────────
 //
 // 背景：golden 失败消息现在能说"哪一块像素变了"（包围盒 + 横带），但那一步之后
 // 还是要人眼打开 actual.png 找"是哪一个控件"。这一步把"像素告诉你哪里"接上
-// "快照告诉你谁"——同样一份整页快照（`Snapshot`，走真管线、与 golden 同口径的
-// 900×640 mount + Frame::run ⇒ 坐标零对齐），按差异框反查出"落在那一带的节点"。
+// "元素树告诉你谁"——矩形取自**产出这批像素的那棵树**，与像素图零对齐。
 //
 // ★ 这是**提示**不是**判据**：差异框大时（如背景色变）几乎每个节点都命中，于是
 //   排序优先"中心落在差异框内"再按"重叠面积"排，把最可能病灶的节点顶到前面。
-// ★ 只给 page/ 场景用：canvas 原语场景没有元素树，反查无意义（会直接报"无节点"）。
-// ★ 顺手把快照 JSON 落盘（`inspect.json`）——S3 的 HTML 报告直接读它做可折叠树。
+// ★ 只给整页场景用：canvas 原语场景没有元素树，调用方按 `SceneFrame::$root` 判。
 /**
+ * @param list<array{p:string,d:int,w:string,b:string,r:array}> $elements PageTree::flatten()
  * @param array{0:int,1:int,2:int,3:int} $bbox [minX,minY,maxX,maxY]（像素差异包围盒）
- * @param array<string, callable(): array> $pageWiring 构造器要参数的页的无头接线（见页面层）
  * @return string 多行文本：节点路径 + 控件类 + 盒类 + 绝对矩形（按相关度排序）
  */
-function regionNodes(string $pageClass, int $W, int $H, array $bbox, string $sceneDir, array $pageWiring = []): string
+function regionNodes(array $elements, array $bbox): string
 {
-    if (!class_exists($pageClass)) {
-        return "（找不到页面类 {$pageClass}，跳过节点反查）\n";
-    }
-
-    // ★ 与主渲染**同一套接线**：要参数的页在这里同样要能构造，否则"红了"的时候
-    //   归因路径自己先 Fatal —— 把"红了能指方向"变成"红了直接崩"（2026-11-06 变异抓到的）。
-    $pos = strrpos($pageClass, '\\');
-    $shortName = $pos === false ? $pageClass : substr($pageClass, $pos + 1);
-    $wired = $pageWiring[$shortName] ?? null;
-    $pageCtor = (new ReflectionClass($pageClass))->getConstructor();
-    $required = $pageCtor === null ? 0 : $pageCtor->getNumberOfRequiredParameters();
-
-    if ($required > 0 && $wired === null) {
-        return "（{$shortName} 要构造参数且无接线，跳过节点反查）\n";
-    }
-
-    $page = mountablePage($required > 0 ? new $pageClass(...$wired()) : new $pageClass());
-    $snapshot = Snapshot::ofPage($page, $W, $H);
-
-    // 落盘：给 S3 HTML 报告消费（可折叠树 + 点节点看属性）。
-    if ($sceneDir !== '') {
-        $inspectDir = $sceneDir . '/inspect';
-        if (!is_dir($inspectDir)) {
-            mkdir($inspectDir, 0777, true);
-        }
-        file_put_contents(
-            $inspectDir . '/actual.json',
-            json_encode($snapshot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_PRESERVE_ZERO_FRACTION) . "\n",
-        );
-    }
-
-    $elements = $snapshot['trees']['elements'] ?? [];
-    if (!is_array($elements) || $elements === []) {
-        return "（快照无元素树，跳过节点反查）\n";
+    if ($elements === []) {
+        return "（该场景无元素树，跳过节点反查）\n";
     }
 
     [$bx0, $by0, $bx1, $by1] = array_map('floatval', $bbox);
@@ -203,7 +166,7 @@ function regionNodes(string $pageClass, int $W, int $H, array $bbox, string $sce
 $scenes = [];
 
 // ── 场景 1：canvas 图元直绘（覆盖 rasterize 各分支）──
-$scenes['prims'] = static function () use ($W, $H): string {
+$scenes['prims'] = static function () use ($W, $H): SceneFrame {
     $c = new RasterCanvas($W, $H, Color::white(), null);
     $r = new Rect(20.0, 20.0, 860.0, 80.0);
 
@@ -231,11 +194,11 @@ $scenes['prims'] = static function () use ($W, $H): string {
         );
     }
 
-    return $c->toRgba();
+    return new SceneFrame($c->toRgba());
 };
 
 // ── 场景 2：文本（段落 + 字形混合，含中英文与不同字号）──
-$scenes['text'] = static function () use ($W, $H): string {
+$scenes['text'] = static function () use ($W, $H): SceneFrame {
     $c = new RasterCanvas($W, $H, Color::white(), null);
     $shape = static function (string $s, float $size, Color $color) use ($c): void {
         // 走 Paragraph 太依赖内部 shaping，直接用已造好的 GlyphBitmap 路径更稳：
@@ -244,11 +207,11 @@ $scenes['text'] = static function () use ($W, $H): string {
     };
     unset($shape);
 
-    return $c->toRgba();
+    return new SceneFrame($c->toRgba());
 };
 
 // ── 场景 3：widget 端到端（Card 三层阴影 + Row + 中英文本 + 滚动裁剪）──
-$scenes['widget'] = static function () use ($W, $H): string {
+$scenes['widget'] = static function () use ($W, $H): SceneFrame {
     $theme = ThemeData::light();
     $metrics = new DeterministicMetricsProvider(
         DeterministicFontManager::standard()->collection(),
@@ -280,12 +243,12 @@ $scenes['widget'] = static function () use ($W, $H): string {
     $canvas = new RasterCanvas($W, $H, Color::white(), null);
     $element->effectiveBox()->paint($canvas);
 
-    return $canvas->toRgba();
+    return new SceneFrame($canvas->toRgba());
 };
 
 // ── 场景 N（P1 新增）：19 op 的 Core 层图元（椭圆填充/描边/线段）──
 // ★ golden 只用 Raster（确定性）；Skia 的抗锯齿边缘不同，不跨后端比像素。
-$scenes['ellipse-line'] = static function () use ($W, $H): string {
+$scenes['ellipse-line'] = static function () use ($W, $H): SceneFrame {
     $c = new RasterCanvas($W, $H, Color::white(), null);
 
     // 椭圆填充（不透明 / 半透明各一）
@@ -313,12 +276,12 @@ $scenes['ellipse-line'] = static function () use ($W, $H): string {
     $c->drawLine(0.0, 0.0, 160.0, 80.0, Paint::stroke(new Color(240, 160, 20, 255), 3.0));
     $c->restore();
 
-    return $c->toRgba();
+    return new SceneFrame($c->toRgba());
 };
 // ── 场景 N+1（P2 新增）：CustomPaint 逃生舱（画家直绘 Core 层图元）──
 // ★ 与 showcase 的「自绘」页同构（同两只 painters，只差命名空间）：仪表盘 =
 //   椭圆表盘 + 11 根刻度线段拼弧（无 arc op）+ 指针；走势 = 网格 + 折线 + 端点。
-$scenes['custompaint'] = static function () use ($W, $H): string {
+$scenes['custompaint'] = static function () use ($W, $H): SceneFrame {
     $theme = ThemeData::light();
     $metrics = new DeterministicMetricsProvider(
         DeterministicFontManager::standard()->collection(),
@@ -341,13 +304,13 @@ $scenes['custompaint'] = static function () use ($W, $H): string {
     $canvas = new RasterCanvas($W, $H, Color::white(), null);
     $element->effectiveBox()->paint($canvas);
 
-    return $canvas->toRgba();
+    return new SceneFrame($canvas->toRgba());
 };
 
 // P3 渐变/虚线：直接打在确定性后端上（不绕控件树 —— 量的是 canvas 这条路径本身）。
 // 覆盖四条：线性渐变矩形（含 3 色标带显式位置）/ 径向渐变椭圆 / 线段虚线 /
 // 描边矩形的虚线降级（R2 ⇒ 实线，不该出现空洞）。
-$scenes['gradient-dash'] = static function () use ($W, $H): string {
+$scenes['gradient-dash'] = static function () use ($W, $H): SceneFrame {
     $c = new RasterCanvas($W, $H, Color::white(), null);
 
     $c->drawRect(new Rect(20.0, 20.0, 160.0, 60.0), Paint::fill(Color::black())->withGradient(
@@ -373,7 +336,7 @@ $scenes['gradient-dash'] = static function () use ($W, $H): string {
     // 描边椭圆：同样降级
     $c->drawEllipse(new Rect(220.0, 150.0, 120.0, 50.0), Paint::stroke(Color::black(), 3.0)->withDash(new DashPattern(6.0, 6.0)));
 
-    return $c->toRgba();
+    return new SceneFrame($c->toRgba());
 };
 
 // ── 场景 7：路径（W1/L3-1；覆盖 fill / even-odd / 开放描边 / 闭合描边 / 贝塞尔）──
@@ -381,7 +344,7 @@ $scenes['gradient-dash'] = static function () use ($W, $H): string {
 // ★ 只走 Raster：无抗锯齿 ⇒ 边缘与 Skia 不同，像素级 golden 本来就不跨后端比。
 // ★ 它同时是"translate() 偏移被吃进去了"的回归网 —— 那个坑的形态是真机完全
 //   无墨而解释器全过，只有像素基线能抓住（`05` §1.3）。
-$scenes['path'] = static function () use ($W, $H): string {
+$scenes['path'] = static function () use ($W, $H): SceneFrame {
     $c = new RasterCanvas($W, $H, Color::white(), null);
 
     // ① 实心三角形
@@ -431,12 +394,12 @@ $scenes['path'] = static function () use ($W, $H): string {
     );
     $c->restore();
 
-    return $c->toRgba();
+    return new SceneFrame($c->toRgba());
 };
 
 // W1/L3-2：路径裁剪（每行 x 区间掩码）。三个子图分别钉住
 // ① 单个圆裁剪（四角留白）② 嵌套求交（透镜）③ 裁剪内的文字（与 Skia 同口径）
-$scenes['clipcircle'] = static function () use ($W, $H): string {
+$scenes['clipcircle'] = static function () use ($W, $H): SceneFrame {
     $c = new RasterCanvas($W, $H, Color::white(), null);
 
     // ① 64 边形近似圆 r=60 居中；裁剪内画一个渐变横条 ⇒ 只有圆内有色
@@ -498,13 +461,13 @@ $scenes['clipcircle'] = static function () use ($W, $H): string {
     $c->restore();
     $c->popClip();
 
-    return $c->toRgba();
+    return new SceneFrame($c->toRgba());
 };
 
 // W1/L3-3：层不透明度（alpha 乘数栈）。四个子图分别钉住
 // ① 单层 0.5 的矩形/路径/文字 ② 嵌套 0.5×0.5 = 0.25 ③ 层与路径裁剪叠加
 // ④ 重叠子近似（重叠处更透 —— 与 Skia 真离屏的唯一差异，05 §5.6）
-$scenes['opacity'] = static function () use ($W, $H): string {
+$scenes['opacity'] = static function () use ($W, $H): SceneFrame {
     $c = new RasterCanvas($W, $H, Color::white(), null);
 
     // ① 单层 0.5：黑矩形 + 实心路径 + 描边路径都吃同一个乘数
@@ -560,7 +523,7 @@ $scenes['opacity'] = static function () use ($W, $H): string {
     );
     $c->popLayer();
 
-    return $c->toRgba();
+    return new SceneFrame($c->toRgba());
 };
 
 // ────────────── 页面场景：showcase 整页（自动发现） ──────────────
@@ -614,7 +577,6 @@ $pageWiring = [
 $pageExempt = [];
 
 $pageScenes = [];
-$pageClasses = [];
 $skippedPages = [];
 /** @var list<string> 要接线却没接、也没登记理由的页 —— 见文件末尾的硬失败 */
 $unwiredPages = [];
@@ -648,7 +610,7 @@ foreach (PageScenes::names() as $pageName) {
         $pageArgs = $wired();
     }
 
-    $pageScenes['page/' . $pageName] = static function () use ($pageClass, $W, $H, $pageArgs): string {
+    $pageScenes['page/' . $pageName] = static function () use ($pageClass, $W, $H, $pageArgs): SceneFrame {
         $context = new BuildContext(
             (float) $W,
             (float) $H,
@@ -693,18 +655,14 @@ foreach (PageScenes::names() as $pageName) {
 
         /** @var Widget $page */
         $page = mountablePage(new $pageClass(...$pageArgs));
-        $element = $page->createElement();
-        $element->mount(null, $context);
-        (new Frame($surface))->run(
-            $element,
-            BoxConstraints::tight(new Size((float) $W, (float) $H)),
-            0.0,
-        );
+        $element = PageTree::mount($page, $context, $W, $H, $surface);
 
-        return $surface->last === null ? '' : $surface->last->toRgba();
+        // ★ 像素与树出自**同一次挂载**：归因描述的就是产出这批像素的那棵树。
+        return new SceneFrame(
+            $surface->last === null ? '' : $surface->last->toRgba(),
+            $element,
+        );
     };
-    // 失败时要按场景名找回页面类（把像素差异翻译成节点，见 regionNodes()）
-    $pageClasses['page/' . $pageName] = $pageClass;
 }
 
 if ($skippedPages !== []) {
@@ -803,7 +761,7 @@ if ($mode === 'png') {
 
 if ($mode === 'update') {
     foreach ($scenes as $name => $make) {
-        $rgba = $make();
+        $rgba = $make()->rgba;
         $sceneDir = $dir . '/' . $name;
         if (!is_dir($sceneDir) && !mkdir($sceneDir, 0777, true) && !is_dir($sceneDir)) {
             fwrite(STDERR, "建不了 {$sceneDir}\n");
@@ -852,7 +810,8 @@ if ($mode === 'check') {
 
     foreach ($scenes as $name => $make) {
         $kind = str_starts_with($name, 'page/') ? 'page' : 'canvas';
-        $rgba = $make();
+        $frame = $make();
+        $rgba = $frame->rgba;
         $sceneDir = $dir . '/' . $name;
         $expFile = $sceneDir . '/expected.rgba.gz';
         if (!is_file($expFile)) {
@@ -978,9 +937,23 @@ if ($mode === 'check') {
             . ' y=' . $minY . '..' . $maxY . '；条带' . $bandText
             . "；见 {$sceneDir}/actual/ 与 diff/";
 
-        // S2：整页场景失败时，把"像素条带"翻译成"这一带是哪些节点"（像素说哪里、快照说谁）
-        if (str_starts_with($name, 'page/') && isset($pageClasses[$name])) {
-            $msg .= "\n" . regionNodes($pageClasses[$name], $W, $H, [$minX, $minY, $maxX, $maxY], $sceneDir, $pageWiring);
+        // S2：整页场景失败时，把"像素条带"翻译成"这一带是哪些节点"（像素说哪里、树说谁）。
+        // ★ 树取自**这次渲染**的根元素 —— 另起一次挂载会在页面构造有副作用时指错节点。
+        // ★ 顺手落盘给 S3 的 HTML 报告做可折叠树；canvas 场景没有树，`null` 即不写。
+        $elements = $frame->root === null ? null : PageTree::flatten($frame->root);
+        if ($elements !== null) {
+            $inspectDir = $sceneDir . '/inspect';
+            if (!is_dir($inspectDir)) {
+                mkdir($inspectDir, 0777, true);
+            }
+            file_put_contents(
+                $inspectDir . '/actual.json',
+                json_encode(
+                    ['schema' => PageTree::SCHEMA, 'size' => ['w' => $W, 'h' => $H], 'elements' => $elements],
+                    JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION,
+                ) . "\n",
+            );
+            $msg .= "\n" . regionNodes($elements, [$minX, $minY, $maxX, $maxY]);
         }
 
         // ★ 记录 S3 现场产物路径（相对 golden 根），呈现层据此拼 HTML。
@@ -989,7 +962,7 @@ if ($mode === 'check') {
             'actualPng' => $name . '/actual/actual.png',
             'diffPng' => $name . '/diff/diff.png',
         ];
-        if (str_starts_with($name, 'page/') && isset($pageClasses[$name])) {
+        if ($elements !== null) {
             $artifacts['inspectJson'] = $name . '/inspect/actual.json';
         }
 
@@ -1034,7 +1007,7 @@ if ($mode === 'check') {
 // 默认：旧行为（md5 文本，人手动前后 diff）
 $out = [];
 foreach ($scenes as $name => $make) {
-    $rgba = $make();
+    $rgba = $make()->rgba;
     $out[] = sprintf('%s: len=%d md5=%s', $name, strlen($rgba), md5($rgba));
 }
 // ★ 只把**不以 `-` 开头**的参数当输出路径：否则打错的选项（`--help`、`--chek`）

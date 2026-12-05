@@ -288,6 +288,163 @@ final class ModalTest extends SmokeTestCase
         );
     }
 
+    /**
+     * 光栅上的主张：面板是**画出来的一块近白大块**，X 是**真的墨**，且只在 dismissible 时出现。
+     *
+     * ★ 这条替的是已删的真机探针（A141）：它当年在窗口里量"中央近白包围盒 / 右上角墨迹"，
+     *   而这两件事在进程内光栅里就有。`showsCloseIcon()` 为真证明不了"画了" —— 按钮
+     *   在树上却不落墨（尺寸为零 / 画到盒外 / 被面板盖住）时，只有像素判据会红。
+     */
+    public function testPanelPaintsAsNearWhiteBlockWithCloseInkOnlyWhenDismissible(): void
+    {
+        [$app, , $tight] = self::boot();
+        $app->openConfirm();
+        $app->frame(16.0, $tight);
+
+        // 两个独立来源必须对上：光栅里的白块 vs 布局算出来的面板矩形。
+        // 写死尺寸会在主题 / 内容一改就变成"刚好过"，而这条主张要的是"画的就是它"。
+        $rect = self::panelRectOf($app);
+        $raster = self::rasterOf($app);
+        $block = self::nearWhiteBlock($raster);
+        $area = $rect === null ? 0.0 : $rect[2] * $rect[3];
+        $cover = $block === null || $area <= 0.0 ? 0.0 : $block[4] / $area;
+        check(
+            '模态 · 面板矩形里几乎全是近白（Surface 真画出来了，不是只在树上）',
+            $cover >= 0.85 && $rect !== null && $rect[2] >= 200.0 && $rect[3] >= 80.0,
+            $block === null
+                ? '一个近白像素都没有（面板没画 / 底色不是 Surface）'
+                : sprintf(
+                    '近白 %d px / 面板 %.0f×%.0f = %.1f%%',
+                    $block[4],
+                    $rect[2] ?? 0.0,
+                    $rect[3] ?? 0.0,
+                    $cover * 100.0,
+                ),
+        );
+        if ($block === null || $rect === null) {
+            return; // 没有面板 ⇒ 下面「右上角有没有墨」无从谈起
+        }
+
+        $cx = ($block[0] + $block[2]) / 2.0;
+        $cy = ($block[1] + $block[3]) / 2.0;
+        $ex = $rect[0] + $rect[2] / 2.0;
+        $ey = $rect[1] + $rect[3] / 2.0;
+        check(
+            '模态 · 白块就是布局算的那块面板（位置对得上，没画到别处）',
+            abs($cx - $ex) <= 6.0 && abs($cy - $ey) <= 6.0,
+            sprintf('光栅 bbox 中心 (%.1f, %.1f)，panelRect 中心 (%.1f, %.1f)', $cx, $cy, $ex, $ey),
+        );
+
+        // X 的命中盒贴在面板右上角
+        $ink = self::closeInk($raster, $rect);
+        check(
+            '模态 · 面板右上角有 X 墨迹（关闭按钮真的落墨了）',
+            $ink >= 12,
+            sprintf('右上角色块墨迹 %d px', $ink),
+        );
+
+        // 反例：同一个右上角色块，`dismissible=false` 时必须是空的
+        $app->closeModal();
+        $app->dismissible = false;
+        $app->openConfirm();
+        $app->frame(16.0, $tight);
+
+        $stubRect = self::panelRectOf($app);
+        if ($stubRect === null) {
+            check('反例 · dismissible=false 也有面板（前置）', false, '找不到面板盒');
+            return;
+        }
+        $inkStub = self::closeInk(self::rasterOf($app), $stubRect);
+        check(
+            '反例 · dismissible=false ⇒ 右上角没有墨（画个点了没反应的 X 比没有更糟）',
+            $inkStub < 12,
+            sprintf('右上角色块墨迹 %d px（dismissible 时有 %d px）', $inkStub, $ink),
+        );
+    }
+
+    /**
+     * 面板右上角 X 的墨迹像素数（`IconButton` 命中盒约 32×32，距右边 6、距上边 6）。
+     *
+     * @param array{0: float, 1: float, 2: float, 3: float} $rect
+     */
+    private static function closeInk(RasterCanvas $raster, array $rect): int
+    {
+        $right = (int) ($rect[0] + $rect[2]);
+        $top = (int) $rect[1];
+
+        return self::darkInkIn($raster, $right - 44, $top + 6, $right - 6, $top + 44);
+    }
+
+    /**
+     * 面板矩形在**客户区坐标**下的 `[x, y, w, h]`（布局侧，`null` = 没有面板盒）。
+     *
+     * @return array{0: float, 1: float, 2: float, 3: float}|null
+     */
+    private static function panelRectOf(ModalApplication $app): ?array
+    {
+        $panel = self::findPanel($app->overlays()->top()?->element?->effectiveBox());
+        $rect = $panel?->panelRect();
+        if (!$panel instanceof RenderBox || $rect === null) {
+            return null;
+        }
+        [$x, $y] = boxOrigin($panel);
+
+        return [$x + $rect->left, $y + $rect->top, $rect->width, $rect->height];
+    }
+
+    /** 把遮罩 + 面板画进一张白底光栅（判"画出来什么"，不判"树里有什么"） */
+    private static function rasterOf(ModalApplication $app): RasterCanvas
+    {
+        $raster = new RasterCanvas(480, 360, Color::white(), Scale::of(1.0));
+        $app->overlays()->top()?->element?->effectiveBox()?->paint($raster);
+
+        return $raster;
+    }
+
+    /**
+     * 近白包围盒（Surface 面板）。遮罩混出来是灰、页面底色不到 248 ⇒ 只有面板算。
+     *
+     * @return array{0: int, 1: int, 2: int, 3: int, 4: int}|null `[x0, y0, x1, y1, 像素数]`
+     */
+    private static function nearWhiteBlock(RasterCanvas $raster): ?array
+    {
+        $x0 = 480;
+        $y0 = 360;
+        $x1 = -1;
+        $y1 = -1;
+        $n = 0;
+        for ($y = 0; $y < 360; $y++) {
+            for ($x = 0; $x < 480; $x++) {
+                $c = $raster->pixelAt($x, $y);
+                if ($c->r >= 248 && $c->g >= 248 && $c->b >= 248) {
+                    $n++;
+                    $x0 = min($x0, $x);
+                    $y0 = min($y0, $y);
+                    $x1 = max($x1, $x);
+                    $y1 = max($y1, $y);
+                }
+            }
+        }
+
+        return $n === 0 ? null : [$x0, $y0, $x1, $y1, $n];
+    }
+
+    /** 区域内的深墨像素数（图标 / 文字；门槛与真机探针同口径） */
+    private static function darkInkIn(RasterCanvas $raster, int $x0, int $y0, int $x1, int $y1): int
+    {
+        $n = 0;
+        for ($y = max(0, $y0); $y <= min(359, $y1); $y++) {
+            for ($x = max(0, $x0); $x <= min(479, $x1); $x++) {
+                $c = $raster->pixelAt($x, $y);
+                if (intdiv($c->r + $c->g + $c->b, 3) < 150) {
+                    $n++;
+                }
+            }
+        }
+
+        return $n;
+    }
+
     public function testModalStacksAboveMenuInsteadOfClearingIt(): void
     {
         [$app, , $tight] = self::boot();

@@ -8,6 +8,7 @@ use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
+use Drift\Layout\RenderBox;
 use Drift\Layout\RenderButton;
 use Drift\Widget\Button;
 use Drift\Widget\ButtonVariant;
@@ -20,7 +21,8 @@ use Drift\Widget\Widget;
  *
  * ★ 为什么需要这个文件：`PaintArmsFrameTest` 只证明"脏了帧时钟会醒"，
  *   `HoverTest` 只证明"状态推到了盒上"。**两条都绿、真机上一个像素不变**
- *   （2026-11-01 实测：`tools/probe-motion.py` 悬停前后屏幕完全相同）。
+ *   （2026-11-01 实测：当时那条悬停探针报"悬停前后屏幕完全相同"；探针已随判据
+ *   搬进本文件而退役，见 A140）。
  *   中间那段 —— 帧跑了、`tickAnimations()` 推进到 1、paint 也跑了 —— 没人验。
  *
  * ★★ 真机上那个"一个像素不变"有**两个独立成因**，本文件各有一条：
@@ -99,6 +101,97 @@ final class HoverPixelTest extends SmokeTestCase
         foreach ($a as $i => $v) {
             if ($v !== $b[$i]) {
                 $changed++;
+            }
+        }
+
+        return $changed;
+    }
+
+    /**
+     * 逐像素拍一张（步长 1）。只给需要**精确边界**的判据用 —— 影子只有 3~4px 宽，
+     * 步长 2 会把它采样成"零星几个点"，阈值就没法定。
+     *
+     * @return list<string>
+     */
+    private static function denseShot(Application $app, SurfaceProbe $probe, float $ts): array
+    {
+        $app->frame($ts, self::constraints());
+
+        $raster = $probe->raster();
+        if ($raster === null) {
+            return [];
+        }
+
+        $pixels = [];
+        for ($y = 0; $y < (int) self::H; $y++) {
+            for ($x = 0; $x < (int) self::W; $x++) {
+                $c = $raster->pixelAt($x, $y);
+                $pixels[] = $c->r . '/' . $c->g . '/' . $c->b;
+            }
+        }
+
+        return $pixels;
+    }
+
+    /**
+     * 盒矩形从 `$padFrom` 扩到 `$padTo` 那一圈里，两张图有多少像素不同。
+     *
+     * ★ 内圈要**排除**：盒内是状态色（overlay），盒外才是影子。两者在盒内无法区分，
+     *   合成一个"变了多少"的判据就等于两条主张互相顶替。
+     *
+     * @param list<string> $a
+     * @param list<string> $b
+     */
+    private static function ringDiff(
+        array $a,
+        array $b,
+        int $x0,
+        int $y0,
+        int $x1,
+        int $y1,
+        int $padFrom,
+        int $padTo,
+    ): int {
+        if ($a === [] || \count($a) !== \count($b)) {
+            return -1;
+        }
+
+        $w = (int) self::W;
+        $changed = 0;
+        $outerX0 = \max(0, $x0 - $padTo);
+        $outerX1 = \min($w - 1, $x1 + $padTo);
+        $outerY0 = \max(0, $y0 - $padTo);
+        $outerY1 = \min((int) self::H - 1, $y1 + $padTo);
+        for ($y = $outerY0; $y <= $outerY1; $y++) {
+            for ($x = $outerX0; $x <= $outerX1; $x++) {
+                $inside = $x >= $x0 - $padFrom && $x <= $x1 + $padFrom
+                    && $y >= $y0 - $padFrom && $y <= $y1 + $padFrom;
+                if ($inside) {
+                    continue;
+                }
+                if ($a[$y * $w + $x] !== $b[$y * $w + $x]) {
+                    $changed++;
+                }
+            }
+        }
+
+        return $changed;
+    }
+
+    /** 盒内（去掉 2px 抗锯齿边）有多少像素不同 @param list<string> $a @param list<string> $b */
+    private static function innerDiff(array $a, array $b, int $x0, int $y0, int $x1, int $y1): int
+    {
+        if ($a === [] || \count($a) !== \count($b)) {
+            return -1;
+        }
+
+        $w = (int) self::W;
+        $changed = 0;
+        for ($y = $y0 + 2; $y <= $y1 - 1; $y++) {
+            for ($x = $x0 + 2; $x <= $x1 - 1; $x++) {
+                if ($a[$y * $w + $x] !== $b[$y * $w + $x]) {
+                    $changed++;
+                }
             }
         }
 
@@ -283,6 +376,70 @@ final class HoverPixelTest extends SmokeTestCase
             '悬停像素 · 重绘边界内的按钮悬停也变（缓存不许把新命令吞掉）',
             $changed > 0,
             '变化像素数=' . $changed . ' ⇒ 边界命中缓存、重放了旧命令',
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * **浮起的影子必须落在盒外**，且移开后收回。
+     *
+     * ★ 这条原来只在真机探针里判（探针已删，见 A140）：盒内变的是状态色，
+     *   影子在盒外 —— 只判"盒内有像素变了"的话，把 `hoverElevation` 改成 0 也照样绿，
+     *   而产品看起来就"悬停只是变了个色、没浮起来"。
+     * ★ 判据的边界用 `RenderBox::absoluteOrigin()` 算，不写死坐标：内边距 / 主题
+     *   改了盒子会挪，写死的环就会量到旁边的空白上（那时恒绿）。
+     */
+    public function testHoverPaintsShadowOutsideBox(): void
+    {
+        [$app, $probe] = $this->open();
+        $box = $this->buttonBox($app);
+        $size = $box->size();
+        if ($size === null) {
+            check('悬停像素 · 按钮盒已有尺寸', false);
+
+            return;
+        }
+
+        [$x, $y] = RenderBox::absoluteOrigin($box);
+        $x0 = (int) \round($x);
+        $y0 = (int) \round($y);
+        $x1 = (int) \round($x + $size->width) - 1;
+        $y1 = (int) \round($y + $size->height) - 1;
+
+        $before = self::denseShot($app, $probe, 1000.0);
+
+        $box->setHovered(true);
+        for ($i = 1; $i <= 40; $i++) {
+            $app->frame($i * 16.0, self::constraints());
+        }
+        $hovered = self::denseShot($app, $probe, 2000.0);
+
+        $ring = self::ringDiff($before, $hovered, $x0, $y0, $x1, $y1, 2, 10);
+        check(
+            '悬停像素 · 影子落在盒外 2..10px 那一圈（盒内是状态色，两者必须分开数）',
+            $ring > 40,
+            'ring diff=' . $ring,
+        );
+
+        $inner = self::innerDiff($before, $hovered, $x0, $y0, $x1, $y1);
+        check(
+            '悬停像素 · 盒内同时变了（只判盒外会奖励"影子画了、状态色没画"）',
+            $inner > 100,
+            'inner diff=' . $inner,
+        );
+
+        // 移开 ⇒ 影子收回去（收口后不该留半个影子）
+        $box->setHovered(false);
+        for ($i = 41; $i <= 80; $i++) {
+            $app->frame($i * 16.0, self::constraints());
+        }
+        $back = self::denseShot($app, $probe, 3000.0);
+        $ringBack = self::ringDiff($before, $back, $x0, $y0, $x1, $y1, 2, 10);
+        check(
+            '悬停像素 · 移开后影子收回（静止态与基线一致，差 < 40px）',
+            $ringBack < 40,
+            'ring diff=' . $ringBack,
         );
 
         $this->flushChecks();

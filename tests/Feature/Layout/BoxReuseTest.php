@@ -23,7 +23,6 @@ use Drift\Widget\Padding;
 use Drift\Widget\SizedBox;
 use Drift\Widget\Stack;
 use Drift\Widget\State;
-use Drift\Widget\StatefulElement;
 use Drift\Widget\StatefulWidget;
 use Drift\Widget\Text;
 use Drift\Widget\Widget;
