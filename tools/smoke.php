@@ -74,6 +74,16 @@ declare(strict_types=1);
 //     Feature/Widget/ToggleTest · Support/Frame · Support/LazyFixtures · Support/Semantics
 //     Support/functions · Unit/App/FramePhaseTest · Unit/Platform/BackendResolveTest
 //     Unit/Widget/AnimationControllerTest
+//   测试夹具宿主自身（量具自检：R1 查 Element / R2 唯一 / R4 显式 pump / 动词走通 / 反例会红）
+//     Feature/Tools/TestAppTest
+//   真字体面（TtfFace 度量 / cmap / 位图委托 / Application 集成）
+//     Unit/Text/TtfFaceTest
+//   控件稳定身份（Key::same 判据源 + Seal-on-Mount 触点自证）
+//     Unit/Widget/KeyTest
+//   系统外观快照 —— 8 条**重复判据已删**（A139），不是迁出：
+//     Unit/Theme/SystemAppearanceTest（假桥读色 / 槽号拆 Color / 七个 token / HC 正交 / 回退）
+//     PHPUnit 侧原有等价物，删的是第二份实现；唯一缺的 Dark+HC 输入面已补进
+//     testAppearanceKeepsHcOrthogonalToDarkMode，再整段删除。
 
 use Drift\Core\Pipeline;
 use Drift\Dev\Smoke\BoxProbe;
@@ -81,7 +91,6 @@ use Drift\Dev\Smoke\BuildProbe;
 use Drift\Dev\Smoke\Layout\BleedBox;
 use Drift\Dev\Smoke\Layout\SolidBox;
 use Drift\App\Application;
-use Drift\App\FocusManager;
 use App\Showcase\ShowcaseApplication;
 use App\Tutorial\TutorialApplication;
 use Drift\App\Frame;
@@ -89,11 +98,9 @@ use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Smoke\Rendering\ProbePainter;
 use Drift\Dev\Preview\SvgSurface;
 use Drift\Dev\Smoke\App\FakeDialog;
-use Drift\Dev\Smoke\App\LazyApplication;
 use Drift\Dev\Smoke\App\NamedBoomJob;
 use Drift\Dev\Smoke\App\NamedExitJob;
 use Drift\Dev\Smoke\App\NamedSumJob;
-use Drift\Dev\Smoke\App\ModalApplication;
 use Drift\Dev\Smoke\App\SmokeJobRegistry;
 use Drift\Dev\Smoke\App\TaskRow;
 use Drift\Dev\Smoke\App\TaskApplication;
@@ -119,7 +126,6 @@ use Drift\Dev\Smoke\App\SemValueApplication;
 use Drift\Dev\Smoke\App\TfApplication;
 use Drift\Dev\Smoke\App\NavApplication;
 use Drift\Dev\Smoke\App\NamedSleepJob;
-use Drift\Dev\Smoke\App\SpinnerApplication;
 use Drift\Dev\Smoke\SealProbe;
 use Drift\Errors;
 use Drift\Commands\CommandArg;
@@ -145,7 +151,6 @@ use Drift\Layout\RenderDock;
 use Drift\Layout\RenderFlex;
 use Drift\Layout\RenderProxy;
 use Drift\Layout\RenderCustomPaint;
-use Drift\Layout\RenderObject;
 use Drift\Layout\RenderTextField;
 use Drift\Rendering\BoxShadow;
 use Drift\Rendering\BoxStyle;
@@ -166,8 +171,6 @@ use Drift\Rendering\RecordingCanvas;
 use Drift\Rendering\SkiaCanvas;
 use Drift\State\Subject;
 use Drift\Text\DeterministicFontManager;
-use Drift\Text\FontLocator;
-use Drift\Text\TtfFace;
 use Drift\Text\DeterministicMetricsProvider;
 use Drift\Text\DeterministicShaper;
 use Drift\Text\FontFamily;
@@ -180,10 +183,6 @@ use Drift\Text\TextAlign;
 use Drift\Text\TextLayout;
 use Drift\Text\TextLine;
 use Drift\Text\TextStyle;
-use Drift\Platform\SystemColor;
-use Drift\Platform\Win32\Win32Screen;
-use Drift\Platform\Win32\Win32WindowHost;
-use Drift\Theme\SystemAppearance;
 use Drift\Theme\SystemTheme;
 use Drift\Theme\ThemeData;
 use Drift\Widget\Activatable;
@@ -195,7 +194,6 @@ use Drift\Widget\SizedBox;
 use Drift\Widget\AppBar;
 use Drift\Widget\Center;
 use Drift\Widget\Column;
-use Drift\Widget\LazyColumn;
 use Drift\Widget\SemanticsBuilder;
 use Drift\Widget\Element;
 use Drift\Widget\Expanded;
@@ -207,13 +205,11 @@ use Drift\Widget\Padding;
 use Drift\Widget\Row;
 use Drift\Widget\Spacer;
 use Drift\Widget\Spinner;
-use Drift\Widget\SpinnerState;
 use Drift\Widget\IconButton;
 use Drift\Widget\SegmentedControl;
 use Drift\Widget\Slider;
 use Drift\Dev\Smoke\App\SliderApplication;
 use Drift\Widget\Option;
-use Drift\Widget\Select;
 use Drift\Widget\Snackbar;
 use Drift\Widget\State;
 use Drift\Widget\StatefulElement;
@@ -222,7 +218,6 @@ use Drift\Widget\TextField;
 use Drift\Widget\TextFieldState;
 use Drift\Widget\Widget;
 use Drift\Widget\Table\Table;
-use Drift\Dev\TestApp;
 
 require __DIR__ . '/autoload.php';
 
@@ -2610,67 +2605,6 @@ check('Text · 基线上方 = ascent × pixelSize（位图即 em 盒）', $bitma
 check('Text · 位图有墨', $ink > 0);
 check('Text · 未覆盖码位不画方框', $latinFace->rasterize(0x4E2D, 14.0) === null);
 
-// ── 真字体度量面（TtfFace，2026-10-17）──
-//    ★ 判据必须**能区分 TTF 与位图**：中文表外字两边都是 1.0em（分不出来），
-//      所以取 'Ω'（TTF 0.758 / notdef 猜 0.5）与 '—'（TTF 0.894 / notdef 猜 0.5）。
-
-$fontPath = FontLocator::find('NotoSansSC-Regular.ttf');
-check('Text · 字体文件能定位（分发形态：fonts/ 或 cpp/fonts）', $fontPath !== null, (string) $fontPath);
-
-$ttfFace = $fontPath === null ? null : TtfFace::fromFile($fontPath, [$latinFace, $cjkFace]);
-check(
-    'Text · TtfFace 从文件读出（upem 1000，不是空壳）',
-    $ttfFace instanceof TtfFace && $ttfFace->unitsPerEm() === 1000,
-    $ttfFace === null ? 'no face' : (string) $ttfFace->unitsPerEm(),
-);
-check(
-    'Text · 行度量取 OS/2 sTypo（0.88 / 0.12），不是 hhea 的 1.448em',
-    $ttfFace !== null
-        && abs($ttfFace->metrics()->ascent - 0.88) < 1e-9
-        && abs($ttfFace->metrics()->descent - 0.12) < 1e-9,
-    $ttfFace === null ? 'no face' : sprintf('%.4f / %.4f', $ttfFace->metrics()->ascent, $ttfFace->metrics()->descent),
-);
-check(
-    'Text · 步进来自 hmtx（Ω = 0.758em —— notdef 会猜 0.5）',
-    $ttfFace !== null && abs($ttfFace->glyphAdvance(0x03A9) - 0.758) < 1e-9,
-    $ttfFace === null ? 'no face' : (string) $ttfFace->glyphAdvance(0x03A9),
-);
-check(
-    'Text · 覆盖判定查真字体 cmap（表外字「馈」有、emoji 无）',
-    $ttfFace !== null && $ttfFace->hasGlyph(0x9988) && !$ttfFace->hasGlyph(0x1F600),
-);
-check(
-    'Text · 字形委托位图面（TTF 有 + 位图也有 ⇒ 画得出）',
-    $ttfFace !== null && $ttfFace->rasterize(0x4E2D, 14.0) !== null,
-);
-//    ★★ **判据字符必须"位图永远不会收录"**：扫描口径 = 所有 cp≥0xA0 的**字符串字面量**
-//       ⇒ 任何写进夹具名/诊断串的字符，下一次重跑生成链就被补进位图 —— 'Ω' 就这样
-//       假绿过一次（本轮加 Card 夹具时重跑生成链，Ω 进了位图，这条当场 FAIL）。
-//       ⇒ 用**运行时构造的码点**（纯 int，不落进任何字面量），扫描器看不见它，判据才稳定。
-$ttfOnlyCodepoint = 0x0416;   // 西里尔大写 Zhe：真字体有、位图从未收录（实测 ttf=true bitmap=false）
-check(
-    'Text · TTF 有但位图没有 ⇒ 不画（不静默画方框）',
-    $ttfFace !== null
-        && $ttfFace->hasGlyph($ttfOnlyCodepoint)
-        && $ttfFace->rasterize($ttfOnlyCodepoint, 14.0) === null,
-    $ttfFace === null ? 'no ttf' : sprintf('hasGlyph=%s', var_export($ttfFace->hasGlyph($ttfOnlyCodepoint), true)),
-);
-check(
-    'Text · FontLocator 找不到 ⇒ null（不抛、不猜）',
-    FontLocator::find('NoSuchFont.ttf', ['/nonexistent-dir']) === null,
-);
-
-// —— 集成：Application::metrics() 真的接了真字体（不是静默退回位图）
-$ttfApp = new ModalApplication();
-$ttfAdvance = $ttfApp->metrics()->advance('Ω', $body, $unit);
-//    ★ 期望值要按**量化后**写：`DeterministicShaper` 把步进 round 到设备像素
-//      （§8.2 坑 4），0.758 × 14 = 10.612 ⇒ 11。notdef 对 Ω 猜 0.5em ⇒ 7 —— 两者可分。
-check(
-    'Text · Application::metrics() 已接真字体（Ω 宽 11px，不是 notdef 猜的 7px）',
-    abs($ttfAdvance - 11.0) < 1e-9,
-    sprintf('%.4f（notdef 会是 7.0）', $ttfAdvance),
-);
-
 // ── 降采样灰度（§24.2 #17）：小字抗锯齿不倒在函数出口 ──
 // pixelSize < unitsPerEm(16) ⇒ 降采样路径。判据：coverage 值域必须**超出** {0,255}
 // ——0<v<255 的中间值就是 blend() 的 alpha。反例自检天然：本修复前全页 0/255 两值，
@@ -2777,19 +2711,6 @@ $fadeList = new DisplayList();
 (new RecordingCanvas($fadeList))->drawParagraph($textParagraph, Paint::fill(Color::fromRgba(0, 0, 0, 64)), 0.0, 0.0);
 $fadeList->replay($faded);
 check('Rendering · 覆盖度 × 颜色 alpha 走同一条混合（半透明 ⇒ 灰）', $faded->pixelAt(1, 4)->r > $textCanvas->pixelAt(1, 4)->r);
-
-// ⑪ Key：跨位置稳定的身份（§12.3）
-fresh($log);
-$keyProbe = new SealProbe();
-check('Key · 默认无 Key ⇒ 身份由位置决定', $keyProbe->identity() === null);
-$keyProbe->key(7);
-check('Key · key() 之后拿到值对象', $keyProbe->identity()?->value === 7);
-check('Key · 同值即同一身份', Key::same(new Key(7), new Key(7)));
-check('Key · 异值即不同身份', !Key::same(new Key(7), new Key(8)));
-check('Key · 1 与 "1" 不等（不做类型互转）', !Key::same(new Key(1), new Key('1')));
-check('Key · 双方都没有 ⇒ 可复用（位置相同）', Key::same(null, null));
-check('Key · 一方有一方没有 ⇒ 不复用', !Key::same(new Key(1), null));
-check('Key · key() 走 mutate()（返回同一实例）', $keyProbe->key(7) === $keyProbe);
 
 // ⑪-b 子表配对的**复用语义**与**复杂度**（2026-10-27）
 //   ★ 复用语义用"元素实例是不是同一个"断言；复杂度用 `Pipeline::current()->pairChecks()`
@@ -3140,64 +3061,6 @@ check(
 check(
     'Theme · forSystem 按系统主题选表',
     ThemeData::forSystem(SystemTheme::Dark)->isDark() && !ThemeData::forSystem(SystemTheme::Light)->isDark()
-);
-
-// ⑬-b 系统外观快照：HC 独立轴 + GetSysColor() 用户选色（§9.2）
-// ★ 假桥剧本是唯一注入点：真机 HC 信号要人工切，自动链只覆盖这条确定性映射。
-winSystemAppearanceFake(true, true, [
-    SystemColor::WINDOW      => 0x112233,
-    SystemColor::WINDOW_TEXT => 0xAABBCC,
-    SystemColor::BUTTON_FACE => 0x445566,
-    SystemColor::HOTLIGHT    => 0xDDEEFF,
-]);
-$screen = new Win32Screen(new Win32WindowHost(), 0);
-$appearance = $screen->appearance();
-check(
-    'Appearance · 暗色 + HC 是合法组合（HC 不塞进明暗）',
-    $appearance->theme === SystemTheme::Dark && $appearance->highContrast
-);
-check(
-    'Appearance · 四个槽号按 0xRRGGBB 拆成 Color',
-    $appearance->window?->equals(Color::fromRgb(0x11, 0x22, 0x33)) === true
-        && $appearance->windowText?->equals(Color::fromRgb(0xAA, 0xBB, 0xCC)) === true
-        && $appearance->buttonFace?->equals(Color::fromRgb(0x44, 0x55, 0x66)) === true
-        && $appearance->hotlight?->equals(Color::fromRgb(0xDD, 0xEE, 0xFF)) === true
-);
-$appearanceTheme = ThemeData::forAppearance($appearance);
-check(
-    'Appearance · 用户窗口色覆盖 Pane / Surface，文字色覆盖 Text / Muted / Border',
-    $appearanceTheme->color(ColorToken::Pane)->equals(Color::fromRgb(0x11, 0x22, 0x33))
-        && $appearanceTheme->color(ColorToken::Surface)->equals(Color::fromRgb(0x11, 0x22, 0x33))
-        && $appearanceTheme->color(ColorToken::Text)->equals(Color::fromRgb(0xAA, 0xBB, 0xCC))
-        && $appearanceTheme->color(ColorToken::Muted)->equals(Color::fromRgb(0xAA, 0xBB, 0xCC))
-        && $appearanceTheme->color(ColorToken::Border)->equals(Color::fromRgb(0xAA, 0xBB, 0xCC))
-);
-check(
-    'Appearance · 按钮色 / 热链色覆盖 Chrome / Accent',
-    $appearanceTheme->color(ColorToken::Chrome)->equals(Color::fromRgb(0x44, 0x55, 0x66))
-        && $appearanceTheme->color(ColorToken::Accent)->equals(Color::fromRgb(0xDD, 0xEE, 0xFF))
-);
-check(
-    'Appearance · HC 标志独立、明暗不被改写',
-    $appearanceTheme->isHighContrast() && $appearanceTheme->isDark()
-);
-$handMade = new SystemAppearance(SystemTheme::Light, true);
-check(
-    'Appearance · 快照不带系统色时退回框架 HC 配色',
-    ThemeData::forAppearance($handMade)->isHighContrast()
-        && ThemeData::forAppearance($handMade)->color(ColorToken::Border)
-            ->equals($lightTheme->withHighContrast()->color(ColorToken::Border))
-);
-winSystemAppearanceFake(false, false, []);
-$plainAppearance = $screen->appearance();
-check(
-    'Appearance · 非 HC 时不问系统色',
-    !$plainAppearance->highContrast && $plainAppearance->window === null
-);
-check(
-    'Appearance · 非 HC 直接按明暗选表',
-    !ThemeData::forAppearance($plainAppearance)->isDark()
-        && !ThemeData::forAppearance($plainAppearance)->isHighContrast()
 );
 
 // ⑭ BuildContext + StatelessWidget（§3.4 / §15.6.1）
@@ -4999,142 +4862,6 @@ check(
 
 fresh($log);
 
-// ── TestApp：无头挂载与选择器（§20 纪律 4）───────────────────────────────
-$lazyTextCount = static function (Application $app): int {
-    $count = 0;
-    $walk = static function (Element $el) use (&$walk, &$count): void {
-        if ($el->widget() instanceof Text) {
-            ++$count;
-        }
-        $el->visitChildren($walk);
-    };
-    $root = $app->root();
-    if ($root !== null) {
-        $walk($root);
-    }
-
-    return $count;
-};
-$spinnerStep = static function (Application $app): int {
-    $root = $app->root();
-    if (!$root instanceof StatefulElement) {
-        return -1;
-    }
-    $state = $root->state();
-
-    return $state instanceof SpinnerState ? $state->step() : -1;
-};
-
-$testAppScenarios = [
-    TestApp::scenario('虚拟列表：滚动前后都只造可见行')
-        ->app(new LazyApplication())
-        ->constraints(400.0, 200.0)
-        ->pump(1)
-        ->expect(
-            '树里的 Text < 20（500 行只造可见的）',
-            static fn(Application $a): bool => $lazyTextCount($a) < 20
-        )
-        // ★ `scroll()` 的单位是**格**：1 格 = 48px（`Application::WHEEL_NOTCH_PX`）。
-        //   这个 48 是**设计值**，改了就该让这条断言红 —— 不是"跑出来再抄回去"。
-        // ★ 滚轮是**带动画**的（`glideByAxis()`）⇒ 必须 `settle()` 跑到收口，
-        //   `pump(1)` 只走一部分（那条"是滑过去不是闪现"由 phpunit 单独钉住）。
-        ->scroll(1.0)
-        ->settle()
-        ->expect(
-            '滚轮真的改了偏移（1 格 = 48px）',
-            static fn(Application $a): bool => $a instanceof LazyApplication && $a->lazyState()?->offset() === 48.0
-        )
-        ->expect(
-            '滚动后仍然只造可见行',
-            static fn(Application $a): bool => $lazyTextCount($a) < 20
-        ),
-    TestApp::scenario('Spinner：没人调 tick，帧时钟自己推进')
-        ->app(new SpinnerApplication())
-        ->constraints(120.0, 120.0)
-        ->pump(1)
-        ->expect('首帧 step === 1（attach 走同一入口）', static fn(Application $a): bool => $spinnerStep($a) === 1)
-        ->pump(2)
-        ->expect('再跑两帧 ⇒ step === 3', static fn(Application $a): bool => $spinnerStep($a) === 3),
-    TestApp::scenario('几何：滚动只动子盒偏移，不动视口盒')
-        ->app(new LazyApplication())
-        ->constraints(400.0, 200.0)
-        ->pump(1)
-        ->expectBox('LazyColumn', 0.0, 0.0, 400.0, 200.0)
-        ->scroll(3.0)
-        ->settle()
-        ->expectBox('LazyColumn', 0.0, 0.0, 400.0, 200.0),
-
-    // ★ 走通 `tap()` / `tapAt()` 的场景（TestApp 的纪律：动词没被场景走通过
-    //   就不算实现）。这件事以前只能靠真机探针去抓像素猜
-    //   （"中央有没有近白面板""右上角有没有墨迹"）—— 现在几步断言离线跑完。
-    //   两条筛选器口径也在这里钉住：`#key` 与**浮层里的**类名（模态在浮层，
-    //   不在 `root()` 子树里 —— 走漏了会报"一个都没匹配到"，像极了"模态没开"）。
-    TestApp::scenario('模态：点按钮开 → 点 X 关 → 再开 → 点遮罩关')
-        ->app(new ModalApplication())
-        ->constraints(480.0, 360.0)
-        ->pump(1)
-        ->expect(
-            '起点没开（槽位空）',
-            static fn(Application $a): bool => $a instanceof ModalApplication && !$a->isModalOpen()
-        )
-        ->tap('#open')
-        ->pump(1)
-        ->expect(
-            '点「打开模态」⇒ 命令派发 + 模态开',
-            static fn(Application $a): bool => $a instanceof ModalApplication
-                && $a->seen === ['modal.open'] && $a->isModalOpen()
-        )
-        ->expectBox('ModalHost', 0.0, 0.0, 480.0, 360.0)
-        // 像素独有判据（树/命令都答不了"遮罩真的画了吗"）：右下角在面板外、
-        // 也不在任何按钮上 ⇒ 开模态时必是遮罩色。`Color(0,0,0,90)` 压白底
-        // 的合成结果是 `255 - 90 = 165` 灰（alpha 直接等于"减掉多少亮度"，
-        // 所以这里正好是整数，没有取整误差）。
-        ->expectPixel(470.0, 350.0, new Color(165, 165, 165))
-        ->tap('IconButton')
-        ->pump(1)
-        ->expect(
-            '点右上角 X ⇒ 模态真关 + 槽位清空',
-            static fn(Application $a): bool => $a instanceof ModalApplication
-                && !$a->isModalOpen() && $a->modal() === null
-        )
-        // 同一点回到白底 —— 这条才是真机探针判据 ④「遮罩区亮度恢复」
-        // 的离线等价物：只断言"模态状态变了"查不出"遮罩层没跟着撤"。
-        ->expectPixel(470.0, 350.0, new Color(255, 255, 255))
-        ->tap('#open')
-        ->pump(1)
-        ->tapAt(5.0, 5.0)
-        ->pump(1)
-        ->expect(
-            '点遮罩 ⇒ 关且吞掉这次按下（没穿透到背景按钮）',
-            static fn(Application $a): bool => $a instanceof ModalApplication
-                && !$a->isModalOpen() && $a->seen === ['modal.open', 'modal.open']
-        ),
-];
-
-foreach ($testAppScenarios as $scenario) {
-    $result = $scenario->run();
-    check(
-        'TestApp · ' . $result['name'] . '（' . $result['passed'] . ' 条断言）',
-        $result['failed'] === 0,
-        implode(' ｜ ', $result['failures'])
-    );
-}
-
-// 反例：宿主自己也得会红
-$testAppNegative = TestApp::scenario('反例：假谓词 / 无匹配 / 不唯一')
-    ->app(new LazyApplication())
-    ->constraints(400.0, 200.0)
-    ->pump(1)
-    ->expect('故意假', static fn(Application $a): bool => false)
-    ->expectBox('NoSuchWidget', 0.0, 0.0, 1.0, 1.0)
-    ->expectBox('Text', 0.0, 0.0, 1.0, 1.0)
-    ->run();
-check(
-    'TestApp · 反例：假谓词 + 选择器无匹配 + 选择器不唯一都记失败（R2 与 G2 都有牙）',
-    $testAppNegative['failed'] === 3 && $testAppNegative['passed'] === 0,
-    'failed=' . $testAppNegative['failed'] . ' ｜ ' . implode(' ｜ ', $testAppNegative['failures'])
-);
-
 // ── W8-2 控件族：SegmentedControl / Slider / Tooltip / Snackbar / Option / ─────
 //   tests/Feature/App/AfterSchedulerTest.php · tests/Feature/App/ScrollWheelTest.php
 //   tests/Feature/Logging/LogStreamSinkTest.php · tests/Feature/Overlay/SnackbarTest.php
@@ -5154,152 +4881,6 @@ check(
 //   tests/Support/GridFixtures.php · tests/Support/bootstrap.php · tests/Support/fatal_cases.php
 //   tests/Unit/Input/TapTrackerTest.php · tests/Unit/Logging/LogTest.php
 //   tests/Unit/Text/TextDraftTest.php · tests/Unit/Widget/OptionTest.php
-// ── 控件族夹具页整体：原 tools/M2Conformance.php 的运行时半场 ──────────────────
-//
-// 这一层断的不是"某个控件对不对"，而是"一页真装起来之后"的整页性质：挂载即封存、
-// 两帧几何稳定、平移无关、弹性容器显式声明溢出、全程零 Errors、录制栈归零、Tab 序。
-// 单控件绿了不等于组合起来绿 —— 这些只有把夹具页真的挂载跑帧才判得出来。
-//
-// ★ 为什么在这里而不在 lint：要实例化 + 跑帧，静态 token 判不了（源码形状那半场
-//   已迁 lint 的 `box-factory-path` / `box-field-alignment` / `dead-widget-property`）。
-// ★ 为什么从 `verify` 的 manual 档搬过来：它原本只在有人手动全量时才跑。
-require_once __DIR__ . '/Preview/M2LayoutPage.php';
-
-$m2Theme = ThemeData::light();
-$m2Metrics = new DeterministicMetricsProvider(
-    DeterministicFontManager::standard()->collection(),
-    new DeterministicShaper(),
-);
-$m2Page = new Drift\Dev\Preview\M2LayoutPage();
-$m2Element = $m2Page->createElement();
-$m2Element->mount(null, new BuildContext(360.0, 300.0, $m2Theme, $m2Metrics));
-
-// 挂载即封存：封存漏一个，那个控件就还能在帧间被改，所有"按版本缓存"的前提都没了
-$m2Unsealed = [];
-$m2WalkElements = function (Element $e) use (&$m2WalkElements, &$m2Unsealed): void {
-    if (!$e->widget()->isSealed()) {
-        $m2Unsealed[] = $e->widget()::class;
-    }
-    $e->visitChildren($m2WalkElements);
-};
-$m2WalkElements($m2Element);
-check('Seal · 夹具页挂载后全树 Widget 已封存', $m2Unsealed === [], implode('；', $m2Unsealed));
-
-/**
- * 盒树扁平化：类名 / 尺寸 / 偏移 / 身份。
- *
- * @return list<array{class: string, w: ?float, h: ?float, ox: float, oy: float, id: int}>
- */
-function m2Boxes(?RenderObject $root): array
-{
-    if ($root === null) {
-        return [];
-    }
-    $out = [];
-    $walk = function (RenderObject $ro) use (&$out, &$walk): void {
-        if ($ro instanceof RenderBox) {
-            $out[] = [
-                'class' => $ro::class,
-                'w' => $ro->size()?->width,
-                'h' => $ro->size()?->height,
-                'ox' => $ro->offsetX(),
-                'oy' => $ro->offsetY(),
-                'id' => spl_object_id($ro),
-            ];
-        }
-        $ro->visitChildren($walk);
-    };
-    $walk($root);
-
-    return $out;
-}
-
-/** 以首盒为基准归一化（剥掉整体平移，只留内部几何） */
-function m2Normalize(array $boxes): array
-{
-    if ($boxes === []) {
-        return [];
-    }
-    $rx = $boxes[0]['ox'];
-    $ry = $boxes[0]['oy'];
-
-    return array_map(
-        static fn (array $b): array => [$b['class'], $b['w'], $b['h'], $b['ox'] - $rx, $b['oy'] - $ry],
-        $boxes,
-    );
-}
-
-$m2Surface = new SurfaceProbe();
-$m2Surface->resize(360, 300, 1.0);
-$m2Frame = new Frame($m2Surface);
-$m2Constraints = BoxConstraints::tight(new Size(360.0, 300.0));
-
-Errors::reset();
-$m2Frame->run($m2Element, $m2Constraints, 16.0);
-$m2First = m2Boxes($m2Element->effectiveBox());
-$m2Frame->run($m2Element, $m2Constraints, 32.0);
-$m2Second = m2Boxes($m2Element->effectiveBox());
-
-check(
-    'Box · 无状态变化的两帧之间盒身份稳定（没有第二条造盒路径每帧造新盒）',
-    array_column($m2First, 'id') === array_column($m2Second, 'id') && $m2First !== [],
-    sprintf('帧1 %d 盒 / 帧2 %d 盒', count($m2First), count($m2Second))
-);
-check('Layout · 夹具页同约束两帧 ⇒ 盒树几何逐一相等', m2Normalize($m2First) === m2Normalize($m2Second));
-
-// 位置无关：整体平移 20,20 之后内部几何不该变（子不自定位）
-$m2Padded = Padding::make($m2Page)->all(20.0)->createElement();
-$m2Padded->mount(null, new BuildContext(400.0, 340.0, $m2Theme, $m2Metrics));
-$m2Padded->effectiveBox()?->layout(BoxConstraints::tight(new Size(400.0, 340.0)));
-$m2PaddedBoxes = m2Boxes($m2Padded->effectiveBox());
-check(
-    'Layout · 夹具页整体位置无关（平移 20,20 后内部几何逐一相等）',
-    m2Normalize($m2First) === m2Normalize(array_slice($m2PaddedBoxes, 1))
-);
-
-// 会超的容器不许静默：弹性容器必须显式声明 Report（默认 Clip 会让溢出无声消失）
-$m2FlexCount = 0;
-$m2FlexBad = [];
-$m2WalkObjects = function (RenderObject $ro) use (&$m2WalkObjects, &$m2FlexCount, &$m2FlexBad): void {
-    if ($ro instanceof RenderFlex) {
-        $m2FlexCount++;
-        if ($ro->overflow() !== Overflow::Report) {
-            $m2FlexBad[] = $ro::class . '=' . $ro->overflow()->name;
-        }
-    }
-    $ro->visitChildren($m2WalkObjects);
-};
-$m2WalkObjects($m2Element->effectiveBox());
-check(
-    'Layout · 夹具页内弹性容器全部显式声明 Report（' . $m2FlexCount . ' 个 RenderFlex）',
-    $m2FlexCount > 0 && $m2FlexBad === [],
-    implode('；', $m2FlexBad)
-);
-
-$m2Diagnostics = Errors::recentDiagnostics();
-check(
-    'Errors · 夹具页渲染全程零记录（没有安静发生的坏事）',
-    $m2Diagnostics === [],
-    count($m2Diagnostics) . ' 条：' . implode('；', array_slice($m2Diagnostics, 0, 3))
-);
-
-// 录制结束栈必须归零 —— 缓冲复用的前提
-$m2List = new DisplayList();
-$m2Element->effectiveBox()?->paint(new RecordingCanvas($m2List));
-check(
-    'Rendering · 夹具页录制结束 save/clip 栈深度归零',
-    $m2List->saveDepth() === 0 && $m2List->clipDepth() === 0,
-    sprintf('save=%d clip=%d', $m2List->saveDepth(), $m2List->clipDepth())
-);
-
-// Tab 序按文档序：整页装配之后仍然成立（顺序错位只有在真实容器嵌套里才暴露）
-$m2Focus = new FocusManager();
-$m2Focus->collect([$m2Element]);
-$m2FocusOrder = array_map(static fn (Element $e): string => $e->widget()::class, $m2Focus->order());
-check(
-    'Focus · 夹具页内可聚焦控件按文档序进链',
-    $m2FocusOrder === ['Drift\Widget\Button', 'Drift\Widget\Button', 'Drift\Widget\Button'],
-    implode(' → ', $m2FocusOrder)
-);
-
+//   夹具页整体（封存 / 两帧稳定 / 平移无关 / 录制栈归零 / Tab 序）
+//     Feature/Preview/M2LayoutPageTest.php
 (new CheckReport('smoke', $items, sprintf('smoke 全过（%d 条）', count($items))))->emit(false, false);
