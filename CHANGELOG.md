@@ -196,6 +196,8 @@
 
 ### 修复
 
+- **`drift lint` 不再把同一份类结构算四遍（10.1s → 8.3s）**：`SourceQuery::classes()` 被 `ClassTable`（读世界）+ 3 个 `WidgetShape`（建控件索引）+ 6 条规则各调一遍，每次重解析整份 tokens；`ClassTable::fromProject()` 也被 5 条规则各建一遍全仓索引。现在文件级事实 memo 在 `SourceFile::classes()`、世界级索引 memo 在 `Project::classTable()` —— **事实源仍各一处**（`SourceQuery` / `ClassTable`），只把结果按归属缓存。全仓 0 error 不变。
+
 - **`drift lint` 在应用工程里判的是应用，不是框架包（A132）**：`tools/lint.php` 的扫描根原先是包根，装成依赖后 `vendor/bin/drift lint` 扫的是框架自己 —— 跑出来是绿的，而这个绿没有任何含义（外部工程复刻实验的两条 P0 就是这么漏掉的）。现在 `Project` 分「世界 / 受检」双根：受检 = 工程的 `src/` + `bin/`，世界 = 框架 `src/` + 工程源码，所以 `extends` 框架类、`use` 框架类型、`nonbox-decoration` 这类跨根判据都成立。作用域跟着调用者 cwd 走，输出末行印出这次判了谁；受检 0 个文件时退出码 `2`（没测到）而不是 `0`。只判仓库自身的规则以 `RepoScope` 标记，`--list` 第三列可见。
 
 - **`alias-mutate` 不再把 `$root = $this` 判成别名**：豁免只认字面 `$this`，而"把 `$this` 存进局部变量再用"是最常见写法 ⇒ 每个多子节点页都误报。现在 `$x = $this;` 的变量与 `$this` 同待遇（外部工程实测的第一条误报）。
@@ -207,6 +209,21 @@
 - **子控件的 `onActivate()` 不再静默漏跑（A126）**：旧 `isActive()` 靠逐层查父的 `children` 判断"有效在树里"，而 mount 期间自己还没进那个数组 ⇒ 作为子节点挂载的 State 永远收不到首次激活，深层子树同样中招。活跃性改为挂载/卸载/Offstage 摘挂三处写的显式位，查询只沿父链走；宽列表里的 `isActive()` 也不再随兄弟数线性变慢。
 
 ### 已实现
+
+- **A98 的量具重新可跑（`composer aot-micro`）**：`tools/Bench/AotMicro.php` 的两侧阶梯表还在、AOT 侧的 `probes/aot_micro/` 也还在，但两个驱动在 S4 删 V1 编排层时被一并删掉 ⇒ 裁决 A98 的失效条件（"按新读数重取"）**没有入口可走**。现在收成一条命令：默认量解释器侧（15 级 + 四条自证），`--aot=<捕获>` 与 AOT 侧逐级相除。相除的前提判据换了口径 —— 级集合与 `n` 的唯一权威是 `AotMicro::levels()`，不再"两侧互相比"（两侧编的是同一个 `levels()`，一起漏掉同一级时互相比看不出来）；不可比是**没量成**（退出码 2），不是红，因为"谁更快"是报告不是判据。解析与相除住 `tools/Bench/AotMicroCompare.php`，**故意不进任何 AOT sources**（tpc 没有死码消除）；它的口径由 `tests/Unit/Bench/AotMicroCompareTest.php` 守（进 unit 档，往返用真的 `report()` 产出表格再解析回来，`report()` 改列宽不会静默漂），驱动不再另配一份 `--selftest`。
+
+- **短名漏 use 收成一条判据（41 → 40 条规则）**：`instanceof-missing-use` 与 `class-missing-use` 判的是同一件事 —— 短名解析后指向不存在的类、而仓里确实有这个类 ⇒ 漏 `use`。差别只在落点（`new` / `::` / `catch` / `instanceof`）与错法（运行期炸 / catch 静默不命中 / instanceof 恒 false），修法完全一样。两处 90% 相同的实现合并进 `class-missing-use`，措辞按 `among` 分；`SourceQuery::instanceofNames()` 保留（`app-instanceof-concrete` 仍在用）。夹具与期望表合并，`class-missing-use` 该响 4 条。
+
+- **`smoke.php` 的地图修对了（A138）**：正文里 9 块「已迁出」标记（61 行）收到文件头一张落点表 —— 它们下面压着活判据（实测 5 处：路径填充、`examples/tutorial`、语义激活、`examples/users`、TestApp），标题写着"已迁出"会让下一个读文件的人以为那些判据已经搬走了。顺带删掉 5 处 `fresh($log)` 后冗余的 `unlink`（`fresh()` 自己就删）。**明确不拆文件**：523 个顶层变量里有 30 个跨区（`$probe` 跨 17 个区），按域切函数只会把隐式全局变成隐藏全局；继续按域迁 PHPUnit 才是那条路。另清掉 `tools/` 与 `tests/` 的死 import 70 条（`src/` 的 20 条留到能跑 AOT 的那一轮）。
+
+- **观测面按入口形状分工（A137）**：`tools/Inspect/` 退役（`Snapshot` 477 行 + `RecordingSurface` 46 行）。它 477 行里有 350 行零消费者（`toTree` / `diff` / 语义段 / 指令直方图），活着的只有"挂载 + 跑帧 + 元素树投影"。现在收成 `tools/Golden/PageTree`（`mount()` 走真管线、`flatten()` 给 `p/d/w/b/r`）+ `SceneFrame`（像素 + 产出它的根元素）：**归因用的树来自产出这批像素的同一次挂载**，不再另 new 一个页面重跑一帧；`regionNodes()` 顺带退化成 `(elements, bbox) => 文本` 的纯函数，"这页要哪些构造参数"的抄写（2026-11-06 Fatal 过一次）一并消失。**没有**给 DevTools 补"挂任意 Widget"的入口 —— 那会让 CI 闸门的归因依赖调试链。产物从四段降到 `{schema:2, size, elements}`。
+
+- **判据按形状归位（A136）**：`tools/M2Conformance.php` 退役，W1–W8 各回各家 —— 静态那半场（W1/W2/W3）迁成 lint 的三条规则 `box-factory-path` / `box-field-alignment` / `dead-widget-property`，运行时那半场（W4–W8 + 盒身份 + Tab 序）迁进 `smoke`。净效果是**覆盖从 `manual` 提到 `fast`/`pr`**：它们原本挂在 `verify` 的 device/manual 档，日常闸门根本不跑。量具反例自检也一并归位 —— 从"写临时 PHP 到 `_build/` 再 `require_once`"换成 lint 的 `fixtures` + 精确期望表。`verify` 少一条 `m2` 项，判据总数不变（lint 41 条规则、smoke 491 条）。
+
+- **`tools/` 收敛（A135）**：删掉两个判据已被覆盖、且没有任何 gate / 活文档引用的真机探针（`probe-scroll-diag.py` 的淡出判据已在 `probe-motion.py` ④⑤；`probe-first-input.py` 的「移开→移回」已由 `RebuildRuntimeStateTest` 覆盖）；`smoke.php` 的 61 处「已迁出」说明压成落点文件清单，5,670 → 5,133 行。不为减行数抽通用 check runner —— 净收益接近零，却把每个判据耦合到一层框架。
+- **判据补齐即删探针（A140）**：悬停浮起（盒外影子环 / 移开收回）搬进 `HoverPixelTest::testHoverPaintsShadowOutsideBox`，滚动条圆角端（端列数 < 中段列数）搬进 `ScrollBarFadePixelTest::testThumbEndsAreNarrowerThanMiddle`，两条都用真光栅且变异自证（`Elevation::Raised` 改 0 ⇒ 环 0；`paint()` 半径改 0 ⇒ 6/6 列）。随之删除 `probe-motion.py` / `probe-scrollbar.py` 与三个零消费者的量具（`find_scrollbar` / `column_luma` / `nonwhite_ratio`）；`probe-press.py` 只留外部独有的四条。**不删**窗口 / DPI / 退出码 / 真实输入 / 第二窗 / 跨进程 / UIA 那些进程内不可知的通道。
+
+- **模态探针退役（A141）**：`probe-modal.py` 六条判据都有进程内等价物。「面板是中央近白大块」搬进 `ModalTest::testPanelPaintsAsNearWhiteBlockWithCloseInkOnlyWhenDismissible`，判据**不写死尺寸**而是让光栅白块与布局算出的面板矩形互校（近白覆盖 ≥85% + 中心对齐 ±6px，主题/内容一改不会退化成"刚好过"）；「右上角有 X 墨迹」用深墨像素数判 —— `showsCloseIcon()` 为真证明不了"画了"，按钮在树上却零尺寸/画到盒外时只有像素判据会红；`dismissible(false)` 走同一判据的反例分支。三向变异自证：声明为真但不画 ⇒ 墨迹 0 px、忽略 `dismissible` ⇒ 反例 28 px、面板底色 `Surface`→`Pane` ⇒ 近白 0 px。同时补上 showcase「打开不可关闭的对话框」入口的离线断言 —— 此前只有探针点过它，死按钮不抛错，最容易长期躺着。
 
 - **新 lint 规则 `static-closure-this`（A88 同类）**：`static function` / `static fn` 里的 `$this` —— `php -l` 全绿，执行到那行才报 `Using $this when not in object context`，而 tpc 在翻译期就拒。判据按"往外走找第一个有对象的作用域"，所以静态闭包里的匿名类方法不误报。
 

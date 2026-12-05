@@ -9,7 +9,6 @@ use Drift\Layout\RenderBox;
 use Drift\Widget\BuildContext;
 use Drift\Widget\State;
 use Drift\Widget\StatefulWidget;
-use Drift\Widget\Widget;
 
 /**
  * @internal 冒烟夹具：走 `createRenderObjectFromState()` 的"叶子态控件"。

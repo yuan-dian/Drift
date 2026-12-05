@@ -69,6 +69,9 @@ final class Project
     /** @var null|array<string, list<string>> 小写短名 => FQN 列表（懒建，见 `symbolsByShortName()`） */
     private ?array $shortSymbols = null;
 
+    /** @var null|ClassTable 世界类表（懒建，见 `classTable()`） */
+    private ?ClassTable $classTable = null;
+
     /** @param list<string> $ignore 相对路径前缀，命中即跳过 */
     public static function scan(string $root, array $ignore = [], array $dirs = self::DEFAULT_DIRS): self
     {
@@ -234,6 +237,18 @@ final class Project
         return $this->world;
     }
 
+    /**
+     * 世界类表（FQN ⇒ 声明、按文件分组），**懒建一次**。
+     *
+     * ★ 五个规则各自 `ClassTable::fromProject()` 时，同一份全仓类索引要建五遍
+     *   —— 每遍都是 O(世界文件数 + 类数)。类表是"世界"的全局事实，建一次就够。
+     * ★ 与 `files()` / `world()` 的分工不变：那两条给文件，这条给"按类查"。
+     */
+    public function classTable(): ClassTable
+    {
+        return $this->classTable ??= ClassTable::fromProject($this);
+    }
+
     /** 应用工程模式？ */
     public function isApp(): bool
     {
@@ -256,9 +271,9 @@ final class Project
      * 按名字查本仓符号，**大小写不敏感**（PHP 类名大小写不敏感 ⇒ `use` 的大小写
      * 不必与声明一致，写错大小写的代码是能跑的）。命中返回声明的真实 FQN。
      *
-     * ★ 抽在这里而不是各规则自己建索引：`instanceof-missing-use` 与
-     *   `class-missing-use` 判的是同一件事（"这个名字在本文件看不看得见"），
-     *   分成两份索引就是两份口径。
+     * ★ 抽在这里而不是各规则自己建索引：`class-missing-use` 的四个落点
+     *   （`new` / `::` / `catch` / `instanceof`）判的是同一件事（"这个名字在本文件
+     *   看不看得见"），分成四份索引就是四份口径。
      */
     public function symbolFqcn(string $fqn): ?string
     {

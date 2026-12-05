@@ -59,7 +59,7 @@ final class DeadSubscription implements Rule
 
     public function check(Project $project): array
     {
-        $table = ClassTable::fromProject($project);
+        $table = $project->classTable();
         $silent = $this->silentSubjects($table);
 
         $found = [];

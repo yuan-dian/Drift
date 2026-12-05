@@ -76,12 +76,10 @@ jobs:
           php -r 'foreach (["mbstring", "gd"] as $e) { if (!extension_loaded($e)) { fwrite(STDERR, "missing extension: $e\n"); exit(1); } }'
       # A54：tpc 全量编译 sources、没有死码消除，ignore 写漏一条不会报错，
       # 只会把审查面（查询 / 证据 / 协议 / 驱动）白扛进 AOT 产物。
-      # 纯 PHP、亚秒级；自证在前，确认判据自身没退化再对账 8 个应用。
+      # 纯 PHP、亚秒级；合成用例在 unit，这里只对账 8 个应用。
       - name: Debug scope gate
         shell: bash
-        run: |
-          php tools/check-debug-scope.php --selftest
-          php tools/check-debug-scope.php
+        run: php tools/check-debug-scope.php
       # Web 调试页的前后端路由对账：死路由与断链都是"平时不报错、用时才炸"的那类。
       - name: Web route gate
         shell: bash

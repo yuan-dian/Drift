@@ -246,14 +246,10 @@ final class VerifyPlan
                 'label'   => '图片通道序（WIC 缩放器不认 RGBA）',
                 'command' => [$php, $root . '/tools/decode-selftest/run.php'],
             ],
-            'm2' => [
-                'id'      => 'm2',
-                'layer'   => 'device',
-                'tier'    => 'manual',
-                'class'   => 'device',
-                'label'   => 'M2 conformance（W1–W8）',
-                'command' => [$php, $root . '/tools/M2Conformance.php'],
-            ],
+            // ★ 原 `m2`（M2 conformance，W1–W8）已退役（2026-12-04）：静态那半场
+            //   （W1–W3）迁进 `lint` 的三条规则 —— 从 manual 提到 **fast**；
+            //   运行时那半场（W4–W8）迁进 `smoke` —— 从 manual 提到 **pr**。
+            //   判据的形状决定归属，它不该是一个挂在 device 档的独立 runner。
         ];
 
     }

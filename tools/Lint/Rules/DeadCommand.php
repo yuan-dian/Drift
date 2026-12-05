@@ -65,7 +65,7 @@ final class DeadCommand implements Rule, RepoScope
                 }
             }
 
-            foreach (SourceQuery::classes($file) as $class) {
+            foreach ($file->classes() as $class) {
                 $range = $class['methods']['commands'] ?? null;
                 if ($range === null) {
                     continue;

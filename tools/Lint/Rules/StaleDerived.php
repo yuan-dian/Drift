@@ -46,7 +46,7 @@ final class StaleDerived implements Rule
             if ($project->isToolchain($file)) {
                 continue; // 工具跑在 php.exe 里、不进 AOT 产物 ⇒ 产物纪律不适用（同 nano-hygiene）
             }
-            foreach (SourceQuery::classes($file) as $class) {
+            foreach ($file->classes() as $class) {
                 if (!str_ends_with(strtolower($class['name']), 'store')) {
                     continue;
                 }

@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Debug;
 
-use Drift\DevTools\App\DebugSession;
 use Drift\DevTools\Host\Drive;
 use Drift\DevTools\Host\Host;
 use Drift\DevTools\Host\Plan;

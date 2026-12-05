@@ -12,7 +12,6 @@ use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
-use Drift\Widget\BuildContext;
 use Drift\Widget\Column;
 use Drift\Widget\Padding;
 use Drift\Widget\Row;

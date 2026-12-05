@@ -1,7 +1,7 @@
 // 把一张图用**本仓的解码函数**解出来，打印均值与抽样点。
 //
 // 用途：给"颜色对不对"提供可比数字。同一张 PNG 分别用
-//   (a) 纯 Python 按文件字节解（tools/png-ref-dump.py）—— 基准
+//   (a) 纯 PHP 按文件字节解（tools/png-ref-dump.php）—— 基准
 //   (b) 这里的 WIC 路径（cpp-src/win32/image_decode.cc）—— 待测
 // 两组数字一致 ⇒ 解码没改颜色；不一致 ⇒ 差在 WIC 这层。
 //

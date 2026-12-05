@@ -171,7 +171,7 @@ final class CheckReport
      *      否则报告能出，但"这段输出被动过手脚"没人知道 —— 正是本项目最忌的
      *      「不报错、只是没效果」。要看原始现场就单独跑那条判据（文本模式原样转发）。
      *
-     *   ★ 只放一处：所有 `--json` 工具（gate / golden / frame-tax / m2 / rva2sym）
+     *   ★ 只放一处：所有 `--json` 工具（gate / golden / frame-tax / rva2sym）
      *     共用这一个出口，别在每个采集点各修一遍。不猜编码（把 GBK 还原成 UTF-8
      *     会把 cp1252 的半个字节拼成汉字，反而误导），也不依赖 mbstring。
      */

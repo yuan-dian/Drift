@@ -17,7 +17,7 @@ use Drift\Dev\Bench\AotMicro;
  *
  * 阶梯就是干这个的：15 级，每级只比上一级多一种操作，慢落在哪一级就是指哪一种贵。
  *
- * ## 判据（与解释器侧 `tools/aot-micro-probe.php` 逐条同义）
+ * ## 判据（与解释器侧 `tools/aot-micro.php` 逐条同义）
  *
  * | 本探针 | 判据 | 能红的真实事故 |
  * |---|---|---|

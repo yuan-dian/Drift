@@ -20,7 +20,7 @@ namespace Drift\Dev\Lint;
  */
 final class ApiSurface
 {
-    /** 扫描范围与排除（与 DocRef/DocSet 同口径：夹具/产物/归档不是 API 面） */
+    /** 扫描范围与排除：夹具 / 构建产物 / 归档 / 依赖都不是 API 面 */
     private const EXCLUDE = ['/fixtures/', '/build/', '/_build/', '/.git/', '/vendor/', '/node_modules/'];
 
     /** 承载成员的类型声明（interface 的方法签名也带 @api） */

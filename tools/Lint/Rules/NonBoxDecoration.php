@@ -76,7 +76,7 @@ final class NonBoxDecoration implements Rule
 
     public function check(Project $project): array
     {
-        $table = ClassTable::fromProject($project);
+        $table = $project->classTable();
         $all = $table->all();
         $out = [];
 

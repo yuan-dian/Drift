@@ -68,9 +68,16 @@ if (!is_dir("{$sdkInclude}/um") || !is_dir("{$sdkLib}/um/x64")) {
     fail("Windows SDK {$sdkVersion} 不完整：{$sdkInclude}（设 DRIFT_KITS / DRIFT_SDK_VERSION 覆盖）");
 }
 
-$environment = getenv();
-if (!is_array($environment)) {
-    $environment = [];
+// ★ 只传**编译需要的那几个变量**，不透传整个环境块：IDE / Agent 宿主的变量
+//   （长值、含换行的值）会让 cl 在 `CreateProcess` 的环境块里读错，
+//   报 `D8037 无法创建临时 il 文件` —— 那条错误指错了地方（不是临时目录的事）。
+$environment = [];
+foreach (['PATH', 'SystemRoot', 'SystemDrive', 'TEMP', 'TMP',
+          'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE'] as $name) {
+    $value = getenv($name);
+    if (is_string($value) && $value !== '') {
+        $environment[$name] = $value;
+    }
 }
 $environment['INCLUDE'] = implode(';', [
     win("{$msvc}/include"),

@@ -8,7 +8,6 @@ use Drift\Widget\BuildContext;
 use Drift\Widget\Column;
 use Drift\Widget\Element;
 use Drift\Widget\State;
-use Drift\Widget\StatefulElement;
 use Drift\Widget\StatefulWidget;
 use Drift\Widget\StatelessElement;
 use Drift\Widget\StatelessWidget;

@@ -13,6 +13,68 @@ declare(strict_types=1);
  *   测试钩子（那会给生产 API 添一个只为测试存在的开关，正是 A15）。
  */
 
+// ── 已迁出的域：1,727 条判据搬进了 PHPUnit，这里只记落点（2026-12-04 收拢）──────
+//
+// ★ 为什么集中在文件头：从前它们在正文里各占一块「已迁出」，而紧接其后的**活判据**
+//   常被误读成"已经搬走了" —— 实测 5 处（路径填充、examples/tutorial、语义激活、
+//   examples/users、TaskHost）就压在这种标题下面。落点记录不该出现在正文大纲里。
+// ★ 路径一律相对 `tests/`。
+//
+//   图像（drawImage / PNG / ImageLoader / Image 控件）
+//     Feature/Rendering/ImageLoaderTest · Feature/Widget/ImageTest
+//     Unit/Rendering/DrawImageTest · Unit/Rendering/PngDecoderTest
+//   ⑮ 布局：基类契约 + 契约违反的失败路径
+//     Feature/App/WindowFrameTest · Feature/Input/CoordinateChainTest
+//     Feature/Input/FocusRoutingTest · Feature/Layout/LayoutFailureTest
+//     Feature/State/FlushCycleTest · Feature/State/SettleDriftTest
+//     Feature/State/SubscriptionIsolationTest · Feature/Theme/ThemeSwitchTest
+//     Feature/Widget/TextAreaTest · Feature/Widget/TextFieldTest
+//     Support/fatal_cases · Unit/Input/KeyModelTest · Unit/Layout/DockTest
+//     Unit/Layout/HoverAnimationTest · Unit/Layout/RenderBoxContractTest
+//     Unit/Rendering/ModifierTest · Unit/State/CellTest · Unit/State/ComputedTest
+//     Unit/State/StateLifecycleTest · Unit/State/SubjectBuilderTest
+//     Unit/Text/ParagraphGeometryTest · Unit/Widget/ButtonTest · Unit/Widget/EachTest
+//     Unit/Widget/ElementTreeTest · Unit/Widget/ScrollBarFadeTest
+//     Unit/Widget/StructureControlsTest · Unit/Widget/TextFieldSelectionTest
+//     Unit/Widget/TextTest
+//   ㉔ Commands：参数 / 注册表 / 冒泡链第 ① 环
+//     Unit/Commands/CommandTest
+//   ㉕ App.Frame：flush → layout → paint → present
+//     Feature/App/FrameLoopTest · Feature/Widget/OffstageTest · Unit/Routing/RouteTableTest
+//   ㉗ ThemeScope / ㉘ PageHost / ㉙ Application / ㉚ Preview / ㉛ hello
+//     Feature/App/ApplicationTest · Feature/App/HelloAppTest · Feature/App/PageHostTest
+//     Feature/Preview/RendererTest · Feature/Theme/ThemeScopeTest
+//   ㉜ 光标形状 / Spinner / 帧时钟 / 有态产盒
+//     Feature/App/AnimationClockTest · Feature/App/ShellCommandTest
+//     Feature/Input/CursorShapeTest · Unit/Layout/DockTest · Unit/Widget/AppBarTest
+//     Unit/Widget/SpinnerTest · Unit/Widget/StateProducedBoxTest
+//   交互状态层：hover / 指针按下激活 / Activatable
+//     Feature/App/FocusRingTest · Feature/Input/ActivationTest · Feature/Input/DragDropTest
+//     Feature/Input/EditingCommandLoopTest · Feature/Input/KeyRoutingPriorityTest
+//     Feature/Input/PointerCaptureTest · Feature/Input/PointerSelectionTest
+//     Feature/Input/RichTextKeyboardTest · Feature/Overlay/ContextMenuKeyTest
+//     Feature/Overlay/MenuTest · Feature/Overlay/ModalTest · Feature/Overlay/OverlayStackTest
+//     Feature/Overlay/PopupPanelTest · Feature/Widget/ErrorBoundaryTest
+//     Support/fatal_cases · Support/functions · Unit/Frame/ComposeSkipLayoutTest
+//     Unit/Input/AcceleratorTableTest · Unit/Layout/SizingTest · Unit/Text/RichTextTest
+//     Unit/Widget/ButtonTest · Unit/Widget/CardTest
+//   可滚动容器 / 滚动条绘制 / 滚轮全链 / 拖条 / UI 线程身份
+//     Feature/App/ScrollBarDragTest · Feature/App/ScrollWheelTest
+//     Feature/App/TitleBarDragTest · Feature/App/UiThreadTest
+//     Feature/Input/GestureArenaTest · Feature/Input/HoverTest
+//     Feature/Input/KeyboardSeamTest · Feature/Input/PointerDragTest
+//     Feature/Input/PressClaimTest · Feature/Rendering/ScrollViewBoxTest
+//     Feature/Semantics/SemanticsPushTest · Unit/Input/PointerPhaseTest
+//   平台后端解析（§7.2 裁决 4）
+//     Feature/Animation/AnimationChainTest · Feature/Frame/BudgetTest
+//     Feature/Frame/MountRegistryTest · Feature/Semantics/SemanticsPushTest
+//     Feature/Semantics/SemanticsTest · Feature/State/WindowStateTest
+//     Feature/Widget/DividerProgressTest · Feature/Widget/EnsureVisibleTest
+//     Feature/Widget/IconTest · Feature/Widget/LazyAnchorTest · Feature/Widget/LazyListTest
+//     Feature/Widget/ToggleTest · Support/Frame · Support/LazyFixtures · Support/Semantics
+//     Support/functions · Unit/App/FramePhaseTest · Unit/Platform/BackendResolveTest
+//     Unit/Widget/AnimationControllerTest
+
 use Drift\Core\Pipeline;
 use Drift\Dev\Smoke\BoxProbe;
 use Drift\Dev\Smoke\BuildProbe;
@@ -24,7 +86,6 @@ use App\Showcase\ShowcaseApplication;
 use App\Tutorial\TutorialApplication;
 use Drift\App\Frame;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
-use Drift\Dev\Smoke\Frame\RecordingSurface;
 use Drift\Dev\Smoke\Rendering\ProbePainter;
 use Drift\Dev\Preview\SvgSurface;
 use Drift\Dev\Smoke\App\FakeDialog;
@@ -60,7 +121,6 @@ use Drift\Dev\Smoke\App\NavApplication;
 use Drift\Dev\Smoke\App\NamedSleepJob;
 use Drift\Dev\Smoke\App\SpinnerApplication;
 use Drift\Dev\Smoke\SealProbe;
-use Drift\Core\Computed;
 use Drift\Errors;
 use Drift\Commands\CommandArg;
 use Drift\Commands\CommandHandler;
@@ -89,7 +149,6 @@ use Drift\Layout\RenderObject;
 use Drift\Layout\RenderTextField;
 use Drift\Rendering\BoxShadow;
 use Drift\Rendering\BoxStyle;
-use Drift\Routing\RouteTable;
 use Drift\Rendering\CanvasCapabilities;
 use Drift\Rendering\Color;
 use Drift\Rendering\ColorToken;
@@ -136,16 +195,10 @@ use Drift\Widget\SizedBox;
 use Drift\Widget\AppBar;
 use Drift\Widget\Center;
 use Drift\Widget\Column;
-use Drift\Widget\ComboBox;
-use Drift\Widget\Each;
 use Drift\Widget\LazyColumn;
-use Drift\Widget\Grid;
-use Drift\Widget\LazyGrid;
-use Drift\Widget\ScrollView;
 use Drift\Widget\SemanticsBuilder;
 use Drift\Widget\Element;
 use Drift\Widget\Expanded;
-use Drift\Widget\Menu\Menu;
 use Drift\Widget\Modal;
 use Drift\Widget\PopupPanel;
 use Drift\Widget\Key;
@@ -155,8 +208,6 @@ use Drift\Widget\Row;
 use Drift\Widget\Spacer;
 use Drift\Widget\Spinner;
 use Drift\Widget\SpinnerState;
-use Drift\Widget\Checkbox;
-use Drift\Widget\Radio;
 use Drift\Widget\IconButton;
 use Drift\Widget\SegmentedControl;
 use Drift\Widget\Slider;
@@ -226,17 +277,8 @@ if (str_starts_with($caseArg, '--case=')) {
         $widget->background(Color::white()); // 封存后改样式 ⇒ 必须响亮失败
     }
 
-    // Table 的 11 个配置面 case（缺 keyOf / fixed(0) / field+cell / 字段拼错 /
-    // 受控声明缺上报 ×4 / sort 未知列 / 空列 key / cell() 列可编辑）已迁出：
-    //   用例 → `tests/Support/fatal_cases.php`
-    //   判据 → `tests/Feature/Table/ConfigFailureTest.php`
-
-
-
-
-
-
-
+// Table 的 11 个配置面 case（缺 keyOf / fixed(0) / field+cell / 字段拼错 /
+//   tests/Feature/Table/ConfigFailureTest.php · tests/Support/fatal_cases.php
     if ($case === 'taskerr') {
         // 后台任务失败且**没给 onError** ⇒ 必须走 Fatal 序列（§17.4.2 的错误通道）：
         // 吞掉就是"界面永远转圈"，与三态的 Error 分支（§A.2.9）矛盾。
@@ -1764,24 +1806,7 @@ check(
         === CanvasCapabilities::ALL_MASK
 );
 
-// ── W8-1 图像（drawImage / PNG 解码 / ImageLoader / Image 控件）已迁出 ───────
-//   · `tests/Unit/Rendering/DrawImageTest.php`（8）—— 1:1 逐像素 / 源矩形裁剪 /
-//     整数放大最近邻 / 越界夹紧 / 半透明 = blend 同式 / replay 与直调等价 /
-//     矩形裁剪 / 反例（全透明·源越界·0 面积）一个像素不改
-//   · `tests/Unit/Rendering/PngDecoderTest.php`（8）—— 五种滤波 / 色彩类型 0·2·3（含 tRNS）/
-//     16 位取高字节 / 1 位 MSB 打包 / 真文件 quad.png / 反例五条各留一条诊断
-//   · `tests/Feature/Rendering/ImageLoaderTest.php`（2）—— 候选目录 + 缓存命中同一实例 /
-//     绝对路径原样使用
-//   · `tests/Feature/Widget/ImageTest.php`（8）—— 自然尺寸 / 只给宽按比例 / 内禀 = 实排 /
-//     Contain letterbox / Cover **裁源**（量具换成了 `OP_DRAW_IMAGE` 的实参：被测对象
-//     产出的是命令流，"是不是裁源"在这层就定死了）/ asset 走 Loader / 缺图 1×1 占位 /
-//     内存句柄
-//   ★ 真资源路径改用 `repoRoot()`：原写法 `__DIR__ . '/../assets'` 只在 `tools/` 下成立。
-// ── W1/L3-1 路径（`05` §3 / §12.2 #1–#4）──────────────────────────────────
-// ★ 这一波的四条夹具全都要"量与已知几何的差"，因为 drawPath 是**新算法**
-//   （扫描线 + 奇偶），而新算法最贵的失败是"画出来但形状不对"。
-// ★ 数的是**非背景**像素：背景是不透明白，数 alpha>0 会把背景也算成墨
-//   （第一版量具就这么错的，全画布都是 40000）。
+// ── 路径填充 / 描边 / 曲线：Core 层 path 的双后端同构 ────────────────────
 $pathInkCount = static function (RasterCanvas $canvas): int {
     $px = $canvas->toRgba();
     $n = 0;
@@ -3210,207 +3235,13 @@ check(
     (new BuildProbe())->build($context)->width === (new BuildProbe())->build($context)->width
 );
 
-// ── ⑮ 布局：基类契约 + 契约违反的失败路径 已迁出 ─────────────────────────────
-//   · `tests/Unit/Layout/RenderBoxContractTest.php`（21 条 / 9 方法）—— C1 纯函数**两侧**
-//     （不纯盒必须不同）/ 自校验开关真在守且纯盒不误报 / 尺寸是 layout 的产物 /
-//     C3 内禀读另一轴 / 约束由父定（不是"父自己那份"）/ 父定位子 + absoluteOrigin
-//     沿父链累加 / visitChildren 深度优先 / 父的平移落到设备像素 / 默认 overflow 与
-//     clipsOverflow **故意相反**
-//   · `tests/Feature/Layout/LayoutFailureTest.php`（10 条 / 5 方法）—— C5 Report / shrink
-//     压到 0 仍放不下 / 容器上 Scroll 不支持（指路 ScrollView）/ flex 份额 < 1 / C6 超上界；
-//     每条都是"退出码 = 3 + 人话日志且不含内部条款编号"
-//   ★ 失败路径改走 `runFatalCase()`（用例在 `tests/Support/fatal_cases.php`）：
-//     原来的 `runCase(__FILE__, ...)` 要求 `__FILE__` 是 smoke 入口，搬不动。
-
-// ── ⑯ 三树 Element（挂载 / diff / 卸载）已迁出 ───────────────────────────────
-//   · tests/Unit/Widget/ElementTreeTest.php（10 条，纯 Element 机制 Unit 层）
-// ── 结构控件：Column / Row / Padding / Center / Spacer / Expanded（⑱）已迁出 ──────
-//   · `tests/Unit/Widget/StructureControlsTest.php` —— 建盒/子盒挂接 / 端到端 flex 分配 /
-//     Row 横主轴 / 弹性子拿全部剩余（A·B·C）/ Padding 进盒 / Center 正中·松约束·带 padding /
-//     不是盒控件 · 无 build() · update 换盒（16 条）
-//   ★ 纯布局，不依赖帧驱动，放 Unit 层。
-
-// ── ⑲ Text 控件 / ㉑ Each：声明层与列表 diff 已迁出 ─────────────────────────────
-//   · `tests/Unit/Widget/TextTest.php` —— 哨兵三档（enum case / 三态 bool / -1.0 域外）/
-//     角色经主题解析（title 18 · caption 12 · 显式 size 盖过角色）/ 端到端排版 ·
-//     收窄折行 · maxLines 进 TextStyle（12 条）
-//   · `tests/Unit/Widget/EachTest.php` —— keyFn 落位 / 挂载铺子 / key 相同复用 /
-//     重排 key 跟随 item / 空列表 0 子（5 条）
-//   ★ 重复 key 与 int·字符串 key 撞车必须**子进程**验（`Errors::report` 走 `abort()`，
-//     进程内接不住）：用例 → `tests/Support/fatal_cases.php` 的 `eachdup` / `eachkeytag`，
-//     判据 → `tests/Unit/Widget/EachTest.php`（第 39 批，2026-10-28）。
-
-// ── ㉒ Button / NavButton / IconButton / 盒级 hover / 滚动条淡出 已迁出 ─────────
-//   · `tests/Unit/Widget/ButtonTest.php` —— 变体薄壳 / onPressed 原样递 / 换肤取色 /
-//     盒尺寸 = 内边距 + 标签 / 图标加宽 / 标签排图标右侧 / 像素居中 / NavButton 左对齐 /
-//     IconButton 正方形 · 不建 RenderText · 可访问名（17 条）
-//   · `tests/Unit/Layout/HoverAnimationTest.php` —— progress 起点 0 / 首帧自报在跑 /
-//     24 帧单调逼近 / 收口返回 false / 浮起把影子画到盒外（6 条）
-//   · `tests/Unit/Widget/ScrollBarFadeTest.php` —— 恒亮 · 不建槽 / 900ms 空闲线 /
-//     淡到 0.35 不是 0 / 收口后能重新起飞（7 条）
-//   ★ Dock C5 Report 的失败路径 → `fatal_cases.php` 的 `dockoverflow`，
-//     判据 → `tests/Unit/Layout/DockTest.php`（第 39 批，2026-10-28）。
-
-// ── ㉓ TextField 已迁出 ───────────────────────────────────────────────────
-//   · `tests/Feature/Widget/TextFieldTest.php` —— 声明层（make 链式 · label 三态 ·
-//     onChanged 原样递）/ 盒几何与换肤（三段分工 · Clip · 占位符不塌 · 明暗底色 ·
-//     描边 · 有 label 根是 Column）/ 编辑态序列（码位删与吸附 · onChanged 只在真改动时
-//     触发）/ 插入符几何与墨（caretRect 需先 settle · 编辑态真多出墨 · 受控回推）/
-//     表单示例页无头出图（§20 纪律 4）—— 共 26 条
-//   ★ 落 Feature 层：判据含光栅取墨与无头 SVG 出图。
-// ── ㉓b TextArea（多行输入）已迁出 ──────────────────────────────────────────
-//   · `tests/Feature/Widget/TextAreaTest.php`（10 用例 / 39 条）—— 多行真占多行 ·
-//     minLines 是下限不是上限 · Enter 换行且通知 · Ctrl+Enter 提交且不改文本 ·
-//     无 onSubmitted 时 Ctrl+Enter 放行 · **连续下移保持目标列**（含"两策略落点
-//     不同"的反例前提）· Home/End 两段 · 超视口可滚 + 插入符跟随 · 跨行选区每行一段 ·
-//     多行框里 Ctrl+Z 撤销
-//   · `tests/Unit/Text/ParagraphGeometryTest.php`（9 用例 / 38 条）—— 正查几何：
-//     硬换行落点 / 软换行末行 / 行内单调 / 每行一段 / 空选区无矩形 / 空行有高度 /
-//     lineIndexAt 边界 / 空文本安全
-//   ★ 真机消费者在 `examples/showcase/src/Pages/FormPage.php`（表单页「多行输入」小节）——
-//     §20 纪律 4：没进示例 = 没交付。
-// ── ㉔ 输入层最小集 / 坐标链 / IME 定位 已迁出 ──────────────────────────────
-//   · `tests/Unit/Input/KeyModelTest.php`（11）—— KeyChord 值语义 · F5 · character vs
-//     down · FocusNode 链式（order 与 skip 互不覆盖）· Widget 侧 focusOrder → focusNode()
-//   · `tests/Feature/Input/FocusRoutingTest.php`（21）—— 文档序收集 · 没焦点不吃键 ·
-//     Tab 前进 / Shift+Tab 后退 / 末尾停（不环绕）· 焦点落下即编辑态 · 离开即退出 ·
-//     打字 / 退格 / 方向键 / Home / End · 命中测试最深优先 → 焦点 · 帧末重建换新盒 ·
-//     skipFocus / focusOrder
-//   · `tests/Feature/Input/CoordinateChainTest.php`（6）—— hitTest 命中起点 == 墨迹起点
-//     （padding 移到布局期施加的判据）· 墨迹起点 == 24px padding · imeCaretRect 含容器
-//     padding 且沿父链累积 · 无焦点 ⇒ null · 带 label 穿 Column 找真实字段盒
-//   ★ 夹具复用 `Drift\Dev\Smoke\App\{TfApplication,TfLabeledApplication}` 与
-//     `Frame\SurfaceProbe`（composer autoload 已覆盖）。
-
-// ── 修饰落在"不产盒"的控件上 已迁出 ────────────────────────────────────────
-//   → `tests/Unit/Rendering/ModifierTest.php`（4 方法 / 5 条）——
-//     全默认 ⇒ isDefault() 真 · 表覆盖**全部** `with*()`（反射比方法名，新增一个
-//     不补一行就红）· 每个 `with*()` 都改 isDefault() · 不产盒控件上声明修饰 ⇒
-//     子进程退出码 3 + 日志含"不产渲染盒"。
-//   ★ 原判据标题写"21 个字段都在判据里"，实际只抽了 4 个 —— **过度承诺**。
-//     改成表驱动 + 完整性自检，顺带查出真缺口：`isDefault()` 不读 `repaintBoundary`
-//     ⇒ 在不产盒的控件上声明它会被静默丢掉（其余修饰都 Fatal）。测试把现状钉住，
-//     补字段时那一行会红，逼一次明确决定。
-//   ★ `modstateful` 用例搬到 `tests/Support/fatal_cases.php`（`runFatalCase()`）——
-//     `runCase(__FILE__)` 依赖 `__FILE__` 是入口脚本，用例搬进 tests 之后起不了子进程。
-// ── 选区模型 / 选区渲染 已迁出 ───────────────────────────────────────────────
-//   · `tests/Unit/Widget/TextFieldSelectionTest.php`（23）—— selectAll 两端 / 锚点模型
-//     （Shift+Left·Right·Home·End 只挪活动端）· 不带 Shift 移动折叠 · Ctrl+A 经 handleKey ·
-//     Esc 吃掉选区并消费按键（无选区不吞）· 键入与退格/Delete 吃整段 · 无选区退格仍按码位 ·
-//     多字节端点恒字符边界 · 外部换值作废选区 · extendSelectionTo 吸附与夹取 · endEditing 清选区
-//   · `tests/Feature/Widget/TextFieldTest::testSelectionGeometryAndPaint`（5）—— selectionRect
-//     非 null / 右边缘与同偏移插入符左边缘同源 / offsetAt 真实往返 / 全选真的多出墨 /
-//     无选区为 null
-//   ★ `fieldInk()` 已随段删除 —— 测试侧用 TextFieldTest 的同名私有方法（同一量具）。
-// ── 拖动 resize / 零视口 / AppBar 窄窗 / 预览期降级 / 主题切换 已迁出 ────────
-//   · `tests/Feature/App/WindowFrameTest.php`（7）—— repaintForResize 按新约束重排且
-//     只跑一帧·时间戳复用上一帧 · frame(tight(0,0)) 跳过布局且根盒保持旧尺寸 ·
-//     repaintForResize 同判据 · 还原后按新尺寸重排 · AppBar 窄于自然宽 ⇒ 裁剪无 Fatal ·
-//     `LayoutTolerance::$windowDriven` 期间极小尺寸降级为裁剪
-//   · `tests/Feature/Theme/ThemeSwitchTest.php`（4）—— 派发前是浅色（对照）/
-//     onSystemThemeChanged 换源 / 根 context 换深色 / **子层也换**（递归下发才叫换表）
-// 帧末重建（adoptBoxes）/ skipFocus / focusOrder 已迁出
-//   · `tests/Feature/Input/FocusRoutingTest.php` —— 父容器换上重建后的新盒（量具
-//     双向自检：`Element::settle()` 去掉 `adoptBoxes()` 这条必须变红）/
-//     skipFocus 整棵子树不进 Tab 序 / focusOrder 稳定排序
-// ── ⑳ 控件与结构节点混用：**已删，不迁** ───────────────────────────────────
-//   原判据是 `width > 0 && height > 0`（"Column 包 Text + Row(Text/Spacer/Text)
-//   能一路排到底"）—— 把 spacing / padding 全写成 0 它也绿，**证伪不了任何语义**。
-//   而它想验的东西已被 `tests/Unit/Widget/StructureControlsTest.php` 覆盖得更硬：
-//   Column/Row/Padding/Center/Spacer/Expanded 各自的几何 + 端到端 flex 分配
-//   （Spacer 1:3 ⇒ 15/45）。留着只是把"能建树"再数一遍。
-// ⑰ State 生命周期 已迁出
-//   → `tests/Unit/State/StateLifecycleTest.php`（4 方法 / 13 条）——
-//     挂载后就位（多次取到同一个 / build() 收到渲染环境 / 建出一层子）·
-//     setState **只标脏**（bump 前 needsBuild=false ⇒ 之后 true 且 builds 仍 1 ⇒
-//     帧末 rebuild 后清脏且 builds=2）· 重建不换 State · 换描述时 State 不换且
-//     手里换成整份新 Widget · unmount 调 dispose（**卸载前先断 disposed=false**）。
-//   ★ 六条判据共享同一个实例才成立：拆开各建一个夹具，"只标脏"就退化成
-//     "新建的实例 builds=1" —— 恒真。
-//   ★ 三处"写入了"都补了"写入前是另一个值"（needsBuild / widget() / disposed）。
-// ── ㉓ State 层：订阅生命周期 / Cell 门控 / Computed 切片 已迁出 ─────────────
-//   · ~~`tests/Unit/State/SubjectBuilderTest.php`（8）~~ —— 2026-11-24 随
-//     `SubjectBuilder` 退役整文件删除（机制没了，判据没有对象）。它覆盖的
-//     "首帧拿值 / 同值 notify 被门控 / 重建拿新值 / unmount 退订"由
-//     `CellTest` + `ReactiveRebuildTest` 接着守。
-//   · `tests/Unit/State/CellTest.php`（7）—— setIfChanged 换值标脏·同值不标脏（RT-4）/ 构造
-//     私有 / makeFor 绑对 Owner
-//   · `tests/Unit/State/ComputedTest.php`（7）—— 无脏不重算 / 依赖版本变则重算 / 自进一版 /
-//     嵌套 A→B→C 一次算完整链
-//   · `tests/Feature/State/SubscriptionIsolationTest.php`（4）—— RT-3 一个订阅者抛异常其余
-//     仍收到（a,b,c 都跑）· 不静默（写 Errors，级别 Recoverable）· unsubscribeAllOf 整属主退订
-//   · `tests/Feature/State/SettleDriftTest.php`（1）—— 100 帧 settle 后 pendingDirty 回基线
-//   ★ ⑦c／⑦d／⑧（build 期标脏 / 跨 State 写 / build 期订阅）与 Computed 自引用都是
-//     **子进程**判据（`Errors::report` 走 `abort()`）⇒ 第 39 批搬走：
-//     用例 → `fatal_cases.php` 的 `flushcycle` / `chainwrite` / `watchbuild` / `computedcycle`；
-//     判据 → `tests/Feature/State/FlushCycleTest.php` 与 `tests/Unit/State/ComputedTest.php`。
-//   ★★ 搬的时候发现 ⑦d 一直是**假绿**：`ChainPage`/`InnerPage` 漏 `parent::__construct()`
-//     ⇒ 子进程崩在"未初始化属性"（255），而旧判据 `$code !== 3` 把崩溃也放过。
-//     夹具已修，新判据是 `code === 0` + "走到末尾"。
-
-// ── 下面两块已迁出 ───────────────────────────────────────────────
-//   · `tests/Unit/State/CellTest.php` —— new Cell(1) 抛可捕获的 Error（构造私有）/
-//     State::cell() 可用且绑对 Owner（setIfChanged(8) 标脏到本 State）
 fresh($log);
-if (is_file($log)) {
-    unlink($log);
-}
-
-// ── ㉔ Commands：参数 / 注册表 / 冒泡链第 ① 环 已迁出 ────────────────────────
-//   · `tests/Unit/Commands/CommandTest.php` —— CommandArg 双槽（i + s）/ on() 链式 /
-//     dispatch 原样递参 / handler 返回 false ⇒ 视为没接 / 未注册 ⇒ Diagnostic 环形缓冲 /
-//     State 默认不接 / 接管自己的命令且其余放行
-//   ★ 同名重复注册 ⇒ Fatal → `fatal_cases.php` 的 `cmdup`，
-//     判据 → `tests/Unit/Commands/CommandTest.php`（第 39 批）。
 
 fresh($log);
-if (is_file($log)) {
-    unlink($log);
-}
 
-// ── ㉕ App.Frame：flush → layout → paint → present 已迁出 ────────────────────
-//   · `tests/Feature/App/FrameLoopTest.php` —— setState 延后到帧末（builds 1→2）/
-//     时间戳注入不读环境时钟 / beginFrame·endFrame 各一次 / 没脏不重建（脏边界）/
-//     layout → paint → present 一路到表面（画布有墨）/ 帧外 update 换盒照样排过
-//     （2026-10-24 缺陷：settle 的"帧内重建差"为 0 ⇒ 跳过 layout ⇒ size 恒 null）
-
-// ── RouteTable（纯数据）已迁出 ──────────────────────────────────────────────
-//   · `tests/Unit/Routing/RouteTableTest.php` —— 链式登记 + names 可枚举 / 工厂造页 /
-//     未命中 ⇒ null / has 与 names 一致
-//   ★ 同名路由重复注册 ⇒ Fatal → `fatal_cases.php` 的 `routedup`，
-//     判据 → `tests/Unit/Routing/RouteTableTest.php`（第 39 批）。
-
-// ── Offstage（保留档 / 丢弃档）已迁出 ──────────────────────────────────────
-//   · `tests/Feature/Widget/OffstageTest.php` —— 可见在树 / 隐藏摘掉但不 dispose /
-//     隐藏期间 Frame 走不到（脏标记留着）/ 切回同一 State 且脏标记立即兑现 /
-//     整个 Offstage 被卸载时 State 走 dispose
 fresh($log);
-if (is_file($log)) {
-    unlink($log);
-}
 
-// ── ㉗ ThemeScope / ㉘ PageHost / ㉙ Application / ㉚ Preview / ㉛ hello 已迁出 ──
-//   · `tests/Feature/Theme/ThemeScopeTest.php`（12）—— 覆盖不外溢 · 嵌套最内层赢 ·
-//     有状态子层只标脏、帧末兑现且 State 不换 · 无状态控件立即换盒（叶子与容器两种，
-//     后者验 §13.2 顺序）· 同一按钮两份表取不同底色
-//   · `tests/Feature/App/PageHostTest.php`（9）—— 首帧两页都挂 · 换页旧页进 Offstage ·
-//     切回同一实例（工厂不二次调）· 同值 notify 被门控 + 通知仍到达（成对）·
-//     未命中页名 ⇒ 末槽可见 NoPage
-//   · `tests/Feature/App/ApplicationTest.php`（12）—— attach 即首帧 · frame() 一调一帧 ·
-//     命令四环（注册表 / 树内优先于注册表 / 谁都没接写环形缓冲）· 组合根无盒仍排到
-//     视口且画面有墨
-//   · `tests/Feature/Preview/RendererTest.php`（4）—— SVG 有 run · 根盒排满视口 ·
-//     组合节点对渲染树透明 · dpr=2 设备像素翻倍
-//   · `tests/Feature/App/HelloAppTest.php`（7）—— title/挂载/有墨/排满 · --app 出 SVG ·
-//     文本吃画布平移 · 文字真居中（看包围盒而不是墨点数）
-// ── ㊷ examples/tutorial：从零写一个应用（`docs/start/app-anatomy.md` 的配套代码）───────
-//
-// ★ 这一节的作用不是"证明 tutorial 能跑"，是**给教程绑一条闸门**：
-//   `docs/start/app-anatomy.md` 讲的那几条（四段结构 / overlayPanel 零接线 / after 要接线）
-//   一旦被后续改动打破，这里先红，而不是等下一次有人照抄教程时才发现。
-// ★ 断言全部走**公开面**（`dispatchInput` + `findElement`），不碰 State 私有字段
-//   —— 教程要教的就是"从外面看得见的行为"。
-
+// ── examples/tutorial：四段都排开了（应用只写 buildRoot/title）────────────
 $tutConstraints = BoxConstraints::tight(new Size(720.0, 900.0));
 $tutApp = new TutorialApplication();
 $tutSurface = new SurfaceProbe();
@@ -3719,44 +3550,51 @@ check(
 $sc2App->closeModal();
 check('examples/showcase · closeModal 关掉（闭环，不残留）', !$sc2App->isModalOpen());
 
-// ── ㉜ 光标形状 / ㉗ Spinner / ㉗b 帧时钟 / ㉗c 有态产盒 已迁出 ─────────────────
-//   · `tests/Feature/Input/CursorShapeTest.php`（15）—— 形状表 = 桥的 ABI / 声明落盒 /
-//     命中链取最近 / 应用出口四态
-//   · `tests/Unit/Widget/SpinnerTest.php`（14）—— 盒与内禀 / 紧约束两向 / 墨不拉伸 /
-//     纯函数 / 8 档渐隐 / tick 只标脏 / 帧末换盒
-//   · `tests/Feature/App/AnimationClockTest.php`（4）—— attach 首帧即推进 / 每帧一格 /
-//     wantsFrame 两向（有动画要帧、无动画不空转）
-//   · `tests/Unit/Widget/StateProducedBoxTest.php`（7）—— 叶子路径有盒无子且 build 零调用 /
-//     修饰落自己 / Spinner 走叶子 / `State::build()` 默认零尺寸 / **反向自检**（不覆写
-//     钩子 ⇒ build 真被调，证明计数器有牙 —— 原先在 smoke 起子进程，其实进程内就够）
-//
-// ── ㉘ 多页外壳：Dock / AppBar / NavButton + 命令激活 已迁出 ──────────────
-//   → `tests/Unit/Layout/DockTest.php`（15）—— 五槽几何（top/bottom 全宽贴边、
-//     左右中带全高、center 填满剩余）+ 无界主轴取内容自然高（自身高 112 /
-//     bottom offsetY 97 / 中带三槽铺满 77 / 有界行为不动）+ 元素层挂接与全树封存
-//     + 条拉满全宽、轨铺满中带高 + `expectBox` 量具自检（三种失败路径各一条）。
-//   → `tests/Unit/Widget/AppBarTest.php`（10）—— 标题与按钮一行 + chrome 底铺满
-//     整盒且颜色 = 主题 `Chrome`（**无子项**夹具：有文字时"有墨"恒真，见下）
-//     + `windowButtons()` 三条命令名与顺序（比 smoke 多验了中间那个是 IconButton）
-//     + `skipFocus()` 成对（跳过 / 照常进 Tab 序）。
-//   → `tests/Feature/App/ShellCommandTest.php`（2）—— NavButton 的 Enter ⇒ 命令带
-//     arg（`nav.users#7/`）/ Button 的 Space ⇒ `onPressed`（纯 UI 回调）。
-//   ★ 原段 198 行混了五个主题（五槽布局 / 无界主轴 / 元素挂接 / AppBar 契约 /
-//     命令激活），按"坏法不同"拆三处。
-//   ★ 量具自检从"跑子进程数 FAIL 行"改成 `SmokeTestCase::takeFailures()` 当场
-//     读回 —— `check()` 只记录不抛，故意制造的失败能在同方法内取走、不污染 flush。
-//   ★ `expectBox()` 在 smoke 侧本段是**最后一个使用者** ⇒ 函数与 `expectbox` case
-//     一并删除（死代码）。tests 侧同名实现与自检在 `DockTest` 里。
-//   ★ 迁移中修掉一处假绿：原"chrome 底有墨"用 `inkCount()`（数非白像素），而夹具里
-//     有标题文字 —— **文字自己就有墨**，底色整段没画也绿（变异 M4 实测）⇒ 换成
-//     无子项夹具 + "Chrome 色 ≥ 90% + 中心像素 = 主题 Chrome"。
+// ★ 反例入口也要走一遍（2026-12-05）：`dismissible(false)` 的按钮此前**只有真机探针
+//   点过**，离线没人验它是不是死按钮。死按钮不抛错，只是点了没反应 —— 正是这类
+//   接线缺口最容易长期躺着。
+// ★ `closeModal()` 之后必须先跑一帧再找盒：浮层撤掉会标脏，帧没走完时树上的盒
+//   还是带模态的那一版（拿它算出来的坐标点下去，命中的是已经不存在的东西）。
+$sc2App->frame(303.0, $sc2Constraints);
+$sc2StubbornBtn = findElement(
+    $sc2App->root(),
+    static fn (Element $e): bool => $e->widget() instanceof Button
+        && $e->widget()->label() === '打开不可关闭的对话框'
+);
+check('examples/showcase · Feedback 页有「打开不可关闭的对话框」入口', $sc2StubbornBtn !== null);
+$sc2StubBox = $sc2StubbornBtn?->renderObject();
+$sc2StubSize = $sc2StubBox?->size();
+if ($sc2StubBox !== null && $sc2StubSize !== null) {
+    [$sc2StubX, $sc2StubY] = boxOrigin($sc2StubBox);
+    $sc2App->dispatchInput(PointerEvent::down(
+        $sc2StubX + $sc2StubSize->width / 2.0,
+        $sc2StubY + $sc2StubSize->height / 2.0
+    ), 304.0);
+    $sc2App->frame(306.0, $sc2Constraints);
+}
+check(
+    'examples/showcase · 点「打开不可关闭的对话框」⇒ 模态开着且**不画 X**',
+    $sc2App->isModalOpen() && $sc2App->modal()?->showsCloseIcon() === false,
+    sprintf(
+        'open=%s box=%s %.0f×%.0f',
+        $sc2App->isModalOpen() ? 'yes' : 'no',
+        $sc2StubBox === null || $sc2StubSize === null ? 'none' : sprintf('(%.0f,%.0f)', boxOrigin($sc2StubBox)[0], boxOrigin($sc2StubBox)[1]),
+        $sc2StubSize?->width ?? 0.0,
+        $sc2StubSize?->height ?? 0.0,
+    ),
+);
+if ($sc2App->isModalOpen()) {
+    $sc2App->dispatchInput(KeyEvent::down(KeyChord::escape()), 304.0);
+    check(
+        'examples/showcase · dismissible(false) ⇒ ESC 被吞（关不掉才叫"必须处理"）',
+        $sc2App->isModalOpen(),
+        'open=' . ($sc2App->isModalOpen() ? 'yes' : 'no'),
+    );
+    $sc2App->closeModal();
+    check('examples/showcase · 不可关闭的模态只能由应用自己收（closeModal 能收）', !$sc2App->isModalOpen());
+}
 
-// —— 语义节点激活（§9 / M5 无障碍的"可操作"半边 = UIA `InvokePattern` 的 PHP 侧）
-//   ★ 实现落成"在节点中心派发一次合成 tap"，所以判据必须落在**效果**上
-//     （`pressed` 变了），不是"方法返回 true" —— 后者在"点歪了 / 点空了"
-//     的时候照样绿，等于没测。
-//   ★ 这条同时锁住"激活语义只有一处"：读屏点与鼠标点走同一条
-//     输入路由 → 命中 → `Activatable::activate()`。
+// ── 语义激活 / 语义写值：UIA Invoke 与 ValuePattern 的接缝 ────────────────
 $invApp = new NavApplication();
 $invApp->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(320.0, 240.0)));
 $invTree = SemanticsBuilder::build($invApp->rootElement(), null);
@@ -3845,132 +3683,7 @@ check(
     'id=' . $slSvId . ' events=' . json_encode($slSvApp->events),
 );
 
-// ── 交互状态层 hover / 指针按下激活 / Activatable 能力 已迁出 ────────────────
-//   → `tests/Feature/Input/HoverTest::testHoverStateGoesToTheAcceptingBox`（6）——
-//     悬停**视觉态**。与同文件 `testHoverNotifiesOnlyOnTargetChange` 判的 `hover()`
-//     **回调**是 `FocusManager::hoverTo()` 里**两条独立判据**（一条只认
-//     `acceptsHover()` 的盒，一条只认声明了 `hover()` 的祖先）。
-//     判据：`acceptsHover()` 成对（按钮接受 / 容器不接受）+ 起点未悬停（否则下面
-//     两条"复位"恒真）+ 推给按钮 + 悬停容器复位 + `hoverTo(null)` 复位。
-//   → `tests/Feature/Input/ActivationTest.php`（6 方法 / 19 条）——
-//     ① 指针按下即激活：按下列表 ⇒ 命令带 arg / 点空白 ⇒ **不**重复触发（落点由条高
-//        推出来并复核"不在任何 Button 盒内"，且先证"焦点没被移走"）/ 按下取消 ⇒ onPressed；
-//     ② 激活键的边界：无焦点 Enter 无事、方向键不激活（各带前置，否则"不该发生"恒真）；
-//     ③ **结构性**判据：扫 `src/Widget` 找所有声明了 `activate()` 的类，断言都
-//        implements `Activatable` —— 比白名单强：smoke 原表只写 4 个，漏了
-//        `IconButton` / `NavButton` / `MenuItem` / `Radio` / `Toggle`；
-//     ④ `Menu::activate` 覆写只开面板（命令与 onOpen **同记一个数组**）；
-//     ⑤ Button 命令优先 / 无命令回落 onPressed（成对）；
-//     ⑥ ToggleBase 家族按 kind 分支（开关布尔 / 单选钮给自己的值 / 已选不重复通知）。
-//   ★ 一个段号混了三个主题（悬停视觉态 / 指针出口 / 能力声明）⇒ 按宿主重新归类：
-//     悬停并入既有 `HoverTest`，其余进 `ActivationTest`。
-// —— `RenderObject::panelRect()` 能力方法 + 面板限高 已迁出 ——
-//   → `tests/Feature/Overlay/PopupPanelTest.php`（13）—— 普通盒不表态 + 面板盒表态
-//     （**成对**：只测一边等于没测）/ 宽 = max(minWidth, 最宽项) / 长菜单高 ==
-//     PANEL_MAX_HEIGHT 且自然高超上限、末项落在面板下沿外（三条一起才算验到限高）/
-//     滚一格 48、滚两格 96（真实滚轮通道）/ 短菜单贴着内容、maxScroll = 0。
-
-// ── ㉝ 错误边界容器 + AcceleratorTable：主体已迁出，余子进程判据 ────────────
-//   · `tests/Unit/Input/AcceleratorTableTest.php` —— 绑定后可查 / 未绑定 ⇒ null /
-//     修饰键不同即不同组合 / count 与 isEmpty
-//   · `tests/Feature/Input/KeyRoutingPriorityTest.php` —— 焦点链在加速键**之前** /
-//     焦点控件认不得的键落到加速键 / Table 非编辑态收得到 Ctrl+A（此前是死码）
-//   · `tests/Feature/Input/EditingCommandLoopTest.php` —— 编辑命令环四道门控的回落语义
-//     （无焦点 / 无剪贴板端口 / 剪贴板空 / 无选区），每条都成对验"该吞的吞、该放的放"
-//   · `tests/Feature/Input/PointerSelectionTest.php` —— 指针框选 down/move/up/leave
-//     与反向拖动 + IBeam 光标
-//   ★ 下面 2 条是**子进程**判据（无边界 Fatal），依赖 `runCase(__FILE__)`。
-//   ★ 冲突 Fatal 那 2 条已并入 `tests/Unit/Input/AcceleratorTableTest.php`
-//     （走 `runFatalCase()`，用例在 `tests/Support/fatal_cases.php`）。
-// ── B/C/D 三层兜底（构造期 / build 期 / 渲染期）已迁出 ─────────────────────
-//   · `tests/Feature/Widget/ErrorBoundaryTest.php` —— 构造期（rebuild 捕获 · 换占位 ·
-//     带原文 · 占位出墨）· build 期（settle 捕获 · 多轮收敛仍在边界内）· 渲染期
-//     （layout 兜底 160×48 / tight 被提到上限 / paint 不冒泡且兜底有墨）+ CJK 上屏
-//   ★ 第 ④ 层（无边界 ⇒ 帧循环 Fatal）→ `fatal_cases.php` 的 `noboundary`，
-//     判据 → `tests/Feature/Widget/ErrorBoundaryTest.php`（第 39 批）。
-
-
-// ── ㉞ 菜单 / 面板 / 模态 / 浮层栈 / 拖放 已迁出（110 条）──────────────────
-//   · `tests/Feature/Overlay/MenuTest.php`（30）—— 键盘开 + 锚点钉左下 + 夹进
-//     客户区 / 关闭四来源（点外吞按下 · 分发后才关 · ESC 先拦 · 点内不关）/
-//     右键最小集 / 指针点项 / 菜单栏标题 `↓` 打开 / 打开即聚焦首项（无 `onOpen`
-//     时 `↓` 返回 `Declined`）/ Menu·MenuItem·MenuBar·ContextMenu 四件形体 /
-//     菜单项盒两端分布 + 分隔线有墨
-//   · `tests/Feature/Overlay/ContextMenuKeyTest.php`（5）—— `Shift+F10` / `Apps`
-//     对焦点元素开菜单、打开即进首项、Enter 执行 + 回锚、无声明静默、控件
-//     `keyboard()` 优先于框架、首项禁用/跳过时焦点落到下一项
-//   · `tests/Feature/Overlay/ModalTest.php`（27）—— 盖满客户区 / 面板居中 /
-//     遮罩半透明且四角一致 / 面板在遮罩之上 / dismissible 两向（关 vs 吞）/
-//     点面板内按钮 ⇒ 分发但不自关 / 关闭 X 由框架注入 / 模态叠在菜单之上 /
-//     build = ModalHost → Center → PopupPanel
-//   · `tests/Feature/Overlay/OverlayStackTest.php`（10）—— 三层同屏 / 上层 scrim
-//     盖下层面板（**像素**，不是 SVG 字符串）/ 锚点卸载即关 / 贴底翻转 / 嵌套
-//     base / barrier 两向 / 焦点回锚 / 焦点陷阱
-//   · `tests/Feature/Input/PointerCaptureTest.php`（9）—— 捕获期不命中测试 /
-//     抬起与卸载与失活三条释放路径 / 浮层优先于捕获 / 失活不关浮层（反向守卫）/
-//     失活幂等且未挂载也安全
-//   · `tests/Feature/Input/DragDropTest.php`（9）—— 进入/离开/不重复通知/drop
-//     交接 / 拖空与 ESC 都不派发 / 三个声明位（draggable·contextMenu·dragTarget）
-//   ★ 切分判据是**被测对象**不是段号：菜单段里其实混着拖放（主题是 `Drag`）、
-//     浮层栈段里混着指针捕获与窗口失活（主题是"手势什么时候放手"）。
-//   ★ 面板限高与 `panelRect()` 两条另见下一处指针（面板盒本身）。
-// ── ㉟ 合成与跳过 layout 已迁出 ─────────────────────────────────────────────
-//   → `tests/Unit/Frame/ComposeSkipLayoutTest.php`（2 方法 / 7 条）——
-//     首帧 layout 1 / paint 1（**量具自检**：计数器恒 0 时后面全恒真）·
-//     纯动画帧 layout 仍 1 而 paint 涨到 2 · `setCompose()` 不触发 layout 且
-//     opacity 读回 0.5 · 合成参数**真进命令流**（`OP_LAYER_PUSH` + `OP_TRANSLATE`）·
-//     `settle()` 有脏 ⇒ true / 干净 ⇒ false（成对：恒 true 永远不跳过 layout，
-//     恒 false 改了尺寸也不重排）。
-//   ★ 判据必须是**调用次数**：画面在"重排了但结果一样"和"没重排"下逐像素相同。
-//   ★ 与 `Feature/App/WindowFrameTest` 分工：那边判**换尺寸**时的重排，这边判
-//     **不换尺寸**时该省的工作有没有真的省掉。
-
-// ── ㉞c 卡片 / Flex 交叉轴拉伸 已迁出 ──────────────────────────────────────
-//   · `tests/Unit/Widget/CardTest.php`（13）—— 样式落在子控件 mods 上 / 内边距
-//     真进盒尺寸 / 内容原点 = padding / 内禀宽含 padding / 空卡片只占内边距 /
-//     默认边框 + 圆角 / 显式 background 让位（边框与圆角**两条分开**）/ 阴影
-//     三层由外向内加深 + 不越过第 3 层 / shadow 默认 0 盒外纯白 / 紧宽下内容撑满
-//   · `tests/Unit/Layout/FlexTest::testCrossAxisStretchFillsCrossOnly`（5）——
-//     ★ 这 5 条原本夹在卡片段中间，但主题是 `FlexAlign::Stretch`（主轴与交叉轴
-//       曾写反 ⇒ 同级 Expanded 被挤成 0 宽），归 Flex 不归 Card。
-//   ★ `$kidsOf` 是段内局部闭包：它的第二个使用者出现在 700 行外（侧栏宽度），
-//     已下沉成 `childBoxes()`（`tests/Support/functions.php` 与 `tools/smoke.php`
-//     各一份，同名同实现）。
-
-
-// ── ㉞e 定尺寸 / 定比例 / 扁平按钮 已迁出 ──────────────────────────────
-//   → `tests/Unit/Layout/SizingTest.php`（11）—— `SizedBox` 定宽（盒与孩子
-//     一起拉满、未定轴透传、内禀宽 == 定宽、父更紧听父、无子盒 = 定值）+
-//     `AspectRatio` 表驱动 5 口径（loose / 高度不够回退 / 显式 width 优先 /
-//     两轴定死无自由度 / 比例作用于含 padding 的盒）+ 侧栏集成（200 − 2×10 = 180）。
-//   → `tests/Unit/Widget/ButtonTest.php::testFlatVariantDropsBoxButKeepsItsFootprint`（3）
-//     —— `ButtonVariant::Flat` 盒样式 isNone / Default 仍有边框 / Flat 仍占位。
-//   ★ 迁出时发现原段（412 行）混了**四个不相干主题**：定尺寸+比例 / 扁平按钮 /
-//     RichText / 焦点环。只迁前两个；后两个留在下面各自成段。
-
-// —— W8-5 RichText 已迁出 ─────────────────────────────────────────────
-//   → `tests/Unit/Text/RichTextTest.php`（10）—— 两段各自成 run（前段默认色
-//     / 后段显式色）+ 后段 cluster 是全文字节偏移 + 行高按最大 span 字号 +
-//     缓存键不收颜色/背景色（两个不同颜色 ⇒ 同一个键）+ tag 与下划线同 run +
-//     tagAt 字节偏移（链接中点命中 / 普通文本空串）+ cursorAt 跟 tagAt 走 +
-//     background 与 argb 分开。
-//   → `tests/Feature/Input/RichTextKeyboardTest.php`（3）—— onSpanTap ⇒ 进 Tab 序
-//     / firstTag 是 Enter 的落点 / Enter 真的把 tag 交出去且键被消费。
-//   ★ 拆两层而不是一个文件：排版与缓存键只要一次 `layout()`（Unit）；
-//     键盘可达要过 `FocusManager`（应用级路由，Feature）。
-//   ★ 缓存键那两条是**性能判据**（改颜色不重排），失败时功能全对、只是慢 ——
-//     所以它们和排版断言分开成方法，不能混在一起。
-// —— W8-5 续作五：焦点环 已迁出 ───────────────────────────────────────
-//   → `tests/Feature/App/FocusRingTest.php`（7）—— Tab 聚焦：wantsFrame 第七判据
-//     为真 / 无焦点时不画 / 下一帧画出 Accent 描边（(60,19) 上边中点）/ 画完回落；
-//     指针点击：环消失（`:focus-visible`）/ "隐藏"本身也请求一帧。
-//   ★ 拆两个方法（键盘出现 / 指针消失），并给后者补一条**前置断言**"点击前是
-//     描边"：smoke 里"点击后不是 Accent"隐式依赖 200 行外的"Tab 后是 Accent"，
-//     独立成方法后那个前提没了 ⇒ 环从没画出来过时它是恒真的。
-//   ★ 第七判据是**真机现象**（Tab 后环要等下次鼠标移动才出现），smoke 因为显式
-//     跑两帧看不见 ⇒ "跑两帧后像素对"与"框架自己知道该跑一帧"必须分开断言。
-// ── ㉟ examples/users 完整样板（§19 M3 出口判据：§A.2 的完整应用可跑）──
-
+// ── examples/users：值缝 + 动作缝 + 多页 + 表单 + 加速键 ──────────────────
 $usersSurface = new SvgSurface();
 $usersSurface->resize(900, 640, 1.0);
 $usersTight = BoxConstraints::tight(new Size(900.0, 640.0));
@@ -4383,9 +4096,6 @@ check(
 );
 check('P0 · 聚合体失败也写了 Errors.log', str_contains(logText($log), '没有 catch()'));
 fresh($log);
-if (is_file($log)) {
-    unlink($log);
-}
 
 // ── ㊴ P2：`IoPoller` 非阻塞 IO（§17.4.4）────────────────────────────────
 //
@@ -5287,128 +4997,9 @@ check(
     'wait=' . $ioWait . ' watches=' . $ioApp->io()?->watchCount(),
 );
 
-// ── 可滚动容器 / 滚动条绘制 / 滚轮全链 / 拖条 / UI 线程身份 已迁出 ─────────────
-//   → `tests/Feature/Rendering/ScrollViewBoxTest.php`（16 条）
-//     盒层：视口 = 约束上限 / maxScroll / ★偏移进子盒 offset 而非 paint translate /
-//     命中按视口 / 越界夹取 / 父无界不滚 / 横向 / 6 条滚动条像素。
-//   → `tests/Feature/App/ScrollWheelTest.php`（11 条）
-//     应用层全链：格→像素→命中→scrollBy→帧末重建→盒偏移；上下界夹取；视口外不滚；
-//     ★轴来自事件（双轴宿主）；装得下的轴不标脏；双轴不回落；单轴不回落横划。
-//   → `tests/Feature/App/ScrollBarDragTest.php`（2 条）
-//     thumb 下拖按 maxScroll/thumbTravel 放大；内容区拖动不是拖条。
-//   → `tests/Feature/App/UiThreadTest.php`（4 条）
-//     UI 线程身份（§17.4.2.1）：未挂载 = 0 / 挂载后 = 当前线程 / 非 UI 线程 ⇒ Fatal。
-
-// ── 指针相位 / 悬停 / 拖放 / 手势消歧 已迁出 ────────────────────────────────
-//   → `tests/Unit/Input/PointerPhaseTest.php`（3）—— 相位枚举 = 桥的 ABI /
-//     fromBridge 四相位 + 未知值兜 Down（登记：与 G2 有张力的宽松兜底）。
-//   → `tests/Feature/Input/HoverTest.php`（5）—— 目标变化才通知 / 光标出口。
-//   → `tests/Feature/Input/PointerDragTest.php`（6）—— 阈值两侧 / 放下交 payload /
-//     状态清空 / 拖出客户区取消（不卡死）。
-//   → `tests/Feature/Input/GestureArenaTest.php`（4）—— 过阈值 drag 胜 /
-//     松手仍不激活 / 未过阈值 tap 胜 / 非可拖控件 down 即激活。
-//   ★ 下面留着的是**声明的让位规则**（ownsPress / keyboard 两条缝 + 顶条
-//     当标题栏）：主题是"谁该接管、谁该让位"，与上面"事件序列本身"不是一回事。
-
-// ⑥ 「按下归我」/「键盘归我」/ 顶条当标题栏 已迁出
-//   → `tests/Feature/Input/PressClaimTest.php`（7）—— `ownsPress` 接管按下
-//     （回调收到 down + 捕获 + 命令不发 + 焦点仍落上去）、捕获期不命中测试、
-//     up 收口、默认声明零回归、子按钮赢过祖先的 `ownsPress`。
-//   → `tests/Feature/Input/KeyboardSeamTest.php`（6）—— `keyboard()` 自己声明
-//     （框架不认识的键也能吃掉）/ 返回 false 让位到激活 / 反例不串台 +
-//     沿父链三条（方向键走得通 / 外层吃掉 Backspace / 外层让位后落到 TextFieldState）。
-//   → `tests/Feature/App/TitleBarDragTest.php`（7）—— 顶条 `windowDrag()`：
-//     标题文字真拖 / 不捕获 / 不改焦点 / 一次按下只拖一次 / 按钮与 `pointer()`
-//     声明者让位 / 顶条外反例（声明只在子树内生效）。
-//   ★ 迁出时修掉一处恒真判据：smoke 用 `move(5.0, 5.0)` 表示"拖到控件外"，
-//     但接管按钮就在左上角 ⇒ 落点仍在它自己的盒内 ⇒ "捕获期不命中测试"对它
-//     恒真。现在落点由盒现算且落在**下一个控件**上（事件跑掉才可观测）。
-
-// ⑦ UIA 语义推送已迁出
-//   → `tests/Feature/Semantics/SemanticsPushTest.php::testSinkPayloadShape`
-//     （载荷形状：两个 Button 各一节点 / role = button / name = 标签）
-
 fresh($log);
-if (is_file($log)) {
-    unlink($log);
-}
 
-// ── 平台后端解析（§7.2 裁决 4）已迁出 ──────────────────────────────────────
-//   · `tests/Unit/Platform/BackendResolveTest.php`（5）—— 表驱动四行
-//     （null ⇒ 默认 / 显式 skia / 显式 soft 不被吞 / 未知值退回默认）+ 一条前置
-//     "默认不是 soft"（否则"显式 soft"那行对该值**恒真**，默认翻回去也没人发现）
-//   ★ 两条失败都是静默的：默认没翻 ⇒ 界面继续锯齿；显式 soft 被吞 ⇒ 以为指定了
-//     确定性后端、实际跑 skia（golden 开始漂但没有任何一处报错）。
-
-// ── 虚拟列表 / ensureVisible / 锚点 / 缓冲带 已迁出 ────────────────────────
-//   · `tests/Feature/Widget/LazyListTest.php`（18）—— 窗口只覆盖视口（5000 与 20000 行
-//     都只造 5 行）/ maxScroll 按完整内容 / sliceOrigin 进坐标链 / 命中跟随窗 /
-//     pad 是内容的一部分 / SVG 与全量列表逐字节一致 / 滚轮经 Scrollable 路由 /
-//     LazyRow 按 width 算 / 格宽真的是 extent / overscan 两档（0 ⇒ 重建 1 次，200 ⇒ 0）
-//   · `tests/Feature/Widget/EnsureVisibleTest.php`（9）—— revealDelta 盒级 / State 级真滚 /
-//     已在视口内不标脏 / 下滚 / 比视口高则上沿对齐且幂等 / 横向取 x·width /
-//     LazyColumn 同一条算术 / Tab 与 Shift+Tab 双向跟
-//   · `tests/Feature/Widget/LazyAnchorTest.php`（4）—— 有 key 删首行仍钉原行 /
-//     无 key 按行号夹 / 内容没变不碰偏移 / 锚点消失回顶
-//   ★ 夹具统一在 `tests/Support/LazyFixtures.php`（三个文件共用一份，不各抄一遍）。
-//   ★ `$anchorStateOf` 原被下方 Table 段的 overscan 用例借用 —— 那条已一并迁走。
-
-
-// ── 帧预算与 D1 降级 / 挂载登记表 已迁出 ────────────────────────────────────
-//   · `tests/Feature/Frame/BudgetTest.php`       —— ⑭⑮⑯ overBudget 立/复位 + ⑰⑱ D1 节流 + ⑲ FrameClock 真量
-//   · `tests/Feature/Frame/MountRegistryTest.php` —— ⑳㉑㉒ 登记表消费 / 跳过已卸载节点
-//   ★ 共用 `tests/Support/Frame.php`（open + tick + resetErrors + pushCount + diagnostics）。
-
-
-// ── 窗口状态（§5.4 / M5）已迁出 ────────────────────────────────────
-//   · `tests/Feature/State/WindowStateTest.php` —— ① Paths 解析 + ②~⑩ persist/restore 全分支
-//   ★ 临时文件走 setUp/tearDown，⑦-b 深目录自建自删。
-
-// ── 语义树（§9 无障碍 / M5）已迁出 ────────────────────────────────────
-//   · `tests/Feature/Semantics/SemanticsTest.php` —— ① 空树 / ② 角色+type / ③ TextField / ⑤ 焦点×2+几何 / ⑥ hitTest / ⑦ Modal / ⑧ 越界 / ⑨ toArrays / ⑩ 区间·text / ⑪ LazyColumn（15 条）
-
-
-// ── 表单控件第一批：Checkbox / Radio / Toggle（㉚）已迁出 ──────────────────────
-//   · `tests/Feature/Widget/ToggleTest.php` —— 挂载 RenderToggle / 布局 / 选中·未选中像素 /
-//     Radio 值推导 / 开关胶囊像素 / Tab+Space 激活链 / 语义角色（13 条）
-//   ★ 像素走共享 `spinCanvas()`（tests/Support/functions.php）；语义走共享 `Semantics::element()`（tests/Support/Semantics.php）。
-
-
-
-// ── 分节原语：Divider / Progress（㉛）已迁出 ──────────────────────────────
-//   · `tests/Feature/Widget/DividerProgressTest.php` —— 挂载渲染盒 / 布局（吃满·固定·无界回落 MIN_WIDTH）
-//     / 像素（Divider 整根线、Progress 墨水分界 168）/ 语义（Divider 装饰不进树、Progress role=progress）/
-//     value 夹取（0/负/NaN→0，0.37→370，≥1→满 1000）（15 条）
-//   ★ 像素走共享 `spinCanvas()`；语义走共享 `Semantics::element()`。
-
-
-
-// ── 图标（Icon / IconName / IconSet）已迁出 ──────────────────────────────
-//   · `tests/Feature/Widget/IconTest.php` —— 挂载 RenderIcon / 固定正方形 16×16 /
-//     Menu 画墨 / 每个 IconName 都有数据 / 装饰不进语义树（5 条）
-//   ★ 像素走共享 `spinCanvas()`；语义走共享 `Semantics::element()`。
-
-
-
-// ── 动画：`AnimationController` / `Curve` / 动画链 / 帧阶段顺序 已迁出 ────────────
-//   · `tests/Unit/Widget/AnimationControllerTest.php` —— Curve 三根曲线 + Controller 十二个时钟判据（纯算术）
-//   · `tests/Feature/Animation/AnimationChainTest.php` —— State::tickFrame → wantsFrame → 帧真重建（特征链）
-//   · `tests/Unit/App/FramePhaseTest.php` —— 帧阶段顺序：正确序一条不报 + 三个越界方向都报
-//   ★ 纯逻辑与特征链分离：前者不依赖帧驱动，后者用 MotionApplication 夹具。
-
-
-// ── 语义推送两档（W7 L6-6）已迁出 ─────────────────────────────────────────
-//   `tests/Feature/Semantics/SemanticsPushTest.php`（7）—— 结构版本号随挂载增长 /
-//   首帧推 full / 动画中 coalesce 每 4 帧一次 / 结构没变时版本号不动 /
-//   coalesce 第 1 帧不推 / 虚拟列表换行算结构变 / 焦点变绕过 coalesce。
-//   ★ 与 `SemanticsTest` 分工：那边判建树（Element 层），这边判推送节流（Application 层）。
-// ── TestApp：声明式场景（`07` §4.2 / §4.3，W7 第 42 步）──
-//   三条场景各验一类，都用 `TestApp` 的**同一个**执行器：
-//     ① 虚拟列表：滚动前后都只造可见行（R1 查树，不查 Widget 声明）
-//     ② 动画：没人调 `tick`，帧时钟自己推进（R4 显式 pump）
-//     ③ 几何：滚动只动**子盒偏移**，不动视口盒（M2-3 的不变量）
-//   ★ 第 4 条是**反例**：假谓词 / 选择器无匹配 / 选择器不唯一都必须记失败 ——
-//     只写正例的宿主等于"永远绿"。
+// ── TestApp：无头挂载与选择器（§20 纪律 4）───────────────────────────────
 $lazyTextCount = static function (Application $app): int {
     $count = 0;
     $walk = static function (Element $el) use (&$walk, &$count): void {
@@ -5474,7 +5065,7 @@ $testAppScenarios = [
         ->expectBox('LazyColumn', 0.0, 0.0, 400.0, 200.0),
 
     // ★ 走通 `tap()` / `tapAt()` 的场景（TestApp 的纪律：动词没被场景走通过
-    //   就不算实现）。这件事以前只能靠 `probe-modal.py` 去真机抓像素猜
+    //   就不算实现）。这件事以前只能靠真机探针去抓像素猜
     //   （"中央有没有近白面板""右上角有没有墨迹"）—— 现在几步断言离线跑完。
     //   两条筛选器口径也在这里钉住：`#key` 与**浮层里的**类名（模态在浮层，
     //   不在 `root()` 子树里 —— 走漏了会报"一个都没匹配到"，像极了"模态没开"）。
@@ -5506,7 +5097,7 @@ $testAppScenarios = [
             static fn(Application $a): bool => $a instanceof ModalApplication
                 && !$a->isModalOpen() && $a->modal() === null
         )
-        // 同一点回到白底 —— 这条才是 probe-modal 判据 ④「遮罩区亮度恢复」
+        // 同一点回到白底 —— 这条才是真机探针判据 ④「遮罩区亮度恢复」
         // 的离线等价物：只断言"模态状态变了"查不出"遮罩层没跟着撤"。
         ->expectPixel(470.0, 350.0, new Color(255, 255, 255))
         ->tap('#open')
@@ -5545,126 +5136,170 @@ check(
 );
 
 // ── W8-2 控件族：SegmentedControl / Slider / Tooltip / Snackbar / Option / ─────
-//    Select / ComboBox 已迁出 ──────────────────────────────────────────────────
-//   · `tests/Feature/Widget/SegmentedControlTest.php` —— 结构产盒 / 等宽与 offset 公式 /
-//     命令序 / 选中块几何与药丸装得下标签 / 段间缝·未选段·轨道 chrome 像素 /
-//     kidList 每次重建 / 越界选中全不选 / 空轨只剩内距 / activate 三态 /
-//     语义 radio×3 / Tab+Space 八步 / 指针落段（26 条）
-//   · `tests/Feature/Widget/SliderTest.php` —— 尺寸与内禀公式 / thumbX 与 valueAt 互逆 /
-//     越界夹紧 / step 量化 / 命令序与轨道·已选段·拇指几何 / 拇指像素与 pad 区零 accent /
-//     指针拖拽捕获与释放 / 禁用吞按下 / 方向键·Home·End·step 基值 / 语义区间与写值夹取（28 条）
-//   · `tests/Feature/App/AfterSchedulerTest.php` —— after/cancelAfter：排期上膛 /
-//     未到点·到点·触发后归假 / 撤销幂等 / 回调内再排不丢 / due 基准取输入时刻（9 条）
-//   · `tests/Feature/Overlay/TooltipTest.php` —— 悬停 500ms / closeMenu 复位状态位 /
-//     落位居中上方 + 条目参数 / hitTest=false 穿透与 true 反例 / 离开立即收·回来重新计时 /
-//     无提示不排期 / 相邻立即换（20 条）
-//   · `tests/Feature/Overlay/SnackbarTest.php` —— 立即显示与贴底居中落位 + 条目参数 /
-//     到点消失 / FIFO 上位 / duration=0 永不消失 / 动作按钮回调与收口 / dismiss 幂等（17 条）
-//   · `tests/Unit/Widget/OptionTest.php` —— 空表·list 原样·映射键收口·fromRows /
-//     4 条响亮失败（裸值·空键·缺字段·非数组行，走子进程）（16 条）
-//   · `tests/Feature/Widget/SelectTest.php` —— 值→下标 / 开面板与参数 / 面板内容 Primary /
-//     点选项回调收面板回焦点 / 点外与 ESC / 无浮层按钮照旧 / 长列表限高可滚 / 短列表贴内容（26 条）
-//   · `tests/Feature/Widget/SelectStateTest.php` —— Enter 开面板 / 方向键高亮起点·Down·Up 环绕 /
-//     loading·error 换面板 / 值替换非优先级 / 内置与声明空态 / 换表项数变（14 条）
-//   · `tests/Feature/Widget/ComboBoxTest.php` —— 开面板切空搜索框 / 跨树过滤 / Enter 取第一项 /
-//     再开复位 / Esc 丢弃 / 点项提交 / 无匹配不关 / Tab 后打字仍进输入框 / 点外丢弃（16 条）
-//   · `tests/Feature/Widget/ComboBoxRemoteTest.php` —— 换表重读与同内容不重建 /
-//     远程 onSearch 只挂用户输入 / 本地过滤让位 / 加载中不选中 / 换表字段不变空白 /
-//     没见过的值为空 / 面板未同步时 wantsFrame 为真（14 条）
-//   ★ 响亮失败用例的入口不再是 smoke 的 `runCase(__FILE__, ...)`，而是
-//     `tests/Support/fatal_cases.php` + `runFatalCase()`（用例表里加一行即可）。
-// ── W8-3 Grid / LazyGrid 已迁出 ────────────────────────────────────────────
-//   · `tests/Feature/Widget/GridTest.php` —— 切块 / 每格等宽（末行补 Spacer）/ 行高与行距 / 列数 0 响亮失败。
-//   · `tests/Feature/Widget/LazyGridTest.php` —— 视口只造 ceil(240/96) 行 / 格宽与全量版一致 / 格子高 = 节距−间距 / 末行不变宽 / 行距≥节距响亮失败。
-//   · 夹具下沉到 `tests/Support/GridFixtures.php`（Grid/LazyGrid 共用）；两个响亮失败用例移到 fatal_cases.php（gridzero / lazygridpitch）。
+//   tests/Feature/App/AfterSchedulerTest.php · tests/Feature/App/ScrollWheelTest.php
+//   tests/Feature/Logging/LogStreamSinkTest.php · tests/Feature/Overlay/SnackbarTest.php
+//   tests/Feature/Overlay/TooltipTest.php · tests/Feature/Platform/WindowMaterialTest.php
+//   tests/Feature/Rendering/BackdropFilterTest.php
+//   tests/Feature/Rendering/SurfaceBackgroundTest.php · tests/Feature/Table/ChromeTest.php
+//   tests/Feature/Table/ColumnResizeTest.php · tests/Feature/Table/ConfigFailureTest.php
+//   tests/Feature/Table/DragSelectTest.php · tests/Feature/Table/EditTest.php
+//   tests/Feature/Table/HitPartitionTest.php · tests/Feature/Table/KeyboardTest.php
+//   tests/Feature/Table/Phase1Test.php · tests/Feature/Table/ScrollTest.php
+//   tests/Feature/Table/TapTest.php · tests/Feature/Table/WidthDriftTest.php
+//   tests/Feature/Widget/ComboBoxRemoteTest.php · tests/Feature/Widget/ComboBoxTest.php
+//   tests/Feature/Widget/GridTest.php · tests/Feature/Widget/LazyGridTest.php
+//   tests/Feature/Widget/ScrollAxisTest.php · tests/Feature/Widget/ScrollViewScrollTest.php
+//   tests/Feature/Widget/SegmentedControlTest.php · tests/Feature/Widget/SelectStateTest.php
+//   tests/Feature/Widget/SelectTest.php · tests/Feature/Widget/SliderTest.php
+//   tests/Support/GridFixtures.php · tests/Support/bootstrap.php · tests/Support/fatal_cases.php
+//   tests/Unit/Input/TapTrackerTest.php · tests/Unit/Logging/LogTest.php
+//   tests/Unit/Text/TextDraftTest.php · tests/Unit/Widget/OptionTest.php
+// ── 控件族夹具页整体：原 tools/M2Conformance.php 的运行时半场 ──────────────────
+//
+// 这一层断的不是"某个控件对不对"，而是"一页真装起来之后"的整页性质：挂载即封存、
+// 两帧几何稳定、平移无关、弹性容器显式声明溢出、全程零 Errors、录制栈归零、Tab 序。
+// 单控件绿了不等于组合起来绿 —— 这些只有把夹具页真的挂载跑帧才判得出来。
+//
+// ★ 为什么在这里而不在 lint：要实例化 + 跑帧，静态 token 判不了（源码形状那半场
+//   已迁 lint 的 `box-factory-path` / `box-field-alignment` / `dead-widget-property`）。
+// ★ 为什么从 `verify` 的 manual 档搬过来：它原本只在有人手动全量时才跑。
+require_once __DIR__ . '/Preview/M2LayoutPage.php';
 
-// ── 日志系统 / 日志 P1 已迁出 ──────────────────────────────────────────────
-//   · `tests/Unit/Logging/LogTest.php` —— 门槛（全局 / 分类点名覆盖）/ 环满丢最旧 / seq 从 1 单调 /
-//     Errors→Log 诊断桥（且不动 `Errors::$ring`）/ disable 后零写入（连 FATAL）/
-//     pattern 确定性 + "compile 拆片段、format 只拼接"（反射钉结构）/ 每 sink 独立 formatter /
-//     占位符全集（%T 由 entry 的 wallMs 算）/ recent() 双参数过滤 / flush·close 逐个转发
-//     且单个 sink 炸不影响其他（13 条）。
-//   · `tests/Feature/Logging/LogStreamSinkTest.php` —— 落盘逐字节 / 超上限轮转
-//     （★ 关键夹具是"单条就超上限"：证明轮转检查在 write() 开头，不劈开单条）（2 条）。
-//   · 响亮失败用例 `log-bad-pattern` 移到 `tests/Support/fatal_cases.php`。
+$m2Theme = ThemeData::light();
+$m2Metrics = new DeterministicMetricsProvider(
+    DeterministicFontManager::standard()->collection(),
+    new DeterministicShaper(),
+);
+$m2Page = new Drift\Dev\Preview\M2LayoutPage();
+$m2Element = $m2Page->createElement();
+$m2Element->mount(null, new BuildContext(360.0, 300.0, $m2Theme, $m2Metrics));
 
-// ── 毛玻璃 / 表面底色已迁出 ────────────────────────────────────────────────
-//   · `tests/Feature/Rendering/BackdropFilterTest.php` —— 盒类型与子尺寸 / OP_BLUR_BACKDROP
-//     与 sigma 原样 / 模糊矩形 = 内容盒（含内边距反例）/ 顺序（模糊在子墨之前）/
-//     栈平衡 / Raster 回放不崩且**真的不模糊** / CAP_BACKDROP / Skia 侧 dpr+偏移换算 /
-//     sigma=0 早退且合法（10 方法 / 12 条）。
-//   · `tests/Feature/Rendering/SurfaceBackgroundTest.php` —— 底色落到清屏像素（预乘）/
-//     底色含 alpha 原样进 Skia clear / RecordingSurface::raster() 用同一底色（3 条）。
-//   · `tests/Feature/Platform/WindowMaterialTest.php` —— 值语义 / 逐像素声明（含 a=0）/
-//     中性快照 / Blur→1·Acrylic→2·null→0 / ABI 枚举值 / 能力位两组掩码 /
-//     ★ 带 alpha 却没 setFrameless ⇒ 响亮失败（8 方法 / 9 条）。
-//   ★ 前置改造：Skia / Win32 假桥从 smoke 内联下沉到 `tools/fakes/{skia,win32}.php`，
-//     `tests/Support/bootstrap.php` 也 require 同一份（否则那 7 条"桥收到什么"的断言
-//     在 PHPUnit 侧加载不到）。`drift_win_material_caps()` 顺带改成可配
-//     （`$GLOBALS['DRIFT_SMOKE_WIN_CAPS']`），否则"位 ↔ getter 名字"证伪不了。
-// ── ㊾ P2 阶段 1：`Table`（固定表头 + 虚拟行 + 列宽三层）已迁出 ──────────────
-//   → `tests/Feature/Table/Phase1Test.php` —— ①10000 行只造一屏+缓冲 / ②maxScroll 按完整行高 /
-//     ③列宽三层 / ④表头与数据行逐像素对齐 / ⑤未滚时行区紧贴表头 / ⑥滚动后表头不动且第 1 行
-//     顶边落在 24 / 缓冲带让第 0 行不卸载。
-//     ★ 这 9 条在 smoke 里是**从未删除的重复副本**（标签、数字、注释与测试文件一字不差）——
-//       2026-10-28 第 26 批清掉，smoke 少 9 条纯冗余。
-//   → `tests/Feature/Table/ChromeTest.php` —— 斑马行 / 滚动条可见性与 `ScrollBarHost` /
-//     5 条像素（表头底色 · 斑马 · 行区下方空白 · 滚动后裁剪 · 滚动后行位置）。
-//   → `tests/Feature/Table/HitPartitionTest.php` —— 命中分区（表头区的点进表头子树 /
-//     行区的点进行区子树，不是"命中了个非 null"）。
-//   → `tests/Feature/Table/WidthDriftTest.php` —— 首帧视口宽漂移（发现差异要一帧 /
-//     按真实盒宽重算 / 收敛后不再空转）。
-//   → `tests/Feature/Table/ScrollTest.php` —— 内容装得下时偏移回夹 0（弱档）。
-//   → `tests/Feature/Widget/ScrollViewScrollTest.php` —— 借来对照的 4 条 `ScrollView` 语义
-//     （0 重建 / appliedOffset / 帧间画面真变 / 回夹强档）：被测是 ScrollView，不是表格。
-//   ★ 那三个 Table 夹具（$tableMount / $tableStateOf / $tableBoxOf）已随
-//     「⑲ 滚轮带轴」一起删除 —— ⑲ 是它们最后一个使用者。
-// ── Table 选择 / 排序 / 列宽拖拽的"响亮失败"已迁出 ───────────────────────────
-//   → `tests/Feature/Table/ConfigFailureTest.php`（11 个配置面 case / 34 条断言）
-//   ★ 迁出的理由不是"判据变了"，而是 `runFatalCase()` 已把子进程入口从 smoke
-//     解耦（`tests/Support/fatal_cases.php`）⇒ 这类用例不再必须留在 smoke 里。
-// ── Table 键盘光标格的断言已迁出 ──────────────────────────────────────────────
-//   → `tests/Feature/Table/KeyboardTest.php`（单 Tab 位 / 方向键 / 边界吞键 /
-//     End 自动滚动 / 横向 ensureVisible / 失焦保留光标格 / 子控件让位 / 2px 描边像素）
-//   → 列宽带 `maxWidth` 的夹取在 `tests/Feature/Table/ColumnResizeTest.php`
-//   ★ 「滚轮带轴」与「单轴容器的按轴语义」都不是键盘语义，已各自迁出（见下）。
+// 挂载即封存：封存漏一个，那个控件就还能在帧间被改，所有"按版本缓存"的前提都没了
+$m2Unsealed = [];
+$m2WalkElements = function (Element $e) use (&$m2WalkElements, &$m2Unsealed): void {
+    if (!$e->widget()->isSealed()) {
+        $m2Unsealed[] = $e->widget()::class;
+    }
+    $e->visitChildren($m2WalkElements);
+};
+$m2WalkElements($m2Element);
+check('Seal · 夹具页挂载后全树 Widget 已封存', $m2Unsealed === [], implode('；', $m2Unsealed));
 
+/**
+ * 盒树扁平化：类名 / 尺寸 / 偏移 / 身份。
+ *
+ * @return list<array{class: string, w: ?float, h: ?float, ox: float, oy: float, id: int}>
+ */
+function m2Boxes(?RenderObject $root): array
+{
+    if ($root === null) {
+        return [];
+    }
+    $out = [];
+    $walk = function (RenderObject $ro) use (&$out, &$walk): void {
+        if ($ro instanceof RenderBox) {
+            $out[] = [
+                'class' => $ro::class,
+                'w' => $ro->size()?->width,
+                'h' => $ro->size()?->height,
+                'ox' => $ro->offsetX(),
+                'oy' => $ro->offsetY(),
+                'id' => spl_object_id($ro),
+            ];
+        }
+        $ro->visitChildren($walk);
+    };
+    $walk($root);
 
-// ── ⑱ 单轴容器的按轴语义 已迁出 ─────────────────────────────────────────────
-//   → `tests/Feature/Widget/ScrollAxisTest.php`（2）—— 问错轴什么都不做 /
-//     主轴由 Widget 决定（不是"有溢出就换个方向跑"）。
-//   ★ 它原来靠 `ensureVisible` 段的 `$revState`/`$hState` 活着（相距 3000 行），
-//     那两段迁走时一并搬出；主题是滚动容器，不是表格。
+    return $out;
+}
 
+/** 以首盒为基准归一化（剥掉整体平移，只留内部几何） */
+function m2Normalize(array $boxes): array
+{
+    if ($boxes === []) {
+        return [];
+    }
+    $rx = $boxes[0]['ox'];
+    $ry = $boxes[0]['oy'];
 
-// ⑲ 阶段 5b：滚轮**带轴** 已迁出
-//   → `tests/Feature/App/ScrollWheelTest.php`（轴来自事件 / 两轴不串味 /
-//     装得下的轴不标脏 / 双轴不回落 / 单轴不回落横划）
-//   ★ 主题是"滚动输入"，不是表格 —— 宿主用 Table 只是因为它双轴都支持，
-//     才能把"轴"与"容器有没有那根轴"分开。
+    return array_map(
+        static fn (array $b): array => [$b['class'], $b['w'], $b['h'], $b['ox'] - $rx, $b['oy'] - $ry],
+        $boxes,
+    );
+}
 
-// ⑪ Fatal 面（缺 keyOf / fixed(0) / field+cell / 字段拼错）已迁出
-//   → `tests/Feature/Table/ConfigFailureTest.php`
+$m2Surface = new SurfaceProbe();
+$m2Surface->resize(360, 300, 1.0);
+$m2Frame = new Frame($m2Surface);
+$m2Constraints = BoxConstraints::tight(new Size(360.0, 300.0));
 
-// ═══════════════════════════════════════════════════════════════════════
-// P2 阶段 7a：单元格编辑（2026-10-27）
-// ═══════════════════════════════════════════════════════════════════════
+Errors::reset();
+$m2Frame->run($m2Element, $m2Constraints, 16.0);
+$m2First = m2Boxes($m2Element->effectiveBox());
+$m2Frame->run($m2Element, $m2Constraints, 32.0);
+$m2Second = m2Boxes($m2Element->effectiveBox());
 
-// ── 编辑会话 / 点击链 / 拖动框选 已迁出 ────────────────────────────────────
-//   · `tests/Feature/Table/EditTest.php`       —— 进 / 提交 / 丢弃 / 失效（9 条）
-//   · `tests/Feature/Table/TapTest.php`        —— 单击落格 / 双击进编辑 / 插入符（6 条）
-//   · `tests/Feature/Table/DragSelectTest.php` —— 区间 / 反向 / 阈值 / 自动滚（9 条）
-//   · `tests/Unit/Input/TapTrackerTest.php`    —— 四条规则 + 三个断链边界（9 条）
-//   · `tests/Unit/Text/TextDraftTest.php`      —— 字节数学
-//   ★ 它们共用 `DrivesEditSession`（按键必推帧、帧号自增）。
+check(
+    'Box · 无状态变化的两帧之间盒身份稳定（没有第二条造盒路径每帧造新盒）',
+    array_column($m2First, 'id') === array_column($m2Second, 'id') && $m2First !== [],
+    sprintf('帧1 %d 盒 / 帧2 %d 盒', count($m2First), count($m2Second))
+);
+check('Layout · 夹具页同约束两帧 ⇒ 盒树几何逐一相等', m2Normalize($m2First) === m2Normalize($m2Second));
 
+// 位置无关：整体平移 20,20 之后内部几何不该变（子不自定位）
+$m2Padded = Padding::make($m2Page)->all(20.0)->createElement();
+$m2Padded->mount(null, new BuildContext(400.0, 340.0, $m2Theme, $m2Metrics));
+$m2Padded->effectiveBox()?->layout(BoxConstraints::tight(new Size(400.0, 340.0)));
+$m2PaddedBoxes = m2Boxes($m2Padded->effectiveBox());
+check(
+    'Layout · 夹具页整体位置无关（平移 20,20 后内部几何逐一相等）',
+    m2Normalize($m2First) === m2Normalize(array_slice($m2PaddedBoxes, 1))
+);
 
-// ⑭ 两条"期望响亮失败"已迁出
-//   → `tests/Feature/Table/ConfigFailureTest.php`（受控声明缺上报 / cell() 列可编辑）
+// 会超的容器不许静默：弹性容器必须显式声明 Report（默认 Clip 会让溢出无声消失）
+$m2FlexCount = 0;
+$m2FlexBad = [];
+$m2WalkObjects = function (RenderObject $ro) use (&$m2WalkObjects, &$m2FlexCount, &$m2FlexBad): void {
+    if ($ro instanceof RenderFlex) {
+        $m2FlexCount++;
+        if ($ro->overflow() !== Overflow::Report) {
+            $m2FlexBad[] = $ro::class . '=' . $ro->overflow()->name;
+        }
+    }
+    $ro->visitChildren($m2WalkObjects);
+};
+$m2WalkObjects($m2Element->effectiveBox());
+check(
+    'Layout · 夹具页内弹性容器全部显式声明 Report（' . $m2FlexCount . ' 个 RenderFlex）',
+    $m2FlexCount > 0 && $m2FlexBad === [],
+    implode('；', $m2FlexBad)
+);
 
-// ── 汇总 + 退出码（2026-10-18）──
-// ★ 以前只打印 FAIL、**从不汇总、也从不非零退出** ⇒ 打印 3 个 FAIL 仍然 exit 0：
-//   任何自动化调用（脚本 / CI / `&&` 链）都会把它读成"过了"。与 G2（不许静默
-//   失败）直接冲突，故收口在这里。反例自检：故意让一条 check() 失败 ⇒ 末行
-//   `N FAIL` 且退出码 1。
+$m2Diagnostics = Errors::recentDiagnostics();
+check(
+    'Errors · 夹具页渲染全程零记录（没有安静发生的坏事）',
+    $m2Diagnostics === [],
+    count($m2Diagnostics) . ' 条：' . implode('；', array_slice($m2Diagnostics, 0, 3))
+);
+
+// 录制结束栈必须归零 —— 缓冲复用的前提
+$m2List = new DisplayList();
+$m2Element->effectiveBox()?->paint(new RecordingCanvas($m2List));
+check(
+    'Rendering · 夹具页录制结束 save/clip 栈深度归零',
+    $m2List->saveDepth() === 0 && $m2List->clipDepth() === 0,
+    sprintf('save=%d clip=%d', $m2List->saveDepth(), $m2List->clipDepth())
+);
+
+// Tab 序按文档序：整页装配之后仍然成立（顺序错位只有在真实容器嵌套里才暴露）
+$m2Focus = new FocusManager();
+$m2Focus->collect([$m2Element]);
+$m2FocusOrder = array_map(static fn (Element $e): string => $e->widget()::class, $m2Focus->order());
+check(
+    'Focus · 夹具页内可聚焦控件按文档序进链',
+    $m2FocusOrder === ['Drift\Widget\Button', 'Drift\Widget\Button', 'Drift\Widget\Button'],
+    implode(' → ', $m2FocusOrder)
+);
+
 (new CheckReport('smoke', $items, sprintf('smoke 全过（%d 条）', count($items))))->emit(false, false);

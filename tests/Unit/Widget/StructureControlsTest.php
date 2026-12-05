@@ -12,7 +12,6 @@ use Drift\Layout\RenderFlex;
 use Drift\Layout\RenderProxy;
 use Drift\Widget\Center;
 use Drift\Widget\Column;
-use Drift\Widget\Element;
 use Drift\Widget\Expanded;
 use Drift\Widget\Padding;
 use Drift\Widget\Row;

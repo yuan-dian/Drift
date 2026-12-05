@@ -7,7 +7,7 @@ namespace Drift\Dev\Support;
  * 一条判据的结果 —— `CheckReport` 的唯一元素类型。
  *
  * ★ 为什么要有它（2026-11-03）：`tools/` 里"编号 + 通过? + 一行说明"这套三元组
- *   被手写了 **6 份**（`frame-tax-probe` 两处、`rva2sym`、`M2Conformance`、`smoke`
+ *   被手写了 **5 份**（`frame-tax-probe` 两处、`rva2sym`、`smoke`
  *   的 `check()`，外加 `gate` 的编排项）。每份都自带 `$fail++` 与自己的收尾打印，
  *   ⇒ "判了多少条""红了几条""退出码是多少"是**三个各自维护的数**。
  *   同一个事实记三处，改一处必漂 —— 与 §15「九段的两个账本」是同一个病。

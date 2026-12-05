@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Unit\Widget;
 
 use Drift\Widget\Table\TableGridPicker;
-use Drift\Widget\Table\TableRange;
 use Drift\Widget\Table\TableSelection;
 use Drift\Widget\Table\TableSelectionBehavior;
 use Drift\Widget\Table\TableSelectionMode;
