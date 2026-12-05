@@ -16,8 +16,16 @@ use Drift\Dev\Lint\Project;
 
 function drift_lint_selftest(string $root, Linter $linter): bool
 {
-    $fixtures = $root . '/tools/Lint/fixtures';
-    $project = Project::scan($fixtures, [], ['src', 'apps']);
+    $fixtures = $root . '/tools/Lint/Fixture';
+    // 夹具用隔离命名空间（A142），扫描时投影回它扮演的核心 FQN：
+    // 物理 namespace `Drift\Dev\Lint\Fixture\Drift\Widget` ⇒ 量具看到 `Drift\Widget`。
+    $project = Project::scan(
+        $fixtures,
+        [],
+        ['Drift', 'App'],
+        ['Drift\\Dev\\Lint\\Fixture\\' => ''],
+        ['Drift/' => 'src/', 'App/' => 'apps/'],
+    );
     $diagnostics = $linter->run($project);
 
     $actual = [];

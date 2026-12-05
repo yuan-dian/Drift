@@ -70,7 +70,7 @@ $appRoot = $projectOption === null
 
 if ($appRoot === null) {
     // 夹具目录不进符号表，也不该按入口脚本的 namespace-mismatch 规则误报。
-    $project = Project::scan($root, ['tools/Lint/fixtures/']);
+    $project = Project::scan($root, ['tools/Lint/Fixture/']);
 } else {
     $project = Project::forApp($root, $appRoot);
 

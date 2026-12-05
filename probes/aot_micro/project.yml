@@ -33,5 +33,5 @@ sources:
   # 量具本体：与解释器侧 `tools/aot-micro.php` 调的是**同一份**。
   - ../../tools/Bench/AotMicro.php
   # 阶梯用的四个最小类型。★ 这里可以写目录：目录里全是正常类，
-  # 没有 `tools/Lint/fixtures/` 那种"故意写坏"的夹具。
+  # 没有 `tools/Lint/Fixture/` 那种"故意写坏"的夹具。
   - ../../tools/Bench/Micro

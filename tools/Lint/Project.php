@@ -73,13 +73,36 @@ final class Project
     private ?ClassTable $classTable = null;
 
     /** @param list<string> $ignore 相对路径前缀，命中即跳过 */
-    public static function scan(string $root, array $ignore = [], array $dirs = self::DEFAULT_DIRS): self
-    {
+    /**
+     * @param array<string, string> $namespaceProjection 加载期命名空间投影：物理前缀 => 投影前缀。
+     *        在 `token_get_all()` 之前替换 namespace 声明，用于让夹具用隔离命名空间、而
+     *        量具仍看到它扮演的核心 FQN（A142）。PSR-4 前缀表同步投影，namespace-mismatch 才不误报。
+     * @param array<string, string> $pathProjection 报告路径投影：物理前缀 => 投影前缀。
+     *        不少规则按 `src/Widget/**` 这类物理路径划射程，`FILE_EXCEPTIONS` 也按路径登记，
+     *        所以夹具改目录后必须把路径一起投影回去，规则才认得出自己想判的文件。
+     */
+    public static function scan(
+        string $root,
+        array $ignore = [],
+        array $dirs = self::DEFAULT_DIRS,
+        array $namespaceProjection = [],
+        array $pathProjection = [],
+    ): self {
         $root = self::normalize($root);
-        $files = self::collect($root, $dirs, $ignore);
+        $files = self::collect($root, $dirs, $ignore, $namespaceProjection, $pathProjection);
+        $prefixes = self::readPrefixes($root);
+
+        foreach ($prefixes as $dir => $prefix) {
+            foreach ($namespaceProjection as $from => $to) {
+                if (str_starts_with($prefix, $from)) {
+                    $prefixes[$dir] = $to . substr($prefix, strlen($from));
+                    break;
+                }
+            }
+        }
 
         // 仓内模式：世界与受检同根，两层是同一份列表（A132 之前的行为原样保留）。
-        return self::assemble($root, $files, $files, self::readPrefixes($root));
+        return self::assemble($root, $files, $files, $prefixes);
     }
 
     /**
@@ -179,8 +202,13 @@ final class Project
      * @param list<string> $ignore 相对路径前缀
      * @return list<SourceFile>
      */
-    private static function collect(string $root, array $dirs, array $ignore): array
-    {
+    private static function collect(
+        string $root,
+        array $dirs,
+        array $ignore,
+        array $namespaceProjection = [],
+        array $pathProjection = [],
+    ): array {
         $paths = [];
         foreach ($dirs as $dir) {
             $base = $root . '/' . trim($dir, '/');
@@ -200,7 +228,22 @@ final class Project
                     continue 2;
                 }
             }
-            $files[] = new SourceFile($root, $relative, (string) file_get_contents($absolute));
+            foreach ($pathProjection as $from => $to) {
+                if (str_starts_with($relative, $from)) {
+                    $relative = $to . substr($relative, strlen($from));
+                    break;
+                }
+            }
+            $code = (string) file_get_contents($absolute);
+            foreach ($namespaceProjection as $from => $to) {
+                $code = preg_replace(
+                    '/^namespace\s+' . preg_quote($from, '/') . '([^;]*);/m',
+                    'namespace ' . $to . '$1;',
+                    $code,
+                    1,
+                );
+            }
+            $files[] = new SourceFile($root, $relative, $code);
         }
 
         usort($files, static fn(SourceFile $a, SourceFile $b): int => strcmp($a->path(), $b->path()));
