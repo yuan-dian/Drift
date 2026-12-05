@@ -3,11 +3,9 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Debug;
 
-use Drift\App\Application;
 use Drift\DevTools\App\DebugSession;
 use Drift\DevTools\Debug\Recorder;
 use Drift\DevTools\Debug\RecordOptions;
-use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
@@ -29,12 +27,9 @@ final class DebugSessionTest extends SmokeTestCase
         return BoxConstraints::loose(new Size(200.0, 120.0));
     }
 
-    private function boot(): Application
+    private function boot(): QueryApplication
     {
-        $app = new QueryApplication();
-        $app->attach(new SurfaceProbe(), $this->constraints());
-
-        return $app;
+        return QueryApplication::boot($this->constraints());
     }
 
     public function testSessionMatchesDirectDriving(): void
@@ -68,10 +63,10 @@ final class DebugSessionTest extends SmokeTestCase
 
         try {
             $session->pump(0.0);
-            QueryState::$last?->increment();
+            $app->state()?->increment();
             $session->pump(16.0);
 
-            $nodeId = QueryState::$last?->element()?->debugId ?? 0;
+            $nodeId = $app->state()?->element()?->debugId ?? 0;
             // 新增查询时这里必须补参数：没有必填参数的查询可以直接调，有的必须给。
             $args = [
                 'stats' => [],
@@ -215,7 +210,7 @@ final class DebugSessionTest extends SmokeTestCase
 
         try {
             $session->pump(0.0);
-            QueryState::$last?->increment();
+            $app->state()?->increment();
             $session->pump(16.0);
             $boxes = $session->query('boxes', ['frame' => 1]);
             $node = (int) ($boxes['rows'][0]['node'] ?? 0);
@@ -227,7 +222,7 @@ final class DebugSessionTest extends SmokeTestCase
             check('属性 section 标 live', ($all['sections']['properties']['live'] ?? false) === true, \json_encode($all['sections']['properties'] ?? []));
             check('源码 section 不吞成异常', ($all['sections']['source']['status'] ?? 'error') !== 'error', \json_encode($all['sections']['source'] ?? []));
 
-            $stateNode = QueryState::$last?->element()?->debugId ?? 0;
+            $stateNode = $app->state()?->element()?->debugId ?? 0;
             $src = $session->query('nodeContext', ['node' => $stateNode, 'frame' => 2, 'sections' => 'source']);
             check('源码 section 能定位', ($src['sections']['source']['status'] ?? '') === 'ok', \json_encode($src['sections']['source'] ?? []));
             check('源码带编辑器 URI', \str_starts_with((string) ($src['sections']['source']['data']['editorUri'] ?? ''), 'vscode://file/'), \json_encode($src['sections']['source']['data'] ?? []));
@@ -260,7 +255,7 @@ final class DebugSessionTest extends SmokeTestCase
 
         try {
             $session->pump(0.0);
-            QueryState::$last?->increment();
+            $app->state()?->increment();
             $session->pump(16.0);
 
             $raw = $session->query('paint', []);
@@ -290,7 +285,7 @@ final class DebugSessionTest extends SmokeTestCase
 
         try {
             $session->pump(0.0);
-            QueryState::$last?->increment();
+            $app->state()?->increment();
             $session->pump(16.0);
 
             $frames = $session->query('frames')['frames'];
@@ -388,7 +383,7 @@ final class DebugSessionTest extends SmokeTestCase
         $recorder = Recorder::install(); // 与 `DebugSession::open()` 同一起点：attach 之后
 
         try {
-            $this->drive(function (float $t) use ($app): void {
+            $this->drive($app, function (float $t) use ($app): void {
                 $app->frame($t, $this->constraints());
             });
 
@@ -405,7 +400,7 @@ final class DebugSessionTest extends SmokeTestCase
         $session = DebugSession::open($app, $this->constraints());
 
         try {
-            $this->drive(function (float $t) use ($session): void {
+            $this->drive($app, function (float $t) use ($session): void {
                 $session->pump($t);
             });
 
@@ -423,12 +418,12 @@ final class DebugSessionTest extends SmokeTestCase
      *
      * @param callable(float): void $pump
      */
-    private function drive(callable $pump): void
+    private function drive(QueryApplication $app, callable $pump): void
     {
         $pump(0.0);
-        QueryState::$last?->increment();
+        $app->state()?->increment();
         $pump(16.0);
-        QueryState::$last?->increment();
+        $app->state()?->increment();
         $pump(32.0);
     }
 

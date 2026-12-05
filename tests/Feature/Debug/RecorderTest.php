@@ -10,6 +10,7 @@ use Drift\DevTools\Session\History;
 use Drift\DevTools\Debug\Recorder;
 use Drift\DevTools\Debug\RecordOptions;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
+use Drift\Dev\Tests\Support\CounterApplication;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
@@ -38,10 +39,7 @@ final class RecorderTest extends SmokeTestCase
 
     private function boot(): Application
     {
-        $app = new CounterApplication();
-        $app->attach(new SurfaceProbe(), $this->constraints());
-
-        return $app;
+        return CounterApplication::boot($this->constraints());
     }
 
     public function testWhyExplainsAStateWrite(): void
@@ -61,7 +59,7 @@ final class RecorderTest extends SmokeTestCase
                 'causes=' . \count($first?->causes ?? []),
             );
 
-            $state = CounterState::$last;
+            $state = $app->state();
             check('拿到了 State 实例', $state !== null);
             $state?->increment();
 
@@ -111,7 +109,7 @@ final class RecorderTest extends SmokeTestCase
                 'stages=' . \json_encode($idle?->stages ?? []) . ' skipped=' . \var_export($idle?->settleSkipped, true),
             );
 
-            CounterState::$last?->increment();
+            $app->state()?->increment();
             $app->frame(16.0, $this->constraints());
 
             $dirty = $recorder->frame($recorder->lastFrameId());
@@ -155,7 +153,7 @@ final class RecorderTest extends SmokeTestCase
             for ($i = 1; $i <= 200; $i++) {
                 $dirty = $i % 25 === 0;
                 if ($dirty) {
-                    CounterState::$last?->increment();
+                    $app->state()?->increment();
                 }
                 $app->frame($i * 16.0, $this->constraints());
                 if ($dirty) {
@@ -203,10 +201,10 @@ final class RecorderTest extends SmokeTestCase
         try {
             $app = $this->boot();
             $app->frame(0.0, $this->constraints());
-            CounterState::$last?->increment();
+            $app->state()?->increment();
             $app->frame(16.0, $this->constraints());
 
-            $id = CounterState::$last?->element()?->debugId ?? 0;
+            $id = $app->state()?->element()?->debugId ?? 0;
             check('拿到了节点号', $id > 0, 'id=' . $id);
             check('起初是活动节点', $history->nodeStatus($id) === 'active', $history->nodeStatus($id));
 
@@ -321,8 +319,8 @@ final class RecorderTest extends SmokeTestCase
         check('未安装时没有录制器', Recorder::current() === null);
         check(
             '未安装时元素不分配节点号',
-            (CounterState::$last?->element()?->debugId ?? -1) === 0,
-            'debugId=' . \var_export(CounterState::$last?->element()?->debugId, true),
+            ($app->state()?->element()?->debugId ?? -1) === 0,
+            'debugId=' . \var_export($app->state()?->element()?->debugId, true),
         );
     }
 
@@ -587,48 +585,5 @@ final class WideState extends State
             static fn(int $i): Widget => Text::make('r' . $i),
             \range(1, 600),
         ));
-    }
-}
-
-/** @internal 判据夹具：一个只有自增计数的应用 */
-final class CounterApplication extends Application
-{
-    public function buildRoot(): Widget
-    {
-        return Column::make()->children([new CounterProbe()]);
-    }
-}
-
-/** @internal 判据夹具 */
-final class CounterProbe extends StatefulWidget
-{
-    public function createState(): State
-    {
-        return new CounterState();
-    }
-}
-
-/** @internal 判据夹具：留下最后一个实例，供判据直接 setState */
-final class CounterState extends State
-{
-    public static ?self $last = null;
-
-    public int $count = 0;
-
-    public function initState(): void
-    {
-        self::$last = $this;
-    }
-
-    public function increment(): void
-    {
-        $this->setState(function (): void {
-            ++$this->count;
-        });
-    }
-
-    public function build(BuildContext $ctx): Widget
-    {
-        return Text::make('count=' . $this->count);
     }
 }
