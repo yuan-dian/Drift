@@ -1,8 +1,8 @@
 {
     "autoload": {
         "psr-4": {
-            "Drift\\Dev\\Lint\\Fixture\\Drift\\": "Drift/",
-            "Drift\\Dev\\Lint\\Fixture\\App\\": "App/"
+            "Drift\\Dev\\Lint\\Fixture\\Drift\\": "src/",
+            "Drift\\Dev\\Lint\\Fixture\\App\\": "apps/"
         }
     }
 }

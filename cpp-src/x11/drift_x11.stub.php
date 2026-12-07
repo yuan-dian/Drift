@@ -20,6 +20,8 @@ function drift_x11_wait(float $timeout_ms): array {}
 function drift_x11_present(int $hwnd, string $rgba, int $width, int $height): void {}
 function drift_x11_now_ms(): float {}
 function drift_x11_config_dir(): string {}
+/** 用户想要的界面语言（BCP 47，最想要的在前；没设任何语言环境变量 ⇒ 空数组）。 */
+function drift_x11_ui_languages(): array {}
 
 // 平台无关的核心桥：Linux 侧的空实现在 drift_x11.cc，避免把 win32.cc 拖进来。
 function drift_thread_id(): int {}

@@ -30,9 +30,11 @@
 |---|---|---|
 | 壳服务返回 `null` | `dialog()` / `tray()` 会返回它，**三种成因要分开**：平台整个没接（macOS）、平台接了但这个服务没做（Win32 的 `tray()`，`M2+`）、平台接了但外部依赖不在（X11 的托盘宿主 / zenity / yad）。`clipboard()` 在 Win32 与 X11 都已实现 | 必须处理，不能当空操作吞掉；**也别按平台名硬编码"有没有托盘"** —— 同一个 `tray()` 在两个平台的返回值含义不同 |
 | `surface()` 返回 `null` | 平台**没有渲染能力** | 与"provider 在、但表面还没 resize"分开；后者是第二种状态 |
-| 值域里的哨兵 | `configDir()` 空串 = 没有这个概念；`position()` 为 `null` = 最小化、位置不可信；`imeCaret()` 为 `null` = 无插入符；`waitEvents` 的 `-1 / 0 / >0` = 无限等 / 只探 / 等到点 | 消费者跳过对应能力，不要报成错误 |
+| 值域里的哨兵 | `configDir()` 空串 = 没有这个概念；`uiLanguages()` 空数组 = 平台答不上来（与"用户没偏好"同一处理）；`position()` 为 `null` = 最小化、位置不可信；`imeCaret()` 为 `null` = 无插入符；`waitEvents` 的 `-1 / 0 / >0` = 无限等 / 只探 / 等到点 | 消费者跳过对应能力，不要报成错误 |
 
 `configDir()` 只给**平台基础目录**（Win32 `%APPDATA%` / X11 `$XDG_CONFIG_HOME`），不含应用身份——框架名不进用户目录，多个 Drift 应用不会互撞。组合根把应用名交给 `WindowSet`，框架经 `AppPaths` 拼出 `<base>/<app>/window.state`；分隔符按平台自动处理。这个两层模型与 Qt 的 `setApplicationName()`、Electron 的 `package.json` `name`、Tauri 的 `bundleIdentifier` 一致。
+
+`uiLanguages()` 是第二个**进程级**查询（同样不收句柄）：BCP 47 列表、用户最想要的在前。它不返回壳服务也不返回 `?Locale` —— 是平台事实，不是策略；挑哪门语言由应用在组合根协商（`LocaleNegotiator`，见 [文本、主题与字体](./text-and-theme.md#系统语言从哪来)）。
 
 `SurfaceProvider::surface()` 对同一 provider 反复调用返回**同一个** `RenderSurface` 实例；应用持 surface，每帧 `beginFrame()` / `endFrame()`。**渲染对象树不认识 surface**：测试里手搓一个 `RasterCanvas` 就能跑完整布局 + 绘制。这层间接是为了让"换绘制后端"不必先改平台接口。
 

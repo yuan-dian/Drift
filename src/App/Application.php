@@ -178,22 +178,37 @@ abstract class Application implements ApplicationHost, FrameDriver
     }
 
     /**
-     * 根语境值：默认空。装 i18n 或应用级横切配置时覆写这一个方法。
+     * 根语境值：默认空（= 没装 i18n，控件用源码里的中文默认文案）。
+     *
+     * 装 i18n 在**构造期**调 {@see self::setEnvironment()}：
      *
      * ```php
-     * public function environmentValues(): EnvironmentValues
-     * {
-     *     return EnvironmentValues::of(new Locale('zh-CN'))
-     *         ->withKey(Messages::class, new ArrayMessages(['hello' => '你好']));
-     * }
+     * parent::__construct();
+     * $this->setEnvironment(EnvironmentValues::of(new Locale('zh-CN'))
+     *     ->withKey(Messages::class, new ArrayMessages(['hello' => '你好'])));
      * ```
      *
-     * 只在建根上下文时读一次 —— 改它的返回值**不会**让已挂载的树重画。
-     * 换语言要重建根（或重建窗口）；子树局部覆盖用 `EnvironmentScope`。
+     * ★ 快照住 `AppShell`（门面只持壳，见 `ApplicationShellSplitTest`）。
+     * ★ `final`：唯一写入口是 `setEnvironment()`。覆写这个方法返回"每次现造一份
+     *   快照"看起来无害，实际会让 `withEnv()` 的身份判等永远不成立 ⇒ 每次主题
+     *   事件都全树重建。零覆写者的现在收口，比留一个静默性能坑划算。
      */
-    public function environmentValues(): EnvironmentValues
+    final public function environmentValues(): EnvironmentValues
     {
-        return EnvironmentValues::empty();
+        return $this->shell->environmentValues();
+    }
+
+    /**
+     * 换根语境值（换语言）：已挂载的树立刻按新语境重建。
+     *
+     * ★ 走 `pushContext()` 那条路（与主题、窗口档同一个下发口），不是"把快照变成
+     *   订阅"：语境值不是响应式数据，由组合根**推**下来。
+     * ★ 未挂载时只记值 —— `AppShell::attach()` 建根上下文时读一次。
+     * ★ 传同一份快照 ⇒ 什么都不做（`Element::applyContext()` 按身份短路）。
+     */
+    final public function setEnvironment(EnvironmentValues $environment): void
+    {
+        $this->shell->setEnvironment($environment);
     }
 
     /** 后台执行端口（应用级，一个进程一个池）。 */

@@ -32,6 +32,7 @@ use function drift_win_ime_caret;
 use function drift_win_message_box;
 use function drift_win_now_ms;
 use function drift_win_pump;
+use function drift_win_ui_languages;
 use function drift_win_wait;
 
 /**
@@ -435,6 +436,12 @@ final class Win32Platform implements Platform
     public function configDir(): string
     {
         return drift_win_config_dir();
+    }
+
+    /** @return list<string> 空数组 = 精简版系统没装语言包（不是错误） */
+    public function uiLanguages(): array
+    {
+        return drift_win_ui_languages();
     }
 
     public function imeCaret(int $windowHandle, ?array $rect): void

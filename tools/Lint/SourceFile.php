@@ -68,13 +68,47 @@ final class SourceFile
     /** @var null|list<array<string, mixed>> `classes()` 的 memo（`null` = 还没算过） */
     private ?array $classes = null;
 
+    /** @var null|string `codeOnly()` 的 memo（`null` = 还没算过） */
+    private ?string $codeOnly = null;
+
+    /**
+     * 语法错误（`null` = 能解析）。
+     *
+     * ★ 必须自己报：`token_get_all()` 默认只做**词法**，语法错误在 token 层看不见 ——
+     *   不加 `TOKEN_PARSE` 的话，一个根本不解析的文件会让整仓"0 error"变绿，
+     *   而所有规则都在空 token 上静默跳过。判据得先证明输入是 PHP。
+     */
+    private ?string $syntaxError = null;
+
+    private int $syntaxLine = 1;
+
     public function __construct(
         private readonly string $root,
         private readonly string $path,
         private readonly string $code,
     ) {
-        $this->tokens = token_get_all($this->code);
+        try {
+            $this->tokens = token_get_all($this->code, TOKEN_PARSE);
+        } catch (\ParseError $e) {
+            $this->syntaxError = $e->getMessage();
+            $this->syntaxLine = $e->getLine();
+            $this->tokens = [];
+
+            return; // 没解析出 AST，别再往里挖事实
+        }
+
         $this->parse();
+    }
+
+    /** 语法错误消息；`null` = 文件能解析 */
+    public function syntaxError(): ?string
+    {
+        return $this->syntaxError;
+    }
+
+    public function syntaxLine(): int
+    {
+        return $this->syntaxLine;
     }
 
     /** 相对仓库根的路径，报告里用它（绝对路径在 diff 里读不出重点） */
@@ -102,6 +136,36 @@ final class SourceFile
     public function code(): string
     {
         return $this->code;
+    }
+
+    /**
+     * 去注释后的源码：注释字符换成空格，换行原样保留。
+     *
+     * ★ 与 `code()` **逐字节等长** ⇒ 正则命中的偏移仍可直接换算成行号。
+     *   `code()` 保留注释是故意的（`@internal-use-allowed:` 这类豁免标记就写在注释里），
+     *   两条通道各有各的用处：判"代码形状"用这条，判"标记"用 `code()`。
+     */
+    public function codeOnly(): string
+    {
+        if ($this->codeOnly !== null) {
+            return $this->codeOnly;
+        }
+        if ($this->tokens === []) {
+            return $this->codeOnly = $this->code; // 语法错：`syntax` 规则已经报红，这里不猜
+        }
+
+        $out = '';
+        foreach ($this->tokens as $token) {
+            if (!\is_array($token)) {
+                $out .= $token;
+                continue;
+            }
+            $out .= $token[0] === T_COMMENT || $token[0] === T_DOC_COMMENT
+                ? (\preg_replace('/[^\r\n]/', ' ', $token[1]) ?? '')
+                : $token[1];
+        }
+
+        return $this->codeOnly = $out;
     }
 
     /** @return list<array<int, mixed>> */

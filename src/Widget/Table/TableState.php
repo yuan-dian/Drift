@@ -1788,7 +1788,10 @@ final class TableState extends State implements Scrollable, EditableText, PasteT
             // 真正的约束是**只有"可选中 + 整行选择"才声明**：纯展示表挂
             // `SelectionItemPattern` 是假承诺；格级行为下整行报"已选"与画面只亮两格矛盾。
             if ($selection !== null && $rowKey !== null) {
-                $line->semantics(SemanticsRole::Row, '行 ' . ($i + 1));
+                $line->semantics(
+                    SemanticsRole::Row,
+                    $ctx->text('table.row', '行 :number', ['number' => $i + 1]),
+                );
                 if ($view->selectionBehaviorValue() === TableSelectionBehavior::Rows) {
                     $line->semanticsState(selected: $selection->has($rowKey));
                 }

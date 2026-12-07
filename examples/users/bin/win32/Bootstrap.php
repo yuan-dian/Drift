@@ -11,6 +11,8 @@ use Drift\Platform\Backdrop;
 use Drift\Platform\WindowMaterial;
 use Drift\Platform\Win32\Win32Platform;
 use Drift\Rendering\Color;
+use Drift\Text\Locale;
+use Drift\Text\LocaleNegotiator;
 
 use App\Users\Store\MemoryUserSource;
 use App\Users\Jobs\JobRegistry;
@@ -52,6 +54,15 @@ final class Bootstrap extends AppEntry
         $src = new MemoryUserSource();
         $set = new WindowSet($platform, 'users');
 
+        // ★ 界面语言在**组合根**定：只有这里同时握着平台与应用程序（A149）。
+        //   应用能渲染的语言 = 它有表的语言。本示例的应用文案只有中文，`en` 这一档
+        //   覆盖的是**框架文案**（窗口按钮无障碍名、下拉/日期占位、异步三态）——
+        //   `BuiltinMessages` 随包发了一张 `en`。没匹配上就用中文，不猜。
+        // ★ 中文列两个写法：Windows 的 MUI 列表给 `zh-Hans-CN`，RFC 4647 只从尾部
+        //   截断 ⇒ 它截不到 `zh-CN`；只写 `zh-CN` 会让中文用户静默落到默认。
+        $locale = LocaleNegotiator::negotiate(['zh-Hans', 'zh-CN', 'en'], $platform->uiLanguages())
+            ?? new Locale('zh-CN');
+
         // 业务状态恢复：构造即读回，应用构造时 bucket 已有值；写回由 WindowSet 在退出时做一次。
         $scope = \Drift\App\AppScope::make()
             ->setRestoration(new \Drift\App\Restoration\RestorationStore(
@@ -66,8 +77,8 @@ final class Bootstrap extends AppEntry
             'main',
             self::WINDOW_WIDTH,
             self::WINDOW_HEIGHT,
-            static function () use ($src, $taskHost, $scope): UsersApplication {
-                return new UsersApplication($src, $taskHost, \App\Users\Jobs\FetchUsersJob::DEFAULT_BASE, $scope);
+            static function () use ($src, $taskHost, $scope, $locale): UsersApplication {
+                return new UsersApplication($src, $taskHost, \App\Users\Jobs\FetchUsersJob::DEFAULT_BASE, $scope, $locale);
             },
             '',   // 标题走 UsersApplication::title()；占位只为把后面的回调送到正确参数位
             // ══════════ 建窗之后、还原几何之前 ══════════

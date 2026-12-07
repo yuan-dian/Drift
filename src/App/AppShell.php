@@ -33,6 +33,7 @@ use Drift\Widget\Scrollable;
 use Drift\Theme\ThemeData;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Element;
+use Drift\Widget\EnvironmentValues;
 use Drift\Widget\FocusHost;
 use Drift\Widget\Modal;
 use Drift\Widget\Snackbar;
@@ -68,6 +69,16 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
 
     /** 已向 `$scope` 登记过本窗口（`attach()` 可重入 ⇒ 只登记一次） */
     private bool $scopeEntered = false;
+
+    /**
+     * 根语境值快照（locale / 消息表 / 应用自定义）；`null` = 没装。
+     *
+     * ★ 住壳不住门面：`Application` 只许持壳一个字段（`ApplicationShellSplitTest`）。
+     * ★ 存**应用给的那一份实例**而不是每帧现造：`withEnv()` 按身份判等，
+     *   现造一份会让"没变"永远判不出来。
+     * ★ 名字带 `Values` 后缀：`$environment` 已经是窗口环境门面（`AppEnvironment`）。
+     */
+    private ?EnvironmentValues $envValues = null;
 
     /** 滚动输入路由：滚轮 / thumb 拖动 / 焦点滚进视口。只经 `focus()` 摸焦点链。 */
     private ScrollInputRouter $scrollInput;
@@ -334,7 +345,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
             height: $constraints->maxHeight,
             theme: $this->theme(),
             metrics: $this->metrics(),
-            env: $this->app->environmentValues(),
+            env: $this->environmentValues(),
         );
 
         // 门控与 handler 同一写者；孤立门控（无命令）留痕，避免"声明了却永不生效"。
@@ -491,13 +502,44 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         }
     }
 
-    /** 把新的渲染环境下发到每一棵树。
+    /**
+     * 把新的渲染环境下发到**每一棵树**（主题 + 语境值）。
      *
-     * 主题值与旧值 `===` 时 `applyContext()` 幂等短路 ⇒ 不跟随系统主题的应用零重建成本。
+     * ★ 两个旋钮走同一条路：`BuildContext::with*()` 在值没变时返回同一实例 ⇒
+     *   `applyContext()` 按身份短路，换语言不重建"只读主题"的控件，反之亦然。
      */
     private function applyNewContext(): void
     {
-        $this->pushContext(fn(BuildContext $context): BuildContext => $context->withTheme($this->theme()));
+        $theme = $this->theme();
+        $env = $this->environmentValues();
+
+        $this->pushContext(static fn(BuildContext $context): BuildContext => $context
+            ->withTheme($theme)
+            ->withEnv($env));
+    }
+
+    /** 根语境值快照；没装 ⇒ 空（缓存一份，别每次现造 —— 身份判等要用它）。 */
+    public function environmentValues(): EnvironmentValues
+    {
+        return $this->envValues ??= EnvironmentValues::empty();
+    }
+
+    /**
+     * 换根语境值（换语言）：已挂载的树立刻按新语境重建。
+     *
+     * @internal 应用侧入口是 `Application::setEnvironment()` —— 别直接调这个。
+     */
+    public function setEnvironment(EnvironmentValues $values): void
+    {
+        if ($values === $this->envValues) {
+            return;
+        }
+
+        $this->envValues = $values;
+
+        // 重建会推结构版本号 ⇒ 先切到本应用的管线，否则记到别的窗口账上。
+        Pipeline::enter($this->pipeline);
+        $this->applyNewContext();
     }
 
     /**

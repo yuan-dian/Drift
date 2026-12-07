@@ -29,7 +29,7 @@ final class PlatformContractTest extends SmokeTestCase
     private const EXPECTED = [
         'clipboard', 'configDir', 'consumeModalBlockedMs', 'dialog', 'fatalBox',
         'hooks', 'imeCaret', 'input', 'now', 'pumpEvents', 'screen', 'surface', 'tray',
-        'waitEvents', 'window',
+        'uiLanguages', 'waitEvents', 'window',
     ];
 
     public function testInterfaceShapeIsPinned(): void
@@ -41,7 +41,7 @@ final class PlatformContractTest extends SmokeTestCase
         sort($methods);
 
         check(
-            'Platform · 接口方法集 == 登记的 15 个（新增端口必须同步契约）',
+            'Platform · 接口方法集 == 登记的 16 个（新增端口必须同步契约）',
             $methods === self::EXPECTED,
             'actual=' . implode(',', $methods),
         );
@@ -102,6 +102,7 @@ final class PlatformContractTest extends SmokeTestCase
         check('Headless · pumpEvents() 返回条数', $platform->pumpEvents() === 0);
         check('Headless · consumeModalBlockedMs() 读后为 0', $platform->consumeModalBlockedMs() === 0.0);
         check('Headless · configDir() 空串 = 不持久化', $platform->configDir() === '');
+        check('Headless · uiLanguages() 默认空 = 平台答不上来', $platform->uiLanguages() === []);
         check('Headless · hooks() 返回 PlatformHooks', $platform->hooks() instanceof PlatformHooks);
         check('Headless · now() 单调', $platform->now() < $platform->now());
         $platform->fatalBox('t', 'b');

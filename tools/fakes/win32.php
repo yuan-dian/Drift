@@ -535,6 +535,19 @@ if (!function_exists('drift_win_save_file')) {
     }
 }
 
+if (!function_exists('drift_win_ui_languages')) {
+    /**
+     * 用户首选界面语言。默认**空数组**（= 平台答不上来）—— 恒返一门语言会让
+     * "没偏好"这条分支永远证伪不了；要验协商就设 `$GLOBALS['DRIFT_SMOKE_UI_LANGS']`。
+     *
+     * @return list<string>
+     */
+    function drift_win_ui_languages(): array
+    {
+        return $GLOBALS['DRIFT_SMOKE_UI_LANGS'] ?? [];
+    }
+}
+
 /** 清空泵剧本 / 等待 / 光标 / IME 记录（每个用例前必调） */
 function winLoopReset(): void
 {

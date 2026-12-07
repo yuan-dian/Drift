@@ -79,7 +79,9 @@ final class LaneOwner implements Rule, RepoScope
                 continue;
             }
 
-            $code = $file->code();
+            // 只认代码：注释里写一句 `new ScrollLane($start, $fade)` 说明形状，
+            // 不该被当成一处构造。
+            $code = $file->codeOnly();
             $offset = 0;
 
             while (preg_match(self::OPEN, $code, $match, PREG_OFFSET_CAPTURE, $offset)) {

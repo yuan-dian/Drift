@@ -7,12 +7,16 @@ declare(strict_types=1);
  * 每条规则都配一组夹具：既验"该响会响"（已知错误），也验"不该响不误响"
  * （已知正确）。没有这层的 lint 只能证明"跑了"，不能证明"测得准"。
  *
+ * ★ 这条纪律现在由代码守着：期望表里缺一条、或写成空数组，都算"没验过"并报红 ——
+ *   从前 `?? []` 会把"忘了配"与"确认过不该响"压成同一个 ok，规则加进来静默空转。
+ *
  * @return bool 全部通过为 true
  */
 
 use Drift\Dev\Lint\Diagnostic;
 use Drift\Dev\Lint\Linter;
 use Drift\Dev\Lint\Project;
+use Drift\Dev\Lint\Rules\UiTextLiteral;
 
 function drift_lint_selftest(string $root, Linter $linter): bool
 {
@@ -35,6 +39,12 @@ function drift_lint_selftest(string $root, Linter $linter): bool
 
     // 每条规则的"已知错误"用例 —— 文件:严重度
     $expected = [
+        // 输入得先是 PHP（2026-12-06）：夹具是一个**真的不解析**的文件 ——
+        //   `SyntaxBad.php` 用箭头函数带 `use`，其余规则在空 token 上静默跳过。
+        //   `SyntaxGood.php` 一条都不该响，钉住"合法箭头函数不误报"。
+        'syntax' => [
+            'src/Widget/SyntaxBad.php:' . Diagnostic::ERROR,
+        ],
         // 2026-11-10 补两条（fail-closed + `Core` 入层）：
         //   ★ `src/Net/Rogue.php` 验「未登记段默认报红」—— 从前是静默跳过；
         //   ★ `src/Core/UsesWidget.php` 验「Core 不得反向拽 Widget」；
@@ -63,7 +73,13 @@ function drift_lint_selftest(string $root, Linter $linter): bool
             'apps/MethodBad.php:' . Diagnostic::WARN,
             'apps/MethodBad.php:' . Diagnostic::WARN,
         ],
-        'namespace-mismatch' => [],
+        // 物理在 `Geometry/`、namespace 却写 `Widget`：目录移动后漏改声明的样子。
+        //   ★ 从前这里是 `[]`，而且不是"忘了配"：夹具 `composer.json` 的 psr-4 dir 写的是
+        //     物理目录（`Drift/`），而 `path()` 是投影后的 `src/…` ⇒ `expectedNamespace()`
+        //     恒为 null，这条规则在夹具世界里**根本没有射程**。dir 与投影对齐后才测得出来。
+        'namespace-mismatch' => [
+            'src/Geometry/NamespaceMismatchBad.php:' . Diagnostic::ERROR,
+        ],
         // 2026-11-04 补夹具（此前一直是空数组 ⇒ 只验过"能报"，没验过"不误报"）。
         // 5 条 = `\Generator` 返回类型 1 + `yield` 2 + `eval` 1 + `getenv()` 1。
         // ★ `apps/NanoGood.php` 一条都不该有：它钉的是 `Fiber` 已解禁
@@ -75,7 +91,10 @@ function drift_lint_selftest(string $root, Linter $linter): bool
             'apps/NanoBad.php:' . Diagnostic::ERROR,
             'apps/NanoBad.php:' . Diagnostic::ERROR,
         ],
-        'orphan-trait' => [],
+        // 没人 use 的 trait：既是死代码，也让编译器为一个空文件白跑一遍。
+        'orphan-trait' => [
+            'src/Widget/OrphanTraitBad.php:' . Diagnostic::ERROR,
+        ],
         // §16.6.3 第二批（2026-10-15 按优先级补）
         'dead-command' => [
             'apps/CommandFixture.php:' . Diagnostic::ERROR,
@@ -292,6 +311,21 @@ function drift_lint_selftest(string $root, Linter $linter): bool
             // 有态产盒的另一条工厂路径
             'src/Widget/BoxStyleStorageStateBad.php:' . Diagnostic::ERROR,
         ],
+        // 界面文案不许硬编码（A147/A150）：`tools/i18n.php` 只认 `->text('…'` 这个形状，
+        //   硬编码的 `Text::make('加载中…')` 它看不见 —— 门是绿的，英文界面露中文。
+        //   落点表 8 条 ⇒ 夹具 8 处（每个落点恰好一处）；Good 钉六件"看着像但不是"：
+        //   `text()` 的缺省实参 / 变量实参 / 英文字面量 / 诊断文案 / 值位置 / 前后缀变量。
+        //   条数与化石由下面那条对账守着。
+        'ui-text-literal' => [
+            'src/Widget/UiTextLiteralBad.php:' . Diagnostic::ERROR,
+            'src/Widget/UiTextLiteralBad.php:' . Diagnostic::ERROR,
+            'src/Widget/UiTextLiteralBad.php:' . Diagnostic::ERROR,
+            'src/Widget/UiTextLiteralBad.php:' . Diagnostic::ERROR,
+            'src/Widget/UiTextLiteralBad.php:' . Diagnostic::ERROR,
+            'src/Widget/UiTextLiteralBad.php:' . Diagnostic::ERROR,
+            'src/Widget/UiTextLiteralBad.php:' . Diagnostic::ERROR,
+            'src/Widget/UiTextLiteralBad.php:' . Diagnostic::ERROR,
+        ],
         'dead-widget-property' => [
             'src/Widget/DeadWidgetPropertyBad.php:' . Diagnostic::ERROR,
             // 特征不读 ⇒ 仍然死（"有 use 就算读"会让这条静默变绿）
@@ -305,31 +339,85 @@ function drift_lint_selftest(string $root, Linter $linter): bool
             'src/Widget/UsesCommands.php:' . Diagnostic::ERROR,
             'src/Widget/UsesTheme.php:' . Diagnostic::ERROR,
         ],
+        // ── 三条一直以「该响 0」通过的规则（2026-12-06）──
+        // 注册了规则、没配已知错误，「能不能响」从来没被证过 ——
+        // `?? []` 把「没登记」与「登记为空」混成了同一个 ok。
+        'app-instanceof-concrete' => [
+            'src/App/InstanceofConcreteBad.php:' . Diagnostic::ERROR,
+        ],
+        'lane-owner' => [
+            'src/Widget/LaneOwnerBad.php:' . Diagnostic::ERROR,
+        ],
+        'page-self-widget' => [
+            'src/Widget/PageSelfWidgetBad.php:' . Diagnostic::ERROR,
+        ],
     ];
 
+    // 三向对账：注册表 / 期望表 / 实际产出必须一一对应。
+    // ★ `?? []` 把「没登记」与「登记为空」混成同一个 ok —— 规则加进来忘了配夹具，
+    //   selftest 照样报「该响 0」，它能不能响从来没被证过。空数组一律算没验过。
     $ok = true;
+    $names = [];
     foreach ($linter->rules() as $rule) {
-        $name = $rule->name();
+        $names[] = $rule->name();
+    }
+
+    foreach ($names as $name) {
+        $want = $expected[$name] ?? null;
+        if ($want === null || $want === []) {
+            $ok = false;
+            printf("  FAIL  %-22s 没有「该响」用例 —— 它能不能响从来没被证过\n", $name);
+            continue;
+        }
+
         $got = $actual[$name] ?? [];
-        $want = $expected[$name] ?? [];
         sort($got);
         sort($want);
 
         if ($got === $want) {
-            printf("  ok    %-22s 该响 %d / 不该响 0\n", $name, count($want));
+            printf("  ok    %-22s 该响 %d\n", $name, count($want));
             continue;
         }
 
         $ok = false;
         printf("  FAIL  %-22s\n", $name);
-        printf("        期望: %s\n", $want === [] ? '(无)' : implode(', ', $want));
+        printf("        期望: %s\n", implode(', ', $want));
         printf("        实际: %s\n", $got === [] ? '(无)' : implode(', ', $got));
+    }
+
+    // 反方向：期望表里留着规则名、注册表里没有 —— 删了规则忘删夹具，表就成了化石。
+    foreach (array_keys($expected) as $name) {
+        if (!in_array($name, $names, true)) {
+            $ok = false;
+            printf("  FAIL  期望表里有 %s，但没有这条规则\n", $name);
+        }
     }
 
     foreach (array_keys($actual) as $name) {
         if (!isset($expected[$name])) {
             $ok = false;
             printf("  FAIL  规则 %s 产出了发现，但没有配对的夹具断言\n", $name);
+        }
+    }
+
+    // 落点表也要有牙：每个落点必须恰好一条夹具命中，且方法名在真实 `src/Widget/`
+    // 里存在 —— 改名留下的化石既不响也不报错，只让覆盖面悄悄少一格。
+    $sinks = UiTextLiteral::sinks();
+    $uiHits = \count($expected['ui-text-literal'] ?? []);
+    if ($uiHits !== \count($sinks)) {
+        $ok = false;
+        printf("  FAIL  ui-text-literal 夹具 %d 条，落点表 %d 条 —— 每个落点都要一处已知错误\n", $uiHits, \count($sinks));
+    }
+    $widgetCode = '';
+    foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root . '/src/Widget')) as $widgetFile) {
+        if ($widgetFile->isFile() && $widgetFile->getExtension() === 'php') {
+            $widgetCode .= \file_get_contents($widgetFile->getPathname()) . "\n";
+        }
+    }
+    foreach ($sinks as $method => $_) {
+        if (\preg_match('/function\s+' . \preg_quote($method, '/') . '\s*\(/i', $widgetCode) !== 1) {
+            $ok = false;
+            printf("  FAIL  落点表里的 %s 在 src/Widget 里没有这个方法（改名留下的化石）\n", $method);
         }
     }
 

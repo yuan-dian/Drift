@@ -102,6 +102,6 @@ final class ReadsSilentSignalInCallback extends StatelessWidget
 
     public function build(): Widget
     {
-        return Button::make('重置')->onPressed(fn() => $this->session->isOpen());
+        return Button::make('Reset')->onPressed(fn() => $this->session->isOpen());
     }
 }
