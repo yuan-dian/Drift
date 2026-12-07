@@ -142,7 +142,7 @@ final class SegmentedControl extends MultiChildRenderObjectWidget
      *
      * @return list<Widget>
      */
-    public function kidList(): array
+    public function kidList(BuildContext $context): array
     {
         $selected = $this->selectedIndex();
         $kids = [];

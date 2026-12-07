@@ -34,7 +34,7 @@ abstract class CalendarPickerState extends State
 
     public function build(BuildContext $ctx): Widget
     {
-        return $this->trigger()
+        return $this->trigger($ctx)
             ->overlayPanel($this->panelFactory(), $this->panelMaxWidth())
             // 受控值变了 ⇒ 面板重读由框架负责（同 `Select`）
             ->overlaySignature(fn (): string => $this->valueSignature());
@@ -43,7 +43,7 @@ abstract class CalendarPickerState extends State
     // ── 子类回答的问题 ──────────────────────────────────────────────────
 
     /** 触发框（`Button` 的 `Default` 变体 = 有底有边）。基类往上挂浮层声明，子类不管 */
-    abstract protected function trigger(): Button;
+    abstract protected function trigger(BuildContext $ctx): Button;
 
     /** 面板内容最小宽（交给 `OptionPanel`） */
     abstract protected function panelMinWidth(): float;
@@ -51,7 +51,7 @@ abstract class CalendarPickerState extends State
     abstract protected function panelMaxHeight(): float;
 
     /** 面板内容 —— **每次重建都调**，必须读当前值，不能传快照 */
-    abstract protected function panelContent(): Widget;
+    abstract protected function panelContent(BuildContext $ctx): Widget;
 
     /** 值为空且没翻过月时，面板先显示哪个月 */
     abstract protected function defaultMonth(): YearMonth;
@@ -108,7 +108,7 @@ abstract class CalendarPickerState extends State
 
             return OptionPanel::make(
                 $this->signal,
-                fn (): Widget => $this->panelContent(),
+                fn (BuildContext $ctx): Widget => $this->panelContent($ctx),
                 $this->panelMinWidth(),
                 $this->panelMaxHeight(),
                 fn (): mixed => $this->onPanelClosed(),

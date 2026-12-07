@@ -62,6 +62,8 @@ UI 线程亲和：后台结果不作为回调直接改树，而是以事件形�
 
 能力**向下传**依旧是显式的：`buildRoot()` 把门面交给根控件，根再交给需要它的子控件。**不做** `BuildContext::environment()` 式向上查找 —— 判据与 `theme()` 不同：主题沿途可能被 `ThemeScope` 覆盖，门面是每窗唯一那一个，藏进上下文只会让"它从哪来"更难查。
 
+**语境值不是门面**：`BuildContext::env()`（locale / 消息表 / 应用自定义）走的是"下行快照 + 按键读取"，与主题同一条管道（`Widget::childContext()`），不是向上查找。区别在于它承载的是**可覆盖的纯值**（`EnvironmentScope` 按键合并一份新快照），而窗口能力门面承载的是**每窗唯一的实现**——后者仍显式传。
+
 焦点是一个受控例外：控件请求焦点走 `Element::requestFocus()` 到 `Pipeline::focusHost()` 注册的回调槽，这是框架内部通道，不是给控件开访问 App 层的口子。
 
 ## 每窗口运行时
@@ -72,7 +74,7 @@ UI 线程亲和：后台结果不作为回调直接改树，而是以事件形�
 
 ## 依赖方向 Core < Widget < App
 
-- Widget 不依赖 App；`BuildContext` 是 `final readonly` 的环境快照，承载宽高、主题、字体度量与颜色 token，**没有 `of()` 式向上查找**。
+- Widget 不依赖 App；`BuildContext` 是 `final readonly` 的环境快照，承载宽高、主题、字体度量、颜色 token 与语境值，**没有 `of()` 式向上查找**。
 - 分层由 lint 规则以 fail-closed 方式守，未登记的跨层依赖会被拦下。
 - 有意的双向边仅限同一棵树的两个视角（Widget ↔ Layout、Widget ↔ State）与主题相关的一条文件例外；不照搬 `InheritedWidget` / `BuildOwner`，那要改公开签名并引入生成物风险。
 
@@ -95,7 +97,7 @@ UI 线程亲和：后台结果不作为回调直接改树，而是以事件形�
 
 | 能力域 | 方法 |
 |---|---|
-| 应用契约与装配 | `__construct()`、`attach()`、`buildRoot()`、`title()`、`theme()`、`scope()`、`root()`、`treeRoots()`、`treeRootOrigins()`、`rootBox()`、`closeRequested()`、`environment()` |
+| 应用契约与装配 | `__construct()`、`attach()`、`buildRoot()`、`title()`、`theme()`、`environmentValues()`、`scope()`、`root()`、`treeRoots()`、`treeRootOrigins()`、`rootBox()`、`closeRequested()`、`environment()` |
 | 帧与主循环 | `frame()`、`wantsFrame()`、`needsFrameImmediately()`、`nextDeadlineMs()`、`repaintForResize()`、`pipeline()`、`lastTimestampMs()`、`lastInputMs()` |
 | 命令 | `commands()`、`commandGates()`、`register()`、`router()`、`dispatch()` |
 | 输入与焦点 | `dispatchInput()`、`handleSystemEvent()`（窗口级事件）、`accelerators()`、`input()`、`focus()`、`requestFocus()` |

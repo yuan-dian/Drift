@@ -156,9 +156,9 @@ final class CalendarViewState extends State
 
     public function build(BuildContext $ctx): Widget
     {
-        $kids = [$this->header()];
+        $kids = [$this->header($ctx)];
 
-        foreach ($this->body() as $row) {
+        foreach ($this->body($ctx) as $row) {
             $kids[] = $row;
         }
 
@@ -206,7 +206,7 @@ final class CalendarViewState extends State
     // ── 标题行 ─────────────────────────────────────────────────────────
 
     /** 标题行：`‹ 年 月 ›`（中间那段有回调时可点，用来切视图） */
-    private function header(): Widget
+    private function header(BuildContext $ctx): Widget
     {
         $on = $this->view()->onMonthChangeHandler();
 
@@ -215,9 +215,9 @@ final class CalendarViewState extends State
         $prev = $on === null ? null : $this->shift(-1);
         $next = $on === null ? null : $this->shift(1);
 
-        $left = IconButton::of(IconName::ArrowLeft, $this->stepLabel(-1))
+        $left = IconButton::of(IconName::ArrowLeft, $this->stepLabel($ctx, -1))
             ->variant(ButtonVariant::Flat);
-        $right = IconButton::of(IconName::ArrowRight, $this->stepLabel(1))
+        $right = IconButton::of(IconName::ArrowRight, $this->stepLabel($ctx, 1))
             ->variant(ButtonVariant::Flat);
 
         if ($prev === null) {
@@ -238,7 +238,7 @@ final class CalendarViewState extends State
 
         return Row::make()->cross(FlexAlign::Center)->children([
             $left,
-            Expanded::make($this->title()),
+            Expanded::make($this->title($ctx)),
             $right,
         ]);
     }
@@ -246,9 +246,9 @@ final class CalendarViewState extends State
     /**
      * 标题：可点时是 `Flat` 按钮（`Expanded` 撑满 ⇒ 点整行都能切；无回调分支靠两侧 `Spacer` 等分剩余宽）。
      */
-    private function title(): Widget
+    private function title(BuildContext $ctx): Widget
     {
-        $text = $this->titleText();
+        $text = $this->titleText($ctx);
 
         if ($this->view()->onMonthChangeHandler() === null) {
             return Row::make()->children([
@@ -267,51 +267,65 @@ final class CalendarViewState extends State
             });
     }
 
-    private function titleText(): string
+    private function titleText(BuildContext $ctx): string
     {
         $m = $this->view()->monthValue();
 
         if ($this->mode === self::MODE_MONTH) {
-            return $m->year . ' 年';
+            return $ctx->text('calendar.title.year', ':year 年', ['year' => $m->year]);
         }
 
         if ($this->mode === self::MODE_YEAR) {
             $start = $this->yearStart();
 
-            return $start . ' - ' . ($start + self::YEAR_SPAN - 1);
+            return $ctx->text('calendar.title.span', ':from - :to', [
+                'from' => $start,
+                'to' => $start + self::YEAR_SPAN - 1,
+            ]);
         }
 
-        return $m->label();
+        return $ctx->text('calendar.title.day', $m->label());
     }
 
-    /** 箭头的无障碍文案 —— 同一次点击在不同视图下搬的是不同的东西 */
-    private function stepLabel(int $dir): string
+    /**
+     * 箭头的无障碍文案 —— 同一次点击在不同视图下搬的是不同的东西。
+     *
+     * ★ 不拼"上" + "个月"：那是中文语序，英文是 `Previous month`、法语是
+     *   `Mois précédent`。每种组合一条完整 key，别让译者去猜拼接规则。
+     */
+    private function stepLabel(BuildContext $ctx, int $dir): string
     {
-        $prefix = $dir < 0 ? '上' : '下';
-
-        return $prefix . match ($this->mode) {
-            self::MODE_MONTH => '一年',
-            self::MODE_YEAR => '一页',
-            default => '个月',
+        [$key, $fallback] = match ($this->mode) {
+            self::MODE_MONTH => $dir < 0
+                ? ['calendar.step.prevYear', '上一年']
+                : ['calendar.step.nextYear', '下一年'],
+            self::MODE_YEAR => $dir < 0
+                ? ['calendar.step.prevPage', '上一页']
+                : ['calendar.step.nextPage', '下一页'],
+            default => $dir < 0
+                ? ['calendar.step.prevMonth', '上个月']
+                : ['calendar.step.nextMonth', '下个月'],
         };
+
+        return $ctx->text($key, $fallback);
     }
 
     // ── 三档视图的主体 ─────────────────────────────────────────────────
 
     /** @return list<Widget> */
-    private function body(): array
+    private function body(BuildContext $ctx): array
     {
         return match ($this->mode) {
-            self::MODE_MONTH => $this->monthBody(),
+            self::MODE_MONTH => $this->monthBody($ctx),
             self::MODE_YEAR => $this->yearBody(),
-            default => $this->dayBody(),
+            default => $this->dayBody($ctx),
         };
     }
 
     /** @return list<Widget> */
-    private function dayBody(): array
+    private function dayBody(BuildContext $ctx): array
     {
-        $rows = [$this->weekdayRow()];
+        $rows = [$this->weekdayRow($ctx)];
 
         foreach ($this->weekRows() as $row) {
             $rows[] = $row;
@@ -321,16 +335,22 @@ final class CalendarViewState extends State
     }
 
     /** @return list<Widget> */
-    private function monthBody(): array
+    private function monthBody(BuildContext $ctx): array
     {
         $current = $this->view()->monthValue()->month;
         $cells = [];
 
         for ($m = 1; $m <= 12; $m++) {
-            $cells[] = $this->pickCell($m . ' 月', $m === $current, $m);
+            $cells[] = $this->pickCell($this->monthLabel($ctx, $m), $m === $current, $m);
         }
 
         return $this->pickRows($cells);
+    }
+
+    /** 月格文案：`calendar.month.<1-12>`，缺了回退 `n 月`。 */
+    private function monthLabel(BuildContext $ctx, int $month): string
+    {
+        return $ctx->text('calendar.month.' . $month, $month . ' 月');
     }
 
     /** @return list<Widget> */
@@ -459,11 +479,14 @@ final class CalendarViewState extends State
 
     // ── 日视图的网格 ───────────────────────────────────────────────────
 
-    private function weekdayRow(): Widget
+    private function weekdayRow(BuildContext $ctx): Widget
     {
         $cells = [];
 
-        foreach (self::WEEKDAYS as $label) {
+        foreach (self::WEEKDAYS as $index => $fallback) {
+            // 键是 1..7 = 周一..周日（ISO 8601 序，不是 JS 的周日=0）
+            $label = $ctx->text('calendar.weekday.' . ($index + 1), $fallback);
+
             $cells[] = Expanded::make(Row::make()->children([
                 Spacer::make(),
                 Text::make($label)->caption(),

@@ -119,17 +119,22 @@ final class TimeView extends StatelessWidget
 
     public function build(BuildContext $ctx): Widget
     {
+        // 三列的语义名：表头与无障碍文案共用 —— 同一个 "05" 在时列和在分列是不同的东西
+        $hour = $ctx->text('time.hour', '时');
+        $minute = $ctx->text('time.minute', '分');
+        $second = $ctx->text('time.second', '秒');
+
         $columns = [
-            $this->column(self::KIND_HOUR, '时'),
-            $this->column(self::KIND_MINUTE, '分'),
+            $this->column(self::KIND_HOUR, $hour),
+            $this->column(self::KIND_MINUTE, $minute),
         ];
 
         if ($this->seconds) {
-            $columns[] = $this->column(self::KIND_SECOND, '秒');
+            $columns[] = $this->column(self::KIND_SECOND, $second);
         }
 
         $body = Column::make()->spacing(2.0)->children([
-            $this->headerRow(),
+            $this->headerRow($hour, $minute, $second),
             Row::make()->spacing(self::COLUMN_GAP)->children($columns),
         ]);
 
@@ -149,15 +154,15 @@ final class TimeView extends StatelessWidget
     }
 
     /** 表头：`时 分 秒` —— 三列纯数字没有表头分不清哪列是哪列 */
-    private function headerRow(): Widget
+    private function headerRow(string $hour, string $minute, string $second): Widget
     {
         $cells = [
-            $this->headerCell('时'),
-            $this->headerCell('分'),
+            $this->headerCell($hour),
+            $this->headerCell($minute),
         ];
 
         if ($this->seconds) {
-            $cells[] = $this->headerCell('秒');
+            $cells[] = $this->headerCell($second);
         }
 
         return Row::make()->spacing(self::COLUMN_GAP)->children($cells);

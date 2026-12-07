@@ -75,7 +75,8 @@ final class DateTimePicker extends StatefulWidget
 
     private readonly YearMonth $initialMonth;
 
-    private string $placeholder = '选择日期时间';
+    /** `null` = 用内置文案（按 ctx 的语言解析），应用 `->placeholder()` 才是覆盖 */
+    private ?string $placeholder = null;
 
     private float $width = self::DEFAULT_WIDTH;
 
@@ -154,10 +155,10 @@ final class DateTimePicker extends StatefulWidget
         return $this->initialMonth;
     }
 
-    /** @internal */
-    public function placeholderText(): string
+    /** @internal 应用给了就用应用的，否则按 ctx 取内置文案 */
+    public function placeholderText(BuildContext $context): string
     {
-        return $this->placeholder;
+        return $this->placeholder ?? $context->text('dateTimePicker.placeholder', '选择日期时间');
     }
 
     /** @internal */
@@ -178,11 +179,11 @@ final class DateTimePicker extends StatefulWidget
         return $this->onChanged;
     }
 
-    public function displayText(): string
+    public function displayText(BuildContext $ctx): string
     {
         $value = $this->value;
 
-        return $value === null ? $this->placeholder : $value->label($this->seconds);
+        return $value === null ? $this->placeholderText($ctx) : $value->label($this->seconds);
     }
 
     public function createState(): State
@@ -199,9 +200,9 @@ final class DateTimePicker extends StatefulWidget
  */
 final class DateTimePickerState extends CalendarPickerState
 {
-    protected function trigger(): Button
+    protected function trigger(BuildContext $ctx): Button
     {
-        return Button::make($this->picker()->displayText())
+        return Button::make($this->picker()->displayText($ctx))
             ->variant(ButtonVariant::Default)
             ->width($this->picker()->widthValue());
     }
@@ -222,7 +223,7 @@ final class DateTimePickerState extends CalendarPickerState
         return $this->panelMinWidth() + 16.0;
     }
 
-    protected function panelContent(): Widget
+    protected function panelContent(BuildContext $ctx): Widget
     {
         return Row::make()->spacing(DateTimePicker::PANEL_GAP)->children([
             $this->calendar(),

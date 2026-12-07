@@ -18,6 +18,6 @@ final class BranchElement extends StatelessElement
         /** @var BranchWidget $widget */
         $widget = $this->widget;
 
-        return $widget->kidList();
+        return $widget->kidList($this->context);
     }
 }

@@ -122,7 +122,7 @@ final class Stack extends MultiChildRenderObjectWidget
     }
 
     /** @return list<Widget> */
-    public function kidList(): array
+    public function kidList(BuildContext $context): array
     {
         return $this->kids;
     }

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Smoke\Tree;
 
+use Drift\Widget\BuildContext;
 use Drift\Widget\Element;
 use Drift\Widget\Widget;
 
@@ -21,7 +22,7 @@ final class BranchWidget extends Widget
     }
 
     /** @return list<Widget> */
-    public function kidList(): array
+    public function kidList(BuildContext $context): array
     {
         return $this->kidList;
     }

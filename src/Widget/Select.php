@@ -35,7 +35,8 @@ final class Select extends StatefulWidget
      */
     private string $value = '';
 
-    private string $placeholder = '请选择';
+    /** `null` = 用内置文案（按 ctx 的语言解析），应用 `->placeholder()` 才是覆盖 */
+    private ?string $placeholder = null;
 
     private float $width = self::DEFAULT_WIDTH;
 
@@ -146,10 +147,10 @@ final class Select extends StatefulWidget
         return $this->value;
     }
 
-    /** @internal */
-    public function placeholderText(): string
+    /** @internal 应用给了就用应用的，否则按 ctx 取内置文案 */
+    public function placeholderText(BuildContext $context): string
     {
-        return $this->placeholder;
+        return $this->placeholder ?? $context->text('select.placeholder', '请选择');
     }
 
     /** @internal */
@@ -234,7 +235,7 @@ final class SelectState extends State
 
     public function build(BuildContext $ctx): Widget
     {
-        return Button::make($this->label())
+        return Button::make($this->label($ctx))
             ->variant(ButtonVariant::Default)
             ->width($this->select()->triggerWidthValue())
             ->overlayPanel($this->panelFactory())
@@ -246,11 +247,11 @@ final class SelectState extends State
     }
 
     /** 触发框上显示什么：有匹配项 ⇒ 它的标签；否则 ⇒ placeholder */
-    private function label(): string
+    private function label(BuildContext $ctx): string
     {
         $index = $this->select()->selectedIndex();
 
-        return $index < 0 ? $this->select()->placeholderText() : $this->select()->labelAt($index);
+        return $index < 0 ? $this->select()->placeholderText($ctx) : $this->select()->labelAt($index);
     }
 
     /**
@@ -274,7 +275,7 @@ final class SelectState extends State
 
             return OptionPanel::make(
                 $this->signal,
-                fn (): Widget => $this->panelContent(),
+                fn (BuildContext $ctx): Widget => $this->panelContent($ctx),
                 Select::PANEL_MIN_WIDTH,
                 Select::PANEL_MAX_HEIGHT,
                 fn (): mixed => $this->onPanelClosed(),
@@ -286,14 +287,14 @@ final class SelectState extends State
      * 面板内容 —— `OptionPanel` **每次重建都会调**它，所以读的全是当前值。
      * 形状与两家共用的部分见 {@see OptionList::content()}；这里只给差异：高亮下标。
      */
-    private function panelContent(): Widget
+    private function panelContent(BuildContext $ctx): Widget
     {
         $select = $this->select();
 
         return OptionList::content(
             $select->optionsValue(),
             $select->statusValue(),
-            '没有可选项',
+            $ctx->text('select.empty', '没有可选项'),
             $this->highlight,
             function (Option $option): void {
                 $this->commit($option);

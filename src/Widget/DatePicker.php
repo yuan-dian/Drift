@@ -65,7 +65,8 @@ final class DatePicker extends StatefulWidget
 
     private readonly YearMonth $initialMonth;
 
-    private string $placeholder = '选择日期';
+    /** `null` = 用内置文案（按 ctx 的语言解析），应用 `->placeholder()` 才是覆盖 */
+    private ?string $placeholder = null;
 
     private float $width = self::DEFAULT_WIDTH;
 
@@ -134,10 +135,10 @@ final class DatePicker extends StatefulWidget
         return $this->initialMonth;
     }
 
-    /** @internal */
-    public function placeholderText(): string
+    /** @internal 应用给了就用应用的，否则按 ctx 取内置文案 */
+    public function placeholderText(BuildContext $context): string
     {
-        return $this->placeholder;
+        return $this->placeholder ?? $context->text('datePicker.placeholder', '选择日期');
     }
 
     /** @internal */
@@ -153,11 +154,11 @@ final class DatePicker extends StatefulWidget
     }
 
     /** 触发框上显示什么：有值 ⇒ ISO；没值 ⇒ 占位文字 */
-    public function displayText(): string
+    public function displayText(BuildContext $ctx): string
     {
         $value = $this->value;
 
-        return $value === null ? $this->placeholder : $value->iso();
+        return $value === null ? $this->placeholderText($ctx) : $value->iso();
     }
 
     public function createState(): State
@@ -174,9 +175,9 @@ final class DatePicker extends StatefulWidget
  */
 final class DatePickerState extends CalendarPickerState
 {
-    protected function trigger(): Button
+    protected function trigger(BuildContext $ctx): Button
     {
-        return Button::make($this->picker()->displayText())
+        return Button::make($this->picker()->displayText($ctx))
             ->variant(ButtonVariant::Default)
             ->width($this->picker()->widthValue());
     }
@@ -191,7 +192,7 @@ final class DatePickerState extends CalendarPickerState
         return DatePicker::PANEL_MAX_HEIGHT;
     }
 
-    protected function panelContent(): Widget
+    protected function panelContent(BuildContext $ctx): Widget
     {
         return CalendarView::make($this->shownMonth())
             ->selected($this->picker()->valueOf())

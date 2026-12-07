@@ -22,39 +22,28 @@ use Drift\Errors;
  *   传值会让页面自己建一条订阅，等于把 A19 再实现一遍。
  * ★ 刷新中走 `data` 支的规则不在本类：那是 `AsyncValue::fold()` 的契约，重复一份必漂。
  * ★ 源返回错类型可降级 ⇒ 一条诊断 + 可见错误文本，不 abort。
+ * ★ 三支的默认文案按 `BuildContext` 的语言解析（键见 `docs/guides/text-and-theme.md`），
+ *   所以默认支在 `Bind` 的 build 期现造，不在构造期定型。
  *
  * @api
  */
 final class AsyncView
 {
-    /** @var \Closure(AsyncValue): Widget */
-    private \Closure $idle;
-    /** @var \Closure(AsyncValue): Widget */
-    private \Closure $loading;
-    /** @var \Closure(AsyncValue): Widget */
-    private \Closure $error;
+    /** @var \Closure(AsyncValue): Widget|null  null = 用内置文案（按 ctx 的语言解析） */
+    private ?\Closure $idle = null;
+    /** @var \Closure(AsyncValue): Widget|null */
+    private ?\Closure $loading = null;
+    /** @var \Closure(AsyncValue): Widget|null */
+    private ?\Closure $error = null;
 
     /** error 默认支的重试动作；null = 错误态只显示消息，不画重试按钮 */
     private ?\Closure $retry = null;
-
-    /** 调用方显式给过 `error()` ⇒ retryOn 不得覆盖它 */
-    private bool $errorOverridden = false;
 
     /** @param \Closure(AsyncValue): Widget $data */
     private function __construct(
         private readonly Readable $source,
         private readonly \Closure $data,
     ) {
-        $this->idle = static fn (AsyncValue $v): Widget => Center::make(Text::make('尚未加载')->caption());
-        $this->loading = static fn (AsyncValue $v): Widget => Center::make(
-            Column::make()->spacing(12.0)->children([
-                Spinner::make()->diameter(28.0),
-                Text::make('加载中…')->caption(),
-            ])
-        );
-        $this->error = static fn (AsyncValue $v): Widget => Center::make(
-            Text::make($v->message() !== '' ? $v->message() : '加载失败')->error()
-        );
     }
 
     /** @param \Closure(AsyncValue): Widget $data */
@@ -101,7 +90,6 @@ final class AsyncView
     public function error(\Closure $builder): self
     {
         $this->error = $builder;
-        $this->errorOverridden = true;
 
         return $this;
     }
@@ -109,23 +97,13 @@ final class AsyncView
     public function widget(): Widget
     {
         $source = $this->source;
+        $data = $this->data;
         $idle = $this->idle;
         $loading = $this->loading;
-        $data = $this->data;
         $error = $this->error;
         $retry = $this->retry;
 
-        // 显式 error() 优先；否则 retryOn() 给了动作就用"错误 + 重试"默认支。
-        if ($retry !== null && !$this->errorOverridden) {
-            $error = static function (AsyncValue $v) use ($retry): Widget {
-                return Center::make(Column::make()->spacing(12.0)->children([
-                    ErrorPlaceholder::make($v->message() !== '' ? $v->message() : '加载失败'),
-                    Button::make('重试')->onPressed($retry),
-                ]));
-            };
-        }
-
-        return Bind::make(static function (BuildContext $ctx) use ($source, $idle, $loading, $data, $error): Widget {
+        return Bind::make(static function (BuildContext $ctx) use ($source, $data, $idle, $loading, $error, $retry): Widget {
             $raw = $source->get();
             if (!$raw instanceof AsyncValue) {
                 Errors::report(
@@ -133,15 +111,65 @@ final class AsyncView
                     Errors::DIAGNOSTIC,
                 );
 
-                return Text::make('异步状态不可用')->error();
+                return Text::make($ctx->text('async.unavailable', '异步状态不可用'))->error();
             }
 
+            // 默认支在**这里**现造：内置文案要按 ctx 的语言解析，构造期拿不到 ctx。
             return $raw->fold([
-                'idle' => $idle,
-                'loading' => $loading,
+                'idle' => $idle ?? self::idleArm($ctx),
+                'loading' => $loading ?? self::loadingArm($ctx),
                 'data' => $data,
-                'error' => $error,
+                'error' => $error ?? self::errorArm($ctx, $retry),
             ]);
         });
+    }
+
+    /** @return \Closure(AsyncValue): Widget */
+    private static function idleArm(BuildContext $ctx): \Closure
+    {
+        $text = $ctx->text('async.idle', '尚未加载');
+
+        return static fn (AsyncValue $v): Widget => Center::make(Text::make($text)->caption());
+    }
+
+    /** @return \Closure(AsyncValue): Widget */
+    private static function loadingArm(BuildContext $ctx): \Closure
+    {
+        $text = $ctx->text('async.loading', '加载中…');
+
+        return static fn (AsyncValue $v): Widget => Center::make(
+            Column::make()->spacing(12.0)->children([
+                Spinner::make()->diameter(28.0),
+                Text::make($text)->caption(),
+            ])
+        );
+    }
+
+    /**
+     * 错误支的默认形状：`retryOn()` 给了动作就多一个重试按钮。
+     *
+     * ★ 这里不判"调用方是否显式给过 error()"——`$error` 非 null 就是给过，
+     *   调用点用 `??` 分流，比另存一个布尔更不容易漂。
+     *
+     * @return \Closure(AsyncValue): Widget
+     */
+    private static function errorArm(BuildContext $ctx, ?\Closure $retry): \Closure
+    {
+        $fallback = $ctx->text('async.error', '加载失败');
+
+        if ($retry === null) {
+            return static fn (AsyncValue $v): Widget => Center::make(
+                Text::make($v->message() !== '' ? $v->message() : $fallback)->error()
+            );
+        }
+
+        $label = $ctx->text('async.retry', '重试');
+
+        return static fn (AsyncValue $v): Widget => Center::make(
+            Column::make()->spacing(12.0)->children([
+                ErrorPlaceholder::make($v->message() !== '' ? $v->message() : $fallback),
+                Button::make($label)->onPressed($retry),
+            ])
+        );
     }
 }

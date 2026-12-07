@@ -34,7 +34,8 @@ final class ComboBox extends StatefulWidget
     /** 当前值（受控）。不匹配任何 `Option::$value` ⇒ 显示 placeholder */
     private string $value = '';
 
-    private string $placeholder = '请选择';
+    /** `null` = 用内置文案（按 ctx 的语言解析），应用 `->placeholder()` 才是覆盖 */
+    private ?string $placeholder = null;
 
     private float $width = self::DEFAULT_WIDTH;
 
@@ -163,10 +164,10 @@ final class ComboBox extends StatefulWidget
         return $this->value;
     }
 
-    /** @internal */
-    public function placeholderText(): string
+    /** @internal 应用给了就用应用的，否则按 ctx 取内置文案 */
+    public function placeholderText(BuildContext $context): string
     {
-        return $this->placeholder;
+        return $this->placeholder ?? $context->text('comboBox.placeholder', '请选择');
     }
 
     /** @internal */
@@ -247,7 +248,7 @@ final class ComboBoxState extends State
     {
         $field = TextField::make()
             ->value($this->fieldText())
-            ->placeholder($this->combo()->placeholderText())
+            ->placeholder($this->combo()->placeholderText($ctx))
             ->onChanged(function (string $text): void {
                 $this->onInput($text);
             })
@@ -269,13 +270,14 @@ final class ComboBoxState extends State
     /**
      * @internal 面板内容 —— `OptionPanel` 每次重建都会调它（读当前值，不是快照）。
      * 全部 `Flat`、不标已选项：Enter 取的是"第一项"，标了已选项会让"回车会选谁"变含糊。
+     * ★ 收 ctx：空态文案要本地化，而面板在另一棵树 —— ctx 由 `OptionPanel::build()` 递进来。
      */
-    public function panelContent(): Widget
+    public function panelContent(BuildContext $ctx): Widget
     {
         return OptionList::content(
             $this->matches(),
             $this->combo()->statusValue(),
-            '无匹配项',
+            $ctx->text('comboBox.noMatch', '无匹配项'),
             null,
             function (Option $option): void {
                 $this->commit($option);
@@ -458,7 +460,7 @@ final class ComboBoxState extends State
 
             return OptionPanel::make(
                 $this->query,
-                fn (): Widget => $this->panelContent(),
+                fn (BuildContext $ctx): Widget => $this->panelContent($ctx),
                 ComboBox::PANEL_MIN_WIDTH,
                 ComboBox::PANEL_MAX_HEIGHT,
                 // 面板被回收 ⇒ 复位"开着"判据（三条关闭路径都汇到 onPanelClosed）。
