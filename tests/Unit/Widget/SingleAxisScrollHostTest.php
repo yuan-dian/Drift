@@ -119,16 +119,22 @@ final class SingleAxisScrollHostTest extends SmokeTestCase
      * `ScrollView` / `LazyList` 的读面（`ScrollMetrics` + `scrollByAxis` / `glideByAxis`
      * / `ensureVisible`）只有 `ScrollViewHost` 一份 —— 任一类把它抄回来就红。
      * TextArea 的盒是 `RenderTextArea`（没有 `revealDelta()`），故不在这一组。
+     *
+     * ★ `maxOffset` 单独判：它的真相源两家不同 —— `ScrollView` 的内容长度要布局才知道
+     *   （只能问盒），`LazyList` 的由"项数 × 格长"精确给出（不问卷，内容刚变、盒还没
+     *   重建时问盒会答上一份内容）。所以双向钉住，而不是并进上面的禁抄写名单。
      */
     public function testScrollViewReadFaceLivesOnlyInTrait(): void
     {
-        $owned = ['maxOffset', 'scrollTo', 'animateTo', 'scrollAxis', 'viewportExtent',
+        $owned = ['scrollTo', 'animateTo', 'scrollAxis', 'viewportExtent',
             'scrollByAxis', 'glideByAxis', 'ensureVisible'];
+        $codes = [];
         $bad = [];
 
         foreach (['ScrollViewState.php', 'LazyListState.php'] as $name) {
             $file = \repoRoot() . '/src/Widget/' . $name;
             $code = self::codeOnly((string) \file_get_contents($file));
+            $codes[$name] = $code;
 
             if (\preg_match('/^[ \t]*use[ \t]+ScrollViewHost[ \t]*;/m', $code) !== 1) {
                 $bad[] = $name . '（未 use ScrollViewHost）';
@@ -147,9 +153,17 @@ final class SingleAxisScrollHostTest extends SmokeTestCase
             }
         }
 
+        if (\preg_match('/function[ \t]+maxOffset\s*\(/', $codes['LazyListState.php']) !== 1) {
+            $bad[] = 'LazyListState.php（缺 maxOffset 覆写：问盒会答上一份内容的上界）';
+        }
+
+        if (\preg_match('/function[ \t]+maxOffset\s*\(/', $codes['ScrollViewState.php']) === 1) {
+            $bad[] = 'ScrollViewState.php（不许覆写 maxOffset：它的内容长度只能问盒）';
+        }
+
         \sort($bad);
         check(
-            'ScrollView/LazyList 的读面只在 ScrollViewHost：不各自实现八个接口方法，各自只给三个事实来源',
+            'ScrollView/LazyList 的读面只在 ScrollViewHost：七个接口方法不各自实现；maxOffset 按真相源分叉',
             $bad === [],
             $bad === [] ? '' : \implode(', ', $bad),
         );
