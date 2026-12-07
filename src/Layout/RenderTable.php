@@ -239,6 +239,32 @@ final class RenderTable extends RenderBox implements ScrollBarHost
         return $axis === Axis::Vertical ? $this->appliedOffsetY() : $this->appliedOffsetX();
     }
 
+    /**
+     * @internal 见 `ScrollBarHost` —— 竖向可见的是**行区**（表头不跟着滚）；
+     *   横向表头与行区共享宽度，整宽都算可见。
+     */
+    public function pageStep(Axis $axis): float
+    {
+        if ($axis === Axis::Vertical) {
+            return $this->bodyHeight();
+        }
+
+        return $this->size?->width ?? 0.0;
+    }
+
+    /**
+     * @internal 见 `ScrollBarHost` —— 双轴各自独立判，没排过 ⇒ `null`
+     */
+    public function canScrollBy(Axis $axis, float $delta): ?bool
+    {
+        if (!$this->hasSize()) {
+            return null;
+        }
+        $applied = $this->appliedOffset($axis);
+
+        return $delta > 0.0 ? $applied < $this->maxScroll($axis) : $applied > 0.0;
+    }
+
     private function appliedOffsetY(): float
     {
         return min(max(0.0, $this->scrollY), $this->maxScroll);

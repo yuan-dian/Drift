@@ -155,6 +155,31 @@ final class RenderScrollView extends RenderProxyBox implements ScrollBarHost
         return $axis === $this->axis() ? $this->applied() : 0.0;
     }
 
+    /** @internal 见 `ScrollBarHost` —— 单轴视口的可视长度就是它自己那一维 */
+    public function pageStep(Axis $axis): float
+    {
+        $size = $this->size;
+        if ($size === null || $axis !== $this->axis()) {
+            return 0.0;
+        }
+
+        return ScrollBarGeometry::extent($size, $axis);
+    }
+
+    /**
+     * @internal 见 `ScrollBarHost` —— 没排过 ⇒ `null`：那时 `maxScroll` 恒 0，
+     *   是"还不知道"而不是"装得下"，答 `false` 会让滚轮越过这一层。
+     */
+    public function canScrollBy(Axis $axis, float $delta): ?bool
+    {
+        if (!$this->hasSize()) {
+            return null;
+        }
+        $applied = $this->appliedOffset($axis);
+
+        return $delta > 0.0 ? $applied < $this->maxScroll($axis) : $applied > 0.0;
+    }
+
     /** 本轴的实际偏移（内部用：performLayout 不该为了一个轴去走接口） */
     private function applied(): float
     {

@@ -87,6 +87,34 @@ final class ScrollBarGeometry
     }
 
     /**
+     * 整条轨道（**盒内**坐标；`null` = 没画条）。
+     *
+     * ★ 轨道 = thumb 能落到的那一段，**含贴边空隙**：条与窗口边缘之间那 3px 不是
+     *   内容，点了也不该穿透到下面的控件（表格右缘一点就选中格子，是这条路）。
+     * ★ 与 `thumbRect()` 同源（同 `THICKNESS` / `MARGIN` / `extent()`）：轨道与
+     *   thumb 各算一遍就是"条画在这里、点不到"。
+     * ★ `maxScroll <= 0` ⇒ `null`：不溢出时不画条，也就不该占像素。
+     */
+    public static function trackRect(Size $size, float $maxScroll, Axis $axis): ?Rect
+    {
+        if ($maxScroll <= 0.0) {
+            return null;
+        }
+
+        $track = self::extent($size, $axis);
+        if ($track <= 0.0) {
+            return null;
+        }
+
+        $cross = self::crossExtent($size, $axis);
+        $band = self::THICKNESS + self::MARGIN;
+
+        return $axis === Axis::Vertical
+            ? new Rect($cross - $band, 0.0, $band, $track)
+            : new Rect(0.0, $cross - $band, $track, $band);
+    }
+
+    /**
      * 画一根轴上的条（`$bar` 来自 `thumbRect()`；调用方负责"有没有条"）。
      *
      * ★ 抽到这里而不是各盒各写一份：条**长什么样**（胶囊圆角、alpha 折算）
