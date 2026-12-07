@@ -32,8 +32,10 @@
   `HOME` / `COMPOSER_HOME`、清空 token 的子进程里依次跑匿名取包 → composer → doctor
   → 全量 AOT → 真机探针，逐步打印 exit 并把失败分成「网络/公开渠道」与「产品/工具链」。
   单测三向：取包遇到两个 token 参数都报未知参数，发 release 仍从参数 / 环境变量 /
-  凭据文件取到写 token。本机代理仍在 git pack / HTTP2 framing 层截断大文件传输，
-  **门槛保持未封闭**，待稳定网络下一次 `verify-fresh-clone.php` 全绿。
+  凭据文件取到写 token。**门槛已由公开 CI 封闭**：clean runner 上 `Verify` /
+  `Windows x64` / `Linux x64` 三条 workflow 全绿，Windows 日志写明
+  `取源 : 匿名直链（公开仓库，无 token 路径）` → SHA256 一致 → 解压 599 entry →
+  AOT + 真机 probe 成功。本机代理仍挡 git CONNECT 与 release 资产，属环境故障。
 
 - **位置是每根轴的属性：`ScrollMetrics` 按轴读数，宽表横向终于能报给读屏（A158）**：
   `ScrollMetrics` 原先只表达**主轴**（`Table` ⇒ 竖向），次轴在 C++ 侧统一报"不可滚" ——
