@@ -14,6 +14,8 @@ use Drift\Widget\Curve;
  *
  * ★ 两者只在"Δ 落地后要不要重造窗口"上分岔（`LazyListState::scrollBy()` 多一步换窗），
  *   其余七个方法逐字相同 ⇒ 收在这里，"主轴判据"与"找盒"各只有一份。
+ * ★ `maxOffset()` 是唯一的例外：`LazyList` 覆写它（内容长度由"项数 × 格长"精确给出，
+ *   不靠布局；问盒会答上一份内容的上界）。默认实现（问盒）留给 `ScrollView`。
  * ★ 宿主须 `use SingleAxisScrollHost` 提供 `$lane`、`use ScrollControllerHost` 提供
  *   句柄绑定，并实现两个事实来源（主轴 / 自己的盒）。
  * ★ `TextArea` 不进来：它的盒是 `RenderTextArea`（没有 `revealDelta()`），

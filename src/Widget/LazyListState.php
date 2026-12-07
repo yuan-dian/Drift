@@ -39,8 +39,10 @@ final class LazyListState extends State implements Scrollable, ScrollMetrics, Co
     private float $anchorFrac = 0.0;
     private ?string $anchorKey = null;
 
-    /** 上一次见到的项数（没配 `keyOf` 时用它判断"内容变了没有"） */
+    /** 上一次见到的项数 / 格长（判断"内容几何变了没有"） */
     private int $lastCount = -1;
+
+    private float $lastExtent = 0.0;
 
     /**
      * 上一次 `build()` 造出来的窗口在**完整内容坐标**里的范围 `[start, end)`。
@@ -82,6 +84,36 @@ final class LazyListState extends State implements Scrollable, ScrollMetrics, Co
     public function offset(): float
     {
         return $this->lane()->offset();
+    }
+
+    /**
+     * 内容能滚到的最大偏移 —— 用本 Widget 的算术，**不问盒**（覆写 `ScrollViewHost`）。
+     *
+     * `ScrollView` 的内容长度要布局才知道（只能问盒）；`LazyList` 的由"项数 × 格长"
+     * 精确给出。内容刚变、盒还没重建时问盒会答**上一份内容**的上界 —— 句柄据此判
+     * "到底了"就会错（正是"回到顶部按钮不熄"的那类误判）。
+     * 视口取上一帧 build 的估计：布局期才有精确值，之后没有 State 钩子。
+     */
+    #[\Override]
+    public function maxOffset(): float
+    {
+        if ($this->builtViewport < 0.0) {
+            return 0.0;   // 还没 build 过 ⇒ 没有视口可减
+        }
+
+        return max(0.0, $this->contentExtent() - $this->builtViewport);
+    }
+
+    /** 完整内容的主轴长度（含两端内边距）—— `build()` / 夹取 / 上界读数同源 */
+    private function contentExtent(): float
+    {
+        $view = $this->view();
+        $insets = $view->insets();
+        $vertical = $view->isVertical();
+
+        return ($vertical ? $insets->top : $insets->left)
+            + count($view->itemsList()) * $view->itemExtent()
+            + ($vertical ? $insets->bottom : $insets->right);
     }
 
     /** @internal 卸载即解绑：句柄留着死 State 会滚到虚空的盒上 */
@@ -194,11 +226,17 @@ final class LazyListState extends State implements Scrollable, ScrollMetrics, Co
     }
 
     /**
-     * 内容变了 ⇒ 按锚点还原偏移。
-     * 每次父重建都走到这里，故先判"内容变没变"：配 `keyOf` 看锚点 key 是否仍在原位
-     * （O(1)），没配看项数；判不出就不动，否则浮点误差会磨掉滚动位置。
+     * 内容变了 ⇒ 按锚点还原偏移，再让偏移落回新上界。
+     * 每次父重建都走到这里，故先判"内容几何变没变"：配 `keyOf` 看锚点 key 是否仍在原位
+     * （O(1)），没配看项数 / 格长；判不出就不动，否则浮点误差会磨掉滚动位置。
      * 按 key 不按序号：筛选后锚点项不存在时，按序号夹会跳到末尾（比回顶部更糟）；
      * 找不到 key ⇒ 回顶部。O(n) 只在内容变时跑一次。
+     *
+     * ★ **还原之后必须夹**：`ScrollLane::set()` 不知道内容长度，目标值可能超过新上界
+     *   （"锚点还在原位"那条尤其容易漏 —— 位置不用动，上界却变小了）。夹前值留在
+     *   `lane` 里，句柄读到的就是假位置：应用判"到底了"会误判成真。
+     * ★ **夹完必须报**：还原是偏移的第二个写入口（第一个是 `scrollBy()`），不叫
+     *   `syncController()` 就是"界面回顶了，回调没来"。
      */
     #[\Override]
     public function didUpdateWidget(Widget $widget): void
@@ -217,8 +255,10 @@ final class LazyListState extends State implements Scrollable, ScrollMetrics, Co
         $vertical = $widget->isVertical();
         // 主轴起始内边距：纵向是上、横向是左（内容从哪儿开始）
         $insetStart = $vertical ? $insets->top : $insets->left;
-        $changed = $count !== $this->lastCount;
+        $countChanged = $count !== $this->lastCount;
+        $extentChanged = $extent !== $this->lastExtent;
         $this->lastCount = $count;
+        $this->lastExtent = $extent;
 
         // 从没滚过（或正好在起点）⇒ 锚点就是"起点"，没什么要还原；
         //   这条早退还挡掉"主轴起始内边距"：没滚时 offset 是 0，还原会把它
@@ -228,49 +268,75 @@ final class LazyListState extends State implements Scrollable, ScrollMetrics, Co
         }
 
         $keyOf = $widget->keyMapper();
+        $target = $this->lane()->offset();   // 默认：位置不动，只夹上界
 
         if ($keyOf === null) {
-            if (!$changed) {
-                return;   // 项数没变 ⇒ 按序号的锚点本来就在原位
+            if (!$countChanged && !$extentChanged) {
+                return;   // 项数与格长都没变 ⇒ 按序号的锚点本来就在原位
             }
 
             // 无 keyOf ⇒ 按序号夹（行为可预测，允许跳）
             $index = min($this->anchorIndex, max(0, $count - 1));
             $this->anchorIndex = $index;
-            $this->lane()->set($insetStart + ($index + $this->anchorFrac) * $extent);
+            $target = $insetStart + ($index + $this->anchorFrac) * $extent;
+        } else {
+            // O(1) 判据：锚点那一格的 key 还在原位 ⇒ 内容没动到锚点
+            $here = $this->anchorIndex < $count ? (string) $keyOf($items[$this->anchorIndex]) : null;
+            if ($here !== null && $here === $this->anchorKey) {
+                if (!$countChanged && !$extentChanged) {
+                    return;   // 锚点原位、几何没变 ⇒ 什么都不用做
+                }
 
-            return;
-        }
+                // 格长变了 ⇒ 按新格长重算位置（只变项数则位置不动，只等下面夹上界）
+                if ($extentChanged) {
+                    $target = $insetStart + ($this->anchorIndex + $this->anchorFrac) * $extent;
+                }
+            } else {
+                $found = -1;
+                if ($this->anchorKey !== null) {
+                    for ($i = 0; $i < $count; $i++) {
+                        if ((string) $keyOf($items[$i]) === $this->anchorKey) {
+                            $found = $i;
 
-        // O(1) 判据：锚点那一格的 key 还在原位 ⇒ 内容没动到锚点
-        $here = $this->anchorIndex < $count ? (string) $keyOf($items[$this->anchorIndex]) : null;
-        if ($here !== null && $here === $this->anchorKey) {
-            return;
-        }
+                            break;
+                        }
+                    }
+                }
 
-        $found = -1;
-        if ($this->anchorKey !== null) {
-            for ($i = 0; $i < $count; $i++) {
-                if ((string) $keyOf($items[$i]) === $this->anchorKey) {
-                    $found = $i;
-
-                    break;
+                if ($found < 0) {
+                    // 锚点项被筛掉了 ⇒ 回起点（不夹到末尾：那比回起点更糟）
+                    $target = 0.0;
+                    $this->anchorIndex = 0;
+                    $this->anchorFrac = 0.0;
+                    $this->anchorKey = null;
+                } else {
+                    $this->anchorIndex = $found;
+                    $target = $insetStart + ($found + $this->anchorFrac) * $extent;
                 }
             }
         }
 
-        if ($found < 0) {
-            // 锚点项被筛掉了 ⇒ 回起点（不夹到末尾：那比回起点更糟）
-            $this->lane()->set(0.0);
-            $this->anchorIndex = 0;
-            $this->anchorFrac = 0.0;
-            $this->anchorKey = null;
+        $this->applyRestored($target);
+    }
 
+    /**
+     * 还原值落地：**先夹、再落、再报**。
+     * ★ 值没变就什么都不做：同一算式重算会让浮点值漂一点点，反复重建就能磨掉位置。
+     * ★ 夹过的值可能不在格边界（锚点行被上界截掉一截）⇒ 锚点跟着 offset 走，
+     *   否则下次内容变时"锚点还在原位"会按**旧**的格判，位置差一行。
+     */
+    private function applyRestored(float $target): void
+    {
+        $value = min(max(0.0, $target), $this->maxOffset());
+        if ($value === $this->lane()->offset()) {
             return;
         }
 
-        $this->anchorIndex = $found;
-        $this->lane()->set($insetStart + ($found + $this->anchorFrac) * $extent);
+        $this->lane()->set($value);
+        if ($value > 0.0) {
+            $this->rememberAnchor();
+        }
+        $this->syncController();
     }
 
     /**
@@ -319,14 +385,23 @@ final class LazyListState extends State implements Scrollable, ScrollMetrics, Co
 
         // 主轴两端的内边距属于内容（纵向是上下、横向是左右）
         $start = $vertical ? $insets->top : $insets->left;
-        $end = $vertical ? $insets->bottom : $insets->right;
 
         // 完整内容的主轴长度（含主轴内边距）—— 滚动条与可滚上限都按它算
-        $total = $start + $count * $extent + $end;
+        $total = $this->contentExtent();
 
         $viewport = $this->viewportEstimate($ctx, $vertical);
         $this->builtViewport = $viewport;
         $offset = min(max(0.0, $this->lane()->offset()), max(0.0, $total - $viewport));
+
+        // ★ 回写夹过的值：`didUpdateWidget()` 的上界用上一帧视口，同帧换视口时两者会差
+        //   一点；不写回就是"画面用夹值、句柄读夹前值"。不通知 —— build 期不能跑应用
+        //   回调，下一次滚动 / 更新会补报。锚点跟着走（夹过的值可能不在格边界）。
+        if ($offset !== $this->lane()->offset()) {
+            $this->lane()->set($offset);
+            if ($offset > 0.0) {
+                $this->rememberAnchor();
+            }
+        }
 
         // 窗口：完整内容坐标 [offset, offset+viewport) 换算成序号区间
         $overscan = $view->overscanPx();
