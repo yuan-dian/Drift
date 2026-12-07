@@ -10,8 +10,12 @@ use Drift\Geometry\Size;
  * 滚动容器的**位置读数 + 绝对定位**（`ScrollController` 挂载时认的就是它）。
  *
  * ★ 与 `Scrollable` 分开：那个只承诺"收到 Δ 怎么办"，不承诺偏移存在哪
- *   （`ScrollView` 住 State、`Table` 外置到 Store）。本接口反过来说"有绝对偏移"，
- *   所以只能给确实持有偏移的容器实现。
+ *   （`ScrollView` 住 State、`Table` 外置到 Store）。本接口反过来说"有绝对偏移"。
+ * ★ **四个滚动容器都实现它**（`ScrollView` / `LazyList` / `Table` / `TextArea`）：
+ *   判据是"有没有绝对位置"，不是"是不是滚动视图"。少一个就有一条路对它静默缺席
+ *   （读屏 `IScrollProvider`、`ScrollController`、翻页键兜底都只认这个接口）。
+ * ★ 双轴容器只表达**主轴**（`Table` ⇒ 竖向）：UIA 侧次轴统一报"不可滚"，
+ *   横向仍由滚轮 / 横条驱动。
  *
  * @api
  */

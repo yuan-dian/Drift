@@ -77,8 +77,9 @@ final class KeyboardScroll
      * ★ 焦点在、但不在任何滚动容器里 ⇒ `null`，**不去猜远处那个** —— 猜到就是
      *   "按了别处动了"。焦点为空是另一回事：长文页压根没有可聚焦项，键盘用户除了
      *   滚轮没别的路，所以必须给个默认目标。
-     * ★ 只认 `ScrollMetrics`（有绝对偏移的容器）。`Table` / `TextArea` 只实现
-     *   `Scrollable`，但它们自己认领翻页键，走不到这里。
+     * ★ 只认 `ScrollMetrics`（有绝对偏移的容器）。四个滚动容器都实现了它；
+     *   `Table` / `TextArea` 在光标 / 插入符是焦点时会先自己认领翻页键，走不到这里 ——
+     *   这一层是"焦点在它们内部的非认领控件上"时的兜底。
      *
      * @param list<Element> $roots
      */

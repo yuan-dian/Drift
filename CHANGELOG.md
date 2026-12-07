@@ -20,6 +20,21 @@
 
 ## Unreleased
 
+- **换句柄不再静默失效：绑定跟着声明走（A156）**：`ScrollController` 只在容器挂载时登记、
+  卸载时解绑 —— **"声明变了"那一处没有**。重建时给容器换一个新句柄，新句柄的 `target`
+  从未登记（`offset()` 恒 0、`jumpTo()` 石沉大海），旧句柄还挂在活着的容器上，两头都不
+  报错。现在四个滚动容器（`ScrollView` / `LazyList` / `Table` / `TextArea`）都在
+  `didUpdateWidget` 里重新对齐绑定（`bindScrollController()`，幂等：先解旧的再挂新的），
+  逻辑收在新的 `ScrollControllerHost` 里。顺带：`ScrollController` 的四个
+  `$this->target?->m()` 改成"先取局部变量再判空"（AOT 点名的静默读空形状，而 `offset()`
+  每次滚动都跑）；`Table` / `TextArea` 的偏移通知改成无条件调（去重是 `sync()` 的职责）。
+- **「有绝对位置」补齐到四个滚动容器：读屏能滚表格、句柄能驱动表格与多行框（A155）**：
+  `ScrollMetrics`（偏移 / 上限 / 定位 / 主轴 / 视口）原先只有 `ScrollView` / `LazyList` 实现，
+  `Table` / `TextArea` 只实现 `Scrollable` —— 而读屏 `IScrollProvider`、`ScrollController`、
+  翻页键兜底三条路都只认前者，于是对这两个容器静默缺席：读屏拖不动表格、日志表格没法
+  `jumpToBottom()`。现在两个 State 都实现 `ScrollMetrics`（视口取行区 / 可见区，与
+  `pageStep()` 同口径），并给 `Table` / `TextArea` 补上与 `ScrollView` 同形的
+  `controller()`；`ScrollController` 因此可挂到它们上（`onChanged` 照常回调）。
 - **滚动条整条可点：轨道空白处翻一屏，且不再穿透到内容（A154）**：条是 `paint()` 画的、
   不是子盒，命中测试看不见它 —— 旧实现只接管 thumb，轨道于是成了洞：点表格右缘会选中
   那一格、点按钮右缘会激活按钮，且没有任何反馈。现在**整条轨道**归它自己：落在 thumb 上

@@ -9,6 +9,7 @@ use Drift\Geometry\Axis;
 use Drift\Geometry\EdgeInsets;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Scale;
+use Drift\Geometry\Size;
 use Drift\Input\CursorShape;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
@@ -28,6 +29,7 @@ use Drift\Text\TextStyle;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Column;
 use Drift\Widget\ConstraintObserver;
+use Drift\Widget\Curve;
 use Drift\Widget\EditableText;
 use Drift\Widget\Element;
 use Drift\Widget\Icon;
@@ -38,12 +40,15 @@ use Drift\Widget\PasteTarget;
 use Drift\Widget\Row;
 use Drift\Widget\Scrollable;
 use Drift\Widget\ScrollBarFade;
+use Drift\Widget\ScrollController;
 use Drift\Widget\ScrollLane;
+use Drift\Widget\ScrollMetrics;
 use Drift\Widget\SizedBox;
 use Drift\Widget\Spacer;
 use Drift\Widget\Stack;
 use Drift\Widget\State;
 use Drift\Widget\Text;
+use Drift\Widget\Traits\ScrollControllerHost;
 use Drift\Widget\Widget;
 
 /**
@@ -56,13 +61,18 @@ use Drift\Widget\Widget;
  *
  * @internal 应用只认 `Table`
  */
-final class TableState extends State implements Scrollable, EditableText, PasteTarget, ConstraintObserver
+final class TableState extends State implements Scrollable, ScrollMetrics, EditableText, PasteTarget, ConstraintObserver
 {
     // ── 能力面（选区 / 剪贴板 / 编辑会话，由 trait 合入）──────────────────
 
     use TableStateSelection;
 
     use TableStateEdit;
+
+    use ScrollControllerHost;
+
+    /** 外部句柄（`ScrollControllerHost` 只读写、不声明）；只表达竖向 */
+    private ?ScrollController $boundController = null;
 
     /** 纵向滚动状态机（偏移 + 动画 + 淡出）；横向是 `$laneX`。两者各一份偏移，但共用同一份淡出节律 */
     private ?ScrollLane $laneY = null;
@@ -240,7 +250,13 @@ final class TableState extends State implements Scrollable, EditableText, PasteT
     {
         $this->commitIfUserScrolled();
 
-        if (!$this->lane(Axis::Vertical)->move($delta, $this->pusher(Axis::Vertical))) {
+        $moved = $this->lane(Axis::Vertical)->move($delta, $this->pusher(Axis::Vertical));
+
+        // 唯一的写入口 ⇒ 句柄通知只挂这里（滑行动画帧也经此处落地）。
+        // 不判"真动没动"：去重是 `ScrollController::sync()` 的事，这里判漏一处就是静默漏报。
+        $this->syncController();
+
+        if (!$moved) {
             return;   // 已在边界：不推、不重排（省一帧）
         }
 
@@ -318,6 +334,7 @@ final class TableState extends State implements Scrollable, EditableText, PasteT
         }
 
         // 与竖向同一条纪律：盖得住只推偏移（0 重建），盖不住就标脏。
+        // 这里**不**叫句柄：`ScrollMetrics` 只表达主轴（竖向），横向挪动没有"位置变了"可报。
         if (!$this->lane(Axis::Horizontal)->move($delta, $this->pusher(Axis::Horizontal))) {
             return;
         }
@@ -343,6 +360,65 @@ final class TableState extends State implements Scrollable, EditableText, PasteT
         }
 
         $this->lane($axis)->glide($delta);
+    }
+
+    // ── 绝对位置（`ScrollMetrics`：读屏 / 外部句柄 / 翻页键兜底）──────────
+
+    /**
+     * 外部句柄。每次问 Widget：句柄是应用声明的，State 不缓存第二份。
+     */
+    protected function scrollController(): ?ScrollController
+    {
+        return $this->view()->controllerValue();
+    }
+
+    /** 主轴（竖向）当前偏移 */
+    public function offset(): float
+    {
+        return $this->offsetY();
+    }
+
+    /** 主轴能滚到的上限（盒没挂 ⇒ 0，调用方据此当成"没有可滚"） */
+    public function maxOffset(): float
+    {
+        $box = $this->element()?->effectiveBoxOf(RenderTable::class);
+
+        return $box instanceof RenderTable ? $box->maxScroll(Axis::Vertical) : 0.0;
+    }
+
+    /** 滚到绝对偏移（用 Δ 表达 ⇒ 夹取仍只有 `ScrollLane::move()` 一条路径） */
+    public function scrollTo(float $offset): void
+    {
+        $this->scrollBy($offset - $this->offsetY());
+    }
+
+    public function animateTo(float $offset, float $durationMs, Curve $curve): void
+    {
+        $this->lane(Axis::Vertical)->animateTo($offset, $durationMs, $curve);
+    }
+
+    public function scrollAxis(): Axis
+    {
+        return Axis::Vertical;
+    }
+
+    /**
+     * 视口取**行区**（表头不跟着滚）—— 与 `RenderTable::pageStep()` 同口径：
+     * 翻页键按整盒高翻会每页多走一个表头。
+     */
+    public function viewportExtent(): Size
+    {
+        $box = $this->element()?->effectiveBoxOf(RenderTable::class);
+        if (!$box instanceof RenderTable) {
+            return Size::zero();
+        }
+
+        $size = $box->size();
+        if ($size === null) {
+            return Size::zero();
+        }
+
+        return new Size($size->width, $box->bodyHeight());
     }
 
     /** 该轴的滚动状态机（懒建；两根轴注入同一份 `ScrollBarFade` ⇒ 横竖同时淡出） */
@@ -940,12 +1016,22 @@ final class TableState extends State implements Scrollable, EditableText, PasteT
     public function initState(): void
     {
         $this->pipeline()->addConstraintObserver($this);
+        $this->bindScrollController();
     }
 
     #[\Override]
     public function dispose(): void
     {
+        $this->unbindScrollController();
         $this->pipeline()->removeConstraintObserver($this);
+    }
+
+    /** @internal 声明变了就换绑（换句柄 / 摘句柄都走这里） */
+    #[\Override]
+    public function didUpdateWidget(Widget $widget): void
+    {
+        parent::didUpdateWidget($widget);
+        $this->bindScrollController();
     }
 
     #[\Override]
