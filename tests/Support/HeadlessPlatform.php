@@ -36,6 +36,9 @@ final class HeadlessPlatform implements Platform
 
     private float $clock = 0.0;
 
+    /** @var list<string> `uiLanguages()` 的回答；默认空（= 平台答不上来） */
+    private array $languages = [];
+
     public function __construct()
     {
         $this->screen = new HeadlessScreen();
@@ -143,5 +146,23 @@ final class HeadlessPlatform implements Platform
         $this->calls[] = __FUNCTION__;
 
         return '';
+    }
+
+    /**
+     * @return list<string> 默认空 = 平台答不上来；测试可塞一段偏好来验协商
+     */
+    public function uiLanguages(): array
+    {
+        $this->calls[] = __FUNCTION__;
+
+        return $this->languages;
+    }
+
+    /** @param list<string> $languages 模拟系统语言偏好（最想要的在前） */
+    public function withUiLanguages(array $languages): self
+    {
+        $this->languages = $languages;
+
+        return $this;
     }
 }

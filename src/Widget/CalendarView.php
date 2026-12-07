@@ -284,7 +284,12 @@ final class CalendarViewState extends State
             ]);
         }
 
-        return $ctx->text('calendar.title.day', $m->label());
+        // ★ `:month` 给的是**已本地化的月名**（`calendar.month.N`），不是数字 ——
+        //   英文标题是 `October 2026`，语序与中文相反，所以只能整句交给译文。
+        return $ctx->text('calendar.title.day', ':year 年 :month', [
+            'year' => $m->year,
+            'month' => $this->monthLabel($ctx, $m->month),
+        ]);
     }
 
     /**
@@ -292,22 +297,22 @@ final class CalendarViewState extends State
      *
      * ★ 不拼"上" + "个月"：那是中文语序，英文是 `Previous month`、法语是
      *   `Mois précédent`。每种组合一条完整 key，别让译者去猜拼接规则。
+     * ★ 键写在 `text()` 的实参位置，不先塞进变量：`tools/i18n.php` 按这个形状
+     *   对账键集合，绕一层就查不到（漏翻变成只在某个视图里露中文）。
      */
     private function stepLabel(BuildContext $ctx, int $dir): string
     {
-        [$key, $fallback] = match ($this->mode) {
+        return match ($this->mode) {
             self::MODE_MONTH => $dir < 0
-                ? ['calendar.step.prevYear', '上一年']
-                : ['calendar.step.nextYear', '下一年'],
+                ? $ctx->text('calendar.step.prevYear', '上一年')
+                : $ctx->text('calendar.step.nextYear', '下一年'),
             self::MODE_YEAR => $dir < 0
-                ? ['calendar.step.prevPage', '上一页']
-                : ['calendar.step.nextPage', '下一页'],
+                ? $ctx->text('calendar.step.prevPage', '上一页')
+                : $ctx->text('calendar.step.nextPage', '下一页'),
             default => $dir < 0
-                ? ['calendar.step.prevMonth', '上个月']
-                : ['calendar.step.nextMonth', '下个月'],
+                ? $ctx->text('calendar.step.prevMonth', '上个月')
+                : $ctx->text('calendar.step.nextMonth', '下个月'),
         };
-
-        return $ctx->text($key, $fallback);
     }
 
     // ── 三档视图的主体 ─────────────────────────────────────────────────

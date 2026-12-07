@@ -6,7 +6,8 @@ namespace Drift\Platform;
 /**
  * 平台 = 能力端口的集合，不是上帝接口。
  * 五个子端口（每平台必有）、三个可空壳服务（不支持⇒null）、
- * 循环三入口（waitEvents 等 / pumpEvents 派发 / now 单调时钟）、目录查询（configDir）。
+ * 循环三入口（waitEvents 等 / pumpEvents 派发 / now 单调时钟）、目录与语言两项
+ * 进程级查询（configDir / uiLanguages）。
  * 窗口级能力一律句柄参数化：两套"指定窗口"写法能力相同，多一层对象只增歧义；
  *   有状态对象由平台按句柄缓存，句柄即状态 key。
  *
@@ -97,6 +98,19 @@ interface Platform
      * getenv('APPDATA') 在 PHP 侧被禁 ⇒ 只能由平台实现回答。只给路径，不创建目录。
      */
     public function configDir(): string;
+
+    /**
+     * 用户想要的界面语言（BCP 47 标签，最想要的在前）。
+     *
+     * ★ **进程级**：与窗口无关，同一台机器上所有窗口共用一份偏好（对比 `screen()`
+     *   是 per-window 的 DPI / 视口）。
+     * ★ 空数组 = 平台答不上来，与"用户没偏好"同一处理（协商时都用应用默认）——
+     *   不为它另开可空壳服务：一个 `?Xxx` 包装只为了区分两种导致同一结果的情况，
+     *   等于给每个调用方多一个分支。
+     * ★ 只回答"想要什么"，不回答"有哪些可挑"：可挑的那份是应用的（它有表）。
+     *   挑选规则在 `Drift\Text\LocaleNegotiator`，平台不掺和。
+     */
+    public function uiLanguages(): array;
 
     /**
      * 进程级静态钩子的装配端口（fatal box / resize pump）。

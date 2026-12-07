@@ -75,7 +75,7 @@ final class UsersRoot extends StatelessWidget
         $theme = $ctx->theme();
         $env = $this->env;
 
-        $bar = AppBar::make()->title('用户管理')->children([
+        $bar = AppBar::make()->title($ctx->text('users.title', '用户管理'))->children([
             NavButton::make('列表')->command('nav.users'),
             NavButton::make('注册')->command('nav.signup'),
             NavButton::make('设置')->command('nav.settings'),

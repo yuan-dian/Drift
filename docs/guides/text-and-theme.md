@@ -134,18 +134,20 @@ IME 协议是 `TextInputClient`（`src/Text/`），编辑器实现、平台侧�
 
 主题回答"画成什么样"，**语境值**回答"在什么语境里"（用哪种语言、从哪边读）。两者都沿树继承，但互不牵连。
 
-根注入只写一个方法：
+根语境值在**构造期**装一次：
 
 ```php
-public function environmentValues(): EnvironmentValues
-{
-    return EnvironmentValues::of(new Locale('zh-CN'))
-        ->withKey(Messages::class, new ArrayMessages([
-            'calendar.weekday.1' => '周一',
-            'calendar.month.12' => '十二月',
-        ]));
-}
+parent::__construct();
+
+// ★ 建一次并留着：`withEnv()` 按快照身份判等，每次现造一份会让"没变"判不出来。
+$this->setEnvironment(EnvironmentValues::of(new Locale('zh-CN'))
+    ->withKey(Messages::class, new ArrayMessages([
+        'calendar.weekday.1' => '周一',
+        'calendar.month.12' => '十二月',
+    ])));
 ```
+
+`environmentValues()` 是 `final` 的只读口（唯一写入口是 `setEnvironment()`）—— 覆写它返回一份现造的快照看起来无害，实际会让每次主题事件都全树重建。
 
 子树局部换（这一屏英文）：
 
@@ -157,7 +159,7 @@ EnvironmentScope::make(
 );
 ```
 
-控件里读：`$ctx->locale()` / `$ctx->messages()` / `$ctx->env(Foo::class)`；**取一段文案用 `$ctx->text('key', '缺省文案')`**——它替你判"装没装 / 有没有这条"，缺了回退你给的缺省值（而不是 `translate()` 会返回的 key）。接一个新控件就一行：
+控件里读：`$ctx->locale()` / `$ctx->messages()` / `$ctx->env(Foo::class)`；**取一段文案用 `$ctx->text('key', '缺省文案')`**——它按**应用表 → 框架随包表 → 你给的缺省值**三级回退（而不是 `translate()` 会返回的 key）。接一个新控件就一行：
 
 ```php
 Text::make($ctx->text('my.hello', '你好'))
@@ -165,7 +167,7 @@ Text::make($ctx->text('my.hello', '你好'))
 
 四条边界：
 
-- **不做向上查找**：值在挂载时已解析进快照，读是一次按键；没有 provider 链。
+- **不做向上查找**：值在下发时就已解析进快照，读是一次按键；没有 provider 链。
 - **接口槽要显式键**：`of()` / `with()` 按运行时类索引，所以 `Messages` 这种接口槽用 `withKey(Messages::class, $impl)`。
 - **缺失要有可见语义**：`Messages::translate()` 缺条目返回 key 本身（漏翻译看得见）；要回退自己的默认文案就用 `text()`（它内部先 `has()`）。
 - **合并而非替换**：`ThemeScope` 是整份换主题，`EnvironmentScope` 是按键合并 —— 只声明 locale 的 scope 不会把外层装好的消息表弄丢。
@@ -176,7 +178,7 @@ Text::make($ctx->text('my.hello', '你好'))
 |---|---|---|
 | `calendar.weekday.1` … `.7` | 周一 … 周日（ISO 8601 序，不是 JS 的周日 = 0） | `一` … `日` |
 | `calendar.month.1` … `.12` | 一月 … 十二月 | `n 月` |
-| `calendar.title.day` | 日视图标题 | `2026 年 12 月` |
+| `calendar.title.day` | 日视图标题，取 `:year` 与 `:month`（**月名**，不是数字） | `:year 年 :month` |
 | `calendar.title.year` | 月视图标题，取 `:year` | `:year 年` |
 | `calendar.title.span` | 年视图标题，取 `:from` / `:to` | `:from - :to` |
 | `calendar.step.prevMonth` / `.nextMonth` | 日视图翻页箭头的无障碍文案 | 上个月 / 下个月 |
@@ -186,6 +188,8 @@ Text::make($ctx->text('my.hello', '你好'))
 逐条回退，不是整块丢：只给 `calendar.weekday.1` 时，其余六列仍是内置中文。
 
 ★ 翻页文案**不拼接**（不是 `上` + `个月`）：英文是 `Previous month`、法语是 `Mois précédent`，语序不同。每种组合一条完整 key，别让译者去猜拼接规则。
+
+★ **值对象不负责本地化**：`YearMonth::label()` 给的是中文形态（`2026 年 10 月`），框架侧已零引用 —— 日视图标题走 `:year` + `:month` 两个占位符，`:month` 取的是 `calendar.month.N`（月名键），所以应用只要翻过月名，标题语序也跟着对（英文 `:month :year` ⇒ `October 2026`）。`YearMonth::label()` 与 `LocalDateTime::label()` 同一定位：日志 / 调试 / 示例拼串用，界面文案一律走 `$ctx->text()`。
 
 ### 框架自带的文案
 
@@ -209,6 +213,20 @@ Text::make($ctx->text('my.hello', '你好'))
 
 `->placeholder('...')` 这类**显式参数压过消息表**：消息表给的是"默认语言"，不是"唯一语言"。
 
+**英文随包发货**：`BuiltinMessages` 带一张 `en` 表，所以应用装不装 i18n，`Locale('en')` 下的框架文案都是英文 —— 这些字符串应用根本没写过，没法自己翻。中文不另发一张表：上表"缺省回退"那一列就是 `zh`。应用自己的表逐条压过它，不需要"替换整份"的机制。
+
+★ **随包表不会自己生效**：没调 `setEnvironment()` 的应用，`locale()` 是 `null`，三级回退直接落到源码缺省（中文）—— 英文系统上也是中文。想让系统语言说话，就得在组合根协商一次（见下节）。
+
+加一门语言（框架侧，不是应用配置）= `BuiltinMessages::TABLES` 一行 + 一张 `const` 表，不动任何控件。
+
+对账由 `php tools/i18n.php` 做（`verify` 的 `i18n` 步），两个维度：
+
+- **键集合**双向：源码里的字面量键必须在表里，表里的键必须有人用。它按 `->text('…', '…')` 这个**形状**扫，所以键要写在实参位置，别先塞进变量（`[$key, $fallback] = match(...)` 这种就查不到，漏翻只在某个视图里露中文）。
+- **占位符集合**：源码缺省里的 `:name` 必须与每条表条目**逐名一致**（只比集合不比顺序，语序由译文决定）。表里写成 `:months` 而代码传 `month` ⇒ 英文界面直接露出 `:months`，中文却一切正常 —— 这类漂移光看中文永远发现不了。
+- **家族连续**：动态键家族（`calendar.month.` / `calendar.weekday.`）的编号必须从 1 连续到 N —— "翻了一半"（少一条 `calendar.month.6`）时那一格会静默回退中文，而"这一族有翻译"这条判据照样绿。非数字后缀的家族没有"第几格"的概念，不硬判。
+
+缺省文案因此**必须是字面量**（占位符从它读）；动态家族键（`'calendar.month.' . $n`）的缺省是算出来的，只参与键集合那一维。
+
 ### 谁能读到语境值
 
 只有**产生子描述**的地方：`StatelessWidget::build()` / `State::build()` / `MultiChildRenderObjectWidget::kidList()` / 浮层面板的内容工厂。渲染盒（`RenderBox`）**拿不到** `BuildContext` —— 它只管几何与绘制，而文案在描述期就已经定好了。
@@ -216,7 +234,37 @@ Text::make($ctx->text('my.hello', '你好'))
 这条边界是刻意的：加一个能本地化的控件永远不用动渲染层。反过来说，若某个控件的新文案在 `createRenderObject()` 里拼，那一定是设计错了位置。
 
 
-**换语言没有运行时入口。** `AppShell` 只在建根上下文时读一次 `environmentValues()`，之后改它的返回值不会让已挂载的树重画 —— 换语言 = 重建根（或重建窗口）。真要热切换，得让它变成 `Cell` 并让 `EnvironmentScope` 支持切换，那是 A146 的失效条件之一，不在这一版里。
+**换语言有运行时入口**：`$app->setEnvironment($snapshot)`。它与换主题、换窗口档走**同一条**下发路径（`AppShell::pushContext()` → `Element::applyContext()`）：无状态节点立即重建，有状态节点标脏等帧末 settle。`with*()` 在值没变时返回同一实例，所以换语言不会顺带重建只读主题的控件，反之亦然。
+
+```php
+$this->setEnvironment(EnvironmentValues::of(new Locale('en')));
+```
+
+生效时机是**下一次 settle**（无状态节点当场，有状态节点帧末），不是"立刻可见"。
+
+★ `EnvironmentScope` 下这条短路**不生效**：`childContext()` 每次都要把外层快照与自己合并出一份新的（合并结果依赖外层，而把合并结果记忆化等于往 Widget 这个值对象里塞缓存）。所以 scope 那棵子树每次下发都会重建 —— 代价限于该子树，别拿 scope 当"省重建"的手段。
+
+`Locale` 不只有标签：`language()` 是主语言，`parents()` 是回退链（`zh-Hant-TW` ⇒ `zh-hant-tw` / `zh-hant` / `zh`），随包表按这条链由具体到泛化找（`en-GB` 命中 `en`）。链在 `-u-` / `-x-` 扩展段之前截断。
+
+### 系统语言从哪来
+
+`Platform::uiLanguages()` 是**进程级**查询（与 `configDir()` 同类，不需要窗口句柄）：BCP 47 标签列表，用户最想要的在前。答不上来返回**空数组**——与"用户没偏好"同一处理（都落到应用默认），所以它不是可空壳服务。
+
+Win32 走 `GetUserPreferredUILanguages(MUI_LANGUAGE_NAME)`：拿到的是 `en-US` 这种 BCP 47，不是旧式 LANGID（否则要再维护一张映射表，还会与 `GetUserDefaultLocaleName` 分叉）。X11 读 `LANGUAGE` → `LC_ALL` → `LC_MESSAGES` → `LANG` 第一个非空的，去掉 `.codeset` / `@modifier`，`_` 换 `-`；`C` / `POSIX` 丢掉——它们的意思是"不要本地化"，不是"一门语言"。
+
+框架不替应用决定装哪几门，所以协商在**组合根**做一次，构造期灌进去（`examples/users` 是样板）：
+
+```php
+$locale = LocaleNegotiator::negotiate(['zh-Hans', 'zh-CN', 'en'], $platform->uiLanguages())
+    ?? new Locale('zh-CN');   // 没匹配上就用默认（列表第一项）
+$app = new UsersApplication($locale);
+```
+
+`negotiate($available, $preferred)` 是**纯函数**：`$available` 是应用有表的那几门（框架不知道这个知识），`$preferred` 是平台回答。按偏好顺序、每门语言由具体到泛化（`parents()`）找第一个命中的。
+
+**声明要按系统报的形状写**：Windows 的 MUI 列表给 `zh-Hans-CN`（带 script），而 lookup 只从**尾部**截断 —— `zh-Hans-CN` 截到 `zh-Hans` / `zh`，永远截不到 `zh-CN`。只声明 `zh-CN` 的简体应用在中文 Windows 上会**静默落到默认值**，现象与协商成功一模一样（都是中文）。所以简体表要么声明 `zh-Hans`，要么两种写法都列上；这条是 `examples/users` 的真机探针抓出来的。
+
+**不做近似匹配**：`zh-TW` 不命中 `zh-CN`。两者共享 `zh` 父级，但把繁体用户悄悄塞进简体比"用默认"更难排查。返回 `null` 不是失败，是"这次没匹配上"这个信息——日志、埋点、语言开关都靠它。
 
 不做复数 / 嵌套 / ICU：那要 CLDR 数据与语法树，桌面文案绝大多数用不上；真需要时按 `Messages` 另写实现，契约不动。占位符只做字符串替换（`:name`），不做数字本地化（千分位、小数点）—— 需要时在传入前自己格式化。
 

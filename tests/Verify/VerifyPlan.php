@@ -15,6 +15,8 @@ namespace Drift\Dev\Tests\Verify;
  * ★ 重编排不重判据：这里没有元判据递归 —— 不给每条判据配 `--selftest`，
  *   判据有没有牙由 `tests/Contracts/run-corpus.php` 的缺陷题库统一回答。
  *   `run-corpus.php --suite=v2` 直接读这份表生成通道集合，不会出现第二份清单。
+ *   ★ 唯一例外是 `lintrules`：题库只覆盖 5 条静态缺陷，43 条 lint 规则的牙只能由
+ *     规则集自测回答 —— 它不是元判据，是"判据的回归测试"，与 PHPUnit 同类。
  *
  * ★ 四层：
  *   static   —— 语言级静态检查 + 集合封闭（编译器没有的能力）
@@ -65,6 +67,17 @@ final class VerifyPlan
                 'label'   => 'lint 规则集（含 S4 迁入的 project-name；条数看 tools/lint.php --list）',
                 'command' => [$php, $root . '/tools/lint.php'],
             ],
+            // 规则集的回归测试：全仓 lint 证明"当前代码干净"，这一条证明"规则真能咬"。
+            // ★ 从前它只活在 `php tools/lint.php --selftest` 这句手敲命令里 —— CI 不跑、
+            //   `verify` 不跑，等于判据的牙没人回答。
+            'lintrules' => [
+                'id'      => 'lintrules',
+                'layer'   => 'static',
+                'tier'    => 'fast',
+                'class'   => 'static',
+                'label'   => 'lint 规则集自测：每条规则都有「该响」夹具（注册表 / 期望表 / 产出三向对账）',
+                'command' => [$php, $root . '/tools/lint.php', '--selftest'],
+            ],
             'workflows' => [
                 'id'      => 'workflows',
                 'layer'   => 'static',
@@ -92,6 +105,14 @@ final class VerifyPlan
                 'class'   => 'static',
                 'label'   => 'Web 调试页前后端清单对账（路由 / asset / id）',
                 'command' => [$php, $root . '/tools/check-web-routes.php'],
+            ],
+            'i18n' => [
+                'id'      => 'i18n',
+                'layer'   => 'static',
+                'tier'    => 'fast',
+                'class'   => 'static',
+                'label'   => '内置文案对账（键双向 / 占位符逐名 / 家族连续）',
+                'command' => [$php, $root . '/tools/i18n.php'],
             ],
             'sceneset' => [
                 'id'      => 'sceneset',

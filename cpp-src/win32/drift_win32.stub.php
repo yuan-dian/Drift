@@ -239,6 +239,19 @@ function drift_win_place_window(
  */
 function drift_win_config_dir(): string {}
 
+/**
+ * 用户想要的界面语言（BCP 47 标签，最想要的在前；答不上来 ⇒ 空数组）。
+ *
+ * ★ **进程级**：与窗口无关，同一台机器上所有窗口共用一份偏好（对比 `screen()`
+ *   是 per-window 的 DPI / 视口）。
+ * ★ 用 `MUI_LANGUAGE_NAME` ⇒ 返回 `en-US` 这种 BCP 47，而不是旧式 LANGID
+ *   （`0x0409`）：后者还要再查一张映射表才能和 `Locale` 对上，那张表是又一份
+ *   CLDR，且会和 `GetUserDefaultLocaleName` 分叉。
+ * ★ 空数组与"用户没偏好"在协商里同一处理（都用应用默认）—— 不另开可空端口，
+ *   一个 `?Xxx` 包装只为了区分两种导致同一结果的情况。
+ */
+function drift_win_ui_languages(): array {}
+
 // ---- 屏幕 / DPI ----
 
 /**

@@ -20,6 +20,76 @@
 
 ## Unreleased
 
+- **界面文案落点表带参数位置，表本身由自测双向守（A152）**：`ui-text-literal` 原来只认
+  5 个方法名的第一个实参 —— `semanticLabel` 是化石（`src/Widget/` 没有这个方法），
+  `helper` / `tooltip` / `semantics` 是真实落点却漏登记，`Text::of` 的前后缀位置判不到。
+  改成「方法名 => [实参下标, 角色]」，按位置取实参；`new` 刻意不收（第一跑误报 6 条
+  异常消息，而 `new Text(...)` 在本仓 0 用法）。`selftest` 守两条：夹具条数 == 表条数、
+  表里每个方法名在 `src/Widget/` 真实存在（化石会红）。
+  落地抓到真货：`TableState` 的行无障碍名硬编码中文（`行 3`），改成 `table.row` +
+  `:number` 占位符，随包 `en` 表补 `Row :number` —— 英文界面的读屏不再念中文。
+
+- **lint 自测不再空转，且进了唯一清单（A151）**：`tools/selftest.php` 用 `$expected[$name] ?? []`
+  取值，把「没登记」与「登记为空」压成同一个 `ok` —— 5 条规则（3 条未登记、2 条显式写 `[]`）
+  一直在报「该响 0」，**它们能不能响从来没被证过**。改成注册表 / 期望表 / 产出三向对账：
+  空数组一律算没验过，期望表里留着规则名而注册表没有也会红。
+  补夹具时暴露两个真 bug：① `namespace-mismatch` 在夹具世界**结构性不可测** —— 夹具
+  `composer.json` 的 psr-4 dir 写物理目录（`Drift/`），而 `SourceFile::path()` 是投影后的
+  `src/…`，`expectedNamespace()` 恒 `null`；让 dir 与投影对齐即恢复射程，不改量具、不加豁免表。
+  ② `lane-owner` 把注释当代码 —— 新增 `SourceFile::codeOnly()`（注释字符换空格、换行保留，
+  与 `code()` 逐字节等长），规则改用它。
+  `lint --selftest` 原先是孤儿入口（CI 与 `verify` 都不跑），新增 `lintrules` fast step。
+  fast 16 ⇒ 17 步。
+
+- **文案的第二维：占位符（A150）**：日视图标题不再取 `YearMonth::label()`（算出来的中文串），改成
+  `:year 年 :month` 两个占位符，`:month` 取的是 `calendar.month.N`（**月名**，不是数字）—— 英文语序
+  是 `October 2026`，只有整句交给译文才对；月名复用已翻好的键，所以应用翻了月名，标题语序自动跟着对。
+  随包 `en` 表补一条 `:month :year`，于是 `Locale('en')` 下的日历标题从 `2026 年 12 月` 变成
+  `December 2026`（此前是英文界面里唯一还露中文的地方）。
+  `tools/i18n.php` 增加**占位符集合对账**：源码缺省里的 `:name` 必须与每条表条目逐名一致（只比集合
+  不比顺序）—— 表里写 `:months` 而代码传 `month` 时，英文界面会直接露出 `:months`，而中文一切正常。
+  家族判据同时补上**连续**：`calendar.month.*` 少一条时那一格会静默回退中文，而"这一族有翻译"照样绿。
+  缺省文案因此必须是字面量；`I18nKeys::computed()` 的豁免清单删掉（现在零条，判据不再有例外）。
+
+  **Breaking**：`calendar.title.day` 现在吃 `:year` / `:month` 两个参数。应用自己给这条表项时要带上
+  占位符（静态文案仍然可用，只是不会跟月份变）；`BuiltinMessages::keys()` 换成 `entries()`（返回整张表）。
+
+- **系统语言进 `Platform`，协商在组合根（A149）**：`Platform::uiLanguages()` 是与 `configDir()` 同类的
+  **进程级**查询（不收句柄）：BCP 47 标签列表、用户最想要的在前，答不上来返回空数组（与"用户没偏好"
+  同一处理）。Win32 走 `GetUserPreferredUILanguages(MUI_LANGUAGE_NAME)`（拿 BCP 47 而非旧式 LANGID），
+  X11 读 `LANGUAGE` → `LC_ALL` → `LC_MESSAGES` → `LANG` 第一个非空的并剥掉 `.codeset` / `@modifier`、
+  `C` / `POSIX` 不算语言。`LocaleNegotiator::negotiate($available, $preferred)` 是**纯函数**：
+  RFC 4647 lookup，按偏好顺序 × 由具体到泛化（`en-GB` 命中 `en`），**不做近似匹配**（`zh-TW` 不命中
+  `zh-CN`），没匹配返回 `null` 让调用方用默认。`examples/users` 的组合根是样板 —— 系统是 `en-US` 时
+  框架文案（窗口按钮无障碍名、`请选择` 一类）真的出英文。
+  ★ 声明要按系统报的形状写：Windows 的 MUI 列表给 `zh-Hans-CN`，lookup 只从尾部截断 ⇒ 只声明
+  `zh-CN` 的简体应用在中文 Windows 上会**静默落到默认值**（现象与协商成功一样）。示例声明
+  `['zh-Hans', 'zh-CN', 'en']`，单测钉住这个坑。
+
+  **Breaking**：`Platform` 接口新增 `uiLanguages(): array`。自定义平台实现补一个方法即可（答不上来
+  就 `return []`）；`HeadlessPlatform` 已带 `withUiLanguages()` 供测试塞偏好。
+
+- **英文随包 + 换语言有了运行时入口（A148）**：`BuiltinMessages` 带一张 `en` 表（47 条，覆盖
+  A147 引入的全部框架文案），`BuildContext::text()` 变成**应用表 → 随包表 → 源码缺省**三级回退。
+  应用装不装 i18n，`Locale('en')` 下的框架文案都是英文 —— 那些字符串应用根本没写过，没法自己翻；
+  中文不另发一张表（源码缺省就是 `zh`）。`Locale::parents()` 补上回退链（`zh-Hant-TW` ⇒
+  `zh-hant-tw` / `zh-hant` / `zh`，在 `-u-` / `-x-` 扩展段前截断），随包表按链由具体到泛化找。
+  **Breaking**：`environmentValues()` 收成 `final`，唯一写入口是新增的
+  `Application::setEnvironment()`（构造期装一次；挂载后调用即热切换，与换主题同一条下发路径
+  `pushContext()`）；`ApplicationHost` 去掉 `environmentValues()`（快照改由 `AppShell` 持有，
+  门面只持壳）。`BuildContext::withTheme()` / `withEnv()` / `withWindow()` 在值没变时返回同一实例
+  —— `Element::applyContext()` 的幂等判据是对象身份，此前每次都造新实例，等于把那条短路废掉
+  （每次主题事件全树重建）。新增静态门 `tools/i18n.php`（源码字面量键 ⇄ 随包表双向对账，
+  `verify` 的 `i18n` 步）；`CalendarView::stepLabel()` 的键从变量里挪回 `text()` 实参位置，
+  否则对账扫不到。
+
+- **lint 新增 `syntax`：输入得先是 PHP**：`token_get_all()` 默认只做**词法**，语法错误在 token
+  层看不见 —— 一个根本不解析的文件会让其余每条规则在空 token 上静默跳过，整仓照样报「0 error」。
+  判据落在 `SourceFile` 构造期的 `TOKEN_PARSE`（解析失败即留空 token + 记行号），规则只把结果
+  转成诊断。★ 2026-12-06 真事故：`AsyncView` 里写了 `static fn ($v) use ($r): Widget =>`
+  （箭头函数不能带 `use`），lint 全绿，直到跑 unit 才吐 `ParseError`。夹具 `SyntaxBad` /
+  `SyntaxGood` 一对（前者是真的不解析的文件）；lint 41 ⇒ 42 条。
+
 - **框架自带文案全部可本地化（A147）**：四种「产生子描述」的工厂统一接收 `BuildContext` ——
   `StatelessWidget::build()` / `State::build()` / `MultiChildRenderObjectWidget::kidList()` /
   浮层内容工厂 `\Closure(BuildContext): Widget`。规则是「谁产生 `Widget`，谁就看得见环境」；

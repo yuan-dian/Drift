@@ -2324,8 +2324,44 @@ String php_drift_win_config_dir() {
     return toUtf8(dir.c_str(), (int)dir.size());
 }
 
-// ══════════════════════════════════════════════════════════════ 屏幕 ══
+/**
+ * 用户想要的界面语言（BCP 47，最想要的在前）。
+ *
+ * ★ 两次调用：先问缓冲区要多大，再取内容（`GetUserPreferredUILanguages` 的
+ *   标准用法）。第一次失败或长度为 0 ⇒ 空数组，**不是错误** —— 精简版 Windows
+ *   可能没装语言包，那不是应用该报的错。
+ * ★ 返回是 `lang\0lang\0\0`（NUL 分隔、双 NUL 结尾），按 NUL 切；用 `count`
+ *   兜底，不靠数结尾的 NUL（有实现只补单 NUL）。
+ */
+Array php_drift_win_ui_languages() {
+    Array out;
 
+    ULONG count = 0;
+    ULONG chars = 0;
+    if (GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, NULL, &chars) == FALSE || chars == 0) {
+        return out;
+    }
+
+    std::wstring buffer(chars, L'\0');
+    if (GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, &buffer[0], &chars) == FALSE) {
+        return out;
+    }
+
+    size_t offset = 0;
+    for (ULONG slot = 0; slot < count && offset < buffer.size(); ++slot) {
+        const wchar_t *start = buffer.c_str() + offset;
+        size_t length = wcslen(start);
+        if (length == 0) {
+            break;   // 到了结尾的双 NUL
+        }
+        out.set((zend_ulong)slot, String(toUtf8(start, (int)length)));
+        offset += length + 1;
+    }
+
+    return out;
+}
+
+// ══════════════════════════════════════════════════════════════ 屏幕 ══
 Int php_drift_win_dpi(Int hwnd) {
     // ★ 用 `dpiOfWindow()`：优先 `GetDpiForWindow`（**每显示器** DPI —— 多屏 / 分数
     //   缩放下才正确），退 `GetDeviceCaps`（只有系统 DPI，是**降级**不是等价）。

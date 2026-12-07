@@ -32,6 +32,26 @@ final class MessagesTest extends TestCase
         self::assertFalse((new Locale('en'))->isRtl());
     }
 
+    public function testParentsWalkFromSpecificToGeneral(): void
+    {
+        // 回退链的骨架：查表按这条链由具体到泛化，末项必须等于 language()
+        self::assertSame(['zh-hant-tw', 'zh-hant', 'zh'], (new Locale('zh-Hant-TW'))->parents());
+        self::assertSame(['en-us', 'en'], (new Locale('en_US'))->parents());
+        self::assertSame(['en'], (new Locale('en'))->parents());
+        self::assertSame('zh', (new Locale('zh-Hant-TW'))->language());
+    }
+
+    public function testParentsStopBeforeExtensionSubtags(): void
+    {
+        // `-u-` / `-x-` 之后不再切：`en-US-u-ca-gregory` 的父级是 `en-US`，
+        // 不是 `en-US-u-ca`（那种标签谁也不认识，白查一次还让人以为链有三级）
+        self::assertSame(['en-us', 'en'], (new Locale('en-US-u-ca-gregory'))->parents());
+
+        // 整条标签都是私有段 ⇒ 切不出父级，原样返回（不抛、不返回空串）
+        self::assertSame([], (new Locale('x-private'))->parents());
+        self::assertSame('x-private', (new Locale('x-private'))->language());
+    }
+
     public function testEmptyLocaleTagThrows(): void
     {
         $this->expectException(\InvalidArgumentException::class);

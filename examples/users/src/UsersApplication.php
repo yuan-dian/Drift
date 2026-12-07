@@ -13,6 +13,8 @@ use Drift\Commands\CommandHandler;
 use Drift\Input\AcceleratorTable;
 use Drift\Input\KeyChord;
 use Drift\Routing\NavigationStack;
+use Drift\Text\Locale;
+use Drift\Widget\EnvironmentValues;
 use Drift\Widget\Widget;
 
 use App\Users\Commands\AppCommands;
@@ -64,17 +66,27 @@ final class UsersApplication extends Application
      * @param null|TaskHost $host 非 null ⇒ 首屏取数走**后台**（§17.4.5：进程池 / 同步队列）；
      *   null ⇒ 同步 `UserSource`（解释器与旧测试用）。★ 组合根的"一行"就在这里。
      * @param string $apiBase 后台取数的服务地址（默认 mock 后端；测试传随机端口）
+     * @param null|Locale $locale 界面语言（组合根协商后递进来）；不给 = 中文
      */
     public function __construct(
         UserSource $src,
         ?TaskHost $host = null,
         string $apiBase = FetchUsersJob::DEFAULT_BASE,
         ?AppScope $scope = null,
+        ?Locale $locale = null,
     ) {
         // ★ M2（2026-10-30）：后台端口是**应用级**的（一个进程一个池）⇒ 放进
         //   作用域，不再靠覆写 `taskHost()` 把它递给帧循环。装配处递了 scope
         //   就以它为准（多窗口：N 个 Application 共用一个）。
         parent::__construct([], $scope ?? AppScope::make()->setTaskHost($host));
+
+        // ★ i18n 的装配点（A148/A149）：界面语言由组合根协商后递进来。
+        //   本示例的**应用文案**还没翻 —— 它们就是源码里的中文缺省；跟着语言走的是
+        //   **框架文案**（窗口按钮的无障碍名、下拉/日期占位、异步三态）。
+        //   要翻应用文案就在快照上再挂一张表：
+        //   `->withKey(Messages::class, new ArrayMessages([...]))`，写法见多语言指南。
+        //   ★ 建一次并留着：`withEnv()` 按快照身份判等，每次现造一份会让"没变"判不出来。
+        $this->setEnvironment(EnvironmentValues::of($locale ?? new Locale('zh-CN')));
 
         $this->src = $src;
 

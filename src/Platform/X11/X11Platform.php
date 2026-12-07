@@ -24,6 +24,7 @@ use Drift\Platform\WindowHost;
 
 use function drift_x11_now_ms;
 use function drift_x11_config_dir;
+use function drift_x11_ui_languages;
 use function drift_x11_wait;
 
 /**
@@ -310,5 +311,16 @@ final class X11Platform implements Platform
     public function configDir(): string
     {
         return drift_x11_config_dir();
+    }
+
+    /**
+     * @return list<string> 空数组 = 一个语言环境变量都没设（不是错误）
+     *
+     * ★ 读环境变量的是桥不是 PHP：`getenv` 被 `nano-hygiene` 编译期拒绝，
+     *   而"用户想要什么语言"是平台事实，与配置目录同一个归属。
+     */
+    public function uiLanguages(): array
+    {
+        return drift_x11_ui_languages();
     }
 }

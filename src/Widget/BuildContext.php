@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Widget;
 
 use Drift\Rendering\Color;
+use Drift\Text\BuiltinMessages;
 use Drift\Text\Locale;
 use Drift\Text\Messages;
 use Drift\Text\Placeholders;
@@ -20,7 +21,7 @@ use Drift\Theme\ThemeExtension;
  * ★ 三条边界：只读（无 setter）、无业务数据（否则读值与订阅都能藏在 `$ctx`
  *   后面绕过 dead-subscription 判据）、无向上查找（不做 provider soup）。
  * ★ 语境值（`EnvironmentValues`）不是业务数据：它由组合根注入、整棵子树共享、
- *   没有订阅语义（locale 变了靠根重建，不靠控件自己监听）。Store / ApiClient
+ *   没有订阅语义（locale 变了由根**推**下来，不靠控件自己监听）。Store / ApiClient
  *   这类带订阅的东西仍走构造参数，别塞进来。
  * ★ 响应式两条判据别混用：窗口档位用 `windowSize()`，本层可用空间用
  *   `LayoutBuilder` 的 `BoxConstraints`。`$width` / `$height` 是应用根的窗口约束，
@@ -80,10 +81,18 @@ final readonly class BuildContext
     /**
      * 换窗口尺寸与档位，其余不变。
      *
+     * ★ 三个 `with*` 都是"没变就返回 `$this`"：`Element::applyContext()` 的幂等
+     *   判据是**对象身份**，每次都造新实例等于把那条短路废掉（换主题、下发语境值
+     *   都会变成全树重建）。值没变就不造新对象，短路才是真的。
+     *
      * @internal 只有 `Drift\App\Application` 调它 —— 窗口尺寸不是控件能声明的东西。
      */
     public function withWindow(float $width, float $height, WindowSize $windowSize): self
     {
+        if ($width === $this->width && $height === $this->height && $windowSize === $this->windowSize) {
+            return $this;
+        }
+
         return new self($width, $height, $this->theme, $this->metrics, $windowSize, $this->env);
     }
 
@@ -95,17 +104,29 @@ final readonly class BuildContext
      */
     public function withTheme(ThemeData $theme): self
     {
+        if ($theme === $this->theme) {
+            return $this;
+        }
+
         return new self($this->width, $this->height, $theme, $this->metrics, $this->windowSize, $this->env);
     }
 
     /**
      * 换一份语境值快照，其余不变。
      *
-     * @internal 只有 `EnvironmentScope`（面覆盖）调它。根注入不走这里 ——
-     *           `AppShell` 建根 `BuildContext` 时直接传构造参数。
+     * ★ 只按**快照身份**判等，不做值比较：语境值的键是任意类名，逐键比内容要给
+     *   每个类型定 `equals()`，而 `EnvironmentValues` 里允许住闭包。代价是应用要
+     *   缓存自己那份快照（构造期建一次），每次 `environmentValues()` 现造一份会
+     *   让"没变"永远判不出来 —— 文档里给的就是缓存写法。
+     *
+     * @internal 只有 `EnvironmentScope`（面覆盖）与 `Application`（换语言下发）调它。
      */
     public function withEnv(EnvironmentValues $env): self
     {
+        if ($env === $this->env) {
+            return $this;
+        }
+
         return new self($this->width, $this->height, $this->theme, $this->metrics, $this->windowSize, $env);
     }
 
@@ -152,13 +173,15 @@ final readonly class BuildContext
     }
 
     /**
-     * 取一条本地化文案：装了消息表且给了这条 key 就用它，否则用 `$fallback`。
+     * 取一条本地化文案：**应用表 → 框架随包表 → `$fallback`**。
      *
+     * ★ 三级而不是两级：`ComboBox` 的「请选择」是框架画的，应用没写过这个字符串，
+     *   也就没法翻译它 —— 应用表里没有的键由 `BuiltinMessages` 按语言补，再没有
+     *   才回退控件自己的默认文案。应用表永远优先，逐条压过随包表。
      * ★ 用 `has()` 而不是直接 `translate()`：后者缺条目返回 key 本身（那是给
-     *   "漏了翻译"用的可见失败），控件这里要的是**回退自己的默认文案**。这条
-     *   判断每个接 i18n 的控件都要写一遍，所以收进 `BuildContext`。
-     * ★ `$args` 同时作用于文案与 `$fallback`：没装 i18n 时回退文案里的 `:name`
-     *   也要替换，否则界面上直接露出占位符。两支互斥，不会二次替换。
+     *   "漏了翻译"用的可见失败），控件这里要的是**回退自己的默认文案**。
+     * ★ `$args` 同时作用于三支：没装 i18n 时回退文案里的 `:name` 也要替换，
+     *   否则界面上直接露出占位符。三支互斥，不会二次替换。
      *
      * @param array<string, int|float|string> $args 占位符 `:name` 的取值
      */
@@ -168,6 +191,12 @@ final readonly class BuildContext
 
         if ($messages !== null && $messages->has($key)) {
             return $messages->translate($key, $args);
+        }
+
+        $builtin = BuiltinMessages::for($this->locale());
+
+        if ($builtin !== null && $builtin->has($key)) {
+            return $builtin->translate($key, $args);
         }
 
         return Placeholders::apply($fallback, $args);

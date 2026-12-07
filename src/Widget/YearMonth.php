@@ -138,7 +138,14 @@ final class YearMonth
         return $this->year === $other->year && $this->month === $other->month;
     }
 
-    /** 给人看的标题：`2026 年 10 月`（不补零 —— 中文习惯） */
+    /**
+     * **非本地化**的中文形态：`2026 年 10 月`（不补零 —— 中文习惯）。
+     *
+     * ★ 界面文案不要用它 —— `年` / `月` 与语序都是中文的，英文界面会露中文。控件里
+     *   一律 `$ctx->text('calendar.title.day', ':year 年 :month', […])`，语序交给
+     *   译文（英文那条是 `:month :year`）。与 `LocalDateTime::label()` 同一定位：
+     *   给日志 / 调试 / 示例拼串用。
+     */
     public function label(): string
     {
         return $this->year . ' 年 ' . $this->month . ' 月';

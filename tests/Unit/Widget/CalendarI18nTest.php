@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Unit\Widget;
 
 use Drift\Text\ArrayMessages;
+use Drift\Text\Locale;
 use Drift\Text\Messages;
 use Drift\Widget\BuildContext;
 use Drift\Widget\CalendarView;
@@ -58,8 +59,9 @@ final class CalendarI18nTest extends TestCase
         self::assertSame(['Mon', '二', '三', '四', '五', '六', '日'], $labels);
     }
 
-    public function testTitleFallsBackToYearMonthLabel(): void
+    public function testTitleComposesYearAndMonthFromDefaults(): void
     {
+        // 标题不再取 `YearMonth::label()`：`:month` 是月名键，`:year` 是数字
         self::assertSame('2026 年 12 月', $this->titleText(smokeContext()));
     }
 
@@ -68,9 +70,23 @@ final class CalendarI18nTest extends TestCase
         $ctx = smokeContext()->withEnv(
             EnvironmentValues::empty()->withKey(
                 Messages::class,
-                new ArrayMessages(['calendar.title.day' => 'December 2026']),
+                new ArrayMessages([
+                    'calendar.month.12' => 'December',
+                    'calendar.title.day' => ':month :year',
+                ]),
             ),
         );
+
+        self::assertSame('December 2026', $this->titleText($ctx));
+    }
+
+    /**
+     * 英文标题靠**随包表**就够：`:month` 取 `calendar.month.N`（随包表有十二月），
+     * 语序由 `calendar.title.day` 的译文决定。这条是 A150 修的那个真 bug。
+     */
+    public function testTitleUsesBundledEnglishTable(): void
+    {
+        $ctx = smokeContext()->withEnv(EnvironmentValues::of(new Locale('en')));
 
         self::assertSame('December 2026', $this->titleText($ctx));
     }

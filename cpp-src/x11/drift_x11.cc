@@ -814,6 +814,58 @@ String php_drift_x11_config_dir()
     return String(base);
 }
 
+Array php_drift_x11_ui_languages()
+{
+    // 按 POSIX 的覆盖顺序取第一个非空来源：`LANGUAGE`（用户显式排序的冒号列表）
+    // → `LC_ALL` → `LC_MESSAGES` → `LANG`。不跨来源合并 —— 它们本来就是
+    // "后者覆盖前者"的同一份设置，合并只会造出用户没设过的顺序。
+    const char *sources[] = {"LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"};
+    const char *raw = nullptr;
+    for (const char *name : sources) {
+        const char *value = getenv(name);
+        if (value != nullptr && *value != '\0') {
+            raw = value;
+            break;
+        }
+    }
+
+    Array out;
+    if (raw == nullptr) {
+        return out;   // 一个都没设 ⇒ 答不上来（调用方用应用默认）
+    }
+
+    // `zh_CN.UTF-8@euro` ⇒ `zh-CN`：去掉 `.codeset` 与 `@modifier`，下划线换连字符。
+    size_t slot = 0;
+    const char *cursor = raw;
+    while (*cursor != '\0') {
+        const char *end = cursor;
+        while (*end != '\0' && *end != ':') {
+            ++end;
+        }
+
+        std::string tag(cursor, (size_t)(end - cursor));
+        size_t cut = tag.find_first_of(".@");
+        if (cut != std::string::npos) {
+            tag.resize(cut);
+        }
+        for (char &c : tag) {
+            if (c == '_') {
+                c = '-';
+            }
+        }
+
+        // `C` / `POSIX` 是"没有本地化"，不是一门语言：收进来会让协商去匹配一个
+        // 永远没有表的标签，还会把真正的默认语言挤掉。
+        if (!tag.empty() && tag != "C" && tag != "POSIX") {
+            out.set((zend_ulong)slot++, String(tag));
+        }
+
+        cursor = (*end == ':') ? end + 1 : end;
+    }
+
+    return out;
+}
+
 // ── 核心桥的 X11 实现：池体复用 core/io_pool.cc，唤醒走自管道 ──
 // 与 win32/drift_win32.cc 的 ABI 包装对称，唯一差别是唤醒钩子：
 //   Win32 = startIoWake()（消息专用窗 + PostMessageW）

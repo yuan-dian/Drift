@@ -43,6 +43,8 @@ use Drift\Dev\Lint\Rules\StaticPipelineFacade;
 use Drift\Dev\Lint\Rules\SpecWrite;
 use Drift\Dev\Lint\Rules\StaticClosureThis;
 use Drift\Dev\Lint\Rules\StrConcatLoop;
+use Drift\Dev\Lint\Rules\Syntax;
+use Drift\Dev\Lint\Rules\UiTextLiteral;
 use Drift\Dev\Lint\Rules\WorkerArgv;
 
 /**
@@ -58,6 +60,8 @@ final class Linter
     public static function defaultRules(): self
     {
         return new self([
+            // 输入得先是 PHP：其余规则的 token 都来自这一次解析，解析不了就全在空 token 上跳过
+            new Syntax(),
             // 公理守卫（G1/G2）
             new DependencyDirection(),
             new InternalLeak(),
@@ -168,6 +172,9 @@ final class Linter
             new DeadWidgetProperty(),
             // 样式唯一存储（S1/A143）：从 smoke 的 3 类反射白名单换成全产盒类 token 判据
             new BoxStyleStorage(),
+            // 界面文案不许硬编码（A147/A150）：`tools/i18n.php` 只认 `->text('…'` 这个
+            //   形状，`Text::make('加载中…')` 它一个字也看不见 —— 门是绿的，英文界面露中文。
+            new UiTextLiteral(),
         ]);
     }
 
