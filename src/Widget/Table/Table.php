@@ -9,6 +9,7 @@ use Drift\Errors;
 use Drift\Input\KeyEvent;
 use Drift\Input\SemanticsRole;
 use Drift\Widget\Element;
+use Drift\Widget\ScrollController;
 use Drift\Widget\State;
 use Drift\Widget\StatefulWidget;
 use Drift\Widget\States;
@@ -26,6 +27,9 @@ final class Table extends StatefulWidget
 {
     /** 窗口缓冲带（逻辑像素）—— 滚出余量才重建窗口 */
     private float $cacheExtentPx = 200.0;
+
+    /** 外部滚动句柄（`null` = 没配，只由滚轮 / 键盘 / 滚动条驱动） */
+    private ?ScrollController $controller = null;
 
     /** @var list<TableColumn> */
     private array $columns;
@@ -445,6 +449,24 @@ final class Table extends StatefulWidget
     public function createState(): State
     {
         return new TableState();
+    }
+
+    /**
+     * 外部句柄（与 `ScrollView::controller()` 同一个类型）：读偏移 / 滚到底 / 收回调。
+     *
+     * ★ 只表达**主轴（竖向）** —— `ScrollMetrics` 是单轴契约；横向仍由滚轮与横条驱动。
+     */
+    public function controller(ScrollController $value): static
+    {
+        $this->mutate();
+        $this->controller = $value;
+
+        return $this;
+    }
+
+    public function controllerValue(): ?ScrollController
+    {
+        return $this->controller;
     }
 
     /** @return list<TableColumn> */

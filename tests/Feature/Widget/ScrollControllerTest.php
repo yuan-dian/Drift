@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Widget;
 
+use Drift\Dev\Tests\Support\LazyFixtures;
 use Drift\Dev\Tests\Support\ScrollFixtures;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\Axis;
@@ -27,17 +28,27 @@ final class ScrollControllerTest extends SmokeTestCase
     /** 挂一棵带控制器的纵向滚动视口，并跑一次布局 */
     private function mount(ScrollController $ctl): Element
     {
+        $root = $this->widget($ctl)->createElement();
+        $root->mount(null, smokeContext());
+        $this->layout($root);
+
+        return $root;
+    }
+
+    private function widget(ScrollController $ctl): ScrollView
+    {
         $rows = [];
         for ($i = 0; $i < ScrollFixtures::ROWS; $i++) {
             $rows[] = SizedBox::make()->height(ScrollFixtures::ROW_EXTENT);
         }
 
-        $widget = ScrollView::make(Column::make()->children($rows))->controller($ctl);
-        $root = $widget->createElement();
-        $root->mount(null, smokeContext());
-        $root->effectiveBox()?->layout(BoxConstraints::tight(new Size(320.0, 200.0)));
+        return ScrollView::make(Column::make()->children($rows))->controller($ctl);
+    }
 
-        return $root;
+    private function layout(Element $root): void
+    {
+        $root->settle();
+        $root->effectiveBox()?->layout(BoxConstraints::tight(new Size(320.0, 200.0)));
     }
 
     public function testReadsAndCommands(): void
@@ -122,6 +133,98 @@ final class ScrollControllerTest extends SmokeTestCase
         check('ScrollController · 不传控制器时滚动照旧', $state?->offset() === 90.0, (string) ($state?->offset() ?? -1.0));
 
         $root->unmount();
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 换绑：同一个容器（Element / State 都复用）换一个新句柄。
+     *
+     * ★ 少这一条就是"重建时换句柄静默失效"：新句柄的 `target` 从未登记（读到恒 0、
+     *   命令石沉大海），旧句柄还挂在活着的容器上 —— 两头都不报错。
+     */
+    public function testSwappingControllerRebinds(): void
+    {
+        $ctlA = ScrollController::make();
+        $root = $this->mount($ctlA);
+        $ctlA->jumpTo(240.0);
+        check('ScrollController · 换绑前旧句柄在工作（判据不是空转）', $ctlA->offset() === 240.0, (string) $ctlA->offset());
+
+        $seenB = [];
+        $ctlB = ScrollController::make()->onChanged(static function (float $offset, float $max) use (&$seenB): void {
+            $seenB[] = $offset;
+        });
+
+        // 同类同 key ⇒ 复用 Element，State 不换，只换描述
+        $root->update($this->widget($ctlB));
+        $this->layout($root);
+
+        check(
+            'ScrollController · 换绑后新句柄读到真值（不是恒 0）',
+            $ctlB->offset() === 240.0 && $ctlB->maxOffset() === self::MAX,
+            'offset=' . $ctlB->offset() . ' max=' . $ctlB->maxOffset(),
+        );
+        check('ScrollController · 换绑即报一次当前偏移', $seenB === [240.0], json_encode($seenB));
+        check(
+            'ScrollController · 换绑后旧句柄已解绑（读 0，不是读活着的容器）',
+            $ctlA->offset() === 0.0 && $ctlA->maxOffset() === 0.0,
+            'offset=' . $ctlA->offset() . ' max=' . $ctlA->maxOffset(),
+        );
+
+        $ctlB->jumpToTop();
+        check('ScrollController · 换绑后命令作用到新句柄', $ctlB->offset() === 0.0, (string) $ctlB->offset());
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 一个句柄只服务一个容器（后者覆盖前者）。
+     *
+     * ★ 不断言"先绑的那个不再回调"：回调值一律取自 `target`，串台本来就不可能 ——
+     *   写成断言只会是一条永远绿的空转判据（变异过，咬不红）。
+     */
+    public function testOneControllerServesOneContainer(): void
+    {
+        $ctl = ScrollController::make();
+
+        $first = $this->mount($ctl);
+        $this->mount($ctl);   // 后绑 ⇒ 覆盖
+
+        $ctl->jumpTo(120.0);
+        check('ScrollController · 命令只到后绑的那个容器', $ctl->offset() === 120.0, (string) $ctl->offset());
+
+        $state = ScrollFixtures::stateOf($first);
+        $state?->scrollBy(80.0);
+        check(
+            'ScrollController · 被覆盖的那个容器自己照样能滚（换绑不误伤它）',
+            $state?->offset() === 80.0,
+            (string) ($state?->offset() ?? -1.0),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 列表的换绑（`LazyListState::didUpdateWidget` 里还有锚点还原，换绑不能把它挤掉）。
+     */
+    public function testSwappingControllerOnLazyListRebinds(): void
+    {
+        $ctlA = ScrollController::make();
+        $root = LazyFixtures::mount(LazyFixtures::column(20, 40.0)->controller($ctlA));
+        $ctlA->jumpTo(200.0);
+        check('ScrollController · 列表换绑前旧句柄在工作（判据不是空转）', $ctlA->offset() === 200.0, (string) $ctlA->offset());
+
+        $seenB = [];
+        $ctlB = ScrollController::make()->onChanged(static function (float $offset, float $max) use (&$seenB): void {
+            $seenB[] = $offset;
+        });
+
+        $root->update(LazyFixtures::column(20, 40.0)->controller($ctlB));
+        LazyFixtures::settle($root);
+
+        check('ScrollController · 列表换绑后新句柄读到真值（不是恒 0）', $ctlB->offset() === 200.0, (string) $ctlB->offset());
+        check('ScrollController · 列表换绑即报一次当前偏移', $seenB === [200.0], json_encode($seenB));
+        check('ScrollController · 列表换绑后旧句柄已解绑', $ctlA->offset() === 0.0, (string) $ctlA->offset());
 
         $this->flushChecks();
     }

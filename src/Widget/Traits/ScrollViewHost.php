@@ -8,14 +8,14 @@ use Drift\Geometry\Rect;
 use Drift\Geometry\Size;
 use Drift\Layout\RenderScrollView;
 use Drift\Widget\Curve;
-use Drift\Widget\ScrollController;
 
 /**
  * `ScrollView` / `LazyList` 共用的 `Scrollable` + `ScrollMetrics` 面。
  *
  * ★ 两者只在"Δ 落地后要不要重造窗口"上分岔（`LazyListState::scrollBy()` 多一步换窗），
  *   其余七个方法逐字相同 ⇒ 收在这里，"主轴判据"与"找盒"各只有一份。
- * ★ 宿主须 `use SingleAxisScrollHost` 提供 `$lane`，并实现三个事实来源。
+ * ★ 宿主须 `use SingleAxisScrollHost` 提供 `$lane`、`use ScrollControllerHost` 提供
+ *   句柄绑定，并实现两个事实来源（主轴 / 自己的盒）。
  * ★ `TextArea` 不进来：它的盒是 `RenderTextArea`（没有 `revealDelta()`），
  *   塞进来会白得两个恒零读数。
  *
@@ -30,9 +30,6 @@ trait ScrollViewHost
 
     /** 自己的滚动盒；首帧之前 / 盒被换掉 ⇒ `null` */
     abstract protected function scrollBox(): ?RenderScrollView;
-
-    /** 外部句柄；没配 ⇒ `null` */
-    abstract protected function scrollController(): ?ScrollController;
 
     /**
      * 内容能滚到的最大偏移（盒没挂 ⇒ 0）。
@@ -107,11 +104,5 @@ trait ScrollViewHost
         if ($delta !== 0.0) {
             $this->scrollBy($delta);
         }
-    }
-
-    /** 偏移可能变了 —— 写入口之后叫一声句柄（去重由 `ScrollController::sync()` 负责） */
-    protected function syncController(): void
-    {
-        $this->scrollController()?->sync();
     }
 }

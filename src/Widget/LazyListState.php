@@ -7,6 +7,7 @@ use Drift\Errors;
 use Drift\Geometry\Axis;
 use Drift\Geometry\EdgeInsets;
 use Drift\Layout\RenderScrollView;
+use Drift\Widget\Traits\ScrollControllerHost;
 use Drift\Widget\Traits\ScrollViewHost;
 
 /**
@@ -21,8 +22,13 @@ final class LazyListState extends State implements Scrollable, ScrollMetrics, Co
 {
     use ScrollViewHost;
 
+    use ScrollControllerHost;
+
     /** 这根轴的滚动状态机（偏移 + 动画 + 淡出）；懒建：从没滚过的列表不额外造对象。 */
     private ?ScrollLane $lane = null;
+
+    /** 外部句柄（`ScrollControllerHost` 只读写、不声明） */
+    private ?ScrollController $boundController = null;
 
     /**
      * 锚点：视口起点那一格在**完整内容**里的位置 —— 序号 + 格内滚过的比例（`0..1`，
@@ -60,7 +66,7 @@ final class LazyListState extends State implements Scrollable, ScrollMetrics, Co
     {
         $this->pipeline()->addConstraintObserver($this);
 
-        $this->view()->controllerValue()?->attach($this);
+        $this->bindScrollController();
 
         $px = $this->view()->initialOffsetPx();
 
@@ -83,7 +89,7 @@ final class LazyListState extends State implements Scrollable, ScrollMetrics, Co
     public function dispose(): void
     {
         $this->pipeline()->removeConstraintObserver($this);
-        $this->view()->controllerValue()?->detach($this);
+        $this->unbindScrollController();
     }
 
     /**
@@ -198,6 +204,7 @@ final class LazyListState extends State implements Scrollable, ScrollMetrics, Co
     public function didUpdateWidget(Widget $widget): void
     {
         parent::didUpdateWidget($widget);
+        $this->bindScrollController();
 
         if (!$widget instanceof LazyList) {
             return;

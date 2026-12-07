@@ -6,6 +6,7 @@ namespace Drift\Widget;
 use Drift\Errors;
 use Drift\Geometry\Axis;
 use Drift\Layout\RenderScrollView;
+use Drift\Widget\Traits\ScrollControllerHost;
 use Drift\Widget\Traits\ScrollViewHost;
 
 /**
@@ -25,6 +26,8 @@ final class ScrollViewState extends State implements Scrollable, ScrollMetrics
 {
     use ScrollViewHost;
 
+    use ScrollControllerHost;
+
     /**
      * 这根轴的滚动状态机（偏移 + 动画 + 淡出）。
      *
@@ -32,6 +35,9 @@ final class ScrollViewState extends State implements Scrollable, ScrollMetrics
      *   没有"有没有滚过"这个额外状态，别再造一个。
      */
     private ?ScrollLane $lane = null;
+
+    /** 外部句柄（`ScrollControllerHost` 只读写、不声明） */
+    private ?ScrollController $boundController = null;
 
     /** 当前偏移（逻辑像素，≥ 0） */
     public function offset(): float
@@ -43,14 +49,22 @@ final class ScrollViewState extends State implements Scrollable, ScrollMetrics
     #[\Override]
     public function initState(): void
     {
-        $this->scrollController()?->attach($this);
+        $this->bindScrollController();
     }
 
     /** @internal 卸载即解绑：句柄留着死 State 会滚到虚空的盒上 */
     #[\Override]
     public function dispose(): void
     {
-        $this->scrollController()?->detach($this);
+        $this->unbindScrollController();
+    }
+
+    /** @internal 声明变了就换绑（换句柄 / 摘句柄都走这里） */
+    #[\Override]
+    public function didUpdateWidget(Widget $widget): void
+    {
+        parent::didUpdateWidget($widget);
+        $this->bindScrollController();
     }
 
     /**

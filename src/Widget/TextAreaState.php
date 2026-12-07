@@ -6,11 +6,13 @@ namespace Drift\Widget;
 use Drift\Errors;
 use Drift\Geometry\Axis;
 use Drift\Geometry\Rect;
+use Drift\Geometry\Size;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderTextArea;
 use Drift\Text\Paragraph;
+use Drift\Widget\Traits\ScrollControllerHost;
 use Drift\Widget\Traits\SingleAxisScrollHost;
 
 /**
@@ -26,14 +28,19 @@ use Drift\Widget\Traits\SingleAxisScrollHost;
  *   任何其他编辑动作都把它清掉。
  * @api
  */
-final class TextAreaState extends EditableTextState implements Scrollable
+final class TextAreaState extends EditableTextState implements Scrollable, ScrollMetrics
 {
     use SingleAxisScrollHost;
+
+    use ScrollControllerHost;
 
     /** 上下移行时保持的列（逻辑像素）；`null` = 本次上下移是序列的第一步 */
     private ?float $goalX = null;
 
     private ?ScrollLane $lane = null;
+
+    /** 外部句柄（`ScrollControllerHost` 只读写、不声明） */
+    private ?ScrollController $boundController = null;
 
     /**
      * 上次对准过的**编辑位置**指纹：`[插入符, 选区起, 选区终]`。
@@ -56,6 +63,28 @@ final class TextAreaState extends EditableTextState implements Scrollable
         }
 
         $this->draft()->setText($widget->valueText());
+    }
+
+    #[\Override]
+    public function initState(): void
+    {
+        parent::initState();
+        $this->bindScrollController();
+    }
+
+    #[\Override]
+    public function dispose(): void
+    {
+        $this->unbindScrollController();
+        parent::dispose();
+    }
+
+    /** @internal 声明变了就换绑（换句柄 / 摘句柄都走这里） */
+    #[\Override]
+    public function didUpdateWidget(Widget $widget): void
+    {
+        parent::didUpdateWidget($widget);
+        $this->bindScrollController();
     }
 
     #[\Override]
@@ -234,6 +263,10 @@ final class TextAreaState extends EditableTextState implements Scrollable
                 ? $value
                 : $box->setScrollOffset(Axis::Vertical, $value),
         );
+
+        // 唯一的写入口 ⇒ 句柄通知只挂这里（滑行动画帧也经此处落地）。
+        // 不判"真动没动"：去重是 `ScrollController::sync()` 的事。
+        $this->syncController();
     }
 
     /** 单轴容器：交叉轴什么都不做（`Scrollable` 的接口纪律） */
@@ -254,6 +287,64 @@ final class TextAreaState extends EditableTextState implements Scrollable
         }
 
         $this->lane()->glide($delta);
+    }
+
+    // ── 绝对位置（`ScrollMetrics`：读屏 / 外部句柄 / 翻页键兜底）──────────
+
+    /**
+     * 外部句柄。每次问 Widget：句柄是应用声明的，State 不缓存第二份。
+     */
+    protected function scrollController(): ?ScrollController
+    {
+        return $this->area()->controllerValue();
+    }
+
+    public function offset(): float
+    {
+        return $this->lane()->offset();
+    }
+
+    /** 能滚到的上限（盒没挂 ⇒ 0，调用方据此当成"没有可滚"） */
+    public function maxOffset(): float
+    {
+        $box = $this->box();
+
+        return $box === null ? 0.0 : $box->maxScroll(Axis::Vertical);
+    }
+
+    /** 滚到绝对偏移（用 Δ 表达 ⇒ 夹取仍只有 `ScrollLane::move()` 一条路径） */
+    public function scrollTo(float $offset): void
+    {
+        $this->scrollBy($offset - $this->lane()->offset());
+    }
+
+    public function animateTo(float $offset, float $durationMs, Curve $curve): void
+    {
+        $this->lane()->animateTo($offset, $durationMs, $curve);
+    }
+
+    public function scrollAxis(): Axis
+    {
+        return Axis::Vertical;
+    }
+
+    /**
+     * 视口取**可见区**（扣内边距）—— 与 `RenderTextArea::pageStep()` 同口径。
+     * 盒没挂 ⇒ 零尺寸：调用方据此不吞键、不算"主视口"。
+     */
+    public function viewportExtent(): Size
+    {
+        $box = $this->box();
+        if ($box === null) {
+            return Size::zero();
+        }
+
+        $size = $box->size();
+        if ($size === null) {
+            return Size::zero();
+        }
+
+        return new Size($size->width, $box->viewportHeight());
     }
 
     /** 把**内容坐标**里的矩形滚进视口（`FocusManager::revealFocused()` 用） */

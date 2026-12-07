@@ -14,6 +14,8 @@ namespace Drift\Widget;
  *
  * ★ 必须是句柄而不是 `GlobalKey`：`BuildContext` 无向上查找、控件也反查不到后代
  *   ⇒ 显式注入是唯一不违反结构的形态。一个 controller 只服务一个容器（后者覆盖前者）。
+ * ★ 生命周期跟着 State：在 `initState` 里建一次，别在 `build()` 里 new —— 每次重建
+ *   都会重新挂载（`onChanged` 多报一次初始位置）。
  *
  * @api
  */
@@ -50,19 +52,29 @@ final class ScrollController
     /** 当前偏移（未绑定 ⇒ 0） */
     public function offset(): float
     {
-        return $this->target?->offset() ?? 0.0;
+        // ★ 先取局部变量再判空：`$this->可空字段?->m()` 是 AOT 静默读空的形状（AOT §六）
+        $target = $this->target;
+
+        return $target === null ? 0.0 : $target->offset();
     }
 
     /** 最大偏移（未绑定 ⇒ 0） */
     public function maxOffset(): float
     {
-        return $this->target?->maxOffset() ?? 0.0;
+        $target = $this->target;
+
+        return $target === null ? 0.0 : $target->maxOffset();
     }
 
     /** 滚到绝对偏移；越界由盒夹，不报错 */
     public function jumpTo(float $offset): void
     {
-        $this->target?->scrollTo($offset);
+        $target = $this->target;
+        if ($target === null) {
+            return;
+        }
+
+        $target->scrollTo($offset);
         $this->sync();
     }
 
@@ -80,7 +92,12 @@ final class ScrollController
             return;
         }
 
-        $this->target?->animateTo($offset, $durationMs, $curve ?? Curve::easeOut());
+        $target = $this->target;
+        if ($target === null) {
+            return;
+        }
+
+        $target->animateTo($offset, $durationMs, $curve ?? Curve::easeOut());
     }
 
     /** 滚到底（内容比视口短 ⇒ 不动） */
@@ -118,6 +135,8 @@ final class ScrollController
      *
      * ★ 按值去重而不是让调用方判"有没有真动"：滚动入口有五个且以后还会加，
      *   逐个判漏一个就是静默的"界面滚了但回调没来"。去重幂等，宁可多调。
+     * ★ 这里**不**判"是不是绑我的那个容器在报"：报出去的值一律取自 `target`，
+     *   所以串台不可能发生；所有权只在 `detach()` 里改，那里才需要认主。
      */
     public function sync(bool $force = false): void
     {

@@ -13,6 +13,10 @@ use Drift\Widget\ScrollController;
 use Drift\Widget\ScrollView;
 use Drift\Widget\SemanticsBuilder;
 use Drift\Widget\SizedBox;
+use Drift\Widget\Table\Table;
+use Drift\Widget\Table\TableColumn;
+use Drift\Widget\Table\TableColumnWidth;
+use Drift\Widget\TextArea;
 use Drift\Widget\Widget;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 
@@ -53,6 +57,28 @@ final class SemanticsScrollTest extends SmokeTestCase
             'vw' => $n->scrollViewportW,
             'vh' => $n->scrollViewportH,
         ];
+    }
+
+    /** @return array{axis:int,offset:float,max:float,vw:float,vh:float}|null */
+    private function anyScrollNodeOf(Element $el): ?array
+    {
+        $tree = SemanticsBuilder::build($el);
+        for ($i = 0; $i < $tree->count(); ++$i) {
+            $n = $tree->node($i);
+            if ($n->scrollAxis === 0) {
+                continue;
+            }
+
+            return [
+                'axis' => $n->scrollAxis,
+                'offset' => $n->scrollOffset,
+                'max' => $n->scrollMax,
+                'vw' => $n->scrollViewportW,
+                'vh' => $n->scrollViewportH,
+            ];
+        }
+
+        return null;
     }
 
     private function tallContent(int $rows): Column
@@ -170,6 +196,54 @@ final class SemanticsScrollTest extends SmokeTestCase
             $app->setSemanticsScroll($id, 50.0, -1.0) === false,
         );
 
+        $this->flushChecks();
+    }
+
+    /**
+     * ★ 表格 / 多行框也报滚动（A155）：`scrollAxis != 0` 才是 `IScrollProvider` 的开关，
+     *   与角色无关。这两个容器一直持有绝对偏移，却只实现了 `Scrollable` ⇒ 读屏把它们
+     *   当"不可滚的普通容器"，拖不动、也不报进度。
+     */
+    public function testTableReportsScrollDataPlane(): void
+    {
+        $rows = [];
+        for ($i = 1; $i <= 100; ++$i) {
+            $rows[] = ['id' => $i, 'name' => '用户 ' . $i];
+        }
+
+        $table = Table::make([
+            TableColumn::make('id', 'ID')->field('id')->width(TableColumnWidth::fixed(300.0)),
+            TableColumn::make('name', '姓名')->field('name')->width(TableColumnWidth::fixed(300.0)),
+        ], $rows)
+            ->keyOf(static fn(array $row): int => (int) $row['id'])
+            ->rowHeight(40.0)
+            ->headerHeight(32.0);
+
+        $n = $this->anyScrollNodeOf($this->lay($table));
+        check(
+            '滚动语义 · 表格 ⇒ axis=2 / max=3792 / 视口高=行区 208（不是整盒 240）',
+            $n !== null && $n['axis'] === 2
+                && abs($n['max'] - 3792.0) < 1.0 && abs($n['vh'] - 208.0) < 1.0,
+            json_encode($n),
+        );
+        $this->flushChecks();
+    }
+
+    public function testTextAreaReportsScrollDataPlane(): void
+    {
+        $lines = [];
+        for ($i = 0; $i < 40; ++$i) {
+            $lines[] = 'line ' . $i;
+        }
+
+        $n = $this->anyScrollNodeOf($this->lay(
+            TextArea::make()->value(implode("\n", $lines))->lines(5),
+        ));
+        check(
+            '滚动语义 · 多行框 ⇒ axis=2 / max>0（内容比 5 行长）',
+            $n !== null && $n['axis'] === 2 && $n['max'] > 0.0,
+            json_encode($n),
+        );
         $this->flushChecks();
     }
 }

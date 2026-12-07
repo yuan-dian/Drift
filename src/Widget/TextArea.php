@@ -31,6 +31,9 @@ final class TextArea extends StatefulWidget implements SemanticsValueEditable
     private int $minLines = 3;
     private int $lines = 0;
 
+    /** 外部滚动句柄（`null` = 没配，只由滚轮 / 键盘 / 插入符跟随驱动） */
+    private ?ScrollController $controller = null;
+
     public function __construct()
     {
         parent::__construct();
@@ -76,6 +79,24 @@ final class TextArea extends StatefulWidget implements SemanticsValueEditable
     public function linesValue(): int
     {
         return $this->lines;
+    }
+
+    /**
+     * 外部句柄（与 `ScrollView::controller()` 同一个类型）：读偏移 / 滚到底 / 收回调。
+     *
+     * ★ 只表达竖向。插入符跟随仍在：下一次编辑位置变化会把插入符带回视口。
+     */
+    public function controller(ScrollController $value): static
+    {
+        $this->mutate();
+        $this->controller = $value;
+
+        return $this;
+    }
+
+    public function controllerValue(): ?ScrollController
+    {
+        return $this->controller;
     }
 
     public function createState(): State
