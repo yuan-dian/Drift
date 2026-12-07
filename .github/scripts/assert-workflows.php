@@ -944,7 +944,8 @@ $x11SkiaAnchors = [
     [$linuxBuildSh, "grep -q '\\[BACKEND\\] skia'", 'build.sh 必须断言 probe 真用了 Skia 后端'],
     [$linuxBuildSh, "grep -q '\\[FONT\\] ready=1'", 'build.sh 必须断言目录字体已就绪（否则文字静默消失）'],
     [$linuxBuildSh, '找不到目录字体', 'build.sh 必须把 Skia 的字体缺失诊断当成失败'],
-    [$linux, 'GITHUB_TOKEN: ${{ github.token }}', '用 Actions 内置 token 避开共享 runner 的匿名限流，无需用户配置'],
+    // A159：取包公开匿名、没有任何 token 路径；GH_TOKEN 只给 artifact 分支的 gh run download。
+    [$linux, 'GH_TOKEN: ${{ github.token }}', 'artifact 分支用 Actions 内置 token，无需用户配置'],
     [$linux, 'gh run download "$run_id"', '发版链路仍可用显式 run id 取 build-only artifact'],
 ];
 foreach ($x11SkiaAnchors as [$text, $needle, $label]) {

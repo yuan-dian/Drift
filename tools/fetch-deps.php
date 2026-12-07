@@ -11,9 +11,8 @@ declare(strict_types=1);
  * 源优先级：`--url` > `DRIFT_DEPS_URL`（逗号分隔，可指镜像/内网）> GitHub release。
  * 校验优先用入库的 `deps.lock.json`；远端 `.sha256` 只作交叉验证，两者不一致就停。
  *
- * token 是可选的：匿名走 `releases/download/...` 直链；给了 token 就改走 API 解析
- * asset id，再按 `Accept: application/octet-stream` 下载。私有 fork / 镜像后面匿名
- * 一律 404（不是 403 —— 看起来像"还没发布"），那种情况必须给 token。
+ * 只走 `releases/download/...` 匿名直链 —— 仓库公开，取包没有任何 token 路径，
+ * 连开关都不留：多一条路就多一处"这台机器恰好走通了另一条"的假绿。
  *
  * 默认取 `DEPS_VERSION` 指定的 tag（版本锚点，不跟随 `latest`）：
  * 代码发版比依赖包勤，latest 很容易指到没有 zip 的那个 release 上去。
@@ -23,7 +22,6 @@ declare(strict_types=1);
  *   php tools/fetch-deps.php --platform=linux-x64     # 显式指定平台（默认按宿主 OS）
  *   php tools/fetch-deps.php --latest                 # 改用仓库最新 release
  *   php tools/fetch-deps.php --tag=deps-v2            # 临时钉别的版本
- *   GITHUB_TOKEN=ghp_xxx php tools/fetch-deps.php     # 私有 fork / 匿名受限时
  *   php tools/fetch-deps.php --url=<zip> --force
  *   php tools/fetch-deps.php --url=D:/transfer/drift-deps-win-x64.zip
  *                                                     # 离线包（内网 / 访问不了 GitHub 时）
@@ -44,7 +42,6 @@ $root = dirname(__DIR__);
 $repo = null;
 $tag = driftDepsTag($root);
 $url = null;
-$tokenArg = null;
 $force = false;
 $platformId = Platforms::current();
 
@@ -59,8 +56,6 @@ foreach (array_slice($argv, 1) as $arg) {
         $platformId = substr($arg, 11);
     } elseif (str_starts_with($arg, '--url=')) {
         $url = substr($arg, 6);
-    } elseif (str_starts_with($arg, '--token=')) {
-        $tokenArg = substr($arg, 8);
     } elseif ($arg === '--force') {
         $force = true;
     } else {
@@ -100,55 +95,14 @@ function source(string $label, string $url, array $headers = [], ?string $shaUrl
     ];
 }
 
-/**
- * GitHub 这一路。有 token 走 API（私有 fork 唯一可行），没有就退回匿名直链。
- *
- * @return array{label:string,url:string,headers:list<string>,shaUrl:?string,shaHeaders:list<string>,local:bool}|null
- */
-function githubSource(string $repo, ?string $tag, ?string $token, string $asset): ?array
+/** GitHub 这一路只有匿名直链：公开仓库没有第二条取包路径。 */
+function githubSource(string $repo, ?string $tag, string $asset): ?array
 {
-    if ($token === null) {
-        $url = $tag === null
-            ? "https://github.com/{$repo}/releases/latest/download/" . $asset
-            : "https://github.com/{$repo}/releases/download/{$tag}/" . $asset;
-        return source('GitHub Release（匿名直链）', $url, [], $url . '.sha256');
-    }
+    $url = $tag === null
+        ? "https://github.com/{$repo}/releases/latest/download/" . $asset
+        : "https://github.com/{$repo}/releases/download/{$tag}/" . $asset;
 
-    $releaseUrl = $tag === null
-        ? depsApiRoot() . "/repos/{$repo}/releases/latest"
-        : depsApiRoot() . "/repos/{$repo}/releases/tags/{$tag}";
-    $release = depsApiJson($releaseUrl, $token);
-    if ($release === null) {
-        return null;
-    }
-
-    $assets = [];
-    foreach ($release['assets'] ?? [] as $a) {
-        if (isset($a['name'], $a['id'])) {
-            $assets[(string) $a['name']] = (int) $a['id'];
-        }
-    }
-    if (!isset($assets[$asset])) {
-        $shown = $release['tag_name'] ?? ($tag ?? 'latest');
-        fwrite(STDERR, "  …… release {$shown} 里没有 {$asset}，现有资产：\n");
-        fwrite(STDERR, '       ' . (implode('、', array_keys($assets)) ?: '（空）') . "\n");
-        return null;
-    }
-
-    $octet = [
-        'Authorization: Bearer ' . $token,
-        'X-GitHub-Api-Version: 2022-11-28',
-        'Accept: application/octet-stream',
-    ];
-    $shaId = $assets[$asset . '.sha256'] ?? null;
-
-    return source(
-        'GitHub Release（API：' . ($release['tag_name'] ?? ($tag ?? 'latest')) . '）',
-        depsApiRoot() . "/repos/{$repo}/releases/assets/{$assets[$asset]}",
-        $octet,
-        $shaId === null ? null : depsApiRoot() . "/repos/{$repo}/releases/assets/{$shaId}",
-        $octet,
-    );
+    return source('GitHub Release（匿名直链）', $url, [], $url . '.sha256');
 }
 
 /** 取 `.sha256` 资产里的哈希；取不到返回 null（不阻断，但要人眼比对） */
@@ -196,7 +150,7 @@ if (is_file($lockPath)) {
     }
 }
 
-$token = depsToken($tokenArg);
+printf("取源 : 匿名直链（公开仓库，无 token 路径）\n");
 
 if ($url === null && $repo === null) {
     $repo = depsRepoFromOrigin();
@@ -236,7 +190,7 @@ if ($url !== null) {
         }
     }
     if ($repo !== null) {
-        $gh = githubSource($repo, $tag, $token, $asset);
+        $gh = githubSource($repo, $tag, $asset);
         if ($gh === null) {
             $githubFailed = true;
         } else {
@@ -250,9 +204,6 @@ if ($sources === []) {
         // 已经知道是 GitHub 这一路出的问题，别再说「没有 origin」——原因上面打过了
         fwrite(STDERR, "GitHub 这一路没拿到 {$asset}。多半是 release 还没建、资产还没上传：\n");
         fwrite(STDERR, "      php tools/release-deps.php --tag=" . ($tag ?? driftDepsTag()) . "\n");
-        if ($token === null) {
-            fwrite(STDERR, "若取的是私有 fork，匿名一律 404，需要给 token：GITHUB_TOKEN=ghp_xxx\n");
-        }
         exit(1);
     }
     fwrite(STDERR, "推不出下载地址：当前 checkout 没有 GitHub 的 origin。\n");
@@ -304,9 +255,6 @@ if ($pending) {
     if (!$done) {
         @unlink($part);
         fwrite(STDERR, "所有下载源都失败了。\n");
-        if ($token === null) {
-            fwrite(STDERR, "提示：若是私有 fork，匿名一律 404，需给 token：GITHUB_TOKEN=ghp_xxx\n");
-        }
         fwrite(STDERR, "提示：默认取 DEPS_VERSION 指定的 tag（当前 " . driftDepsTag() . "）。\n");
         fwrite(STDERR, "      确认该 tag 已发过 release，或用 --tag=<tag> / --url=<直链> 显式指定。\n");
         fwrite(STDERR, "      离线 / 内网：在已有 cpp/ 的机器上 php tools/pack-deps.php --platform={$platformId}，\n");

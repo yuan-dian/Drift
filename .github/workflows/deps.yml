@@ -144,8 +144,7 @@ jobs:
 
       - name: Verify both published packages
         shell: bash
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+        # 公开资产默认匿名可取（fetch-deps 不再读环境变量），这里验的就是陌生人那条路。
         run: |
           php tools/fetch-deps.php --tag="$TAG" --platform=win-x64 --force
           php tools/fetch-deps.php --tag="$TAG" --platform=linux-x64 --force

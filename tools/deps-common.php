@@ -90,12 +90,12 @@ function depsHeadSha(): ?string
 }
 
 /**
- * token 来源：参数 > GITHUB_TOKEN > GH_TOKEN > `~/.git-credentials`。
+ * 写操作的 token：参数 > GITHUB_TOKEN > GH_TOKEN > `~/.git-credentials`。
  *
- * Windows 的 credential.helper=manager 把凭据放进系统凭据库，读不出来 ——
- * 那种机器上只能靠环境变量，所以报错信息里要点名这一条。
+ * 发 release 必须有写权限，与"匿名可达"的验证无关；Windows 的
+ * credential.helper=manager 把凭据放进系统凭据库读不出来，那种机器用环境变量。
  */
-function depsToken(?string $cli): ?string
+function depsWriteToken(?string $cli): ?string
 {
     if ($cli !== null && trim($cli) !== '') {
         return trim($cli);

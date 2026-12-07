@@ -215,8 +215,7 @@ jobs:
       - name: Restore Linux Skia
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
-          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}   # 只给 artifact 分支的 gh run download
         run: |
           set -euo pipefail
           skia_home=""
@@ -229,6 +228,7 @@ jobs:
               if [ -f "$d/out/Release-x64/libskia.a" ]; then skia_home="$d"; break; fi
             done
           else
+            # 取包没有 token 路径；GH_TOKEN 只服务于上面的 artifact 分支。
             php tools/fetch-deps.php --platform=linux-x64
             skia_home="${GITHUB_WORKSPACE}/cpp/skia-linux"
           fi

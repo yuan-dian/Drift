@@ -176,7 +176,7 @@ echo "校验  : 包 / .sha256 / deps.lock.json 三者一致（" . implode('、',
 printf("锚点  : %s · %s · %s\n", driftVersion($root), $depsTag, $tag);
 
 if ($tokenArg === null) {
-    $token = depsToken(null);
+    $token = depsWriteToken(null);
     if ($token === null) {
         fwrite(STDERR, "\n需要 GitHub token（发 release 必须有写权限）：\n");
         fwrite(STDERR, "  GITHUB_TOKEN=ghp_xxx php tools/release-deps.php\n");
@@ -184,7 +184,7 @@ if ($tokenArg === null) {
         exit(1);
     }
 } else {
-    $token = depsToken($tokenArg);
+    $token = depsWriteToken($tokenArg);
 }
 
 if ($repo === null) {
