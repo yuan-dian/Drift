@@ -9,7 +9,8 @@ use Drift\Geometry\Rect;
 /**
  * 能接收滚动增量的 State（`ScrollView` / `LazyColumn`）。
  *
- * 滚轮路由沿命中链找最近的滚动目标，靠本接口而非 `instanceof` 具体 State。
+ * 滚轮路由沿命中链找**第一个真能滚这个方向的**滚动目标（内层到头才换外层，
+ * 见 `ScrollInputRouter::scrollAt()`），靠本接口而非 `instanceof` 具体 State。
  * 接口只管"收到 Δ 怎么办"，偏移存 UI 态还是 Store 由实现决定。
  *
  * @api
@@ -37,7 +38,8 @@ interface Scrollable
 
     /**
      * 把内容坐标（与滚动偏移无关）里的矩形滚进视口，四周留 `$margin` 逻辑像素。
-     * 只滚最近的一个滚动宿主；目标已在视口内则不标脏。
+     * 只滚**本容器**这一个（要逐层滚由调用方负责，见 `ScrollInputRouter::revealFocused()`）；
+     * 目标已在视口内则不标脏。
      */
     public function ensureVisible(Rect $target, float $margin = 8.0): void;
 }

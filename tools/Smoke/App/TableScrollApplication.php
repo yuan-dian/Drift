@@ -31,14 +31,25 @@ use Drift\Widget\Widget;
  */
 final class TableScrollApplication extends Application
 {
+    /** 行点击次数（只在 `$tapProbe` 打开时累加）—— "这笔按下有没有穿到内容"的判据 */
+    private int $taps = 0;
+
     /**
      * @param int $rows 行数。默认 100 ⇒ 纵向必溢出（两根条同时在，才谈角落归属）；
      *   传 3 ⇒ 纵向装得下、横向仍溢出 —— "双轴容器的竖轮**不回落**"那条要靠它
      *   （回落只发生在**单轴**容器上）。
+     * @param bool $tapProbe 给行挂一个计数回调。纯展示表没有行手势 ⇒ 点上去什么都不会
+     *   发生，拿"没反应"当"没穿透"是空转；打开它，穿透才有可观察的后果。
      */
-    public function __construct(private readonly int $rows = 100)
+    public function __construct(private readonly int $rows = 100, private readonly bool $tapProbe = false)
     {
         parent::__construct();
+    }
+
+    /** 行回调响了几次（`$tapProbe` 关着 ⇒ 恒 0） */
+    public function taps(): int
+    {
+        return $this->taps;
     }
 
     public function buildRoot(): Widget
@@ -48,7 +59,7 @@ final class TableScrollApplication extends Application
             $rows[] = ['id' => $i, 'name' => '用户 ' . $i];
         }
 
-        return Table::make(
+        $table = Table::make(
             [
                 TableColumn::make('id', 'ID')
                     ->field('id')
@@ -61,5 +72,13 @@ final class TableScrollApplication extends Application
         )->keyOf(static fn(array $row): int => (int) $row['id'])
             ->rowHeight(40.0)
             ->headerHeight(32.0);
+
+        if (!$this->tapProbe) {
+            return $table;
+        }
+
+        return $table->onRowTap(function (array $row, int $index): void {
+            ++$this->taps;
+        });
     }
 }

@@ -170,6 +170,25 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
         return $axis === Axis::Vertical ? $this->applied() : 0.0;
     }
 
+    /** @internal 见 `ScrollBarHost` —— 竖向可见区要扣内边距（`viewportHeight()`） */
+    public function pageStep(Axis $axis): float
+    {
+        return $axis === Axis::Vertical ? $this->viewportHeight() : 0.0;
+    }
+
+    /**
+     * @internal 见 `ScrollBarHost` —— 多行输入只有一根竖轴，横轴由基式自然答 `false`
+     */
+    public function canScrollBy(Axis $axis, float $delta): ?bool
+    {
+        if (!$this->hasSize()) {
+            return null;
+        }
+        $applied = $this->appliedOffset($axis);
+
+        return $delta > 0.0 ? $applied < $this->maxScroll($axis) : $applied > 0.0;
+    }
+
     /** 本轴的实际偏移（内部用：绘制 / 命中不必为一个轴去走接口） */
     private function applied(): float
     {

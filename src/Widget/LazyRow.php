@@ -17,8 +17,9 @@ namespace Drift\Widget;
  *   "主轴是 x、子层是 `Row`、每格定宽"。**不要**照着 `LazyColumn` 抄第二份
  *   （两份拷贝意味着每条真机教训修两次，而"两处各写一遍必然漂"是本仓老账）。
  *
- * ★ **滚轮照样能滚**：滚轮路由（`ScrollInputRouter::scrollAt()`）找的是**最近的
- *   `Scrollable`** 并只递一个标量 Δ —— 轴在 `LazyListState` 里，不在事件里。
+ * ★ **滚轮照样能滚**：滚轮路由（`ScrollInputRouter::scrollAt()`）沿父链找**第一个
+ *   真能滚的** `Scrollable`（内层到头才换外层）并只递一个标量 Δ —— 轴在
+ *   `LazyListState` 里，不在事件里。
  *   ⇒ 在横向条上滚滚轮 = 横向滚动（浏览器/桌面应用的常见行为）。
  *   ★ 别去壳里找"横向滚轮"：`WM_MOUSEHWHEEL` 全仓没有消费者（倾斜滚轮不是
  *   每只鼠标都有），横向滚动条 thumb 拖动也走同一套 `Scrollable`。

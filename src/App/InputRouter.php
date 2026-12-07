@@ -298,8 +298,9 @@ final class InputRouter
             return $cursor;
         }
 
-        // ── 滚动条 thumb 拖动 ────────────────────────────────
-        // thumb 是 `paint()` 画的胶囊、不是子盒 ⇒ 命中测试看不见它，必须先于内容接管。
+        // ── 滚动条：拖动 thumb / 点轨道翻页 ───────────────────
+        // 条是 `paint()` 画的胶囊、不是子盒 ⇒ 命中测试看不见它，必须先于内容接管。
+        // 接管的是**整条轨道**：只接管 thumb 时，轨道上的按下会穿到内容（表格右缘一点就选中格子）。
         if ($this->scrollInput->isDraggingThumb()) {
             if ($event->isMove()) {
                 $this->scrollInput->dragThumb($event);
@@ -313,8 +314,8 @@ final class InputRouter
         }
 
         if ($event->isDown() && $event->isPrimary()
-            && $this->scrollInput->beginThumbDrag($event->x, $event->y, $root, $focus)) {
-            return null;   // 吞掉：大拇指上的按下不算"点内容"
+            && $this->scrollInput->beginBarPress($event->x, $event->y, $root, $focus)) {
+            return null;   // 吞掉：条上的按下不算"点内容"
         }
 
         $hit = $focus->hitTest($event->x, $event->y, $root);   // ★ 只走一次树
