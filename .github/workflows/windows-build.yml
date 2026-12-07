@@ -391,10 +391,11 @@ jobs:
           name: ${{ inputs.deps_artifact }}
           path: .
 
+      # ★ 取包没有任何 token 路径（公开仓库）：干净 runner 上的
+      #   actions/checkout + 匿名直链 + composer + doctor + AOT + probe
+      #   就是 1.0「构建可达」说的"陌生人的机器"。
       - name: Fetch Skia and fonts
         shell: pwsh
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: |
           php tools/fetch-deps.php
           if ($LASTEXITCODE -ne 0) {

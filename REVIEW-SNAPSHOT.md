@@ -97,9 +97,11 @@
 - **落地形态**：`scrollAxes(): list<Axis>`（结构性判据）+ 四个方法统一 `?Axis $axis = null`（省略 = 主轴，调用点零改动）；载荷 `scrollAxis` → 位掩码 `scrollAxes` + 两轴各一组读数；C++ 的 `scrollableOn()` 按位掩码 + 该轴 max 判，`Scroll()` 两轴各算各的。`probe-uia.py --verify-scroll` 从"钉住横向必须不可滚"改成逐轴按契约判 + 空转闸。真机实测：showcase 表格页 2 个容器逐轴全绿、`uia_scroll.exe` 纵向写回仍驱动界面（`moved=35 becameVisible=18`）。裁决见 A158。
 - **失效条件**：出现第五个滚动容器却不持有绝对偏移 ⇒ 它不该实现 `ScrollMetrics`，消费路要按能力降级而不是强转。
 
-### 3.3 【门槛后续】构建可达
+### 3.3 【门槛后续 → 机制已就位，待稳定网络重跑】构建可达
 
 - ROADMAP 方向 1 的待办未封闭：本地干净 checkout 已验证全路径（doctor 11/11、`verify --fast` 13/13、`drift-build hello --full`、`probe-window hello` 5/5），公开仓库匿名可读，但「陌生人 clone → hello」的公开渠道端到端仍差最后一环。这是 1.0 五道门槛之一。
+- **落地形态（A159）**：真正的缺口不是网络，而是**匿名路径不可证** —— `depsToken()` 默认读环境变量与 `~/.git-credentials`，配了 token 的机器上跑绿的是 API asset id 路。仓库公开 ⇒ 取包侧**删掉整个 token 路径**（连 `--token=` 与 `--anonymous` 都不留），只走匿名直链；发 release 的写 token 拆到 `depsWriteToken()`。Windows / Linux 构建门取包不带 token；新增 `tools/verify-fresh-clone.php` 一键跑整条链（隔离 HOME / token、拒绝预置 vendor/cpp、失败分类网络 vs 产品）。裁决见 A159。
+- **这次没能跑完**：本机代理在 git pack 与 HTTP2 framing 层断流（匿名 HEAD 200，22.5 MB 资产下载两次停在 6.8 / 7.1 MB，续传被拒）。门槛状态保持"未封闭"，不谎称已绿；下次在稳定网络执行 `php tools/verify-fresh-clone.php` 即可收口。
 
 ### 3.4 【不做】已在 ROADMAP 明确拒绝的方向
 

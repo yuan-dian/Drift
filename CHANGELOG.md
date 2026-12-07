@@ -20,6 +20,21 @@
 
 ## Unreleased
 
+- **构建可达的匿名路径可证了：取包删掉整个 token 路径 + 一键端到端验证器（A159）**：
+  1.0「构建可达」要求陌生人 clone 后不靠 token 编出 hello，但 `depsToken()` 默认会读
+  `GITHUB_TOKEN` / `GH_TOKEN` / `~/.git-credentials` —— 在配了 token 的机器上跑绿的是
+  API asset id 路径，不是匿名直链。仓库公开 ⇒ 取包侧**不再有任何 token 路径**：
+  `fetch-deps.php` 删掉 `--token=` / `--anonymous` 两个开关与 API asset id 分支，
+  `githubSource()` 只走匿名直链；发 release 的写 token 拆到 `depsWriteToken()`。
+  Windows / Linux 两个公开构建门的取包步骤不带 token、不带开关，干净 runner 上的
+  全流程因此就是"陌生人的机器"证据。新增 `php tools/verify-fresh-clone.php`：从
+  `origin` 的公开地址匿名 clone，拒绝已带 `vendor/` / `cpp/` 的 checkout，在隔离
+  `HOME` / `COMPOSER_HOME`、清空 token 的子进程里依次跑匿名取包 → composer → doctor
+  → 全量 AOT → 真机探针，逐步打印 exit 并把失败分成「网络/公开渠道」与「产品/工具链」。
+  单测三向：取包遇到两个 token 参数都报未知参数，发 release 仍从参数 / 环境变量 /
+  凭据文件取到写 token。本机代理仍在 git pack / HTTP2 framing 层截断大文件传输，
+  **门槛保持未封闭**，待稳定网络下一次 `verify-fresh-clone.php` 全绿。
+
 - **位置是每根轴的属性：`ScrollMetrics` 按轴读数，宽表横向终于能报给读屏（A158）**：
   `ScrollMetrics` 原先只表达**主轴**（`Table` ⇒ 竖向），次轴在 C++ 侧统一报"不可滚" ——
   宽表横向明明能滚，读屏的 `IScrollProvider` 却报 `HorizontallyScrollable=false`、

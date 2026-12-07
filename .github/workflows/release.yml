@@ -88,9 +88,7 @@ jobs:
       # 否则恢复产物会把仓库里对齐的锁覆盖成临时哈希。
       - name: Resolve deps package from DEPS_VERSION
         shell: bash
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: php tools/fetch-deps.php --force
+        run: php tools/fetch-deps.php --force   # 公开资产，匿名直链
 
       - name: Create draft release
         shell: bash

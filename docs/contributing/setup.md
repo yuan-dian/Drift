@@ -62,7 +62,7 @@
 
 ## 取包：Release 与离线
 
-依赖包托管在 GitHub Releases，仓库公开，资产匿名可下载：当前 `deps-v2` 双平台资产已发布，`php tools/fetch-deps.php` 直接可取。fork 出的私有镜像、或匿名直链被限流时，可给 token 走 API 解析（只需 `Contents: Read`）。
+依赖包托管在 GitHub Releases，仓库公开，资产匿名可下载：当前 `deps-v2` 双平台资产已发布，`php tools/fetch-deps.php` 直接可取。**取包没有任何 token 路径** —— 没有 `--token=`、不读环境变量与凭据文件；多一条路就多一处"这台机器恰好走通了另一条"的假绿（A159）。
 
 ```bash
 php tools/fetch-deps.php                     # 按宿主 OS 取 DEPS_VERSION 的 tag
@@ -71,7 +71,9 @@ php tools/fetch-deps.php --tag=<tag>         # 临时钉别的版本；--force �
 php tools/fetch-deps.php --latest            # 改取仓库最新 release
 ```
 
-token 的取法依次是：`--token=…` > `GITHUB_TOKEN` > `GH_TOKEN` > `~/.git-credentials`。Windows 上 Git Credential Manager 把凭据放在系统凭据库里读不出来，那种机器只能用环境变量。
+发 release 的 `release-deps.php` 才需要 token（写权限）：`--token=` >
+`GITHUB_TOKEN` > `GH_TOKEN` > `~/.git-credentials`。Windows 上 Git Credential Manager
+把凭据放进系统凭据库读不出来，发版那种机器用环境变量。取包与发布两条路刻意分开。
 
 从已有 `cpp/` 的机器分发，适合内网 / 离线机器，或想复用本机已构建好的包：
 
@@ -96,6 +98,19 @@ DRIFT_DEPS_URL=<目录> php tools/fetch-deps.php            # 指目录也行，
 5. `php tools/drift-build.php hello` → `python tools/probe-window.py hello`。
 
 每一步的判据都在 doctor 里，本文不复述它的检查项（会漂）。`doctor` 报 FAIL 就按它打印的修法走，不要跳到构建期再猜。
+
+想一次验完整条链（1.0「构建可达」的口径），跑：
+
+```bash
+php tools/verify-fresh-clone.php
+```
+
+它从 `origin` 的公开地址匿名 clone 到 `_build/fresh-checkout`，校验 checkout 里没有
+预置的 `vendor/` / `cpp/`，然后在清空 token、隔离 `HOME` / `COMPOSER_HOME` 的子进程里
+依次跑匿名取包 → `composer install` → `doctor --scope=build` → 全量 AOT → 真机探针，
+逐项打印 exit 码并把失败分成「网络/公开渠道」与「产品/工具链」两类。`--skip-clone`
+用于克隆已成功、后面某步要重跑；`--keep` 保留现场。克隆失败时别急着改代码 ——
+那一步的网络故障不构成产品缺陷。
 
 ## 自查
 
