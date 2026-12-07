@@ -181,7 +181,7 @@ final class SemanticsRuntime
         return false;
     }
 
-    /** 滚动到百分比（`IScrollProvider`）：只认主轴，落次轴或装得下 ⇒ 拒绝。 */
+    /** 滚动到百分比（`IScrollProvider`）：两轴各滚各的，`-1` = 该轴不动；一根都没滚 ⇒ 拒绝。 */
     public function setScroll(int $id, float $horizontalPercent, float $verticalPercent): bool
     {
         $target = $this->target($id);
@@ -195,14 +195,19 @@ final class SemanticsRuntime
                 continue;
             }
 
-            $pct = $metrics->scrollAxis() === Axis::Horizontal ? $horizontalPercent : $verticalPercent;
-            $max = $metrics->maxOffset();
-            if ($pct < 0.0 || $max <= 0.0) {
-                return false;
-            }
-            $metrics->scrollTo($max * min(100.0, $pct) / 100.0);
+            $moved = false;
+            foreach ($metrics->scrollAxes() as $axis) {
+                $pct = $axis === Axis::Horizontal ? $horizontalPercent : $verticalPercent;
+                $max = $metrics->maxOffset($axis);
+                if ($pct < 0.0 || $max <= 0.0) {
+                    continue;
+                }
 
-            return true;
+                $metrics->scrollTo($max * min(100.0, $pct) / 100.0, $axis);
+                $moved = true;
+            }
+
+            return $moved;
         }
 
         return false;

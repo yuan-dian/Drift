@@ -23,10 +23,10 @@ use Drift\Dev\Tests\Support\SmokeTestCase;
 /**
  * 滚动容器的语义数据面 + 动作（UIA `IScrollProvider`）。
  *
- * 数据面：`scrollAxis/scrollOffset/scrollMax/scrollViewport*` 由 `SemanticsBuilder`
- *   从 State 的 `ScrollMetrics` 现读 —— 这组钉住"溢出 / 装得下 / 非滚动容器"三档，
- *   以及滚动后重建能拿到新偏移。
- * 动作：`setSemanticsScroll` 把百分比换算成偏移落到 `ScrollMetrics::scrollTo()`。
+ * 数据面：`scrollAxes/scrollOffset{H,V}/scrollMax{H,V}/scrollViewport*` 由
+ *   `SemanticsBuilder` 从 State 的 `ScrollMetrics` 现读 —— 这组钉住"溢出 / 装得下 /
+ *   非滚动容器"三档，以及滚动后重建能拿到新偏移。
+ * 动作：`setSemanticsScroll` 把两轴百分比各自换算成偏移落到 `ScrollMetrics::scrollTo()`。
  */
 final class SemanticsScrollTest extends SmokeTestCase
 {
@@ -40,7 +40,7 @@ final class SemanticsScrollTest extends SmokeTestCase
         return $el;
     }
 
-    /** @return array{axis:int,offset:float,max:float,vw:float,vh:float}|null */
+    /** @return array{axes:int,h:float,hmax:float,v:float,vmax:float,vw:float,vh:float}|null */
     private function scrollNodeOf(Element $el): ?array
     {
         $tree = SemanticsBuilder::build($el);
@@ -48,37 +48,38 @@ final class SemanticsScrollTest extends SmokeTestCase
         if ($i < 0) {
             return null;
         }
-        $n = $tree->node($i);
 
-        return [
-            'axis' => $n->scrollAxis,
-            'offset' => $n->scrollOffset,
-            'max' => $n->scrollMax,
-            'vw' => $n->scrollViewportW,
-            'vh' => $n->scrollViewportH,
-        ];
+        return $this->read($tree->node($i));
     }
 
-    /** @return array{axis:int,offset:float,max:float,vw:float,vh:float}|null */
+    /** @return array{axes:int,h:float,hmax:float,v:float,vmax:float,vw:float,vh:float}|null */
     private function anyScrollNodeOf(Element $el): ?array
     {
         $tree = SemanticsBuilder::build($el);
         for ($i = 0; $i < $tree->count(); ++$i) {
             $n = $tree->node($i);
-            if ($n->scrollAxis === 0) {
+            if ($n->scrollAxes === 0) {
                 continue;
             }
 
-            return [
-                'axis' => $n->scrollAxis,
-                'offset' => $n->scrollOffset,
-                'max' => $n->scrollMax,
-                'vw' => $n->scrollViewportW,
-                'vh' => $n->scrollViewportH,
-            ];
+            return $this->read($n);
         }
 
         return null;
+    }
+
+    /** @return array{axes:int,h:float,hmax:float,v:float,vmax:float,vw:float,vh:float} */
+    private function read(\Drift\Input\SemanticsNode $n): array
+    {
+        return [
+            'axes' => $n->scrollAxes,
+            'h' => $n->scrollOffsetH,
+            'hmax' => $n->scrollMaxH,
+            'v' => $n->scrollOffsetV,
+            'vmax' => $n->scrollMaxV,
+            'vw' => $n->scrollViewportW,
+            'vh' => $n->scrollViewportH,
+        ];
     }
 
     private function tallContent(int $rows): Column
@@ -96,8 +97,8 @@ final class SemanticsScrollTest extends SmokeTestCase
     {
         $n = $this->scrollNodeOf($this->lay(ScrollView::make($this->tallContent(10))));
         check(
-            '滚动语义 · 内容溢出 ⇒ axis=2 / max>0 / 视口高=240',
-            $n !== null && $n['axis'] === 2 && $n['max'] > 0.0 && abs($n['vh'] - 240.0) < 1.0,
+            '滚动语义 · 内容溢出 ⇒ axes=2 / vmax>0 / 视口高=240',
+            $n !== null && $n['axes'] === 2 && $n['vmax'] > 0.0 && abs($n['vh'] - 240.0) < 1.0,
             json_encode($n),
         );
         $this->flushChecks();
@@ -108,18 +109,18 @@ final class SemanticsScrollTest extends SmokeTestCase
     {
         $n = $this->scrollNodeOf($this->lay(ScrollView::make($this->tallContent(2))));
         check(
-            '滚动语义 · 装得下 ⇒ axis=2 / max=0（有概念但不可滚）',
-            $n !== null && $n['axis'] === 2 && $n['max'] === 0.0,
+            '滚动语义 · 装得下 ⇒ axes=2 / vmax=0（有概念但不可滚）',
+            $n !== null && $n['axes'] === 2 && $n['vmax'] === 0.0,
             json_encode($n),
         );
         $this->flushChecks();
     }
 
-    // ③ 非滚动控件 ⇒ axis=0（不给 IScrollProvider）
+    // ③ 非滚动控件 ⇒ axes=0（不给 IScrollProvider）
     public function testNonScrollWidgetHasNoAxis(): void
     {
         $n = $this->scrollNodeOf($this->lay(Button::make('保存')));
-        check('滚动语义 · 非滚动控件 ⇒ axis=0', $n === null, 'sawScrollNode=' . ($n === null ? 'no' : 'yes'));
+        check('滚动语义 · 非滚动控件 ⇒ axes=0', $n === null, 'sawScrollNode=' . ($n === null ? 'no' : 'yes'));
         $this->flushChecks();
     }
 
@@ -135,7 +136,7 @@ final class SemanticsScrollTest extends SmokeTestCase
         check(
             '滚动语义 · 滚动后重建 ⇒ offset 跟随（120）',
             $before !== null && $after !== null
-                && $before['offset'] === 0.0 && abs($after['offset'] - 120.0) < 1.0,
+                && $before['v'] === 0.0 && abs($after['v'] - 120.0) < 1.0,
             json_encode(['before' => $before, 'after' => $after]),
         );
         $this->flushChecks();
@@ -200,7 +201,7 @@ final class SemanticsScrollTest extends SmokeTestCase
     }
 
     /**
-     * ★ 表格 / 多行框也报滚动（A155）：`scrollAxis != 0` 才是 `IScrollProvider` 的开关，
+     * ★ 表格 / 多行框也报滚动（A155）：`scrollAxes != 0` 才是 `IScrollProvider` 的开关，
      *   与角色无关。这两个容器一直持有绝对偏移，却只实现了 `Scrollable` ⇒ 读屏把它们
      *   当"不可滚的普通容器"，拖不动、也不报进度。
      */
@@ -221,9 +222,10 @@ final class SemanticsScrollTest extends SmokeTestCase
 
         $n = $this->anyScrollNodeOf($this->lay($table));
         check(
-            '滚动语义 · 表格 ⇒ axis=2 / max=3792 / 视口高=行区 208（不是整盒 240）',
-            $n !== null && $n['axis'] === 2
-                && abs($n['max'] - 3792.0) < 1.0 && abs($n['vh'] - 208.0) < 1.0,
+            '滚动语义 · 表格 ⇒ axes=3（双轴）/ vmax=3792 / hmax>0（宽表横向也能滚）/ 视口高=行区 208',
+            $n !== null && $n['axes'] === 3
+                && abs($n['vmax'] - 3792.0) < 1.0 && $n['hmax'] > 0.0
+                && abs($n['vh'] - 208.0) < 1.0,
             json_encode($n),
         );
         $this->flushChecks();
@@ -240,10 +242,96 @@ final class SemanticsScrollTest extends SmokeTestCase
             TextArea::make()->value(implode("\n", $lines))->lines(5),
         ));
         check(
-            '滚动语义 · 多行框 ⇒ axis=2 / max>0（内容比 5 行长）',
-            $n !== null && $n['axis'] === 2 && $n['max'] > 0.0,
+            '滚动语义 · 多行框 ⇒ axes=2 / vmax>0（内容比 5 行长）',
+            $n !== null && $n['axes'] === 2 && $n['vmax'] > 0.0,
             json_encode($n),
         );
+        $this->flushChecks();
+    }
+
+    /**
+     * 表格的**横向**动作：宽表横向也报可滚，`setSemanticsScroll(h, -1)` 落到 `offsetX`。
+     * ★ 反例：单轴表达（旧形态）下横向请求被当成"不可滚"拒绝，读屏用户拖不动宽表。
+     */
+    public function testTableAppliesHorizontalScrollPercent(): void
+    {
+        $rows = [];
+        for ($i = 1; $i <= 100; ++$i) {
+            $rows[] = ['id' => $i, 'name' => '用户 ' . $i];
+        }
+
+        $table = Table::make([
+            TableColumn::make('id', 'ID')->field('id')->width(TableColumnWidth::fixed(300.0)),
+            TableColumn::make('name', '姓名')->field('name')->width(TableColumnWidth::fixed(300.0)),
+        ], $rows)
+            ->keyOf(static fn(array $row): int => (int) $row['id'])
+            ->rowHeight(40.0)
+            ->headerHeight(32.0);
+
+        $app = new class extends \Drift\App\Application {
+            private Widget $testRoot;
+
+            public function setRoot(Widget $widget): void
+            {
+                $this->testRoot = $widget;
+            }
+
+            public function buildRoot(): Widget
+            {
+                return $this->testRoot;
+            }
+        };
+        $app->setRoot($table);
+        $tight = BoxConstraints::tight(new Size(320.0, 240.0));
+        $probe = new \Drift\Dev\Smoke\Frame\SurfaceProbe();
+        $probe->resize(320, 240, 1.0);
+        $app->attach($probe, $tight);
+
+        $seen = [];
+        $app->setSemanticsSink(static function (array $nodes) use (&$seen): void {
+            $seen = $nodes;
+        });
+        $app->frame(0.0, $tight);
+
+        $id = 0;
+        $hmax = 0.0;
+        foreach ($seen as $n) {
+            // 按 `scrollAxes != 0` 找，不按角色：表格的 role 是 DataGrid，不是 Scroll。
+            if (((int) ($n['scrollAxes'] ?? 0)) === 0) {
+                continue;
+            }
+            $id = (int) ($n['id'] ?? 0);
+            $hmax = (float) ($n['scrollMaxH'] ?? 0.0);
+        }
+
+        check(
+            '滚动语义 · 前置：表格的横向也有可滚空间（hmax>0）',
+            $id > 0 && $hmax > 0.0,
+            'id=' . $id . ' hmax=' . $hmax,
+        );
+        if ($id <= 0 || $hmax <= 0.0) {
+            $this->flushChecks();
+
+            return;
+        }
+
+        $el = $app->root();
+        $state = $el === null ? null : \findElement(
+            $el,
+            static fn(Element $e): bool => $e instanceof \Drift\Widget\StatefulElement
+                && $e->state() instanceof \Drift\Widget\Table\TableState,
+        );
+        $tableState = $state instanceof \Drift\Widget\StatefulElement ? $state->state() : null;
+
+        check(
+            '滚动语义 · 表格 setSemanticsScroll(横 50%) ⇒ offsetX=hmax/2',
+            $app->setSemanticsScroll($id, 50.0, -1.0) === true
+                && $tableState instanceof \Drift\Widget\Table\TableState
+                && abs($tableState->offset(\Drift\Geometry\Axis::Horizontal) - $hmax / 2.0) < 1.0,
+            'offsetX=' . ($tableState instanceof \Drift\Widget\Table\TableState
+                ? $tableState->offset(\Drift\Geometry\Axis::Horizontal) : -1.0) . ' hmax=' . $hmax,
+        );
+
         $this->flushChecks();
     }
 }

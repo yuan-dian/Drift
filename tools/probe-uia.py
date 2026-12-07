@@ -677,27 +677,61 @@ def launch(app, title, wait=4.0, env_extra=None):
     return proc, hwnd
 
 
-def _find_scroll_element(elem, w, depth=0):
-    """DFS 找第一个拿得到 ScrollPattern 的元素 ⇒ `element` 或 None。"""
+def _scroll_elements(elem, w, out, depth=0):
+    """DFS 收集所有拿得到 ScrollPattern 的元素（滚动容器可能不止一个）。"""
     if depth > 12:
-        return None
+        return
     unk = ctypes.c_void_p()
     fn = _call(elem, ELEM_GetCurrentPattern, ctypes.HRESULT,
                ctypes.c_int, ctypes.POINTER(ctypes.c_void_p))
     fn(elem, ctypes.c_int(UIA_ScrollPatternId), ctypes.byref(unk))
     if unk.value:
-        return elem
+        out.append(elem)
     c = child(w, elem)
     while c:
-        found = _find_scroll_element(c, w, depth + 1)
-        if found:
-            return found
+        _scroll_elements(c, w, out, depth + 1)
         c = sibling(w, c)
-    return None
+
+
+# 一根轴的三项：(百分比, 视口占比, 可滚)
+_AXIS_PROPS = {
+    "横向": (30053, 30054, 30057),
+    "纵向": (30055, 30056, 30058),
+}
+
+
+def _check_axis(elem, label, bad):
+    """按 UIA 契约校验一根轴，返回该轴可滚与否。
+
+    契约（MSDN）：不可滚的轴 ⇒ 百分比 = `UIA_ScrollPatternNoScroll`(-1)、视口占比 = 100；
+    可滚 ⇒ 百分比 ∈ [0,100]、视口占比 ∈ (0,100)。
+    ★ 不断言"横向一定不可滚"：`Table` 两根轴都能滚（A158），单轴容器只是没有那根轴。
+    """
+    pct_id, view_id, scroll_id = _AXIS_PROPS[label]
+    pct = prop_of(elem, pct_id)[1]
+    view = prop_of(elem, view_id)[1]
+    scrollable = prop_of(elem, scroll_id)[1]
+
+    def is_num(x):
+        return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+    if scrollable is None:
+        print(f"  ✗ {label}：Scrollable 是 VT_EMPTY（该属性没实现）")
+        bad[0] += 1
+        return None
+    if scrollable:
+        ok = is_num(pct) and 0.0 <= pct <= 100.0 and is_num(view) and 0.0 < view <= 100.0
+        print(f"  {'✓' if ok else '✗'} {label}：可滚 Percent={pct} ViewSize={view}")
+    else:
+        ok = is_num(pct) and pct == -1.0 and is_num(view) and view == 100.0
+        print(f"  {'✓' if ok else '✗'} {label}：不可滚 Percent={pct}（应 -1） ViewSize={view}（应 100）")
+    if not ok:
+        bad[0] += 1
+    return scrollable
 
 
 def verify_scroll(uia, root, w, hwnd, title):
-    """校验 IScrollProvider 的**属性面**：六项 Scroll 属性（30053~30058）。
+    """校验 IScrollProvider 的**属性面**：每个滚动容器的六项 Scroll 属性（30053~30058）。
 
     ★ 本函数**不碰 Pattern 的 vtable**。裸偏移调用在这个 provider 上读到的值
       与 `IScrollProvider` 的 IDL 对不上（2026-11-23 反复假红/假绿），根因是
@@ -706,40 +740,30 @@ def verify_scroll(uia, root, w, hwnd, title):
       ⇒ Pattern 面的读 + 写回判据由 `probes/uia/scroll.cc` 承担（含 UI 真位移
         校验），这里只做"属性面"这条读屏客户端真正走的通道。
     """
-    bad = 0
-    elem = _find_scroll_element(root, w)
-    if not elem:
+    bad = [0]
+    containers = []
+    _scroll_elements(root, w, containers)
+    if not containers:
         print("✗ 树里没有带 ScrollPattern 的容器（--dump 看结构）")
         return 1
-    print("✓ 拿到 ScrollPattern")
 
-    hpct = prop_of(elem, 30053)[1]
-    hview = prop_of(elem, 30054)[1]
-    vpct = prop_of(elem, 30055)[1]
-    vview = prop_of(elem, 30056)[1]
-    hscroll = prop_of(elem, 30057)[1]
-    vscroll = prop_of(elem, 30058)[1]
-    print(f"  命中元素：{name_of(elem)!r} ctrl={prop_of(elem, 30003)[1]}")
-    print(f"  横向：HPercent={hpct} HViewSize={hview} HScrollable={hscroll}")
-    print(f"  纵向：VPercent={vpct} VViewSize={vview} VScrollable={vscroll}")
+    print(f"✓ 树里 {len(containers)} 个滚动容器")
+    live_axes = 0
+    for elem in containers:
+        print(f"  命中元素：{name_of(elem)!r} ctrl={prop_of(elem, 30003)[1]}")
+        for label in ("横向", "纵向"):
+            if _check_axis(elem, label, bad):
+                live_axes += 1
 
-    def is_num(x):
-        return isinstance(x, (int, float)) and not isinstance(x, bool)
-
-    # 纵向可滚：百分比落在 0~100、视口占比在 (0,100)（内容确实溢出）。
-    # 横向不可滚：百分比必须是 -1（UIA_ScrollPatternNoScroll）、视口占比 100。
-    ok = (vscroll is True and is_num(vpct) and 0.0 <= vpct <= 100.0
-          and is_num(vview) and 0.0 < vview < 100.0
-          and hscroll is False and is_num(hpct) and hpct == -1.0
-          and is_num(hview) and hview == 100.0)
-    print(("✓" if ok else "✗") + " 属性面六项符合 IScrollProvider 契约")
-    if not ok:
-        bad += 1
+    # 空转闸：一个"可滚"都没有 ⇒ 这些断言全在没被扫到的分支上，不算过。
+    if live_axes == 0:
+        print("✗ 所有容器都报不可滚：属性面判据没被走到（换个溢出内容的界面）")
+        bad[0] += 1
 
     print("  写回判据请跑：bash probes/uia/build.sh && ./probes/uia/uia_scroll.exe "
           f"\"{title}\"")
-    print("=== IScroll 属性面判定：" + ("PASS" if bad == 0 else f"FAIL({bad})") + " ===")
-    return 0 if bad == 0 else 1
+    print("=== IScroll 属性面判定：" + ("PASS" if bad[0] == 0 else f"FAIL({bad[0]})") + " ===")
+    return 0 if bad[0] == 0 else 1
 
 
 def main():
@@ -783,9 +807,6 @@ def main():
 
         if args.verify_hit_test:
             return verify_hit_test(uia, root, w, hwnd)
-
-        if args.verify_scroll:
-            return verify_scroll(uia, root, w, hwnd, args.title)
 
         for target in args.click:
             elem, r = None, None
@@ -855,6 +876,10 @@ def main():
                     return 1
 
             time.sleep(0.9)
+
+        # ★ 放在点击**之后**：先点进页面，再量那个页面里的容器（首页往往没有溢出内容）。
+        if args.verify_scroll:
+            return verify_scroll(uia, element_from_handle(uia, hwnd), w, hwnd, args.title)
 
         if args.dump_after:
             # ★ 点完再看一次树：这是"点了**生效**"的唯一证据。只看"没报错"

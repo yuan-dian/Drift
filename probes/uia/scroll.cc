@@ -31,6 +31,7 @@ static std::string u8(const std::wstring &s) {
 struct Leaf {
     std::wstring name;
     int top = 0;
+    int left = 0;
     int height = 0;
     bool offscreen = false;
 };
@@ -59,6 +60,7 @@ static void collectLeaves(IUIAutomationTreeWalker *w, IUIAutomationElement *el,
     RECT rc{0, 0, 0, 0};
     el->get_CurrentBoundingRectangle(&rc);
     lf.top = rc.top;
+    lf.left = rc.left;
     lf.height = rc.bottom - rc.top;
     BOOL off = FALSE;
     el->get_CurrentIsOffscreen(&off);
@@ -182,11 +184,48 @@ int wmain(int argc, wchar_t **argv) {
            before.size(), afterView.size(), moved, becameVisible);
 
     bool uiScrolled = moved > 0 || becameVisible > 0;
-    bool ok = r1 == S_OK && r2 == S_OK && r3 == S_OK && vs != FALSE
-              && vpct >= 0.0 && vpct <= 100.0 && vview > 0.0 && vview < 100.0
-              && rs == S_OK && std::fabs(after - 60.0) < 2.0
-              && uiScrolled;
-    printf("=== IScroll %s (before=%g after=%g uiScrolled=%d) ===\n",
-           ok ? "PASS" : "FAIL", vpct, after, uiScrolled ? 1 : 0);
+    bool vOk = r1 == S_OK && r2 == S_OK && r3 == S_OK && vs != FALSE
+               && vpct >= 0.0 && vpct <= 100.0 && vview > 0.0 && vview < 100.0
+               && rs == S_OK && std::fabs(after - 60.0) < 2.0
+               && uiScrolled;
+
+    // ── 段 C：横向写回 ────────────────────────────────────────────────
+    // 只有双轴容器（`Table`）才会报 HScrollable=true；单轴容器报 false，本段自动跳过。
+    // ★ 判据与纵向同形：不只看"读回 100"，还要看内容**真的横移**了。
+    bool hOk = true;
+    if (hs == FALSE) {
+        hOk = hpct == -1.0 && hview == 100.0;   // 不可滚的轴必须给 NoScroll + 100
+        printf("  横向：报不可滚（单轴容器正常形态，hpct=%g hview=%g）\n", hpct, hview);
+    } else {
+        pat->SetScrollPercent(0.0, UIA_ScrollPatternNoScroll);
+        Sleep(600);
+        std::vector<Leaf> hBefore;
+        collectLeaves(w, g_found, hBefore, 0);
+        HRESULT rh1 = pat->SetScrollPercent(100.0, UIA_ScrollPatternNoScroll);
+        Sleep(900);
+        std::vector<Leaf> hAfter;
+        collectLeaves(w, g_found, hAfter, 0);
+
+        int hMoved = 0;
+        for (size_t i = 0; i < hBefore.size() && i < hAfter.size(); ++i) {
+            if (!hBefore[i].name.empty() && hBefore[i].name == hAfter[i].name) {
+                int d = hAfter[i].left - hBefore[i].left;
+                if (std::abs(d) >= 4) {
+                    printf("  moved-x: %s left %d -> %d\n", u8(hBefore[i].name).c_str(),
+                           hBefore[i].left, hAfter[i].left);
+                    ++hMoved;
+                }
+            }
+        }
+        double hAfterPct = -999.0;
+        HRESULT rh2 = pat->get_CurrentHorizontalScrollPercent(&hAfterPct);
+        printf("  横向写回：SetScrollPercent(100,NoScroll) hr=%08lX 读回 H%%=%g hMoved=%d\n",
+               (unsigned long) rh1, hAfterPct, hMoved);
+        hOk = rh1 == S_OK && rh2 == S_OK && std::fabs(hAfterPct - 100.0) < 2.0 && hMoved > 0;
+    }
+
+    bool ok = vOk && hOk;
+    printf("=== IScroll %s (before=%g after=%g uiScrolled=%d hOk=%d) ===\n",
+           ok ? "PASS" : "FAIL", vpct, after, uiScrolled ? 1 : 0, hOk ? 1 : 0);
     return ok ? 0 : 1;
 }

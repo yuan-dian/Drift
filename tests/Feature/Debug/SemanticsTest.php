@@ -67,9 +67,11 @@ final class SemanticsTest extends SmokeTestCase
         $n->hint = '提示';
         $n->automationId = 'aid';
         $n->acceleratorKey = 'Ctrl+A';
-        $n->scrollAxis = 2;
-        $n->scrollOffset = 4.0;
-        $n->scrollMax = 20.0;
+        $n->scrollAxes = 3;
+        $n->scrollOffsetH = 4.0;
+        $n->scrollMaxH = 20.0;
+        $n->scrollOffsetV = 5.0;
+        $n->scrollMaxV = 21.0;
         $n->scrollViewportW = 30.0;
         $n->scrollViewportH = 40.0;
         $n->x = 5;
@@ -88,6 +90,18 @@ final class SemanticsTest extends SmokeTestCase
             }
         }
         check('字段与生产导出逐项相同', $diff === [], '不同的：' . \implode(',', $diff));
+
+        // 导出键必须与节点声明一一对应：字段改名时靠这条红，而不是靠"少比一项"静默通过。
+        $declared = [];
+        foreach ((new \ReflectionClass(SemanticsNode::class))->getProperties(\ReflectionProperty::IS_PUBLIC) as $property) {
+            $declared[] = $property->getName();
+        }
+        \sort($declared);
+        $exported = \array_keys($export);
+        \sort($exported);
+        check('导出键与节点声明一一对应', $exported === $declared,
+            '只在节点里：' . \implode(',', \array_diff($declared, $exported))
+            . ' / 只在导出里：' . \implode(',', \array_diff($exported, $declared)));
 
         $rows = $query->tree($tree)['rows'];
         check('树行也带同一组字段', \array_keys($rows[0]) === \array_merge(['index'], \array_keys($export)), \json_encode(\array_keys($rows[0])));

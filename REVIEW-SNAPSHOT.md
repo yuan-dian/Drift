@@ -90,10 +90,11 @@
 - **验收方向**：筛选使内容变短 ⇒ 偏移夹到新上限、`onChanged` 收到夹**后**的值；变异掉通知要咬红。
 - **落地形态**：还原收进 `applyRestored()`（先夹、再落、再报）；`maxOffset()` 在 `LazyList` 上改用 Widget 算术（不再问盒，否则答的是上一份内容）；夹过的值不在格边界 ⇒ 锚点跟着走。裁决见 A157。
 
-### 3.2 【架构后续】`ScrollMetrics` 的双轴表达
+### 3.2 【架构后续 → 已落地 A158】`ScrollMetrics` 的双轴表达
 
 - **现象**：读屏要双轴 `IScrollProvider` 时，`Table` 的横向无处表达（`offset()` 只报竖向）。
 - **关键上下文**：单轴是当前契约；要改就得连 C++ 侧「次轴报不可滚」、载荷格式、AOT 壳指纹一起动（dev 壳指纹含 C++，改了必重编）。X11 无 AT-SPI，不需同步。
+- **落地形态**：`scrollAxes(): list<Axis>`（结构性判据）+ 四个方法统一 `?Axis $axis = null`（省略 = 主轴，调用点零改动）；载荷 `scrollAxis` → 位掩码 `scrollAxes` + 两轴各一组读数；C++ 的 `scrollableOn()` 按位掩码 + 该轴 max 判，`Scroll()` 两轴各算各的。`probe-uia.py --verify-scroll` 从"钉住横向必须不可滚"改成逐轴按契约判 + 空转闸。真机实测：showcase 表格页 2 个容器逐轴全绿、`uia_scroll.exe` 纵向写回仍驱动界面（`moved=35 becameVisible=18`）。裁决见 A158。
 - **失效条件**：出现第五个滚动容器却不持有绝对偏移 ⇒ 它不该实现 `ScrollMetrics`，消费路要按能力降级而不是强转。
 
 ### 3.3 【门槛后续】构建可达
@@ -114,6 +115,8 @@
 | `TextArea::controller(ScrollController)` / `controllerValue()` | 公开（`TextArea` 标 `@api`） | 同上；插入符跟随仍在 |
 | `ScrollController::sync(bool $force = false)` | `@internal` | 签名维持原样 —— 曾尝试加 `$from` 参数，因变异咬不红而撤回 |
 | `ScrollControllerHost` trait | `@internal` | 宿主须自行声明 `$boundController` 并实现 `ScrollMetrics` |
+| `ScrollMetrics::scrollAxes()` + 四个方法的 `?Axis $axis = null` | `@api`（破坏性） | 省略轴 = 主轴；第三方容器补 `scrollAxes()` 即可（单轴返回 `[$this->scrollAxis()]`） |
+| `SemanticsNode::$scrollAxes` / `$scrollOffsetH`·`V` / `$scrollMaxH`·`V` | `@api`（载荷破坏性） | 单值 → 位掩码 + 两轴读数；自定义平台解析这组键的要跟 |
 
 `@internal` 成员改签名不算破坏性变更；preview 阶段破坏性变更只要求「登记进 CHANGELOG 的 Breaking 小节 + 给一句迁移提示」，本分支 3 笔 `feat!` 已照办。
 
@@ -124,7 +127,7 @@
 ```bash
 php tools/lint.php                      # 静态：43 条规则
 php bin/drift verify --fast             # T1：17 项判据
-php tools/phpunit-run.php feature       # 运行期：1526 条（约 2.5 分钟，给足超时）
+php tools/phpunit-run.php feature       # 运行期：1531 条（约 2.5 分钟，给足超时）
 php tools/doccheck.php                  # 文档：链接 / 结构 / 裁决表
 php tools/drift-build.php showcase      # T2：AOT 编译（约 2.8 分钟）
 ```
@@ -136,4 +139,4 @@ php vendor/bin/phpunit -c phpunit.xml --testsuite=feature \
   --filter='ScrollControllerTest|ScrollHandleTest|ScrollBarTrackTest|SemanticsScrollTest'
 ```
 
-裁决原文与失效条件见 `docs/decisions/README.md` 的 A153–A156 行；能力边界见 `docs/start/overview.md`；兼容承诺与 1.0 门槛见 `ROADMAP.md`。
+裁决原文与失效条件见 `docs/decisions/README.md` 的 A153–A158 行；能力边界见 `docs/start/overview.md`；兼容承诺与 1.0 门槛见 `ROADMAP.md`。

@@ -100,12 +100,21 @@ final class SemanticsBuilder
             // 构建期现读 —— 滚动不重建语义树也能拿到最新偏移。
             $metrics = $el->semanticsScrollMetrics();
             if ($metrics !== null) {
-                $n->scrollAxis = $metrics->scrollAxis() === Axis::Horizontal ? 1 : 2;
-                $n->scrollOffset = $metrics->offset();
-                $n->scrollMax = $metrics->maxOffset();
                 $vp = $metrics->viewportExtent();
                 $n->scrollViewportW = $vp->width;
                 $n->scrollViewportH = $vp->height;
+
+                foreach ($metrics->scrollAxes() as $axis) {
+                    if ($axis === Axis::Horizontal) {
+                        $n->scrollAxes |= 1;
+                        $n->scrollOffsetH = $metrics->offset(Axis::Horizontal);
+                        $n->scrollMaxH = $metrics->maxOffset(Axis::Horizontal);
+                    } else {
+                        $n->scrollAxes |= 2;
+                        $n->scrollOffsetV = $metrics->offset(Axis::Vertical);
+                        $n->scrollMaxV = $metrics->maxOffset(Axis::Vertical);
+                    }
+                }
             }
 
             // ★★ 用 `effectiveBox()`（自己的盒，没有就往下找第一个有盒的子孙），

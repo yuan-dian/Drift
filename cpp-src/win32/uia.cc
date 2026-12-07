@@ -71,6 +71,13 @@ static VARIANT uiaVarBool(bool b) {
     v.boolVal = b ? VARIANT_TRUE : VARIANT_FALSE;
     return v;
 }
+static VARIANT uiaVarR8(double d) {
+    VARIANT v;
+    VariantInit(&v);
+    v.vt = VT_R8;
+    v.dblVal = d;
+    return v;
+}
 static void uiaRaiseProperty(IRawElementProviderSimple *simple, PROPERTYID id,                             VARIANT before, VARIANT after) {
     UiaRaiseAutomationPropertyChangedEvent(simple, id, before, after);
     VariantClear(&before);
@@ -522,41 +529,39 @@ public:
         if (ret == nullptr) return E_INVALIDARG;
         const UiaNode *n = node();
         // MSDN 口径：不可滚的轴给 `UIA_ScrollPatternNoScroll`(-1) 且 S_OK。
-        *ret = scrollableOn(n, 1) ? uiaScrollPercent(n->scrollOffset, n->scrollMax) : -1.0;
+        *ret = scrollableOn(n, 1) ? uiaScrollPercent(n->scrollOffsetH, n->scrollMaxH) : -1.0;
         return S_OK;
     }
     STDMETHOD(get_VerticalScrollPercent)(double *ret) override {
         if (ret == nullptr) return E_INVALIDARG;
         const UiaNode *n = node();
-        *ret = scrollableOn(n, 2) ? uiaScrollPercent(n->scrollOffset, n->scrollMax) : -1.0;
+        *ret = scrollableOn(n, 2) ? uiaScrollPercent(n->scrollOffsetV, n->scrollMaxV) : -1.0;
         return S_OK;
     }
     STDMETHOD(get_HorizontalViewSize)(double *ret) override {
         if (ret == nullptr) return E_INVALIDARG;
         const UiaNode *n = node();
-        *ret = (n != nullptr && n->scrollAxis == 1)
-                   ? uiaScrollViewSize(n->scrollViewportW, n->scrollMax)
-                   : 100.0;
+        *ret = scrollableOn(n, 1) ? uiaScrollViewSize(n->scrollViewportW, n->scrollMaxH) : 100.0;
         return S_OK;
     }
     STDMETHOD(get_VerticalViewSize)(double *ret) override {
         if (ret == nullptr) return E_INVALIDARG;
         const UiaNode *n = node();
-        *ret = (n != nullptr && n->scrollAxis == 2)
-                   ? uiaScrollViewSize(n->scrollViewportH, n->scrollMax)
-                   : 100.0;
+        *ret = scrollableOn(n, 2) ? uiaScrollViewSize(n->scrollViewportH, n->scrollMaxV) : 100.0;
         return S_OK;
     }
     STDMETHOD(Scroll)(ScrollAmount horizontal, ScrollAmount vertical) override {
         const UiaNode *n = node();
         if (n == nullptr) return UIA_E_ELEMENTNOTAVAILABLE;
+        // 两轴各算各的：`uiaScrollStep()` 对 `NoAmount` 返回 -1（该轴不动）。
         double h = -1.0, v = -1.0;
-        if (n->scrollAxis == 1) {
-            double cur = uiaScrollPercent(n->scrollOffset, n->scrollMax);
-            if (cur >= 0.0) h = uiaScrollStep(cur, horizontal, uiaScrollViewSize(n->scrollViewportW, n->scrollMax));
-        } else if (n->scrollAxis == 2) {
-            double cur = uiaScrollPercent(n->scrollOffset, n->scrollMax);
-            if (cur >= 0.0) v = uiaScrollStep(cur, vertical, uiaScrollViewSize(n->scrollViewportH, n->scrollMax));
+        if (scrollableOn(n, 1)) {
+            double cur = uiaScrollPercent(n->scrollOffsetH, n->scrollMaxH);
+            if (cur >= 0.0) h = uiaScrollStep(cur, horizontal, uiaScrollViewSize(n->scrollViewportW, n->scrollMaxH));
+        }
+        if (scrollableOn(n, 2)) {
+            double cur = uiaScrollPercent(n->scrollOffsetV, n->scrollMaxV);
+            if (cur >= 0.0) v = uiaScrollStep(cur, vertical, uiaScrollViewSize(n->scrollViewportH, n->scrollMaxV));
         }
         if (h < 0.0 && v < 0.0) return UIA_E_NOTSUPPORTED;   // 两个方向都滚不动
         post(h, v);
@@ -569,8 +574,8 @@ public:
         bool wantH = horizontal >= 0.0;
         bool wantV = vertical >= 0.0;
         if (!wantH && !wantV) return S_OK;   // 无操作是合法请求
-        if (wantH && !(n->scrollAxis == 1 && n->scrollMax > 0.0)) return UIA_E_NOTSUPPORTED;
-        if (wantV && !(n->scrollAxis == 2 && n->scrollMax > 0.0)) return UIA_E_NOTSUPPORTED;
+        if (wantH && !scrollableOn(n, 1)) return UIA_E_NOTSUPPORTED;
+        if (wantV && !scrollableOn(n, 2)) return UIA_E_NOTSUPPORTED;
         post(wantH ? (horizontal > 100.0 ? 100.0 : horizontal) : -1.0,
              wantV ? (vertical > 100.0 ? 100.0 : vertical) : -1.0);
         return S_OK;
@@ -581,9 +586,11 @@ private:
         const std::vector<UiaNode> &nodes = m_slot.uiaNodes;
         return (m_index >= 0 && m_index < (int)nodes.size()) ? &nodes[m_index] : nullptr;
     }
-    /** 该轴可滚？（轴匹配 且 有可滚空间）—— Scrollable / ViewSize / Percent 共用一份判据 */
+    /** 该轴可滚？（位掩码有该轴 且 该轴有可滚空间）—— Scrollable / ViewSize / Percent 共用一份判据 */
     static bool scrollableOn(const UiaNode *n, int axis) {
-        return n != nullptr && n->scrollAxis == axis && n->scrollMax > 0.0;
+        if (n == nullptr) return false;
+        return axis == 1 ? ((n->scrollAxes & 1) != 0 && n->scrollMaxH > 0.0)
+                         : ((n->scrollAxes & 2) != 0 && n->scrollMaxV > 0.0);
     }
     void post(double h, double v) {
         if (m_hwnd != NULL) {
@@ -760,8 +767,8 @@ public:
              },
              [](WindowSlot &s, HWND, int i) -> IUnknown * { return new SelectionAdapter(s, i); }},
             {UIA_ScrollPatternId,
-             // 0 = 非滚动容器 ⇒ 不给 Pattern；1/2 = 滚动容器（含"装得下"那档）。
-             [](const std::vector<UiaNode> &n, int i) { return n[i].scrollAxis != 0; },
+             // 0 = 非滚动容器 ⇒ 不给 Pattern；位掩码非 0 = 滚动容器（含"装得下"那档）。
+             [](const std::vector<UiaNode> &n, int i) { return n[i].scrollAxes != 0; },
              [](WindowSlot &s, HWND h, int i) -> IUnknown * { return new ScrollAdapter(s, h, i); }},
         };
         for (const Rule &r : rules) {
@@ -876,24 +883,24 @@ public:
                 out->vt = VT_BSTR;
                 out->bstrVal = SysAllocString(self->acceleratorKey.c_str());
             }
-        } else if (id == UIA_ScrollHorizontalScrollPercentPropertyId && self != nullptr && self->scrollAxis == 1) {
+        } else if (id == UIA_ScrollHorizontalScrollPercentPropertyId && self != nullptr && (self->scrollAxes & 1) != 0) {
             out->vt = VT_R8;
-            out->dblVal = uiaScrollPercent(self->scrollOffset, self->scrollMax);
-        } else if (id == UIA_ScrollVerticalScrollPercentPropertyId && self != nullptr && self->scrollAxis == 2) {
+            out->dblVal = uiaScrollPercent(self->scrollOffsetH, self->scrollMaxH);
+        } else if (id == UIA_ScrollVerticalScrollPercentPropertyId && self != nullptr && (self->scrollAxes & 2) != 0) {
             out->vt = VT_R8;
-            out->dblVal = uiaScrollPercent(self->scrollOffset, self->scrollMax);
-        } else if (id == UIA_ScrollHorizontalViewSizePropertyId && self != nullptr && self->scrollAxis == 1) {
+            out->dblVal = uiaScrollPercent(self->scrollOffsetV, self->scrollMaxV);
+        } else if (id == UIA_ScrollHorizontalViewSizePropertyId && self != nullptr && (self->scrollAxes & 1) != 0) {
             out->vt = VT_R8;
-            out->dblVal = uiaScrollViewSize(self->scrollViewportW, self->scrollMax);
-        } else if (id == UIA_ScrollVerticalViewSizePropertyId && self != nullptr && self->scrollAxis == 2) {
+            out->dblVal = uiaScrollViewSize(self->scrollViewportW, self->scrollMaxH);
+        } else if (id == UIA_ScrollVerticalViewSizePropertyId && self != nullptr && (self->scrollAxes & 2) != 0) {
             out->vt = VT_R8;
-            out->dblVal = uiaScrollViewSize(self->scrollViewportH, self->scrollMax);
-        } else if (id == UIA_ScrollHorizontallyScrollablePropertyId && self != nullptr && self->scrollAxis == 1) {
+            out->dblVal = uiaScrollViewSize(self->scrollViewportH, self->scrollMaxV);
+        } else if (id == UIA_ScrollHorizontallyScrollablePropertyId && self != nullptr && (self->scrollAxes & 1) != 0) {
             out->vt = VT_BOOL;
-            out->boolVal = self->scrollMax > 0.0 ? VARIANT_TRUE : VARIANT_FALSE;
-        } else if (id == UIA_ScrollVerticallyScrollablePropertyId && self != nullptr && self->scrollAxis == 2) {
+            out->boolVal = self->scrollMaxH > 0.0 ? VARIANT_TRUE : VARIANT_FALSE;
+        } else if (id == UIA_ScrollVerticallyScrollablePropertyId && self != nullptr && (self->scrollAxes & 2) != 0) {
             out->vt = VT_BOOL;
-            out->boolVal = self->scrollMax > 0.0 ? VARIANT_TRUE : VARIANT_FALSE;
+            out->boolVal = self->scrollMaxV > 0.0 ? VARIANT_TRUE : VARIANT_FALSE;
         } else if (id == UIA_IsScrollPatternAvailablePropertyId) {
             // ★ 必须由 **provider 自己**回答；只靠 `GetPatternProvider` 让 UIA 合成时，
             //   属性面读得到 True，但 ScrollPattern 代理内部按 provider 原值（VT_EMPTY）
@@ -901,7 +908,7 @@ public:
             //   （2026-11-23 真机实测：provider 侧日志证明 getter 返回 S_OK + 正确值，
             //   客户端仍拿到 UIA_E_NOTSUPPORTED）。
             out->vt = VT_BOOL;
-            out->boolVal = (self != nullptr && self->scrollAxis != 0) ? VARIANT_TRUE : VARIANT_FALSE;
+            out->boolVal = (self != nullptr && self->scrollAxes != 0) ? VARIANT_TRUE : VARIANT_FALSE;
         }
         return S_OK;
     }
@@ -1123,7 +1130,7 @@ void driftUiaApply(WindowSlot &slot, const std::vector<UiaNode> &nodes) {
     std::vector<std::wstring> oldKeys, oldIdent, oldName, oldValue;
     std::vector<int> oldSelect;
     std::vector<char> oldEnabled, oldFocusable;
-    std::vector<double> oldScroll;   // 主轴偏移（IScroll 位置事件用）
+    std::vector<double> oldScrollH, oldScrollV;   // 两轴偏移（IScroll 位置事件用）
     size_t n = slot.uiaNodes.size();
     oldKeys.reserve(n);
     oldIdent.reserve(n);
@@ -1132,7 +1139,8 @@ void driftUiaApply(WindowSlot &slot, const std::vector<UiaNode> &nodes) {
     oldValue.reserve(n);
     oldEnabled.reserve(n);
     oldFocusable.reserve(n);
-    oldScroll.reserve(n);
+    oldScrollH.reserve(n);
+    oldScrollV.reserve(n);
     for (const UiaNode &o : slot.uiaNodes) {
         oldKeys.push_back(o.key);
         oldIdent.push_back(uiaNodeIdentity(o));
@@ -1141,7 +1149,8 @@ void driftUiaApply(WindowSlot &slot, const std::vector<UiaNode> &nodes) {
         oldValue.push_back(o.value);
         oldEnabled.push_back(o.enabled ? 1 : 0);
         oldFocusable.push_back(o.focusable ? 1 : 0);
-        oldScroll.push_back(o.scrollOffset);
+        oldScrollH.push_back(o.scrollOffsetH);
+        oldScrollV.push_back(o.scrollOffsetV);
     }
 
     slot.uiaNodes = nodes;
@@ -1198,9 +1207,11 @@ void driftUiaApply(WindowSlot &slot, const std::vector<UiaNode> &nodes) {
             bool valueChanged = oldValue[k] != now.value;
             bool enabledChanged = (oldEnabled[k] != 0) != now.enabled;
             bool focusableChanged = (oldFocusable[k] != 0) != now.focusable;
-            // 滚动位置：只对滚动容器发，且按主轴挑属性 ID（读屏据事件更新"已滚到 x%"）。
-            bool scrollChanged = now.scrollAxis != 0 && oldScroll[k] != now.scrollOffset;
-            if (!nameChanged && !valueChanged && !enabledChanged && !focusableChanged && !scrollChanged) continue;
+            // 滚动位置：两轴各自比，只对真有的轴发（读屏据事件更新"已滚到 x%"）。
+            bool scrollHChanged = (now.scrollAxes & 1) != 0 && oldScrollH[k] != now.scrollOffsetH;
+            bool scrollVChanged = (now.scrollAxes & 2) != 0 && oldScrollV[k] != now.scrollOffsetV;
+            if (!nameChanged && !valueChanged && !enabledChanged && !focusableChanged
+                && !scrollHChanged && !scrollVChanged) continue;
 
             IRawElementProviderSimple *simple = slot.uiaProvider->makeFragmentSimple((int)k);
             if (simple == nullptr) continue;
@@ -1222,17 +1233,16 @@ void driftUiaApply(WindowSlot &slot, const std::vector<UiaNode> &nodes) {
                     UiaRaiseAutomationEvent(simple, UIA_Text_TextChangedEventId);
                 }
             }
-            if (scrollChanged) {
+            if (scrollHChanged) {
                 // 变化的"前后值"是百分比（与属性面同公式），不是像素偏移 —— 客户端比对的是同一量。
-                VARIANT before, after;
-                before.vt = VT_R8;
-                before.dblVal = uiaScrollPercent(oldScroll[k], now.scrollMax);
-                after.vt = VT_R8;
-                after.dblVal = uiaScrollPercent(now.scrollOffset, now.scrollMax);
-                // 滚动位置变化 = ScrollPercent 属性的 PropertyChanged（UIA 没有独立的"位置事件"）。
-                PROPERTYID scrollProp = now.scrollAxis == 1 ? UIA_ScrollHorizontalScrollPercentPropertyId
-                                                            : UIA_ScrollVerticalScrollPercentPropertyId;
-                uiaRaiseProperty(simple, scrollProp, before, after);
+                uiaRaiseProperty(simple, UIA_ScrollHorizontalScrollPercentPropertyId,
+                                 uiaVarR8(uiaScrollPercent(oldScrollH[k], now.scrollMaxH)),
+                                 uiaVarR8(uiaScrollPercent(now.scrollOffsetH, now.scrollMaxH)));
+            }
+            if (scrollVChanged) {
+                uiaRaiseProperty(simple, UIA_ScrollVerticalScrollPercentPropertyId,
+                                 uiaVarR8(uiaScrollPercent(oldScrollV[k], now.scrollMaxV)),
+                                 uiaVarR8(uiaScrollPercent(now.scrollOffsetV, now.scrollMaxV)));
             }
             simple->Release();
         }

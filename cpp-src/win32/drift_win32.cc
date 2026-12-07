@@ -2852,9 +2852,11 @@ void php_drift_win_uia_push(Int hwnd, Array nodes) {
         node.selectState = (int)a.get("selectState").toInt();
         node.expandState = (int)a.get("expandState").toInt();
         node.level = (int)a.get("level").toInt();
-        node.scrollAxis = (int)a.get("scrollAxis").toInt();
-        node.scrollOffset = a.get("scrollOffset").toFloat();
-        node.scrollMax = a.get("scrollMax").toFloat();
+        node.scrollAxes = (int)a.get("scrollAxes").toInt();
+        node.scrollOffsetH = a.get("scrollOffsetH").toFloat();
+        node.scrollMaxH = a.get("scrollMaxH").toFloat();
+        node.scrollOffsetV = a.get("scrollOffsetV").toFloat();
+        node.scrollMaxV = a.get("scrollMaxV").toFloat();
         node.scrollViewportW = a.get("scrollViewportW").toFloat();
         node.scrollViewportH = a.get("scrollViewportH").toFloat();
         next.push_back(node);
