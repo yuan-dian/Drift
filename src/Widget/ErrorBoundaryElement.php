@@ -135,7 +135,7 @@ final class ErrorBoundaryElement extends StatelessElement
      */
     private function swapToPlaceholder(): void
     {
-        $message = $this->caught?->getMessage() ?? '未知错误';
+        $message = $this->caught?->getMessage() ?? $this->context->text('error.unknown', '未知错误');
         $this->updateChildren([ErrorPlaceholder::make($message)]);
         $this->adoptBoxes();
     }

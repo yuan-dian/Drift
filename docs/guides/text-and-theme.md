@@ -130,6 +130,96 @@ IME 协议是 `TextInputClient`（`src/Text/`），编辑器实现、平台侧�
 
 第三方输入法靠取插入符矩形定位候选窗，自绘窗口不登记候选框就永远不出现，所以 `caretRect()` 不是可选项。锚点用光标行几何，焦点判据用 `focusedElementId`，不要用过期副本。取矩形时用 `RenderBox::absoluteOrigin()` 拿绝对原点、用 `Element::findBox()` 穿过包装层拿 `RenderTextField` 本身；只看 `effectiveBox()` 会在字段带 label 时把候选框贴到左上角。
 
+## 多语言：语境值与消息表
+
+主题回答"画成什么样"，**语境值**回答"在什么语境里"（用哪种语言、从哪边读）。两者都沿树继承，但互不牵连。
+
+根注入只写一个方法：
+
+```php
+public function environmentValues(): EnvironmentValues
+{
+    return EnvironmentValues::of(new Locale('zh-CN'))
+        ->withKey(Messages::class, new ArrayMessages([
+            'calendar.weekday.1' => '周一',
+            'calendar.month.12' => '十二月',
+        ]));
+}
+```
+
+子树局部换（这一屏英文）：
+
+```php
+EnvironmentScope::make(
+    EnvironmentValues::of(new Locale('en'))
+        ->withKey(Messages::class, new ArrayMessages(['calendar.weekday.1' => 'Mon'])),
+    $page,
+);
+```
+
+控件里读：`$ctx->locale()` / `$ctx->messages()` / `$ctx->env(Foo::class)`；**取一段文案用 `$ctx->text('key', '缺省文案')`**——它替你判"装没装 / 有没有这条"，缺了回退你给的缺省值（而不是 `translate()` 会返回的 key）。接一个新控件就一行：
+
+```php
+Text::make($ctx->text('my.hello', '你好'))
+```
+
+四条边界：
+
+- **不做向上查找**：值在挂载时已解析进快照，读是一次按键；没有 provider 链。
+- **接口槽要显式键**：`of()` / `with()` 按运行时类索引，所以 `Messages` 这种接口槽用 `withKey(Messages::class, $impl)`。
+- **缺失要有可见语义**：`Messages::translate()` 缺条目返回 key 本身（漏翻译看得见）；要回退自己的默认文案就用 `text()`（它内部先 `has()`）。
+- **合并而非替换**：`ThemeScope` 是整份换主题，`EnvironmentScope` 是按键合并 —— 只声明 locale 的 scope 不会把外层装好的消息表弄丢。
+
+`CalendarView` 是现成例子，它的键名是**公开契约**：
+
+| 键 | 含义 | 缺省回退 |
+|---|---|---|
+| `calendar.weekday.1` … `.7` | 周一 … 周日（ISO 8601 序，不是 JS 的周日 = 0） | `一` … `日` |
+| `calendar.month.1` … `.12` | 一月 … 十二月 | `n 月` |
+| `calendar.title.day` | 日视图标题 | `2026 年 12 月` |
+| `calendar.title.year` | 月视图标题，取 `:year` | `:year 年` |
+| `calendar.title.span` | 年视图标题，取 `:from` / `:to` | `:from - :to` |
+| `calendar.step.prevMonth` / `.nextMonth` | 日视图翻页箭头的无障碍文案 | 上个月 / 下个月 |
+| `calendar.step.prevYear` / `.nextYear` | 月视图同上 | 上一年 / 下一年 |
+| `calendar.step.prevPage` / `.nextPage` | 年视图同上 | 上一页 / 下一页 |
+
+逐条回退，不是整块丢：只给 `calendar.weekday.1` 时，其余六列仍是内置中文。
+
+★ 翻页文案**不拼接**（不是 `上` + `个月`）：英文是 `Previous month`、法语是 `Mois précédent`，语序不同。每种组合一条完整 key，别让译者去猜拼接规则。
+
+### 框架自带的文案
+
+框架自己的控件也有文案（窗口按钮的无障碍名、空列表提示、异步三态）。键名同样是公开契约：
+
+| 键 | 用在哪 | 缺省回退 |
+|---|---|---|
+| `appBar.minimize` / `.maximize` / `.close` | `AppBar` 三个窗口按钮（只有图标，靠无障碍名） | 最小化 / 最大化 / 关闭 |
+| `comboBox.placeholder` | `ComboBox` 未选值时的占位 | 请选择 |
+| `comboBox.noMatch` | 候选为空 | 无匹配项 |
+| `select.placeholder` | `Select` 同上 | 请选择 |
+| `select.empty` | 候选为空 | 没有可选项 |
+| `datePicker.placeholder` | `DatePicker` 未选值 | 选择日期 |
+| `dateTimePicker.placeholder` | `DateTimePicker` 同上 | 选择日期时间 |
+| `time.hour` / `.minute` / `.second` | `TimeView` 三列表头 + 格子的无障碍名 | 时 / 分 / 秒 |
+| `modal.close` | `Modal` 右上关闭按钮 | 关闭 |
+| `error.placeholder` | `ErrorPlaceholder`，取 `:message` | `此内容出错：:message` |
+| `error.unknown` | 错误边界拿不到异常消息时 | 未知错误 |
+| `async.idle` / `.loading` / `.error` / `.retry` | `AsyncView` 三态的默认支 | 尚未加载 / 加载中… / 加载失败 / 重试 |
+| `async.unavailable` | 源返回的不是 `AsyncValue` | 异步状态不可用 |
+
+`->placeholder('...')` 这类**显式参数压过消息表**：消息表给的是"默认语言"，不是"唯一语言"。
+
+### 谁能读到语境值
+
+只有**产生子描述**的地方：`StatelessWidget::build()` / `State::build()` / `MultiChildRenderObjectWidget::kidList()` / 浮层面板的内容工厂。渲染盒（`RenderBox`）**拿不到** `BuildContext` —— 它只管几何与绘制，而文案在描述期就已经定好了。
+
+这条边界是刻意的：加一个能本地化的控件永远不用动渲染层。反过来说，若某个控件的新文案在 `createRenderObject()` 里拼，那一定是设计错了位置。
+
+
+**换语言没有运行时入口。** `AppShell` 只在建根上下文时读一次 `environmentValues()`，之后改它的返回值不会让已挂载的树重画 —— 换语言 = 重建根（或重建窗口）。真要热切换，得让它变成 `Cell` 并让 `EnvironmentScope` 支持切换，那是 A146 的失效条件之一，不在这一版里。
+
+不做复数 / 嵌套 / ICU：那要 CLDR 数据与语法树，桌面文案绝大多数用不上；真需要时按 `Messages` 另写实现，契约不动。占位符只做字符串替换（`:name`），不做数字本地化（千分位、小数点）—— 需要时在传入前自己格式化。
+
 ## 相关
 
 - [约束布局实战](./layout.md)

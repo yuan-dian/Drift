@@ -20,6 +20,40 @@
 
 ## Unreleased
 
+- **框架自带文案全部可本地化（A147）**：四种「产生子描述」的工厂统一接收 `BuildContext` ——
+  `StatelessWidget::build()` / `State::build()` / `MultiChildRenderObjectWidget::kidList()` /
+  浮层内容工厂 `\Closure(BuildContext): Widget`。规则是「谁产生 `Widget`，谁就看得见环境」；
+  渲染盒（`RenderBox`）**仍然拿不到** ctx —— 它只管几何与绘制，文案在描述期就定好了。
+  至此 `AppBar` 窗口按钮、`ComboBox` / `Select` 的占位与空态、`DatePicker` / `DateTimePicker`
+  占位、`TimeView` 三列名、`Modal` 关闭、`ErrorPlaceholder` 与错误边界、`AsyncView` 三态默认支
+  都走 `$ctx->text()`，键名见[多语言指南](docs/guides/text-and-theme.md)。
+  占位符字段降成 `?string`：`null` 时才按 ctx 解析，应用显式 `->placeholder()` 仍压过消息表。
+  `ErrorPlaceholder` 的前缀改走 `:message` 占位符，译文可以改语序。
+  顺带删掉 `MultiChildRenderObjectWidget::expandChildren()`（只服务单子控件的 `ProxyElement`，
+  多子控件走 `MultiChildElement`，此前是死代码）；`AsyncView` 的 `$error` 从「必有值」降成
+  「可空 + `??` 分流」，删掉 `errorOverridden` 布尔。默认路径逐字不变（整页基线零改动）。
+
+  **Breaking**：`MultiChildRenderObjectWidget::kidList()` 现在收一个 `BuildContext`。
+  自定义多子控件把 `kidList(): array` 改成 `kidList(BuildContext $context): array`；
+  用不到就照样写形参（PHP 允许忽略），要用直接 `$context->text()` 即可本地化。
+  `AsyncView` 的**用户分支签名不变**（`\Closure(AsyncValue): Widget`）—— AOT 校验实参个数，
+  改签名会让既有调用点真机崩；需要 ctx 就在外面套一层 `Bind`。
+
+- **语境值沿树下行（A146）**：`BuildContext` 新增 `EnvironmentValues` 快照槽，承载主题之外的横切值
+  （locale / 消息表 / 阅读方向 / 应用自定义）。键是类名、读取是一次按键、**不做向上查找**；
+  子树局部覆盖用 `EnvironmentScope`（与 `ThemeScope` 同形状，换快照不重建子树），语义是
+  **按键合并**而非整份替换。根注入走 `Application::environmentValues()`，默认空快照 ⇒
+  现有应用零改动；只在建根上下文时读一次，**没有运行时切语言**，换语言要重建根。
+  i18n 最小闭环：`Locale`（BCP 47 标签 + 语言级 RTL 判定）、`Messages` 契约、
+  `ArrayMessages`（`:name` 占位符按名字长度降序替换，避免 `:n` 吃掉 `:num` 的前缀；
+  缺失返回 key 而不是空串）。`CalendarView` 是第一个消费者：`calendar.weekday.1..7` /
+  `calendar.month.1..12` 有就换、没有就逐条回退原文案 —— 默认路径逐字不变，整页基线零改动。
+- **`BuildContext::text()`：查表 + 回退收进上下文**：`$ctx->text('key', '缺省文案')` 替你判
+  "装没装 / 有没有这条"，缺了回退缺省值而不是 `translate()` 返回的 key。占位符替换抽成
+  `Text\Placeholders` 唯一实现（`strtr` 最长键优先 + 单次扫描）。`CalendarView` 的全部文案
+  （星期 / 月格 / 三档标题 / 六个翻页语义）都走它；翻页文案按"每种组合一条完整 key"给，
+  不拼 `上` + `个月`（英文 `Previous month`、法语 `Mois précédent` 语序不同）。
+
 - **判据夹具不再靠文件加载顺序共享**：扫全仓「定义在 `*Test.php` 尾部、被别的文件引用」
   的类，修掉三组 —— `CounterApplication` / `CounterProbe` / `CounterState` 下沉
   `tests/Support/`；`QueryApplication` / `QueryProbe` / `QueryState` 下沉

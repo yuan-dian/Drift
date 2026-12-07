@@ -4,6 +4,9 @@ declare(strict_types=1);
 namespace Drift\Widget;
 
 use Drift\Rendering\Color;
+use Drift\Text\Locale;
+use Drift\Text\Messages;
+use Drift\Text\Placeholders;
 use Drift\Text\TextMetricsProvider;
 use Drift\Text\TextRole;
 use Drift\Rendering\ColorToken;
@@ -16,6 +19,9 @@ use Drift\Theme\ThemeExtension;
  *
  * ★ 三条边界：只读（无 setter）、无业务数据（否则读值与订阅都能藏在 `$ctx`
  *   后面绕过 dead-subscription 判据）、无向上查找（不做 provider soup）。
+ * ★ 语境值（`EnvironmentValues`）不是业务数据：它由组合根注入、整棵子树共享、
+ *   没有订阅语义（locale 变了靠根重建，不靠控件自己监听）。Store / ApiClient
+ *   这类带订阅的东西仍走构造参数，别塞进来。
  * ★ 响应式两条判据别混用：窗口档位用 `windowSize()`，本层可用空间用
  *   `LayoutBuilder` 的 `BoxConstraints`。`$width` / `$height` 是应用根的窗口约束，
  *   整棵树共用、档内不更新，既不是本容器空间也不该拿来做断点。
@@ -31,6 +37,9 @@ final readonly class BuildContext
      */
     private WindowSize $windowSize;
 
+    /** 语境值快照（locale / 消息表 / 应用自定义）；空快照是常态。 */
+    private EnvironmentValues $env;
+
     /**
      * @param float $width  应用根的窗口约束宽（逻辑单位），整棵树共用、档内不更新；
      *        本层可用空间用 `LayoutBuilder`，断点用 `windowSize()`
@@ -39,6 +48,7 @@ final readonly class BuildContext
      * @param TextMetricsProvider $metrics 布局确定性的注入点：Widget 问度量不问平台，
      *        所以测试能喂固定度量、golden 能复现
      * @param WindowSize|null $windowSize 不给就按 `$width` 推
+     * @param EnvironmentValues|null $env 语境值；不给就是空快照
      */
     public function __construct(
         public float $width,
@@ -46,8 +56,10 @@ final readonly class BuildContext
         private ThemeData $theme,
         private TextMetricsProvider $metrics,
         ?WindowSize $windowSize = null,
+        ?EnvironmentValues $env = null,
     ) {
         $this->windowSize = $windowSize ?? WindowSize::fromWidth($width);
+        $this->env = $env ?? EnvironmentValues::empty();
     }
 
     public function theme(): ThemeData
@@ -72,7 +84,7 @@ final readonly class BuildContext
      */
     public function withWindow(float $width, float $height, WindowSize $windowSize): self
     {
-        return new self($width, $height, $this->theme, $this->metrics, $windowSize);
+        return new self($width, $height, $this->theme, $this->metrics, $windowSize, $this->env);
     }
 
     /**
@@ -83,7 +95,82 @@ final readonly class BuildContext
      */
     public function withTheme(ThemeData $theme): self
     {
-        return new self($this->width, $this->height, $theme, $this->metrics, $this->windowSize);
+        return new self($this->width, $this->height, $theme, $this->metrics, $this->windowSize, $this->env);
+    }
+
+    /**
+     * 换一份语境值快照，其余不变。
+     *
+     * @internal 只有 `EnvironmentScope`（面覆盖）调它。根注入不走这里 ——
+     *           `AppShell` 建根 `BuildContext` 时直接传构造参数。
+     */
+    public function withEnv(EnvironmentValues $env): self
+    {
+        return new self($this->width, $this->height, $this->theme, $this->metrics, $this->windowSize, $env);
+    }
+
+    /**
+     * 当前语境值快照。
+     *
+     * @internal `EnvironmentScope` 合并用；Widget 侧读具体值请用 `locale()` / `messages()` / `env()`。
+     */
+    public function envValues(): EnvironmentValues
+    {
+        return $this->env;
+    }
+
+    /**
+     * 取一项语境值；没装 ⇒ `null`。
+     *
+     * 不是向上查找：值在挂载时已解析进快照，这里只做一次按键。
+     *
+     * @param class-string $key 用 `Foo::class`，别手拼字符串
+     */
+    public function env(string $key): ?object
+    {
+        return $this->env->get($key);
+    }
+
+    /**
+     * 当前语言；应用没装 i18n ⇒ `null`。
+     *
+     * 回退策略由调用方定（常见是回退到默认语言再回退到 key）。
+     */
+    public function locale(): ?Locale
+    {
+        $locale = $this->env->get(Locale::class);
+
+        return $locale instanceof Locale ? $locale : null;
+    }
+
+    /** 当前消息表；应用没装 i18n ⇒ `null`。 */
+    public function messages(): ?Messages
+    {
+        $messages = $this->env->get(Messages::class);
+
+        return $messages instanceof Messages ? $messages : null;
+    }
+
+    /**
+     * 取一条本地化文案：装了消息表且给了这条 key 就用它，否则用 `$fallback`。
+     *
+     * ★ 用 `has()` 而不是直接 `translate()`：后者缺条目返回 key 本身（那是给
+     *   "漏了翻译"用的可见失败），控件这里要的是**回退自己的默认文案**。这条
+     *   判断每个接 i18n 的控件都要写一遍，所以收进 `BuildContext`。
+     * ★ `$args` 同时作用于文案与 `$fallback`：没装 i18n 时回退文案里的 `:name`
+     *   也要替换，否则界面上直接露出占位符。两支互斥，不会二次替换。
+     *
+     * @param array<string, int|float|string> $args 占位符 `:name` 的取值
+     */
+    public function text(string $key, string $fallback, array $args = []): string
+    {
+        $messages = $this->messages();
+
+        if ($messages !== null && $messages->has($key)) {
+            return $messages->translate($key, $args);
+        }
+
+        return Placeholders::apply($fallback, $args);
     }
 
     public function metrics(): TextMetricsProvider

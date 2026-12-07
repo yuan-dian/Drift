@@ -26,6 +26,7 @@ use Drift\Text\TextMetricsProvider;
 use Drift\Theme\ThemeData;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Element;
+use Drift\Widget\EnvironmentValues;
 use Drift\Widget\Modal;
 use Drift\Widget\Snackbar;
 use Drift\Widget\Widget;
@@ -174,6 +175,25 @@ abstract class Application implements ApplicationHost, FrameDriver
     public function theme(): ThemeData
     {
         return $this->scope()->theme();
+    }
+
+    /**
+     * 根语境值：默认空。装 i18n 或应用级横切配置时覆写这一个方法。
+     *
+     * ```php
+     * public function environmentValues(): EnvironmentValues
+     * {
+     *     return EnvironmentValues::of(new Locale('zh-CN'))
+     *         ->withKey(Messages::class, new ArrayMessages(['hello' => '你好']));
+     * }
+     * ```
+     *
+     * 只在建根上下文时读一次 —— 改它的返回值**不会**让已挂载的树重画。
+     * 换语言要重建根（或重建窗口）；子树局部覆盖用 `EnvironmentScope`。
+     */
+    public function environmentValues(): EnvironmentValues
+    {
+        return EnvironmentValues::empty();
     }
 
     /** 后台执行端口（应用级，一个进程一个池）。 */

@@ -8,6 +8,7 @@ use Drift\Input\AcceleratorTable;
 use Drift\Platform\Clipboard;
 use Drift\Text\TextMetricsProvider;
 use Drift\Theme\ThemeData;
+use Drift\Widget\EnvironmentValues;
 use Drift\Widget\Widget;
 
 /**
@@ -30,6 +31,14 @@ interface ApplicationHost
     public function commandGates(): iterable;
 
     public function theme(): ThemeData;
+
+    /**
+     * 根语境值（locale / 消息表 / 应用自定义）。默认空快照。
+     *
+     * 只在这一处注入：子树要换，用 `EnvironmentScope` 包一层，不要在子类里
+     * 覆写第二次 —— 那会变成"两个真相"。
+     */
+    public function environmentValues(): EnvironmentValues;
 
     public function metrics(): TextMetricsProvider;
 

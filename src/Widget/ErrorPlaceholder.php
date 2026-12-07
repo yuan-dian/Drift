@@ -37,8 +37,11 @@ final class ErrorPlaceholder extends StatelessWidget
 
     public function build(BuildContext $context): Widget
     {
+        // 前缀走占位符而不是拼接：语序在别的语言里会翻过来（`Failed: X` / `X 出错`）
         return Center::make(
-            Text::make('此内容出错：' . $this->message)->error(),
+            Text::make($context->text('error.placeholder', '此内容出错：:message', [
+                'message' => $this->message,
+            ]))->error(),
         );
     }
 }

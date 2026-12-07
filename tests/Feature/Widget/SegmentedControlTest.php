@@ -304,7 +304,7 @@ final class SegmentedControlTest extends SmokeTestCase
     public function testKidListAstraySelectionAndEmptyLabels(): void
     {
         // kidList 单元：selected() 在 make() 之后调也必须拿得到值（不能建构器里建一次缓存）
-        $fresh = SegmentedControl::make(self::LABELS)->selected(1)->kidList();
+        $fresh = SegmentedControl::make(self::LABELS)->selected(1)->kidList(smokeContext());
         check(
             'Seg · kidList 每次建新段：make() 之后调的 selected() 进得去',
             \count($fresh) === 3 && $fresh[1]->isSelected()
@@ -313,7 +313,7 @@ final class SegmentedControlTest extends SmokeTestCase
 
         $out = SegmentedControl::make(self::LABELS)->selected(5);
         $noneSelected = true;
-        foreach ($out->kidList() as $kid) {
+        foreach ($out->kidList(smokeContext()) as $kid) {
             if ($kid->isSelected()) {
                 $noneSelected = false;
             }
@@ -325,7 +325,7 @@ final class SegmentedControlTest extends SmokeTestCase
         );
 
         $empty = SegmentedControl::make([]);
-        check('Seg · 空标签表 ⇒ kidList 空、不炸', $empty->kidList() === []);
+        check('Seg · 空标签表 ⇒ kidList 空、不炸', $empty->kidList(smokeContext()) === []);
 
         $emptyEl = $empty->createElement();
         $emptyEl->mount(null, smokeContext());

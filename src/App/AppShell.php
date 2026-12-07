@@ -330,10 +330,11 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         $this->pumps->attach($this->scope->taskHost(), $this->scope->io(), $this->scope->asyncHttp());
 
         $context ??= new BuildContext(
-            $constraints->maxWidth,
-            $constraints->maxHeight,
-            $this->theme(),
-            $this->metrics(),
+            width: $constraints->maxWidth,
+            height: $constraints->maxHeight,
+            theme: $this->theme(),
+            metrics: $this->metrics(),
+            env: $this->app->environmentValues(),
         );
 
         // 门控与 handler 同一写者；孤立门控（无命令）留痕，避免"声明了却永不生效"。

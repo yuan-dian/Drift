@@ -150,7 +150,7 @@ final class Modal extends StatelessWidget
         $kids = [];
 
         if ($this->title !== '') {
-            $kids[] = $this->buildTitleRow();
+            $kids[] = $this->buildTitleRow($ctx);
         }
 
         if ($this->body !== null) {
@@ -172,7 +172,7 @@ final class Modal extends StatelessWidget
     /**
      * 标题行：左标题 + 右关闭按钮（有按钮时）。
      */
-    private function buildTitleRow(): Widget
+    private function buildTitleRow(BuildContext $ctx): Widget
     {
         $title = Text::make($this->title)->heading();
 
@@ -183,7 +183,7 @@ final class Modal extends StatelessWidget
         return Row::make()->children([
             $title,
             Spacer::make(),
-            IconButton::of(IconName::Close, '关闭')
+            IconButton::of(IconName::Close, $ctx->text('modal.close', '关闭'))
                 ->variant(ButtonVariant::Flat)
                 ->onPressed($this->onClose),
         ]);

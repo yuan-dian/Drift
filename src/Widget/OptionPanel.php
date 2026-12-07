@@ -51,7 +51,7 @@ final class OptionPanel extends StatefulWidget
 
     /**
      * @param Subject $source 面板订阅它（owner 改了"内容该长什么样"就 publish）
-     * @param \Closure(): Widget $content 面板内容（通常是一个 `Column`）。**每次重建都调**
+     * @param \Closure(BuildContext): Widget $content 面板内容（通常是一个 `Column`）。**每次重建都调**
      * @param float $minWidth 面板最小宽
      * @param float $maxHeight 面板高度上限（`RenderPopupPanel` 按实测自然高决定"贴着还是滚"）
      * @param (callable(): void)|null $onClosed 面板被回收时调（三条关闭路径的汇合点）
@@ -77,9 +77,9 @@ final class OptionPanel extends StatefulWidget
     }
 
     /** @internal 每次调用都重新求值（见类头 ★） */
-    public function content(): Widget
+    public function content(BuildContext $context): Widget
     {
-        return ($this->content)();
+        return ($this->content)($context);
     }
 
     /** @internal */
@@ -134,7 +134,7 @@ final class OptionPanelState extends State
     public function build(BuildContext $ctx): Widget
     {
         $panel = $this->panel();
-        $content = $panel->content();
+        $content = $panel->content($ctx);
 
         // ★ 必须套 `ScrollView`：`PopupPanel::maxHeight()` 只给上限，
         //   "超高就滚"是靠内容自己是滚动视口实现的（它不会替内容滚）。

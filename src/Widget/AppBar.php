@@ -97,7 +97,7 @@ final class AppBar extends MultiChildRenderObjectWidget
      *
      * @internal
      */
-    public function kidList(): array
+    public function kidList(BuildContext $context): array
     {
         $out = [];
 
@@ -117,11 +117,12 @@ final class AppBar extends MultiChildRenderObjectWidget
 
         if ($this->windowButtons) {
             // 三个按钮走普通命令，组合根注册 `window.*` handler 即可，换应用不用改这里。
-            $out[] = IconButton::of(IconName::Minus, '最小化')
+            // 文案是**无障碍名**（按钮只有图标）：缺翻译时回退中文，不是留空。
+            $out[] = IconButton::of(IconName::Minus, $context->text('appBar.minimize', '最小化'))
                 ->variant(ButtonVariant::Flat)->command('window.minimize');
-            $out[] = IconButton::of(IconName::Square, '最大化')
+            $out[] = IconButton::of(IconName::Square, $context->text('appBar.maximize', '最大化'))
                 ->variant(ButtonVariant::Flat)->command('window.maximize');
-            $out[] = IconButton::of(IconName::Close, '关闭')
+            $out[] = IconButton::of(IconName::Close, $context->text('appBar.close', '关闭'))
                 ->variant(ButtonVariant::Flat)->command('window.close');
         }
 
