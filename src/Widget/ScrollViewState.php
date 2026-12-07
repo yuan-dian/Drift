@@ -39,12 +39,6 @@ final class ScrollViewState extends State implements Scrollable, ScrollMetrics
     /** 外部句柄（`ScrollControllerHost` 只读写、不声明） */
     private ?ScrollController $boundController = null;
 
-    /** 当前偏移（逻辑像素，≥ 0） */
-    public function offset(): float
-    {
-        return $this->lane()->offset();
-    }
-
     /** @internal 外部句柄进来时登记（挂载后调一次） */
     #[\Override]
     public function initState(): void

@@ -20,6 +20,25 @@
 
 ## Unreleased
 
+- **位置是每根轴的属性：`ScrollMetrics` 按轴读数，宽表横向终于能报给读屏（A158）**：
+  `ScrollMetrics` 原先只表达**主轴**（`Table` ⇒ 竖向），次轴在 C++ 侧统一报"不可滚" ——
+  宽表横向明明能滚，读屏的 `IScrollProvider` 却报 `HorizontallyScrollable=false`、
+  百分比恒 `-1`，拖不动也没有进度。现在接口新增 `scrollAxes(): list<Axis>`（首个是主轴），
+  `offset()` / `maxOffset()` / `scrollTo()` / `animateTo()` 统一加 `?Axis $axis = null`
+  （省略 = 主轴 ⇒ 现有调用点零改动；认不得的轴返回 0 / 空操作）。`Table` 报两根轴
+  （竖向主轴 + 横向次轴），其余三个容器各报一根。语义载荷 `scrollAxis:int` 改成位掩码
+  `scrollAxes:int`，`scrollOffset` / `scrollMax` 拆成 `scrollOffsetH/Hmax/OffsetV/MaxV`；
+  C++ 侧按位掩码判"该轴可滚"，`Scroll()` / `SetScrollPercent` 两轴各算各的（一根都滚不动
+  才报不支持），滚动位置变更事件也按轴分别 raise。顺手把 `tools/probe-uia.py --verify-scroll`
+  从"钉住横向必须不可滚"改成逐容器逐轴按 UIA 契约判（不可滚 ⇒ `NoScroll` + 视口 100），
+  并加了空转闸（一个可滚的都没有就不算过）；校验挪到点击**之后**跑 —— 首页往往没有溢出内容。
+
+  **Breaking**：`SemanticsNode::$scrollAxis/$scrollOffset/$scrollMax` 改名为
+  `$scrollAxes`（位掩码 `1` 水平 / `2` 垂直）+ `$scrollOffsetH/$scrollMaxH/$scrollOffsetV/$scrollMaxV`，
+  `SemanticsTree::toArrays()` 的载荷键同步改名（自定义平台侧解析这组键的要跟）；
+  `ScrollMetrics` 新增 `scrollAxes()`，四个方法各多一个可选的 `?Axis $axis`。
+  实现了 `ScrollMetrics` 的第三方容器补一个 `scrollAxes()` 即可（单轴返回 `[$this->scrollAxis()]`）。
+
 - **内容筛短后偏移不再是假值：夹取即通知，`maxOffset()` 不再答上一份内容（A157）**：
   虚拟列表的偏移在"内容变化后还原"这条路上只 `set()` 不夹 —— 内容被筛短时留下一个超过
   新上界的值，`ScrollController::offset()` 读到越界位置、`onChanged` 也不响，应用按

@@ -33,26 +33,56 @@ trait ScrollViewHost
     /** 自己的滚动盒；首帧之前 / 盒被换掉 ⇒ `null` */
     abstract protected function scrollBox(): ?RenderScrollView;
 
+    /** 单轴容器：一根轴（主轴） */
+    public function scrollAxes(): array
+    {
+        return [$this->mainAxis()];
+    }
+
+    /** 当前偏移（省略轴 / 主轴 ⇒ 真值，已按上一帧内容长度夹过上界；交叉轴 ⇒ 0） */
+    public function offset(?Axis $axis = null): float
+    {
+        return $this->acceptsAxis($axis) ? $this->lane()->offset() : 0.0;
+    }
+
     /**
      * 内容能滚到的最大偏移（盒没挂 ⇒ 0）。
      * 每次问盒：内容长度随布局变，缓存就是"用上一帧回答这一帧"。
      */
-    public function maxOffset(): float
+    public function maxOffset(?Axis $axis = null): float
     {
+        if (!$this->acceptsAxis($axis)) {
+            return 0.0;
+        }
+
         $box = $this->scrollBox();
 
         return $box === null ? 0.0 : $box->maxScroll($this->mainAxis());
     }
 
     /** 滚到绝对偏移（用 Δ 表达 ⇒ 夹取仍只有 `ScrollLane::move()` 一条路径） */
-    public function scrollTo(float $offset): void
+    public function scrollTo(float $offset, ?Axis $axis = null): void
     {
+        if (!$this->acceptsAxis($axis)) {
+            return;
+        }
+
         $this->scrollBy($offset - $this->lane()->offset());
     }
 
-    public function animateTo(float $offset, float $durationMs, Curve $curve): void
+    public function animateTo(float $offset, float $durationMs, Curve $curve, ?Axis $axis = null): void
     {
+        if (!$this->acceptsAxis($axis)) {
+            return;
+        }
+
         $this->lane()->animateTo($offset, $durationMs, $curve);
+    }
+
+    /** `null` = 主轴；认不得的轴 ⇒ 不接（单轴容器的交叉轴） */
+    private function acceptsAxis(?Axis $axis): bool
+    {
+        return $axis === null || $axis === $this->mainAxis();
     }
 
     public function scrollAxis(): Axis

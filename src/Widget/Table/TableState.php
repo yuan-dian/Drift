@@ -372,29 +372,47 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
         return $this->view()->controllerValue();
     }
 
-    /** 主轴（竖向）当前偏移 */
-    public function offset(): float
+    /** 双轴：竖向是主轴（表头钉住、行是主内容），横向是次轴 */
+    public function scrollAxes(): array
     {
-        return $this->offsetY();
+        return [Axis::Vertical, Axis::Horizontal];
     }
 
-    /** 主轴能滚到的上限（盒没挂 ⇒ 0，调用方据此当成"没有可滚"） */
-    public function maxOffset(): float
+    /** 当前偏移（省略轴 = 主轴 / 竖向） */
+    public function offset(?Axis $axis = null): float
+    {
+        return $axis === Axis::Horizontal ? $this->offsetX() : $this->offsetY();
+    }
+
+    /** 该轴能滚到的上限（盒没挂 ⇒ 0，调用方据此当成"没有可滚"） */
+    public function maxOffset(?Axis $axis = null): float
     {
         $box = $this->element()?->effectiveBoxOf(RenderTable::class);
 
-        return $box instanceof RenderTable ? $box->maxScroll(Axis::Vertical) : 0.0;
+        return $box instanceof RenderTable ? $box->maxScroll(self::axisOf($axis)) : 0.0;
     }
 
     /** 滚到绝对偏移（用 Δ 表达 ⇒ 夹取仍只有 `ScrollLane::move()` 一条路径） */
-    public function scrollTo(float $offset): void
+    public function scrollTo(float $offset, ?Axis $axis = null): void
     {
+        if (self::axisOf($axis) === Axis::Horizontal) {
+            $this->scrollByAxis(Axis::Horizontal, $offset - $this->offsetX());
+
+            return;
+        }
+
         $this->scrollBy($offset - $this->offsetY());
     }
 
-    public function animateTo(float $offset, float $durationMs, Curve $curve): void
+    public function animateTo(float $offset, float $durationMs, Curve $curve, ?Axis $axis = null): void
     {
-        $this->lane(Axis::Vertical)->animateTo($offset, $durationMs, $curve);
+        $this->lane(self::axisOf($axis))->animateTo($offset, $durationMs, $curve);
+    }
+
+    /** `null` = 主轴（竖向） */
+    private static function axisOf(?Axis $axis): Axis
+    {
+        return $axis ?? Axis::Vertical;
     }
 
     public function scrollAxis(): Axis

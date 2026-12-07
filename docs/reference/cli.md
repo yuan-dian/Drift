@@ -66,7 +66,7 @@
 
 `debug targets` 把所有活会话并列成一份只读视图：发现文件里每个进程一行，给发现数、最慢帧与指纹；连接不上的单独标成不可达并附诊断，其他会话照常。它只并列、不按节点号或帧号合并 —— 两个窗口的节点编号不是同一个节点；深挖仍走既有出口并点名会话。裁决 A59。
 
-`debug a11y` 是读屏视角的出口：把生产 `SemanticsBuilder` 当场建出的语义树投影成前序行，也可以按 `--index=N` 看单个节点、按 `--x=N --y=N` 看那个坐标命中的最深控件。三态字段（`selectState` / `expandState` / `scrollAxis`）各自成列，不合成 bool；下标是 UIA 快照下标，**不是**结构节点号，不能拿去 `debug node --node=N`。它是 A55 的 L2 内省——不进证据包、不进指纹，离线包问它会明确回 `semantics-unavailable`。裁决 A77。
+`debug a11y` 是读屏视角的出口：把生产 `SemanticsBuilder` 当场建出的语义树投影成前序行，也可以按 `--index=N` 看单个节点、按 `--x=N --y=N` 看那个坐标命中的最深控件。三态字段（`selectState` / `expandState`）各自成列，不合成 bool（滚动轴是位掩码 `scrollAxes`：`1` 水平 / `2` 垂直 / `3` 两根都有）；下标是 UIA 快照下标，**不是**结构节点号，不能拿去 `debug node --node=N`。它是 A55 的 L2 内省——不进证据包、不进指纹，离线包问它会明确回 `semantics-unavailable`。裁决 A77。
 
 `debug capabilities` 回答"这个调试面说什么协议、有哪些能力、现在哪些能用"：不带参数只读本地声明（不用起应用、不用证据包），带 `--session=ID` 才接活会话取宿主的可用性（`eval` 开没开、帧谁推、拾取有没有窗口）。方法名来自动词表、查询形状来自查询规格表、错误码来自协议错误表，不在出口里另抄一份；客户端也可在 `open` 之前发 `capabilities` 消息做同样的事。老宿主回 `unknown_method`，那是"版本太老"而不是"没有能力"。裁决 A71。
 

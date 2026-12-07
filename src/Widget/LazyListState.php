@@ -80,12 +80,6 @@ final class LazyListState extends State implements Scrollable, ScrollMetrics, Co
         $this->rememberAnchor();
     }
 
-    /** 当前偏移（逻辑像素，≥ 0，已按上一帧的内容长度夹过上界） */
-    public function offset(): float
-    {
-        return $this->lane()->offset();
-    }
-
     /**
      * 内容能滚到的最大偏移 —— 用本 Widget 的算术，**不问盒**（覆写 `ScrollViewHost`）。
      *
@@ -95,8 +89,12 @@ final class LazyListState extends State implements Scrollable, ScrollMetrics, Co
      * 视口取上一帧 build 的估计：布局期才有精确值，之后没有 State 钩子。
      */
     #[\Override]
-    public function maxOffset(): float
+    public function maxOffset(?Axis $axis = null): float
     {
+        if ($axis !== null && $axis !== $this->mainAxis()) {
+            return 0.0;   // 单轴容器的交叉轴
+        }
+
         if ($this->builtViewport < 0.0) {
             return 0.0;   // 还没 build 过 ⇒ 没有视口可减
         }

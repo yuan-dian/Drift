@@ -299,27 +299,45 @@ final class TextAreaState extends EditableTextState implements Scrollable, Scrol
         return $this->area()->controllerValue();
     }
 
-    public function offset(): float
+    /** 单轴（竖向） */
+    public function scrollAxes(): array
     {
-        return $this->lane()->offset();
+        return [Axis::Vertical];
+    }
+
+    public function offset(?Axis $axis = null): float
+    {
+        return $axis === null || $axis === Axis::Vertical ? $this->lane()->offset() : 0.0;
     }
 
     /** 能滚到的上限（盒没挂 ⇒ 0，调用方据此当成"没有可滚"） */
-    public function maxOffset(): float
+    public function maxOffset(?Axis $axis = null): float
     {
+        if ($axis !== null && $axis !== Axis::Vertical) {
+            return 0.0;
+        }
+
         $box = $this->box();
 
         return $box === null ? 0.0 : $box->maxScroll(Axis::Vertical);
     }
 
     /** 滚到绝对偏移（用 Δ 表达 ⇒ 夹取仍只有 `ScrollLane::move()` 一条路径） */
-    public function scrollTo(float $offset): void
+    public function scrollTo(float $offset, ?Axis $axis = null): void
     {
+        if ($axis !== null && $axis !== Axis::Vertical) {
+            return;
+        }
+
         $this->scrollBy($offset - $this->lane()->offset());
     }
 
-    public function animateTo(float $offset, float $durationMs, Curve $curve): void
+    public function animateTo(float $offset, float $durationMs, Curve $curve, ?Axis $axis = null): void
     {
+        if ($axis !== null && $axis !== Axis::Vertical) {
+            return;
+        }
+
         $this->lane()->animateTo($offset, $durationMs, $curve);
     }
 
