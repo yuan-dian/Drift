@@ -52,8 +52,18 @@ cp "$probe_dir/project.yml" "$ws/project.yml"
 
 cd "$ws" || exit 2
 echo "=== 编译（tpc/clang，Objective-C++）==="
-php "$tpc" project.yml -O2 -m bin --no-progress > "$ws/build.log" 2>&1
+# ★ 编译阶段也要有界且可见：`--no-progress` 让它静默十几分钟，卡住时既没有
+#   job 日志也没有 build.log 进度，分不清是 tpc 类型推断慢还是 clang 在编大文件。
+#   同一个 perl 看门狗（macOS 没有 GNU timeout），超时后 build.log 末行即卡点。
+compile_timeout="${DRIFT_MACOS_COMPILE_TIMEOUT:-600}"
+perl -e 'alarm shift; exec @ARGV' "${compile_timeout}" \
+    php "$tpc" project.yml -O2 -m bin > "$ws/build.log" 2>&1
 rc=$?
+if [ $rc -eq 142 ]; then
+    err "tpc 编译 ${compile_timeout}s 未完成（看门狗强杀），build.log 末行即卡点"
+    tail -40 "$ws/build.log"
+    exit 1
+fi
 if [ $rc -ne 0 ] || [ ! -x "$ws/macos_apple_e2e" ]; then
     err "编译失败 exit=$rc"
     tail -40 "$ws/build.log"
