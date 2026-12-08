@@ -7,6 +7,7 @@ use Drift\Dev\Smoke\WindowState\FakeWindowHost;
 use Drift\Platform\Clipboard;
 use Drift\Platform\Dialog;
 use Drift\Platform\InputSource;
+use Drift\Platform\Launcher;
 use Drift\Platform\Platform;
 use Drift\Platform\PlatformHooks;
 use Drift\Platform\Screen;
@@ -102,6 +103,13 @@ final class HeadlessPlatform implements Platform
     }
 
     public function tray(): ?Tray
+    {
+        $this->calls[] = __FUNCTION__;
+
+        return null;
+    }
+
+    public function launcher(): ?Launcher
     {
         $this->calls[] = __FUNCTION__;
 

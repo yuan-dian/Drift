@@ -266,33 +266,8 @@ final class X11Dialog implements Dialog
     /** 显式路径优先给 probe 注入假助手；否则按 GTK 生态常见顺序探测。 */
     private static function helper(): ?string
     {
-        $override = \getenv('DRIFT_X11_DIALOG_BIN');
-        if (\is_string($override) && $override !== '' && \is_executable($override)) {
-            return $override;
-        }
-        foreach (['zenity', 'yad'] as $name) {
-            $found = self::which($name);
-            if ($found !== null) {
-                return $found;
-            }
-        }
-
-        return null;
-    }
-
-    private static function which(string $name): ?string
-    {
-        $path = \getenv('PATH');
-        if (!\is_string($path) || $path === '') {
-            return null;
-        }
-        foreach (\explode(\PATH_SEPARATOR, $path) as $dir) {
-            $candidate = \rtrim($dir, '/\\') . \DIRECTORY_SEPARATOR . $name;
-            if (@\is_executable($candidate)) {
-                return $candidate;
-            }
-        }
-
-        return null;
+        // 两个候选同一份 override：显式指定优先于"哪个工具在机器上"。
+        return Tool::find('zenity', 'DRIFT_X11_DIALOG_BIN')
+            ?? Tool::find('yad', 'DRIFT_X11_DIALOG_BIN');
     }
 }

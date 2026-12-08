@@ -498,6 +498,14 @@ function drift_win_alert(int $owner, string $title, string $body): void {}
  */
 function drift_win_confirm(int $owner, string $title, string $body): bool {}
 
+/**
+ * 把 http(s) 地址交给系统默认处理器（`ShellExecuteW("open", url)`）。
+ *
+ * 非模态、无 owner。返回 false = ShellExecuteW 失败（返回值 <= 32）。
+ * 协议校验在 `Widget\Environment::openUrl()`，这里只按系统注册转发。
+ */
+function drift_win_open_url(string $url): bool {}
+
 // ══════════════════════════════════════════════════ IO 线程池（A2 / N5） ══
 //
 // ★ 这五个是**唯一一组"会起线程"的桥函数**。它们背后是 C++ 线程池，

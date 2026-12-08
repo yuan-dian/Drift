@@ -20,6 +20,7 @@ use Drift\Widget\Widget;
  * | 浮层 / 定时器 | 本窗 `OverlayManager` / `PumpHost` | 窗口私有：跨窗共享会把 A 窗的通知弹到 B 窗 |
  * | 对话框 | `AppScope` 的端口槽 | 一个进程一份（`Win32Dialog` 的 owner 每次现取，不绑窗口） |
  * | 剪贴板 | `Application::clipboard()` 覆写点（默认读 `AppScope`） | 编辑命令环也走这里：两个消费者必须看到同一端口 |
+ * | 外部地址打开 | `AppScope` 的端口槽 | 与对话框同档：一个进程一份；协议策略留在本门面 |
  * | 窗口拖动 | 组合根 `windowDrag()` 注册的闭包 | 平台实现只有组合根能提，这里只持不透明闭包 |
  *
  * ## 不持有 Application
@@ -46,6 +47,8 @@ final class AppEnvironment implements Environment
     private bool $dialogMissingReported = false;
 
     private bool $clipboardMissingReported = false;
+
+    private bool $launcherMissingReported = false;
 
     public function __construct(
         private readonly OverlayManager $overlay,
@@ -169,6 +172,23 @@ final class AppEnvironment implements Environment
         return $this->clipboard()?->hasText() ?? false;
     }
 
+    public function canOpenUrl(): bool
+    {
+        return $this->scope->launcher() !== null;
+    }
+
+    public function openUrl(string $url): bool
+    {
+        // 协议是应用策略，不是平台职责；平台实现保持薄桥。
+        if (!self::isHttpUrl($url)) {
+            Errors::report('Environment::openUrl 只接受 http(s) 地址：' . $url, Errors::DIAGNOSTIC);
+
+            return false;
+        }
+
+        return $this->launcher()?->openUrl($url) ?? false;
+    }
+
     // ── 窗口 ────────────────────────────────────────────────────────────
 
     public function supportsWindowDrag(): bool
@@ -213,5 +233,36 @@ final class AppEnvironment implements Environment
         }
 
         return $clipboard;
+    }
+
+    private function launcher(): ?\Drift\Platform\Launcher
+    {
+        $launcher = $this->scope->launcher();
+
+        if ($launcher === null && !$this->launcherMissingReported) {
+            $this->launcherMissingReported = true;
+            Errors::report(
+                '本平台没有外部地址打开实现：Environment::openUrl 返回 false',
+                Errors::DIAGNOSTIC,
+            );
+        }
+
+        return $launcher;
+    }
+
+    private static function isHttpUrl(string $url): bool
+    {
+        // scheme 大小写不敏感（RFC 3986 §3.1）；`http:///x` 这种空主机也要挡住。
+        foreach (['http://', 'https://'] as $prefix) {
+            if (\strtolower(\substr($url, 0, \strlen($prefix))) !== $prefix) {
+                continue;
+            }
+
+            $rest = \substr($url, \strlen($prefix));
+
+            return $rest !== '' && !\str_starts_with($rest, '/');
+        }
+
+        return false;
     }
 }

@@ -5,7 +5,7 @@ namespace Drift\Platform;
 
 /**
  * 平台 = 能力端口的集合，不是上帝接口。
- * 五个子端口（每平台必有）、三个可空壳服务（不支持⇒null）、
+ * 五个子端口（每平台必有）、四个可空壳服务（不支持⇒null）、
  * 循环三入口（waitEvents 等 / pumpEvents 派发 / now 单调时钟）、目录与语言两项
  * 进程级查询（configDir / uiLanguages）。
  * 窗口级能力一律句柄参数化：两套"指定窗口"写法能力相同，多一层对象只增歧义；
@@ -52,6 +52,14 @@ interface Platform
     public function dialog(): ?Dialog;
 
     public function tray(): ?Tray;
+
+    /**
+     * 把 http(s) 地址交给系统默认处理器；不支持 ⇒ `null`（调用方必须处理）。
+     *
+     * ★ 不是 `Dialog` 的一部分：那是模态选文件并返回路径，这里是发射后不管。
+     *   混在一起会让"选文件"和"开网页"共用一个端口，能力发现也说不清。
+     */
+    public function launcher(): ?Launcher;
 
     /**
      * 原生模态这段时间阻塞了循环多久（毫秒；读后即清）。

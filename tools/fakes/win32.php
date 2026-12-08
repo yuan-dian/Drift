@@ -506,6 +506,15 @@ if (!function_exists('drift_win_confirm')) {
     }
 }
 
+if (!function_exists('drift_win_open_url')) {
+    function drift_win_open_url(string $url): bool
+    {
+        $GLOBALS['DRIFT_SMOKE_OPEN_URLS'][] = $url;
+
+        return (bool) ($GLOBALS['DRIFT_SMOKE_OPEN_URL_RESULT'] ?? true);
+    }
+}
+
 if (!function_exists('drift_win_open_file')) {
     function drift_win_open_file(int $owner, string $title, string $filters, string $defaultName): string
     {

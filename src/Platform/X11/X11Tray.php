@@ -98,21 +98,6 @@ final class X11Tray implements Tray
 
     private static function helper(): ?string
     {
-        $override = \getenv('DRIFT_X11_TRAY_BIN');
-        if (\is_string($override) && $override !== '' && \is_executable($override)) {
-            return $override;
-        }
-        $path = \getenv('PATH');
-        if (!\is_string($path) || $path === '') {
-            return null;
-        }
-        foreach (\explode(\PATH_SEPARATOR, $path) as $dir) {
-            $candidate = \rtrim($dir, '/\\') . \DIRECTORY_SEPARATOR . 'yad';
-            if (@\is_executable($candidate)) {
-                return $candidate;
-            }
-        }
-
-        return null;
+        return Tool::find('yad', 'DRIFT_X11_TRAY_BIN');
     }
 }

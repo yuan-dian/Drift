@@ -4,6 +4,7 @@
 #include <phpx.h>
 #include <windows.h>
 #include <commdlg.h>
+#include <shellapi.h>   // ShellExecuteW（Launcher::openUrl）
 #include <algorithm>
 #include <cstdio>
 #include <cwchar>
@@ -215,4 +216,13 @@ Bool php_drift_win_confirm(Int owner, String title, String body) {
                              MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2
                                  | MB_TASKMODAL | MB_SETFOREGROUND);
     return Bool(result == IDYES);
+}
+
+// 把 http(s) 地址交给系统默认处理器。非模态：ShellExecuteW 只等 shell 启动，
+// 不进 modal blockedMs（扣掉它等于把真卡顿洗绿）。
+Bool php_drift_win_open_url(String url) {
+    std::wstring wide = toWide(url);
+    HINSTANCE result = ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    // ShellExecuteW 返回值 <= 32 是 Win32 错误码；> 32 才是实例句柄。
+    return Bool(reinterpret_cast<INT_PTR>(result) > 32);
 }
