@@ -35,6 +35,21 @@
     加速键能跑，但"⌘ 与 Ctrl 是同一个键"在真机上是错的；`Wait` 光标回落箭头（macOS 无公开
     busy 光标 API）；滚动方向符号按 Apple 文档取正，真机需复核。
 
+- **macOS 有了 Skia 构建通道，资产自 `deps-v3` 起随包发布**：新增 `.github/workflows/macos-deps.yml`
+  （`macos-14` / Apple Silicon 原生编，不交叉编译），与 Windows / Linux 两条通道同形 —— 只产
+  artifact，不写锁、不打 tag、不发 Release；`deps.yml` 因此多一个构建作业、第三份解包与第三次
+  打包，提交信息变成三个平台。
+  - `tools/skia/build-skia.sh` 加 `--platform=macos`：删 `-MT`（clang 里那是"给依赖文件指定
+    target"）、把 `target_cpu` 改成 `arm64` 并追加 `target_os = "mac"`；Windows / Linux 的 gn args
+    与改前逐字一致（dry-run 三平台逐一核对）。输出目录仍是 `out/Release-x64` —— 名字里的 x64 是
+    历史包袱，架构只在 `args.gn` 里，CI 断言这两行都在。
+  - `drift_skia.cc` 的 `exeDirA()` 补 `__APPLE__` 分支（`_NSGetExecutablePath`，macOS 没有
+    procfs）。不补就是静默降级：字体还在（系统里找得到），只是确定性渲染的那份 Noto 不再生效。
+  - **平台表改用 `sinceTag`（A170）**：`published: bool` 同时回答"能不能打包"和"这个 tag 发不发"，
+    两件事在 macOS 上第一次分开，合在一个布尔上只能谎报。`version --check` 与 `sync-lock-anchors`
+    的期望改按 `Platforms::releasedAt($tag)` 算，README 的哈希块从"按位置替换"改成
+    "`# <平台 id>` + 哈希成对、按锁整段重写"。
+
 - **Breaking：文本外观收成一份声明（A165）**：`Text` / `ReactiveText` / `LiveText` / `RichText`
   各有 7 条平行字段、`RichText` 是第 4 份半套、`TextStyleResolution` 要 7 个 abstract 访问器、
   `ReactiveTextState` 用 12 段分支把声明逐轴抄给内部 `Text` —— 加一根轴要改 5 处。

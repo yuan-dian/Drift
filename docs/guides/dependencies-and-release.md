@@ -94,25 +94,28 @@ Skia 构建通道（`windows-deps.yml`）跑在 `windows-2022` 托管镜像上�
 
 ## CI 自动构建
 
-五条流水线职责分开：
+六条流水线职责分开：
 
 - `windows-deps.yml`：`DEPS_VERSION` 不直接触发它；从固定 commit 编 Windows Skia 并产出 win-x64 包 artifact。被产品发版调用时也只产 artifact。
 - `linux-deps.yml`：从同一 commit 编 Linux Skia，产出原始 `.a` 树（供 X11 门）与 linux-x64 包 artifact；同样不写 lock、不打 tag、不发 Release。
-- `deps.yml`：**唯一监听 `DEPS_VERSION` 变化的发布编排**。等两个构建作业都成功后下载两份包，重打包合成一份双平台锁，同步 README 锚点，提交 lock → 打 `deps-vN` tag → `release-deps.php` 上传全部资产 → 两个平台各回取一次。任一平台红就不写远端。
+- `macos-deps.yml`：在 `macos-14`（Apple Silicon）上**原生**编 macOS Skia（不交叉编译），产出原始 `.a` 树（供 macOS 门）与 macos-arm64 包 artifact；同样不写 lock、不打 tag、不发 Release。它断言 `args.gn` 里 `target_cpu = "arm64"` 与 `target_os = "mac"` —— 输出目录名 `out/Release-x64` 三平台共用，架构只在 `args.gn` 里。
+- `deps.yml`：**唯一监听 `DEPS_VERSION` 变化的发布编排**。等三个构建作业都成功后下载三份包，重打包合成一份三平台锁，同步 README 锚点，提交 lock → 打 `deps-vN` tag → `release-deps.php` 上传全部资产 → 三个平台各回取一次。任一平台红就不写远端。
 - `release.yml`：`push` 产品 `v*` tag 时**只调用 `windows-deps.yml`** 编出 Skia，verify 与 dev 壳消费这份 artifact，最后建 **draft** release；它不覆盖公共 `deps-vN` 资产。
 - `windows-build.yml`：真 AOT + 真机门。它对 `DEPS_VERSION` 做 `paths-ignore`，不随版本提升立刻跑；`workflow_run` 订阅 `deps.yml` 后还要查 Publish job 的 conclusion，只有真发布才补跑。
 
-`assert-workflows.php` 守住“两个构建通道不碰发布链路、只有 `deps.yml` 写 tag/Release”的边界，避免某个平台先把自己那半份锁发布出去。
+`assert-workflows.php` 守住“每条构建通道都不碰发布链路、只有 `deps.yml` 写 tag/Release”的边界，避免某个平台先把自己那半份锁发布出去。
 
-**红窗隔离**：`TAG` 由 `DEPS_VERSION` 唯一决定，但资产要先真编才存在。版本提升的 push 若直接触发 `windows-build`，它会在双平台包发布前就去 fetch `deps-vN`，红在资产缺失而不是代码问题。所以版本提升只启动 `deps.yml`；发布成功后由 `workflow_run` 补一次真机门。两侧必须成对：只加 `paths-ignore` 不接补跑，等于版本提升后完全没有真机门，是另一种静默缺口。
+**红窗隔离**：`TAG` 由 `DEPS_VERSION` 唯一决定，但资产要先真编才存在。版本提升的 push 若直接触发 `windows-build`，它会在多平台包发布前就去 fetch `deps-vN`，红在资产缺失而不是代码问题。所以版本提升只启动 `deps.yml`；发布成功后由 `workflow_run` 补一次真机门。两侧必须成对：只加 `paths-ignore` 不接补跑，等于版本提升后完全没有真机门，是另一种静默缺口。
 
-**前置条件**：`SKIA_REVISION` 必须是 40 位 commit；当前 `deps-v2` 已由该 commit 双平台真编、回验并发布，`DEPS_VERSION` 与 Release tag 一致。后续换版只能升 `DEPS_VERSION` 触发 `deps.yml` 的完整双平台构建与发布，不能手动改文件冒充发布完成。
+**前置条件**：`SKIA_REVISION` 必须是 40 位 commit；当前 `deps-v2` 已由该 commit 在 Windows / Linux 上真编、回验并发布，`DEPS_VERSION` 与 Release tag 一致。后续换版只能升 `DEPS_VERSION` 触发 `deps.yml` 的完整多平台构建与发布，不能手动改文件冒充发布完成。
 
-从零重建一次双平台包的顺序：
+**平台自哪个 tag 起随包发布**由 `Platforms.php` 的 `sinceTag` 声明，不是「表里有就发」（A170）。macOS 的通道已就位、资产自 `deps-v3` 起随包发布：在 `deps-v2` 的锁里它不该有条目，`version --check` 也就不要求它；升到 `deps-v3` 后同一份锁必须报缺 macOS。判据双向 —— 早要求会让当时那个版本发不出去，晚要求会让半份锁照样发。build-only 通道可以在 tag 到位前先打包（那是发布编排的输入），但那份锁一旦被提交，`version --check` 会把它判红：闸门在提交前，不在产物链上。
+
+从零重建一次多平台包的顺序：
 
 1. 确认 `SKIA_REVISION` 是 40 位 commit，`DEPS_VERSION` 改成未占用的 `deps-vN`。
 2. push 该变更（或手动触发 `deps.yml` 并显式打开 publish）。这次 push 不会触发 AOT，公开 CI 只跑发布编排。
-3. `deps.yml` 固定执行：两平台构建 → 下载两份资产 → `pack-deps.php --platform=…` 合成锁 → `sync-lock-anchors.php` → `version --check` → 提交 lock → 打 tag → 发布 → 双平台回验。
+3. `deps.yml` 固定执行：三平台构建 → 下载三份资产 → `pack-deps.php --platform=…` 合成锁 → `sync-lock-anchors.php` → `version --check` → 提交 lock → 打 tag → 发布 → 逐平台回验。
 4. 发布成功后 `workflow_run` 自动补跑 `windows-build.yml`：从已发布的 `deps-vN` 取包，全量 AOT + 真机五判据。这一步是新裁剪参数的真机门，绿了才算闭环。
 5. 结束后在干净 clone 里走一遍 `fetch-deps.php` → `version --check` → `doctor`。
 
