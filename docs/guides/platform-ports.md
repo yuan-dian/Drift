@@ -10,7 +10,7 @@
 |---|---|---|---|
 | Win32 x64 | 完整桌面实现 | `drift-build`（增量）+ `probe-window`；发版用 `--full` | 触控 / 笔未做；`tray()` 恒 `null`（与 X11 相反：X11 只要有托盘宿主就能用，Win32 是**这个服务没做**） |
 | Linux x64（X11） | 已过公开 CI 端到端门，桌面窗口能力齐全 | `bash probes/linux_x11/build.sh`（Xvfb + fluxbox + xclip + yad + Linux Skia `.a`） | 无 Wayland / AT-SPI / 完整 IME 组合输入 / per-monitor DPI（每屏一值）；系统色靠 HC 兜底配色；材质空实现；剪贴板仅 UTF-8 纯文本，对话框/托盘/打开地址分别依赖 zenity 或 yad、托盘宿主、xdg-open |
-| macOS | 未接 | —— | 仅在 deps 平台表预留 `macos-arm64` |
+| macOS arm64（AppKit） | 已接 M1（**未在真机验证**） | `bash probes/macos_apple/build.sh`（clang + Objective-C++，无 Skia）+ `probes/macos_apple/app-gate.sh`（hello 编译可达性）；CI 见 `macos-build.yml` | 渲染只有 CPU 软光栅（macOS 侧没有 Skia 预编译包）；`dialog()` / `tray()` 恒 `null`（M1 不做原生模态，它要跑嵌套 runloop，与"泵消息由 PHP 驱动"冲突）；完整 IME 未接（要 `NSTextInputClient` 全套）；`NSAccessibility` 未接；材质空实现；`Wait` 光标回落箭头（macOS 无公开的 busy 光标 API） |
 
 ## 端口集合与"没有"的三种写法
 
@@ -28,7 +28,7 @@
 
 | 写法 | 语义 | 调用方该做什么 |
 |---|---|---|
-| 壳服务返回 `null` | `dialog()` / `tray()` / `launcher()` 会返回它，**三种成因要分开**：平台整个没接（macOS）、平台接了但这个服务没做（Win32 的 `tray()`，`M2+`）、平台接了但外部依赖不在（X11 的托盘宿主 / zenity / yad / xdg-open）。`clipboard()` 在 Win32 与 X11 都已实现 | 必须处理，不能当空操作吞掉；**也别按平台名硬编码"有没有托盘"** —— 同一个 `tray()` 在两个平台的返回值含义不同 |
+| 壳服务返回 `null` | `dialog()` / `tray()` / `launcher()` 会返回它，**三种成因要分开**：平台整个没接（macOS 的 `dialog()` / `tray()`，M1 不做）、平台接了但这个服务没做（Win32 的 `tray()`，`M2+`）、平台接了但外部依赖不在（X11 的托盘宿主 / zenity / yad / xdg-open）。`clipboard()` 在 Win32 / X11 / macOS 三边都已实现 | 必须处理，不能当空操作吞掉；**也别按平台名硬编码"有没有托盘"** —— 同一个 `tray()` 在不同平台的返回值含义不同 |
 | `surface()` 返回 `null` | 平台**没有渲染能力** | 与"provider 在、但表面还没 resize"分开；后者是第二种状态 |
 | 值域里的哨兵 | `configDir()` 空串 = 没有这个概念；`uiLanguages()` 空数组 = 平台答不上来（与"用户没偏好"同一处理）；`position()` 为 `null` = 最小化、位置不可信；`imeCaret()` 为 `null` = 无插入符；`waitEvents` 的 `-1 / 0 / >0` = 无限等 / 只探 / 等到点 | 消费者跳过对应能力，不要报成错误 |
 
@@ -38,12 +38,14 @@
 
 `SurfaceProvider::surface()` 对同一 provider 反复调用返回**同一个** `RenderSurface` 实例；应用持 surface，每帧 `beginFrame()` / `endFrame()`。**渲染对象树不认识 surface**：测试里手搓一个 `RasterCanvas` 就能跑完整布局 + 绘制。这层间接是为了让"换绘制后端"不必先改平台接口。
 
-## 壳的职责：Win32 与 X11
+## 壳的职责：Win32 / X11 / macOS
 
 壳（C++ 侧）负责 OS 侧那一段：建窗与销毁、消息泵与唤醒窗、原生剪贴板 / 对话框 / 托盘、DPI 或缩放信号、系统主题信号，以及把桥函数暴露成稳定的 ABI。PHP 侧只通过 `Platform` 端口发命令、收事件。两侧的实现边界不同，但端口形状不变：
 
 - **Win32**：`PostMessageW` 唤醒、`HWND` 句柄、`WM_SETTINGCHANGE` 主题、`PER_MONITOR_AWARE_V2` DPI、UIA 语义树；对话框与托盘是原生通道，剪贴板走系统 API。
 - **X11**：`XConnectionNumber` + `poll()` 唤醒、窗口句柄为 `Window`、X11 selection 由独立 `xclip` 进程持有（桥内自实现会在同一 connection 上自死锁）；`UTF8_STRING` 纯文本三件套，`hasText()` 先问 `TARGETS`。系统外观读 XSettings owner（`_XSETTINGS_S0`）并用环境变量兜底，变化吐 `theme` 事件推 `ThemeChangedEvent`；DPI 读 `Xft.dpi`（每屏一值）；光标走标准 cursor font，无边框走 Motif hints、拖拽走 EWMH `_NET_WM_MOVERESIZE`。对话框与托盘交给 zenity/yad 独立进程，外部打开交给 `xdg-open`，缺失时返回 `null`。IME 只做 XIM 插入符定位，组合文字事件仍属框架层缺口；最大化 / 最小化依赖 WM 处理。AT-SPI 语义树与材质仍是显式 no-op。
+
+- **macOS**：`CFRunLoop` + 自管道唤醒（IO 线程 `ioWakeNotify()` 必须同时写管道并 `CFRunLoopWakeUp(CFRunLoopGetMain())` —— 只写管道叫不醒阻塞在 `nextEventMatchingMask:` 上的主线程）；句柄是桥内自增 `int`，映射到 `NSWindow`（**不是指针截断**：64 位指针截成 int 在真机上会撞句柄）。坐标口径统一为「**ABI 边界一律物理像素**」—— AppKit 的 `bounds` / `frame` / 事件坐标都是点，桥内按 `backingScaleFactor` 进出各换算一次，`src/Platform/Macos/` 侧照 Win32 的做法除 dpr。`place()` 与 `position()` 都按**客户区**左上角，往返自洽（这是"桥内左下↔左上翻转写对没有"的直接判据）。主题读 `NSApp.effectiveAppearance` + `accessibilityDisplayShouldIncreaseContrast`，变化由 `AppleInterfaceThemeChangedNotification` 推 `theme` 事件；DPI 即 `backingScaleFactor`（per-window，拖到外接非 Retina 屏会变）。剪贴板走 `NSPasteboard`（同步，不需要 X11 那种 selection owner 子进程）；外部打开走 `NSWorkspace openURL:`（**拿得到系统拒绝**，比 `xdg-open` 后台派发准确）。关闭链与 Win32 同分工：`windowShouldClose:` 只在守卫置位时上报，`windowWillClose:` 只在**最后一个窗口**关掉时推 `quit`。
 
 以下几条是 Win32 专属的实现纪律：
 
