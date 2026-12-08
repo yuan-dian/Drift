@@ -20,6 +20,12 @@
 
 ## Unreleased
 
+- **公开测试契约 `Drift\Testing\`（A163，@experimental）**：应用此前要测自己的控件树，只能 import 内部的 `Drift\Dev\*` 夹具 —— 那些不对外承诺，而且 `src/` 会被 AOT 全量编进 exe，测试 API 不能放那里。新增独立顶层包 `testing/`：
+  - `Harness::make(Widget, w, h, ?theme)->pump()`：真跑 `Frame::run()`，不是只 `settle()` —— `LayoutBuilder` 的 builder 挂在帧的约束回路上，只 mount+settle 拿到空树。
+  - `Finder::text()/key()/type()/semantics()`：按可见语义查，不按渲染盒。`text()` 同时认 `Text::content()` 与 `Button::label()` —— 按钮标签是控件字段、树里没有 `Text` 子节点。
+  - `RecordingSurface`：实现提升到公开包，内部 `Drift\Dev\Smoke\Frame\RecordingSurface` 留 subclass 兼容壳，158 个内部测试零改动、只保留一份实现。
+  - 公开面不绑定断言库；`check()` / `SmokeTestCase` 是框架内部搬冒烟段的转接器。当前只有 pump + 查询 + 绘制命令表，输入注入等第二个真实消费者再加。
+
 - **`Bind::of(Readable, $map)`：把读点的值当参数递进来（A162）**：
   `Bind::make()` 的 builder 恒收一个 `BuildContext`，于是"只读一个格子的值"也要写成
   `Bind::make(fn (BuildContext $ctx) => Text::make($cell->get()))` —— ctx 是纯噪声，
