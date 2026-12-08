@@ -1,0 +1,54 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# probes/macos_apple/project.yml —— macOS 门专用工程（与 Linux / Windows 门对等）
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# ★ 为什么独立一份：Windows 的 `build/base.yml` 带 MSVC / Skia / win32 参数，
+#   Linux 那份带 X11 + Skia 静态库组，两者都与 macOS（clang + AppKit）不兼容。
+#   官方 apple-native 示例也是每个平台一份 project 文件。
+#
+# ★ 路径基准：build.sh 把本文件连同 app/ native/ core/ src/ 复制到隔离工作区 $ws，
+#   再 `cd $ws && tpc project.yml`，所以这里所有 sources 路径相对 $ws。
+#
+# ★ **不链 Skia**：macOS 侧没有预编译 Skia 包，M1 走 CPU 软光栅（RasterCanvas）。
+#   链一堆 `.a` 却只有一条永远走不到的分支，比不链更糟。
+#
+# ★ `-fobjc-arc`：桥是 Objective-C++（`.mm`）。ARC 必须显式开 —— 不开时
+#   `[[NSWindow alloc] init...]` 的持有语义靠手写 retain/release，一处漏写就是
+#   窗口被提前释放（表现为"窗口闪一下没了"，且不报错）。
+#
+# ★ 框架只用 `-framework X` 形式（与官方 apple-native 示例同款）：
+#   `-lobjc` 之类的手工链接项在 clang 下会缺 ObjC 运行时初始化。
+
+name: macos_apple_e2e
+version: 0.1.0
+info:
+  Author: Drift
+  Description: macOSPlatform end-to-end gate
+mode: bin
+cxx-std: c++20
+job: 4
+
+cxx-flags:
+  - -fobjc-arc
+  # 桥里 `openURL:` 是 10.15 起废弃但同步给结果的那个版本 —— 见 drift_macos.mm 的注释。
+  - -Wno-deprecated-declarations
+
+ld-flags:
+  - -framework AppKit
+  - -framework Foundation
+  - -framework CoreGraphics
+  - -framework ImageIO
+  - -framework CoreFoundation
+
+sources:
+  - app
+  - native
+  - core
+  - src
+
+ignore:
+  # 另两个平台的实现不能编进来：它们的 `php_drift_*` 函数名不同（不会符号冲突），
+  # 但 AOT 会全量编译 `src/` ⇒ `Win32Platform` / `X11Platform` 里的
+  # `drift_win_*` / `drift_x11_*` 调用在这份工程里没有实现，直接编译失败。
+  - src/Platform/Win32
+  - src/Platform/X11
