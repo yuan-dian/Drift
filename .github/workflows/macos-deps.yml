@@ -13,14 +13,6 @@
 name: macOS arm64 deps
 
 on:
-  # ★★ 临时触发：`workflow_dispatch` 只认**默认分支**上的文件，这条通道在合并前
-  #   没有手动入口。只为跑一次而加，验完立刻删掉这一段。
-  #   两个限定条件都必要：只跟本文件自身（否则每次推分支都烧 3 小时 macOS runner），
-  #   只跟这个分支（万一带着它进了 main，也不会在 main 上被推一下就跑）。
-  #   删它时提交信息带 `[skip ci]`：那笔提交同样会改这个文件，不跳就再跑一次。
-  push:
-    branches: [feat/macos-port]
-    paths: ['.github/workflows/macos-deps.yml']
   workflow_dispatch:
     inputs:
       skia_revision:
