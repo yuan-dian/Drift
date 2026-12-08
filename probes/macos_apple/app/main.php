@@ -8,6 +8,12 @@ declare(strict_types=1);
  *   `probes/macos_apple/build.sh` grep 成失败条件；本文件不自己判 PASS/FAIL 之外的
  *   事 —— 判据在脚本里，探针只把事实打出来。
  * ★ 每段判据都要有牙：数值不是"非零就算过"，而是对具体期望值。
+ * ★ **只定义 `main()`，不在文件末尾调用它**：tpc 在 `-m bin` 下自己生成
+ *   `typephp_nano_project_main()` 去调全局 `main()`，文件里再写一行 `main();`
+ *   就是函数外的执行代码 ⇒ 翻译期
+ *   `Fatal error: All execution code must be within a function`。
+ *   这条在 Windows / Linux 两条门上编不到（它们 ignore 了 `src/Platform/Macos`
+ *   与本目录），只有 macOS 门真编时才暴露。
  */
 
 use Drift\App\Application;
@@ -475,5 +481,3 @@ function main(): void
     echo 'loop exited, frames=' . $app->frameCountProbe() . "\n";
     echo "=== RESULT: PASS ===\n";
 }
-
-main();
