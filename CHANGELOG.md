@@ -20,6 +20,24 @@
 
 ## Unreleased
 
+- **`Bind::of(Readable, $map)`：把读点的值当参数递进来（A162）**：
+  `Bind::make()` 的 builder 恒收一个 `BuildContext`，于是"只读一个格子的值"也要写成
+  `Bind::make(fn (BuildContext $ctx) => Text::make($cell->get()))` —— ctx 是纯噪声，
+  值的类型只在渲染期才体现。新增 `Bind::of()`：
+
+  ```php
+  // 之前
+  Bind::make(fn (BuildContext $ctx): Widget => Text::make('已选 ' . \count($rows->get()) . ' 项'))
+  // 现在：类型标注就是断言，ctx 只在真需要时补第二个参数
+  Bind::of($rows, fn (array $rows): Widget => Text::make('已选 ' . \count($rows) . ' 项'))
+  ```
+
+  ★ `$map` 收 `(值, BuildContext)`，**值在前** —— 只用值时写 `fn ($v)` 就够。
+  ★ 不新增类型、不新增订阅路径：它返回同一个 `Bind`，读仍在 build 期发生，依赖由基座
+  采集。★ **读不能提到构造期**：那样采集栈是空的，依赖登记不上、值变了永远不重建
+  （判据钉这一条，变异会咬红）。不做类型检查、不做读时兜底 —— 写错在 `$map` 调用处
+  响亮失败。
+
 - **按钮的盒样式归主题：`ButtonTheme` 让应用能改"按钮默认长什么样"（A161）**：
   `Button::resolveBoxStyle()` 原先写死 `match ($variant)` 的四份 `BoxStyle`，应用没有
   任何入口改默认外观，只能在每个调用点重写 `->background()->border()->radius()`
