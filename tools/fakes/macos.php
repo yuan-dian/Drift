@@ -1,0 +1,232 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * macOS 桥的解释器替身（PHPUnit / smoke 共用）。
+ *
+ * ★ 只放窗口能力与壳服务；`drift_thread_id` / `drift_io_*` / `drift_image_decode`
+ *   是平台无关核心，替身在别处，这里不重复定义（重复 = fatal redeclare）。
+ * ★ 签名与 `cpp-src/macos/drift_macos.stub.php` 逐字一致，由 abi-check 机器校验。
+ * ★ 只在函数不存在时定义 —— 真 AOT / 真桥下这些函数已存在，不被替身顶掉。
+ */
+if (!function_exists('drift_macos_dpi')) {
+    function drift_macos_dpi(int $hwnd): float
+    {
+        return (float) ($GLOBALS['DRIFT_FAKE_MACOS_DPR'] ?? 1.0);
+    }
+}
+
+if (!function_exists('drift_macos_create')) {
+    function drift_macos_create(string $title, int $width, int $height): int
+    {
+        return (int) ($GLOBALS['DRIFT_FAKE_MACOS_HANDLE'] ?? 1);
+    }
+
+    function drift_macos_show(int $hwnd): void {}
+
+    function drift_macos_close(int $hwnd): void
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_CLOSE'][] = $hwnd;
+    }
+
+    function drift_macos_destroy(int $hwnd): void
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_DESTROY'][] = $hwnd;
+    }
+
+    function drift_macos_is_alive(int $hwnd): bool
+    {
+        return (bool) ($GLOBALS['DRIFT_FAKE_MACOS_ALIVE'] ?? true);
+    }
+
+    function drift_macos_set_close_guard(int $hwnd, bool $armed): void
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_GUARD'][] = [$hwnd, $armed];
+    }
+
+    function drift_macos_client_size(int $hwnd): array
+    {
+        return [
+            'w' => $GLOBALS['DRIFT_FAKE_MACOS_W'] ?? 1600,
+            'h' => $GLOBALS['DRIFT_FAKE_MACOS_H'] ?? 1200,
+        ];
+    }
+
+    function drift_macos_set_title(int $hwnd, string $title): void {}
+
+    function drift_macos_set_min_size(int $hwnd, int $w, int $h): void
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_MINSIZE'][] = [$hwnd, $w, $h];
+    }
+
+    function drift_macos_place_window(
+        int $hwnd,
+        float $x,
+        float $y,
+        float $w,
+        float $h,
+        bool $maximized,
+    ): void {
+        $GLOBALS['DRIFT_FAKE_MACOS_PLACE'][] = [$hwnd, $x, $y, $w, $h, $maximized];
+    }
+
+    function drift_macos_maximize_toggle(int $hwnd): void {}
+
+    function drift_macos_minimize(int $hwnd): void {}
+
+    function drift_macos_window_position(int $hwnd): array
+    {
+        return [
+            'x' => $GLOBALS['DRIFT_FAKE_MACOS_X'] ?? 200,
+            'y' => $GLOBALS['DRIFT_FAKE_MACOS_Y'] ?? 400,
+        ];
+    }
+
+    function drift_macos_window_state(int $hwnd): array
+    {
+        return ['maximized' => (bool) ($GLOBALS['DRIFT_FAKE_MACOS_ZOOMED'] ?? false)];
+    }
+
+    function drift_macos_wait(float $timeout_ms): array
+    {
+        return ['type' => 'timeout'];
+    }
+
+    function drift_macos_present(int $hwnd, string $rgba, int $width, int $height): void
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_PRESENT'][] = [$hwnd, $width, $height];
+    }
+
+    function drift_macos_now_ms(): float
+    {
+        return 0.0;
+    }
+
+    function drift_macos_config_dir(): string
+    {
+        return '';
+    }
+
+    function drift_macos_ui_languages(): array
+    {
+        return [];
+    }
+
+    function drift_macos_system_appearance(): array
+    {
+        return [
+            'dark' => (bool) ($GLOBALS['DRIFT_FAKE_MACOS_DARK'] ?? false),
+            'high_contrast' => (bool) ($GLOBALS['DRIFT_FAKE_MACOS_HC'] ?? false),
+        ];
+    }
+
+    function drift_macos_fatal_box(string $title, string $body): void
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_FATAL'][] = [$title, $body];
+    }
+}
+
+if (!function_exists('drift_macos_set_cursor')) {
+    function drift_macos_set_cursor(int $hwnd, int $shape): void
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_CURSOR'][] = [$hwnd, $shape];
+    }
+}
+
+if (!function_exists('drift_macos_set_frameless')) {
+    function drift_macos_set_frameless(int $hwnd, int $drag_height): void
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_FRAMELESS'][] = [$hwnd, $drag_height];
+    }
+}
+
+if (!function_exists('drift_macos_begin_drag')) {
+    function drift_macos_begin_drag(int $hwnd): void
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_DRAG'][] = $hwnd;
+    }
+}
+
+if (!function_exists('drift_macos_clipboard_read_text')) {
+    function drift_macos_clipboard_read_text(): string
+    {
+        return (string) ($GLOBALS['DRIFT_FAKE_MACOS_CLIPBOARD'] ?? '');
+    }
+
+    function drift_macos_clipboard_write_text(string $text): void
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_CLIPBOARD'] = $text;
+    }
+
+    function drift_macos_clipboard_has_text(): bool
+    {
+        return ($GLOBALS['DRIFT_FAKE_MACOS_CLIPBOARD'] ?? '') !== '';
+    }
+
+    function drift_macos_open_url(string $url): bool
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_URL'][] = $url;
+
+        return (bool) ($GLOBALS['DRIFT_FAKE_MACOS_URL_OK'] ?? true);
+    }
+}
+
+/** @return list<int> */
+function macosCloseCalls(): array
+{
+    return $GLOBALS['DRIFT_FAKE_MACOS_CLOSE'] ?? [];
+}
+
+/** @return list<array{int, int, int}> */
+function macosMinSizeCalls(): array
+{
+    return $GLOBALS['DRIFT_FAKE_MACOS_MINSIZE'] ?? [];
+}
+
+/** @return list<array{int, float, float, float, float, bool}> */
+function macosPlaceCalls(): array
+{
+    return $GLOBALS['DRIFT_FAKE_MACOS_PLACE'] ?? [];
+}
+
+/** @return list<array{int, int}> */
+function macosCursorCalls(): array
+{
+    return $GLOBALS['DRIFT_FAKE_MACOS_CURSOR'] ?? [];
+}
+
+/** @return list<array{int, int}> */
+function macosFramelessCalls(): array
+{
+    return $GLOBALS['DRIFT_FAKE_MACOS_FRAMELESS'] ?? [];
+}
+
+/** 清空所有 macOS 桥调用记录，供测试间隔离。 */
+function macosFakeReset(): void
+{
+    unset(
+        $GLOBALS['DRIFT_FAKE_MACOS_HANDLE'],
+        $GLOBALS['DRIFT_FAKE_MACOS_ALIVE'],
+        $GLOBALS['DRIFT_FAKE_MACOS_CLOSE'],
+        $GLOBALS['DRIFT_FAKE_MACOS_DESTROY'],
+        $GLOBALS['DRIFT_FAKE_MACOS_GUARD'],
+        $GLOBALS['DRIFT_FAKE_MACOS_MINSIZE'],
+        $GLOBALS['DRIFT_FAKE_MACOS_PLACE'],
+        $GLOBALS['DRIFT_FAKE_MACOS_PRESENT'],
+        $GLOBALS['DRIFT_FAKE_MACOS_CURSOR'],
+        $GLOBALS['DRIFT_FAKE_MACOS_FRAMELESS'],
+        $GLOBALS['DRIFT_FAKE_MACOS_DRAG'],
+        $GLOBALS['DRIFT_FAKE_MACOS_FATAL'],
+        $GLOBALS['DRIFT_FAKE_MACOS_CLIPBOARD'],
+        $GLOBALS['DRIFT_FAKE_MACOS_URL'],
+        $GLOBALS['DRIFT_FAKE_MACOS_URL_OK'],
+        $GLOBALS['DRIFT_FAKE_MACOS_DPR'],
+        $GLOBALS['DRIFT_FAKE_MACOS_W'],
+        $GLOBALS['DRIFT_FAKE_MACOS_H'],
+        $GLOBALS['DRIFT_FAKE_MACOS_X'],
+        $GLOBALS['DRIFT_FAKE_MACOS_Y'],
+        $GLOBALS['DRIFT_FAKE_MACOS_ZOOMED'],
+        $GLOBALS['DRIFT_FAKE_MACOS_DARK'],
+        $GLOBALS['DRIFT_FAKE_MACOS_HC'],
+    );
+}

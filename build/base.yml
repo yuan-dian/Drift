@@ -171,6 +171,9 @@ ignore:
   - vendor
   # 框架包内的 X11 PHP 实现：Windows 侧剪掉（Linux 侧对称排除 Win32）。
   - vendor/yuan-dian/drift/src/Platform/X11
+  # macOS 实现同理剪掉：它调的是 `drift_macos_*`，Windows 桥里没有这些符号
+  # ⇒ 不剪就是翻译期 `Call to undefined function`（不是静默降级）。
+  - vendor/yuan-dian/drift/src/Platform/Macos
 
   # ── 调试层的「审查面」曾经在这里（A54 L3 → **A72 整段删除**）──
   # 这里曾有 24 条 `../../src/Debug/...` 与 `../../src/App/{DebugSession,Replay}.php`：

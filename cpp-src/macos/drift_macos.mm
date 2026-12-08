@@ -1,0 +1,1125 @@
+/**
+ * Drift 的 macOS 桥（AppKit + CoreGraphics + ImageIO）。
+ *
+ * 设计口径与 win32 / x11 两套桥一致：**只做壳该做的四件事** ——
+ * 建窗 / 泵事件 / 贴一帧像素 / 单调时钟；界面全部由 PHP 自绘。
+ *
+ * ★ 句柄不是指针：`int` 是桥内部自增 id，映射到 NSWindow。64 位指针截成 int
+ *   在真机上会撞句柄，且 PHP 侧不该看见指针。
+ * ★ 事件先转成命名结构再入队，`wait()` 只取不派发（与 X11 同序：真事件 > IO 唤醒）。
+ * ★ 渲染走 CPU 软光栅（RasterCanvas）：M1 不链 Skia，避免 macOS 侧还要一份
+ *   Skia 预编译包；`present()` 收整块 RGBA，一次跨边界。
+ * ★ 坐标口径：ABI 边界一律**物理像素**（与 win32 / x11 同口径）。AppKit 的
+ *   `bounds` / `frame` / 事件坐标都是点，故进出各乘或除一次 `backingScaleFactor`。
+ * ★ 未接（显式返回空 / no-op，不是静默降级）：原生对话框、托盘、
+ *   完整 IME、NSAccessibility。PHP 侧对应端口返回 null，契约允许。
+ */
+
+#include <phpx.h>
+
+#import <AppKit/AppKit.h>
+#import <CoreGraphics/CoreGraphics.h>
+#import <ImageIO/ImageIO.h>
+#import <CoreFoundation/CoreFoundation.h>
+
+#include <pthread.h>
+
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <deque>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "../core/io_pool.h"
+#include "io_wake.h"
+
+using php::Array;
+using php::Bool;
+using php::Float;
+using php::Int;
+using php::String;
+
+// ── 事件结构 ───────────────────────────────────────────────────────────────
+
+struct MacEvent
+{
+    std::string type;
+    int hwnd = 0;
+    double x = 0.0;
+    double y = 0.0;
+    int button = 0;
+    int phase = 0;
+    int delta = 0;
+    std::string axis;
+    std::string key;
+    std::string text;
+    bool ctrl = false;
+    bool alt = false;
+    bool shift = false;
+    int w = 0;
+    int h = 0;
+};
+
+static std::deque<MacEvent> g_events;
+// 「应用该退出了」：只有最后一个窗口关掉才置位。
+// ★ 不能用「有没有 show 过」来表达 —— 建窗之前 waitEvents() 也要能正常阻塞。
+static bool g_quit = false;
+static bool g_wakePending = false;
+
+// ── 窗口注册表 ─────────────────────────────────────────────────────────────
+
+static NSMutableDictionary<NSNumber *, NSWindow *> *g_windows = nil;
+static NSMutableDictionary<NSNumber *, NSNumber *> *g_closeGuard = nil;
+// ★ `NSWindow.delegate` 是 weak：代理必须由桥自己持住，否则出了建窗函数就释放，
+//   关窗 / 缩放 / 失焦事件全部静默收不到。
+static NSMutableDictionary<NSNumber *, id> *g_delegates = nil;
+static int g_nextId = 1;
+
+static NSString *toNSString(const String &value)
+{
+    NSString *result = [[NSString alloc] initWithBytes:value.data()
+                                                length:value.length()
+                                              encoding:NSUTF8StringEncoding];
+    return result == nil ? @"" : result;
+}
+
+static void pushEvent(const MacEvent &event)
+{
+    g_events.push_back(event);
+}
+
+static Array popEvent()
+{
+    Array out;
+    if (g_events.empty()) {
+        out.set("type", "noop");
+        return out;
+    }
+
+    const MacEvent event = g_events.front();
+    g_events.pop_front();
+
+    out.set("type", String(event.type.c_str()));
+    out.set("hwnd", (Int)event.hwnd);
+    if (event.type == "pointer") {
+        out.set("x", (Int)(int)event.x);
+        out.set("y", (Int)(int)event.y);
+        out.set("button", (Int)event.button);
+        out.set("phase", (Int)event.phase);
+        out.set("ctrl", Bool(event.ctrl));
+        out.set("alt", Bool(event.alt));
+        out.set("shift", Bool(event.shift));
+    } else if (event.type == "wheel") {
+        out.set("x", (Int)(int)event.x);
+        out.set("y", (Int)(int)event.y);
+        out.set("delta", (Int)event.delta);
+        out.set("axis", String(event.axis.c_str()));
+    } else if (event.type == "key") {
+        out.set("key", String(event.key.c_str()));
+        out.set("ctrl", Bool(event.ctrl));
+        out.set("alt", Bool(event.alt));
+        out.set("shift", Bool(event.shift));
+    } else if (event.type == "char") {
+        out.set("text", String(event.text.c_str()));
+    } else if (event.type == "resize") {
+        out.set("w", (Int)event.w);
+        out.set("h", (Int)event.h);
+    }
+
+    return out;
+}
+
+// ── 键名（与 Win32 / X11 同一套可读名） ────────────────────────────────────
+
+static const char *keyNameFromCode(unsigned short code)
+{
+    switch (code) {
+        case 0: return "A";   case 1: return "S";   case 2: return "D";
+        case 3: return "F";   case 4: return "H";   case 5: return "G";
+        case 6: return "Z";   case 7: return "X";   case 8: return "C";
+        case 9: return "V";   case 11: return "B";  case 12: return "Q";
+        case 13: return "W";  case 14: return "E";  case 15: return "R";
+        case 16: return "Y";  case 17: return "T";  case 18: return "1";
+        case 19: return "2";  case 20: return "3";  case 21: return "4";
+        case 22: return "6";  case 23: return "5";  case 24: return "=";
+        case 25: return "9";  case 26: return "7";  case 27: return "-";
+        case 28: return "8";  case 29: return "0";  case 30: return "]";
+        case 31: return "O";  case 32: return "U";  case 33: return "[";
+        case 34: return "I";  case 35: return "P";  case 36: return "Enter";
+        case 37: return "L";  case 38: return "J";  case 39: return "'";
+        case 40: return "K";  case 41: return ";";  case 42: return "\\";
+        case 43: return ",";  case 44: return "/";  case 45: return "N";
+        case 46: return "M";  case 47: return ".";  case 48: return "Tab";
+        case 49: return "Space"; case 50: return "`"; case 51: return "BackSpace";
+        case 53: return "Escape"; case 65: return "Delete";
+        case 76: return "Enter"; case 96: return "F5"; case 97: return "F6";
+        case 98: return "F7";  case 99: return "F3"; case 100: return "F8";
+        case 101: return "F9"; case 103: return "F11"; case 109: return "F10";
+        case 111: return "F12"; case 115: return "Home"; case 116: return "PageUp";
+        case 118: return "F4"; case 119: return "End"; case 121: return "PageDown";
+        case 122: return "F1"; case 123: return "ArrowLeft"; case 124: return "ArrowRight";
+        case 125: return "ArrowDown"; case 126: return "ArrowUp";
+        default: return "";
+    }
+}
+
+// ── 视图：绘制 + 输入 ──────────────────────────────────────────────────────
+
+@interface DriftView : NSView
+@property(nonatomic) int winId;
+@property(nonatomic) CGImageRef image;
+/** 命中链选中的光标：cursor rect 每次重建都要用它，否则 AppKit 会退回箭头 */
+@property(nonatomic, strong) NSCursor *cursorShape;
+@end
+
+@implementation DriftView
+
+- (BOOL)acceptsFirstResponder
+{
+    return YES;
+}
+
+- (void)updateTrackingAreas
+{
+    [super updateTrackingAreas];
+    for (NSTrackingArea *existing in [self trackingAreas]) {
+        [self removeTrackingArea:existing];
+    }
+
+    // 没有 tracking area 就没有 mouseMoved / entered / exited ——
+    // hover 高亮、光标切换、离开客户区的收口全指望这三条事件。
+    NSTrackingArea *area = [[NSTrackingArea alloc]
+        initWithRect:NSZeroRect
+             options:(NSTrackingMouseEnteredAndExited |
+                      NSTrackingMouseMoved |
+                      NSTrackingActiveInKeyWindow |
+                      NSTrackingInVisibleRect)
+               owner:self
+            userInfo:nil];
+    [self addTrackingArea:area];
+}
+
+- (void)drawRect:(NSRect)dirtyRect
+{
+    (void) dirtyRect;
+    if (_image == NULL) {
+        return;
+    }
+
+    CGContextRef ctx = [[NSGraphicsContext currentContext] CGContext];
+    if (ctx == NULL) {
+        return;
+    }
+
+    // RGBA 缓冲原点在左上，AppKit 在左下：翻一次 CTM 再画。
+    CGContextSaveGState(ctx);
+    CGContextTranslateCTM(ctx, 0, self.bounds.size.height);
+    CGContextScaleCTM(ctx, 1, -1);
+    CGContextDrawImage(ctx, CGRectMake(0, 0, self.bounds.size.width, self.bounds.size.height), _image);
+    CGContextRestoreGState(ctx);
+}
+
+- (void)dealloc
+{
+    if (_image != NULL) {
+        CGImageRelease(_image);
+        _image = NULL;
+    }
+}
+
+- (void)resetCursorRects
+{
+    NSCursor *shape = self.cursorShape != nil ? self.cursorShape : [NSCursor arrowCursor];
+    [self addCursorRect:self.bounds cursor:shape];
+}
+
+- (void)pushPointer:(NSEvent *)event button:(int)button phase:(int)phase
+{
+    const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    // 点 → 物理像素（ABI 口径）；y 轴同时从 AppKit 左下翻成 Drift 左上。
+    const CGFloat backing = self.window.backingScaleFactor;
+    MacEvent out;
+    out.type = "pointer";
+    out.hwnd = self.winId;
+    out.x = point.x * backing;
+    out.y = (self.bounds.size.height - point.y) * backing;
+    out.button = button;
+    out.phase = phase;
+    const NSEventModifierFlags flags = event.modifierFlags;
+    out.ctrl = (flags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) != 0;
+    out.alt = (flags & NSEventModifierFlagOption) != 0;
+    out.shift = (flags & NSEventModifierFlagShift) != 0;
+    pushEvent(out);
+}
+
+// button：0 = 左 / 1 = 右 / 2 = 中，与 Win32 的 WM_*BUTTON* 同编号。
+// phase：0 = down / 1 = move / 2 = up / 3 = leave，与 PointerPhase 同值。
+- (void)mouseDown:(NSEvent *)event { [self pushPointer:event button:0 phase:0]; }
+- (void)mouseUp:(NSEvent *)event { [self pushPointer:event button:0 phase:2]; }
+- (void)rightMouseDown:(NSEvent *)event { [self pushPointer:event button:1 phase:0]; }
+- (void)rightMouseUp:(NSEvent *)event { [self pushPointer:event button:1 phase:2]; }
+- (void)otherMouseDown:(NSEvent *)event { [self pushPointer:event button:2 phase:0]; }
+- (void)otherMouseUp:(NSEvent *)event { [self pushPointer:event button:2 phase:2]; }
+- (void)mouseMoved:(NSEvent *)event { [self pushPointer:event button:0 phase:1]; }
+- (void)mouseDragged:(NSEvent *)event { [self pushPointer:event button:0 phase:1]; }
+- (void)rightMouseDragged:(NSEvent *)event { [self pushPointer:event button:1 phase:1]; }
+- (void)otherMouseDragged:(NSEvent *)event { [self pushPointer:event button:2 phase:1]; }
+- (void)mouseEntered:(NSEvent *)event { [self pushPointer:event button:0 phase:1]; }
+- (void)mouseExited:(NSEvent *)event { [self pushPointer:event button:0 phase:3]; }
+
+- (void)keyDown:(NSEvent *)event
+{
+    const NSEventModifierFlags flags = event.modifierFlags;
+    const bool ctrl = (flags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) != 0;
+    const bool alt = (flags & NSEventModifierFlagOption) != 0;
+    const bool shift = (flags & NSEventModifierFlagShift) != 0;
+
+    const char *name = keyNameFromCode(event.keyCode);
+    if (name[0] != '\0') {
+        MacEvent out;
+        out.type = "key";
+        out.hwnd = self.winId;
+        out.key = name;
+        out.ctrl = ctrl;
+        out.alt = alt;
+        out.shift = shift;
+        pushEvent(out);
+    }
+
+    if (ctrl || alt) {
+        return;   // 加速键不产生文本（与 Win32 / X11 同口径）
+    }
+
+    NSString *text = event.characters;
+    if (text.length == 0) {
+        return;
+    }
+
+    const unichar first = [text characterAtIndex:0];
+    // 功能键在 0xF700..0xF8FF 私有区；控制字符不产生文本事件。
+    if (first < 0x20 || first == 0x7F || (first >= 0xF700 && first <= 0xF8FF)) {
+        return;
+    }
+
+    const char *utf8 = text.UTF8String;
+    if (utf8 == nullptr || utf8[0] == '\0') {
+        return;
+    }
+
+    MacEvent out;
+    out.type = "char";
+    out.hwnd = self.winId;
+    out.text = utf8;
+    pushEvent(out);
+}
+
+- (void)scrollWheel:(NSEvent *)event
+{
+    const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    const double dx = event.scrollingDeltaX;
+    const double dy = event.scrollingDeltaY;
+    // 精确滚动（触控板）以点为单位，传统滚轮以行为单位；统一折成 WHEEL_DELTA 倍数。
+    const double step = event.hasPreciseScrollingDeltas ? 12.0 : 120.0;
+    const CGFloat backing = self.window.backingScaleFactor;
+
+    MacEvent out;
+    out.type = "wheel";
+    out.hwnd = self.winId;
+    out.x = point.x * backing;
+    out.y = (self.bounds.size.height - point.y) * backing;
+
+    // AppKit 的 scrollingDelta 正方向 = 内容上移 = 向上滚，与 Win32 WHEEL_DELTA
+    // 正 = 向前滚同向，故不取负。主轴按绝对值大的一根判（一次事件只报一根轴）。
+    if (fabs(dy) >= fabs(dx)) {
+        out.delta = (int)(dy * step);
+        out.axis = "vertical";
+    } else {
+        out.delta = (int)(dx * step);
+        out.axis = "horizontal";
+    }
+
+    if (out.delta != 0) {
+        pushEvent(out);
+    }
+}
+
+@end
+
+// ── 窗口代理：关闭 / 尺寸 / 失焦 ───────────────────────────────────────────
+
+@interface DriftWindowDelegate : NSObject <NSWindowDelegate>
+@property(nonatomic) int winId;
+@end
+
+@implementation DriftWindowDelegate
+
+- (BOOL)windowShouldClose:(NSWindow *)sender
+{
+    (void) sender;
+    // 只在应用声明过"关之前先问我"时上报；没声明就走默认关闭链
+    // （与 Win32 的 `drift_win_set_close_guard` 同语义：不 armed ⇒ WM_CLOSE 直接 DestroyWindow）。
+    NSNumber *guard = g_closeGuard[@(self.winId)];
+    if (guard == nil || !guard.boolValue) {
+        return YES;
+    }
+
+    MacEvent out;
+    out.type = "close-requested";
+    out.hwnd = self.winId;
+    pushEvent(out);
+
+    return NO;
+}
+
+- (void)windowWillClose:(NSNotification *)notification
+{
+    (void) notification;
+    [g_windows removeObjectForKey:@(self.winId)];
+    [g_closeGuard removeObjectForKey:@(self.winId)];
+    [g_delegates removeObjectForKey:@(self.winId)];
+
+    // 只有**最后一个**窗口关掉才算应用收工：多窗口时关一个不该退循环
+    // （与 Win32 只在主窗口 WM_DESTROY 里 PostQuitMessage 同口径）。
+    if (g_windows.count == 0) {
+        MacEvent out;
+        out.type = "quit";
+        out.hwnd = self.winId;
+        pushEvent(out);
+        g_quit = true;
+    }
+}
+
+- (void)windowDidResize:(NSNotification *)notification
+{
+    NSWindow *window = notification.object;
+    const NSRect bounds = window.contentView.bounds;
+    // 表面按物理像素分配（与 Win32 / X11 同口径），故这里乘 backing。
+    const CGFloat backing = window.backingScaleFactor;
+    MacEvent out;
+    out.type = "resize";
+    out.hwnd = self.winId;
+    out.w = (int)lround(bounds.size.width * backing);
+    out.h = (int)lround(bounds.size.height * backing);
+    pushEvent(out);
+}
+
+- (void)windowDidResignKey:(NSNotification *)notification
+{
+    (void) notification;
+    MacEvent out;
+    out.type = "deactivate";
+    out.hwnd = self.winId;
+    pushEvent(out);
+}
+
+@end
+
+// ── 应用初始化 ─────────────────────────────────────────────────────────────
+
+static void installMenu()
+{
+    NSMenu *menuBar = [[NSMenu alloc] init];
+    NSMenuItem *appItem = [[NSMenuItem alloc] init];
+    [menuBar addItem:appItem];
+    NSApp.mainMenu = menuBar;
+
+    NSMenu *appMenu = [[NSMenu alloc] init];
+    NSMenuItem *quit = [[NSMenuItem alloc] initWithTitle:@"Quit Drift"
+                                                  action:@selector(terminate:)
+                                           keyEquivalent:@"q"];
+    [appMenu addItem:quit];
+    appItem.submenu = appMenu;
+}
+
+static void ensureApp()
+{
+    static bool initialized = false;
+    if (initialized) {
+        return;
+    }
+    initialized = true;
+
+    NSApplication *app = [NSApplication sharedApplication];
+    [app setActivationPolicy:NSApplicationActivationPolicyRegular];
+    installMenu();
+    [app finishLaunching];
+
+    if (g_windows == nil) {
+        g_windows = [[NSMutableDictionary alloc] init];
+    }
+    if (g_closeGuard == nil) {
+        g_closeGuard = [[NSMutableDictionary alloc] init];
+    }
+    if (g_delegates == nil) {
+        g_delegates = [[NSMutableDictionary alloc] init];
+    }
+
+    [[NSDistributedNotificationCenter defaultCenter]
+        addObserverForName:@"AppleInterfaceThemeChangedNotification"
+                    object:nil
+                     queue:nil
+                usingBlock:^(NSNotification *note) {
+                    (void) note;
+                    MacEvent out;
+                    out.type = "theme";
+                    pushEvent(out);
+                }];
+}
+
+// ── ABI 实现 ───────────────────────────────────────────────────────────────
+
+Int php_drift_macos_create(String title, Int width, Int height)
+{
+    @autoreleasepool {
+        ensureApp();
+
+        const int winId = g_nextId++;
+        const NSRect frame = NSMakeRect(0, 0, (CGFloat)width, (CGFloat)height);
+        const NSWindowStyleMask style = NSWindowStyleMaskTitled |
+                                        NSWindowStyleMaskClosable |
+                                        NSWindowStyleMaskMiniaturizable |
+                                        NSWindowStyleMaskResizable;
+
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:frame
+                                                       styleMask:style
+                                                         backing:NSBackingStoreBuffered
+                                                           defer:NO];
+        window.releasedWhenClosed = NO;
+        window.title = toNSString(title);
+        window.acceptsMouseMovedEvents = YES;
+
+        DriftView *view = [[DriftView alloc] initWithFrame:frame];
+        view.winId = winId;
+        window.contentView = view;
+
+        DriftWindowDelegate *delegate = [[DriftWindowDelegate alloc] init];
+        delegate.winId = winId;
+        window.delegate = delegate;
+        g_delegates[@(winId)] = delegate;
+
+        [window center];
+        [window makeFirstResponder:view];
+
+        g_windows[@(winId)] = window;
+        g_closeGuard[@(winId)] = @NO;
+
+        return (Int)winId;
+    }
+}
+
+void php_drift_macos_show(Int hwnd)
+{
+    @autoreleasepool {
+        NSWindow *window = g_windows[@(hwnd)];
+        if (window == nil) {
+            return;
+        }
+
+        [window makeKeyAndOrderFront:nil];
+        [NSApp activateIgnoringOtherApps:YES];
+    }
+}
+
+void php_drift_macos_close(Int hwnd)
+{
+    MacEvent out;
+    out.type = "close-requested";
+    out.hwnd = (int)hwnd;
+    pushEvent(out);
+}
+
+void php_drift_macos_destroy(Int hwnd)
+{
+    @autoreleasepool {
+        NSWindow *window = g_windows[@(hwnd)];
+        if (window == nil) {
+            return;
+        }
+
+        g_closeGuard[@(hwnd)] = @NO;   // 执行关闭不看守卫
+        [window close];
+    }
+}
+
+Bool php_drift_macos_is_alive(Int hwnd)
+{
+    @autoreleasepool {
+        return Bool(g_windows[@(hwnd)] != nil);
+    }
+}
+
+void php_drift_macos_set_close_guard(Int hwnd, Bool armed)
+{
+    @autoreleasepool {
+        g_closeGuard[@(hwnd)] = @(armed ? YES : NO);
+    }
+}
+
+Array php_drift_macos_client_size(Int hwnd)
+{
+    @autoreleasepool {
+        Array out;
+        NSWindow *window = g_windows[@(hwnd)];
+        if (window == nil) {
+            out.set("w", (Int)0);
+            out.set("h", (Int)0);
+            return out;
+        }
+
+        const NSRect bounds = window.contentView.bounds;
+        const CGFloat backing = window.backingScaleFactor;
+        out.set("w", (Int)(int)lround(bounds.size.width * backing));
+        out.set("h", (Int)(int)lround(bounds.size.height * backing));
+        return out;
+    }
+}
+
+void php_drift_macos_set_title(Int hwnd, String title)
+{
+    @autoreleasepool {
+        NSWindow *window = g_windows[@(hwnd)];
+        if (window != nil) {
+            window.title = toNSString(title);
+        }
+    }
+}
+
+void php_drift_macos_set_min_size(Int hwnd, Int w, Int h)
+{
+    @autoreleasepool {
+        NSWindow *window = g_windows[@(hwnd)];
+        if (window != nil) {
+            // 入参是物理像素（PHP 侧已乘 dpr），NSWindow 的 minSize 是点。
+            const CGFloat backing = window.backingScaleFactor;
+            window.minSize = NSMakeSize((CGFloat)w / backing, (CGFloat)h / backing);
+        }
+    }
+}
+
+void php_drift_macos_place_window(Int hwnd, Float x, Float y, Float w, Float h, Bool maximized)
+{
+    @autoreleasepool {
+        NSWindow *window = g_windows[@(hwnd)];
+        if (window == nil) {
+            return;
+        }
+        // 非正尺寸含 NaN 比较 ⇒ 一律当垃圾输入，不动窗口（与 Win32 §5.4 同口径）。
+        if (!(w > 0.0) || !(h > 0.0)) {
+            return;
+        }
+
+        // 入参是**逻辑客户区**几何（与 Win32 §5.4 同契约），桥内换成点。
+        const CGFloat backing = window.backingScaleFactor;
+        const CGFloat cw = (CGFloat)w / backing;
+        const CGFloat ch = (CGFloat)h / backing;
+
+        // 先定客户区尺寸，再按「客户区左上角落在 (x, y)」摆位置。
+        // AppKit 的 frame.origin 是外框**左下角**，客户区顶边 = origin.y + 客户区高。
+        [window setContentSize:NSMakeSize(cw, ch)];
+
+        const CGFloat screenHeight = NSScreen.mainScreen.frame.size.height;
+        const NSPoint origin = NSMakePoint(
+            (CGFloat)x / backing,
+            screenHeight - ((CGFloat)y / backing) - ch
+        );
+        [window setFrameOrigin:origin];
+
+        if (maximized) {
+            [window zoom:nil];
+        }
+    }
+}
+
+void php_drift_macos_maximize_toggle(Int hwnd)
+{
+    @autoreleasepool {
+        NSWindow *window = g_windows[@(hwnd)];
+        if (window != nil) {
+            [window zoom:nil];
+        }
+    }
+}
+
+void php_drift_macos_minimize(Int hwnd)
+{
+    @autoreleasepool {
+        NSWindow *window = g_windows[@(hwnd)];
+        if (window != nil) {
+            [window miniaturize:nil];
+        }
+    }
+}
+
+Array php_drift_macos_window_position(Int hwnd)
+{
+    @autoreleasepool {
+        Array out;
+        NSWindow *window = g_windows[@(hwnd)];
+        if (window == nil) {
+            return out;
+        }
+
+        const NSRect frame = window.frame;
+        const CGFloat contentH = window.contentView.bounds.size.height;
+        const CGFloat screenHeight = NSScreen.mainScreen.frame.size.height;
+        const CGFloat backing = window.backingScaleFactor;
+        // 返回**客户区**左上角（与 place_window 同契约，往返自洽），不是外框：
+        // 客户区顶边在 AppKit 坐标里是 origin.y + 客户区高。
+        out.set("x", (Int)(int)lround(frame.origin.x * backing));
+        out.set("y", (Int)(int)lround((screenHeight - frame.origin.y - contentH) * backing));
+        out.set("w", (Int)(int)lround(window.contentView.bounds.size.width * backing));
+        out.set("h", (Int)(int)lround(contentH * backing));
+        return out;
+    }
+}
+
+Array php_drift_macos_window_state(Int hwnd)
+{
+    @autoreleasepool {
+        Array out;
+        NSWindow *window = g_windows[@(hwnd)];
+        out.set("maximized", Bool(window != nil && window.isZoomed));
+        return out;
+    }
+}
+
+Array php_drift_macos_wait(Float timeoutMs)
+{
+    @autoreleasepool {
+        if (!g_events.empty()) {
+            return popEvent();
+        }
+
+        if (drift::macos::ioWakeDrain()) {
+            g_wakePending = true;
+        }
+        if (g_wakePending) {
+            g_wakePending = false;
+            Array out;
+            out.set("type", "wake");
+            return out;
+        }
+
+        if (g_quit) {
+            Array out;
+            out.set("type", "quit");
+            return out;
+        }
+
+        const double ms = (double)timeoutMs;
+        NSDate *until = ms < 0.0
+            ? [NSDate distantFuture]
+            : [NSDate dateWithTimeIntervalSinceNow:ms / 1000.0];
+
+        for (;;) {
+            NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny
+                                                untilDate:until
+                                                   inMode:NSDefaultRunLoopMode
+                                                  dequeue:YES];
+            if (event != nil) {
+                [NSApp sendEvent:event];
+                [NSApp updateWindows];
+
+                if (!g_events.empty()) {
+                    return popEvent();
+                }
+                continue;
+            }
+
+            // nil = 超时，或 RunLoop 被 IO 线程叫醒；两者用管道与时钟区分。
+            if (drift::macos::ioWakeDrain()) {
+                g_wakePending = true;
+            }
+            if (g_wakePending) {
+                g_wakePending = false;
+                Array out;
+                out.set("type", "wake");
+                return out;
+            }
+            if (g_quit) {
+                Array out;
+                out.set("type", "quit");
+                return out;
+            }
+            if (ms >= 0.0) {
+                Array out;
+                out.set("type", "timeout");
+                return out;
+            }
+        }
+    }
+}
+
+void php_drift_macos_present(Int hwnd, String rgba, Int width, Int height)
+{
+    @autoreleasepool {
+        NSWindow *window = g_windows[@(hwnd)];
+        if (window == nil) {
+            return;
+        }
+
+        DriftView *view = (DriftView *)window.contentView;
+        if (![view isKindOfClass:[DriftView class]]) {
+            return;
+        }
+
+        const int w = (int)width;
+        const int h = (int)height;
+        if (w <= 0 || h <= 0) {
+            return;
+        }
+
+        const size_t expected = (size_t)w * (size_t)h * 4U;
+        if ((size_t)rgba.length() < expected) {
+            return;
+        }
+
+        CFDataRef data = CFDataCreate(nullptr, (const UInt8 *)rgba.data(), (CFIndex)expected);
+        if (data == nullptr) {
+            return;
+        }
+        CGDataProviderRef provider = CGDataProviderCreateWithCFData(data);
+        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+        CGImageRef image = CGImageCreate(
+            (size_t)w,
+            (size_t)h,
+            8,
+            32,
+            (size_t)w * 4U,
+            space,
+            (CGBitmapInfo)(kCGImageAlphaLast | kCGBitmapByteOrder32Big),
+            provider,
+            nullptr,
+            false,
+            kCGRenderingIntentDefault
+        );
+
+        CGColorSpaceRelease(space);
+        CGDataProviderRelease(provider);
+        CFRelease(data);
+
+        if (image == nullptr) {
+            return;
+        }
+
+        if (view.image != NULL) {
+            CGImageRelease(view.image);
+        }
+        view.image = image;
+        [view setNeedsDisplay:YES];
+        [view displayIfNeeded];
+    }
+}
+
+Float php_drift_macos_now_ms()
+{
+    using clock = std::chrono::steady_clock;
+    const auto now = clock::now().time_since_epoch();
+    return (Float)std::chrono::duration<double, std::milli>(now).count();
+}
+
+String php_drift_macos_config_dir()
+{
+    @autoreleasepool {
+        NSArray<NSString *> *paths = NSSearchPathForDirectoriesInDomains(
+            NSApplicationSupportDirectory,
+            NSUserDomainMask,
+            YES
+        );
+        NSString *base = paths.firstObject;
+        if (base == nil) {
+            return String("");
+        }
+        return String(base.UTF8String);
+    }
+}
+
+Array php_drift_macos_ui_languages()
+{
+    @autoreleasepool {
+        Array out;
+        NSArray<NSString *> *languages = [NSLocale preferredLanguages];
+        int index = 0;
+        for (NSString *language in languages) {
+            out.set((Int)index++, String(language.UTF8String));
+        }
+        return out;
+    }
+}
+
+Float php_drift_macos_dpi(Int hwnd)
+{
+    @autoreleasepool {
+        NSWindow *window = g_windows[@(hwnd)];
+        if (window == nil) {
+            return (Float)1.0;
+        }
+        return (Float)window.backingScaleFactor;
+    }
+}
+
+Array php_drift_macos_system_appearance()
+{
+    @autoreleasepool {
+        ensureApp();   // `NSApp.effectiveAppearance` 要求 NSApplication 已建
+        Array out;
+        NSAppearance *appearance = NSApp.effectiveAppearance;
+        NSString *name = appearance.name;
+        const bool dark = [name isEqualToString:NSAppearanceNameDarkAqua] ||
+                          [name isEqualToString:NSAppearanceNameVibrantDark];
+        const bool highContrast = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
+        out.set("dark", Bool(dark));
+        out.set("high_contrast", Bool(highContrast));
+        return out;
+    }
+}
+
+void php_drift_macos_set_cursor(Int hwnd, Int shape)
+{
+    @autoreleasepool {
+        NSWindow *window = g_windows[@(hwnd)];
+        if (window == nil) {
+            return;
+        }
+
+        // 编号 = `Drift\Input\CursorShape` 的 value（0 Default / 1 IBeam /
+        // 2 PointingHand / 3 SizeAll / 4 SizeNS / 5 SizeWE / 6 Wait / 7 NotAllowed）。
+        NSCursor *cursor = [NSCursor arrowCursor];
+        switch ((int)shape) {
+            case 1: cursor = [NSCursor IBeamCursor]; break;
+            case 2: cursor = [NSCursor pointingHandCursor]; break;
+            case 3: cursor = [NSCursor openHandCursor]; break;
+            case 4: cursor = [NSCursor resizeUpDownCursor]; break;
+            case 5: cursor = [NSCursor resizeLeftRightCursor]; break;
+            // macOS 没有公开的"转圈"光标 API（busyButClickableCursor 是私有），
+            // Wait 回退箭头：形状可见，只是不是转圈 —— 真机核对的已知差异。
+            case 6: cursor = [NSCursor arrowCursor]; break;
+            case 7: cursor = [NSCursor operationNotAllowedCursor]; break;
+            default: break;
+        }
+
+        DriftView *view = (DriftView *)window.contentView;
+        if ([view isKindOfClass:[DriftView class]]) {
+            view.cursorShape = cursor;
+            [window invalidateCursorRectsForView:view];
+        }
+        [cursor set];
+    }
+}
+
+void php_drift_macos_set_frameless(Int hwnd, Int dragHeight)
+{
+    @autoreleasepool {
+        NSWindow *window = g_windows[@(hwnd)];
+        if (window == nil) {
+            return;
+        }
+
+        // ObjC++ 里枚举不能隐式接 `int`：位运算结果必须显式转回 styleMask。
+        if (dragHeight > 0) {
+            window.styleMask = (NSWindowStyleMask)(window.styleMask & ~(NSUInteger)NSWindowStyleMaskTitled);
+            window.movableByWindowBackground = YES;
+        } else {
+            window.styleMask = (NSWindowStyleMask)(window.styleMask | NSWindowStyleMaskTitled);
+            window.movableByWindowBackground = NO;
+        }
+    }
+}
+
+void php_drift_macos_begin_drag(Int hwnd)
+{
+    @autoreleasepool {
+        NSWindow *window = g_windows[@(hwnd)];
+        if (window == nil) {
+            return;
+        }
+
+        // 与 Win32 的 ReleaseCapture + WM_NCLBUTTONDOWN 同位：把这一次按下交给系统
+        // 拖动，而不是把 movableByWindowBackground 常开（那会把整窗的点击都吃掉）。
+        NSEvent *event = NSApp.currentEvent;
+        if (event != nil) {
+            [window performWindowDragWithEvent:event];
+        }
+    }
+}
+
+void php_drift_macos_fatal_box(String title, String body)
+{
+    @autoreleasepool {
+        ensureApp();   // NSAlert 要一个活着的 NSApplication（可能在建窗之前就崩了）
+        NSAlert *alert = [[NSAlert alloc] init];
+        alert.messageText = toNSString(title);
+        alert.informativeText = toNSString(body);
+        alert.alertStyle = NSAlertStyleCritical;
+        [alert addButtonWithTitle:@"OK"];
+        [alert runModal];
+    }
+}
+
+// ── 剪贴板 / 外部打开 ─────────────────────────────────────────────────────
+
+String php_drift_macos_clipboard_read_text()
+{
+    @autoreleasepool {
+        NSString *text = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
+        const char *utf8 = text == nil ? nullptr : text.UTF8String;
+        if (utf8 == nullptr) {
+            return String("");
+        }
+        return String(utf8);
+    }
+}
+
+void php_drift_macos_clipboard_write_text(String text)
+{
+    @autoreleasepool {
+        NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
+        [pasteboard clearContents];
+        [pasteboard setString:toNSString(text) forType:NSPasteboardTypeString];
+    }
+}
+
+Bool php_drift_macos_clipboard_has_text()
+{
+    @autoreleasepool {
+        NSArray<NSPasteboardType> *types = [NSPasteboard generalPasteboard].types;
+        return Bool(types != nil && [types containsObject:NSPasteboardTypeString]);
+    }
+}
+
+Bool php_drift_macos_open_url(String url)
+{
+    @autoreleasepool {
+        NSString *value = toNSString(url);
+        if (value.length == 0) {
+            return Bool(false);
+        }
+        NSURL *target = [NSURL URLWithString:value];
+        if (target == nil) {
+            return Bool(false);
+        }
+
+        // 同步返回成功与否：这是与 X11 `xdg-open` 后台派发的实质差别 ——
+        // 那边只能证明"交给了系统"，这里拿得到系统的拒绝（无处理程序）。
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        const BOOL ok = [NSWorkspace.sharedWorkspace openURL:target];
+#pragma clang diagnostic pop
+        return Bool(ok != NO);
+    }
+}
+
+// ── 平台无关核心（与 win32 / x11 同名同契约） ─────────────────────────────
+
+Int php_drift_thread_id()
+{
+    return (Int)pthread_self();
+}
+
+Int php_drift_io_start(Int threads)
+{
+    if (!drift::macos::startIoPipe()) {
+        return (Int)0;
+    }
+    drift::io::setWakeHook([](void *) { drift::macos::ioWakeNotify(); }, nullptr);
+    return (Int)drift::io::start((int)threads);
+}
+
+Bool php_drift_io_submit(Int id, String handler, Int intArg, String strArg)
+{
+    return (Bool)drift::io::submit(
+        (int)id,
+        std::string(handler.data(), handler.length()),
+        (int)intArg,
+        std::string(strArg.data(), strArg.length())
+    );
+}
+
+String php_drift_io_poll()
+{
+    return String(drift::io::poll());
+}
+
+Int php_drift_io_threads()
+{
+    return (Int)drift::io::threads();
+}
+
+Int php_drift_io_handled()
+{
+    return (Int)drift::io::handled();
+}
+
+Int php_drift_io_stop()
+{
+    drift::io::stop();
+    drift::io::setWakeHook(nullptr, nullptr);
+    drift::macos::stopIoPipe();
+    return (Int)0;
+}
+
+// ── 图片解码（ImageIO → RGBA） ────────────────────────────────────────────
+
+Array php_drift_image_decode(String path, Int maxWidth)
+{
+    @autoreleasepool {
+        Array out;
+
+        NSString *file = toNSString(path);
+        NSURL *url = [NSURL fileURLWithPath:file];
+        CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url, nullptr);
+        if (source == nullptr) {
+            return out;
+        }
+
+        CGImageRef image = CGImageSourceCreateImageAtIndex(source, 0, nullptr);
+        CFRelease(source);
+        if (image == nullptr) {
+            return out;
+        }
+
+        size_t width = CGImageGetWidth(image);
+        size_t height = CGImageGetHeight(image);
+        if (width == 0 || height == 0) {
+            CGImageRelease(image);
+            return out;
+        }
+
+        if (maxWidth > 0 && (size_t)maxWidth < width) {
+            height = height * (size_t)maxWidth / width;
+            width = (size_t)maxWidth;
+            if (height == 0) {
+                height = 1;
+            }
+        }
+
+        std::vector<unsigned char> buffer(width * height * 4U, 0);
+        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+        CGContextRef context = CGBitmapContextCreate(
+            buffer.data(),
+            width,
+            height,
+            8,
+            width * 4U,
+            space,
+            (uint32_t)(kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big)
+        );
+        CGColorSpaceRelease(space);
+
+        if (context == nullptr) {
+            CGImageRelease(image);
+            return out;
+        }
+
+        CGContextDrawImage(context, CGRectMake(0, 0, (CGFloat)width, (CGFloat)height), image);
+        CGContextRelease(context);
+        CGImageRelease(image);
+
+        out.set("w", (Int)width);
+        out.set("h", (Int)height);
+        out.set("rgba", String(std::string((const char *)buffer.data(), buffer.size())));
+        return out;
+    }
+}

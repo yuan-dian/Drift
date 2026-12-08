@@ -1,0 +1,132 @@
+<?php
+
+/**
+ * Drift 的 macOS（AppKit）桥接 ABI。
+ *
+ * ★ 与 `drift_win32.stub.php` / `drift_x11.stub.php` 同一条纪律：本文件是唯一事实源，
+ *   函数体为空；实现住在同目录 `drift_macos.mm`，函数名加 `php_` 前缀。
+ *   `tools/abi-check.php` 校验 stub / 实现 / 解释器替身三边签名一致。
+ *
+ * ★ 只传原语（`int` / `float` / `string` / `bool` / `array`），跨边界后不解引用
+ *   AppKit 对象；句柄是**不透明 int**（桥内部映射到 NSWindow，不是指针截断）。
+ * ★ 零回调、零闭包跨边界：NSEvent 一律先转成命名事件，由 `drift_macos_wait()` 取出。
+ *
+ * ★ 坐标口径：**ABI 边界一律物理像素**（与 win32 / x11 同口径），点换算只在桥内
+ *   按 `backingScaleFactor` 做一次；PHP 侧照 Win32Platform 的做法除 dpr。
+ * ★ 第一里程碑（M1）范围：窗口 / 事件 / 贴帧 / DPI / 主题 / 剪贴板 / 外部打开 / 错误框。
+ *   原生对话框、托盘、完整 IME、无障碍（NSAccessibility）尚未接，
+ *   PHP 侧对应端口返回 `null` —— 契约里"平台没接"的合法写法，不是静默降级。
+ */
+
+// ---- 窗口生命周期 ----
+
+/** 建主窗口，返回不透明句柄；`0` = 失败。宽高是**逻辑**像素客户区。 */
+function drift_macos_create(string $title, int $width, int $height): int {}
+
+/** 让窗口可见并激活（`makeKeyAndOrderFront` + `activateIgnoringOtherApps`）。 */
+function drift_macos_show(int $hwnd): void {}
+
+/** **请求**关闭：只推 `close-requested` 事件，窗口还在（应用可拒绝）。 */
+function drift_macos_close(int $hwnd): void {}
+
+/** **执行**关闭：不看守卫，销毁窗口。 */
+function drift_macos_destroy(int $hwnd): void {}
+
+/** 句柄还是不是活窗口。 */
+function drift_macos_is_alive(int $hwnd): bool {}
+
+/** 关闭守卫：置位时点标题栏红点只推事件、不真关。 */
+function drift_macos_set_close_guard(int $hwnd, bool $armed): void {}
+
+/** 客户区逻辑尺寸：`['w' => int, 'h' => int]`。 */
+function drift_macos_client_size(int $hwnd): array {}
+
+function drift_macos_set_title(int $hwnd, string $title): void {}
+
+/** 最小尺寸（逻辑像素；桥按 backingScaleFactor 换算成点）。 */
+function drift_macos_set_min_size(int $hwnd, int $w, int $h): void {}
+
+/** 摆窗：屏幕左上角坐标系，逻辑像素。 */
+function drift_macos_place_window(int $hwnd, float $x, float $y, float $w, float $h, bool $maximized): void {}
+
+function drift_macos_maximize_toggle(int $hwnd): void {}
+
+function drift_macos_minimize(int $hwnd): void {}
+
+/** 窗口位置：`['x','y','w','h']`（屏幕左上角坐标系）；查不到空数组。 */
+function drift_macos_window_position(int $hwnd): array {}
+
+/** 窗口状态：`['maximized' => bool]`。 */
+function drift_macos_window_state(int $hwnd): array {}
+
+// ---- 事件与帧 ----
+
+/**
+ * 取一条事件，最多等 `$timeoutMs`（`-1.0` = 无限等）。
+ * 返回 `['type' => ...]`：resize / close-requested / deactivate / theme / wheel /
+ * pointer / key / char / quit / timeout / wake。
+ * ★ 只取不派发：PHP 侧暂存后由 `pumpEvents()` 归一化。
+ */
+function drift_macos_wait(float $timeout_ms): array {}
+
+/** 贴一帧 RGBA（设备像素；桥内部按 backingScaleFactor 映射到点）。 */
+function drift_macos_present(int $hwnd, string $rgba, int $width, int $height): void {}
+
+/** 单调毫秒时钟（帧时间戳唯一来源）。 */
+function drift_macos_now_ms(): float {}
+
+/** 基础配置目录（`~/Library/Application Support`），不含应用身份。 */
+function drift_macos_config_dir(): string {}
+
+/** 用户界面语言（BCP 47，最想要的在前）。 */
+function drift_macos_ui_languages(): array {}
+
+/** 窗口当前 DPR（backingScaleFactor；1.0 = 非 Retina）。 */
+function drift_macos_dpi(int $hwnd): float {}
+
+/** 系统外观：`['dark' => bool, 'high_contrast' => bool]`。 */
+function drift_macos_system_appearance(): array {}
+
+/** 光标形状：`Drift\Input\CursorShape` 的 value。 */
+function drift_macos_set_cursor(int $hwnd, int $shape): void {}
+
+/** 无边框（M1：去标题栏；拖动区按整窗）。 */
+function drift_macos_set_frameless(int $hwnd, int $drag_height): void {}
+
+function drift_macos_begin_drag(int $hwnd): void {}
+
+/** 不依赖渲染栈的原生错误框（NSAlert）。 */
+function drift_macos_fatal_box(string $title, string $body): void {}
+
+// ---- 剪贴板 / 外部打开（§5.1 壳服务） ----
+
+/** 读纯文本（NSPasteboard）；无内容 / 非文本 ⇒ 空串。 */
+function drift_macos_clipboard_read_text(): string {}
+
+/** 写纯文本；覆盖前清空 pasteboard（与 Win32 / X11 同契约）。 */
+function drift_macos_clipboard_write_text(string $text): void {}
+
+/** 是否有可读文本（只看类型，不取内容）。 */
+function drift_macos_clipboard_has_text(): bool {}
+
+/**
+ * 交给系统默认程序打开 URL。`false` = 系统拒绝（NSWorkspace 的同步返回值），
+ * 不是"没实现"——与 X11 的 `xdg-open` 后台派发同职责，差别是这里拿得到拒绝。
+ */
+function drift_macos_open_url(string $url): bool {}
+
+// ---- 平台无关核心（与 win32/x11 同名同契约） ----
+
+function drift_thread_id(): int {}
+function drift_io_start(int $threads): int {}
+function drift_io_submit(int $id, string $handler, int $intArg, string $strArg): bool {}
+function drift_io_poll(): string {}
+function drift_io_threads(): int {}
+function drift_io_handled(): int {}
+function drift_io_stop(): int {}
+
+/**
+ * 图片解码（ImageIO/CoreGraphics）。返回 `['w'=>int,'h'=>int,'rgba'=>string]`；
+ * 解不出时空数组（不抛）。`$maxWidth > 0` 时等比缩到该宽。
+ */
+function drift_image_decode(string $path, int $maxWidth = 0): array {}
