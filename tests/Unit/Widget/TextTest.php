@@ -11,13 +11,14 @@ use Drift\Theme\ThemeData;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Text;
 use Drift\Text\TextRole;
+use Drift\Text\TextStyle;
 
 /**
- * Text 控件：哨兵三档 + 角色经主题解析（§15.2 / §15.7 纪律 3）。
+ * Text 控件：声明三态 + 角色经主题解析（§15.2 / §15.7 纪律 3）。
  *
  * 判据（与 `tools/smoke.php` ⑲ 段一致）：
  *   ① `Unset` 是显式 enum case ⇒ `0` 是合法角色，不能被当成"未设置"；
- *   ② 三态 bool / float 哨兵都要能把"未设置"与"显式否/零"分开；
+ *   ② "没设" 与 "设成默认值（`bold(false)` / `maxLines(0)`）"必须可分；
  *   ③ 角色只在 BuildContext 里解析一次 —— 换肤改表，调用点不动；显式 size 盖过角色；
  *   ④ 端到端排版走注入的度量，收窄必然折行变高；maxLines/ellipsize 进 TextStyle。
  *
@@ -37,20 +38,25 @@ final class TextTest extends SmokeTestCase
         $this->flushChecks();
     }
 
-    public function testTristateAndFloatSentinels(): void
+    public function testDeclarationDistinguishesUnsetFromExplicit(): void
     {
-        // 三态 bool：未设置 / 否 / 是 三者可区分
-        $tristateA = Text::make('x');
-        $tristateB = Text::make('x')->bold(false);
-        $tristateC = Text::make('x')->bold();
+        // 三态：未设置 / 否 / 是 三者可区分 —— "没设"是 spec 缺席，"设成 false"是字段非空
+        $unset = Text::make('x');
+        $noBold = Text::make('x')->bold(false);
+        $bold = Text::make('x')->bold();
         check(
             'Text · bold 三态可分（未设置 / 否 / 是）',
-            $tristateA->explicitBold() === null && $tristateB->explicitBold() === false && $tristateC->explicitBold() === true
+            $unset->textStyleSpec() === null
+                && $noBold->textStyleSpec()?->bold === false
+                && $bold->textStyleSpec()?->bold === true
         );
 
-        // float 哨兵：负值域外
-        check('Text · size 哨兵是 -1.0（尺寸非负 ⇒ 域外）', Text::make('x')->explicitSize() === null);
-        check('Text · 给了 size 就用显式值', Text::make('x')->size(22.0)->explicitSize() === 22.0);
+        check('Text · 未设字号 ⇒ 声明里没有 size', $unset->textStyleSpec() === null);
+        check('Text · 给了 size 就记下来', Text::make('x')->size(22.0)->textStyleSpec()?->size === 22.0);
+        check(
+            'Text · maxLines(0) 是显式值（不限行 ≠ 没设）',
+            Text::make('x')->maxLines(0)->textStyleSpec()?->maxLines === 0
+        );
 
         $this->flushChecks();
     }
@@ -128,6 +134,31 @@ final class TextTest extends SmokeTestCase
             'Text · maxLines 真的限住行数（1 行 ⇒ 高度 = 一行高）',
             $clipped instanceof RenderText && $clipped->lineCount() === 1,
             (string) ($clipped instanceof RenderText ? $clipped->lineCount() : -1)
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * P1-1 端到端：`style()` 里带的行数 / 省略号要活到渲染盒。
+     *
+     * ★ 矩阵侧（"没设的轴不盖基线"）在 `TextStyleSpecTest`；这里判另一半 —— 基线取谁
+     *   由 `TextStyleResolution` 决定，而那一步曾经无条件写 `maxLines(0)`。
+     */
+    public function testStyleKeepsItsLayoutAxes(): void
+    {
+        $ctx = smokeContext();
+
+        $box = Text::make('Hello Drift Framework')
+            ->style(TextStyle::of(30.0)->withMaxLines(2)->withEllipsize(true))
+            ->createRenderObject($ctx);
+
+        check(
+            'Text · style() 带的行数 / 省略号活到渲染盒（P1-1 回归）',
+            $box instanceof RenderText && $box->style()->maxLines === 2 && $box->style()->ellipsize === true,
+            $box instanceof RenderText
+                ? \sprintf('%d / %s', $box->style()->maxLines, $box->style()->ellipsize ? 'true' : 'false')
+                : '不是 RenderText',
         );
 
         $this->flushChecks();

@@ -108,6 +108,12 @@ final class TextColorTest extends SmokeTestCase
             $toneLight === ThemeData::light()->color(ColorToken::Accent)->toArgb(),
         );
 
+        // 优先级：tone（随主题）先落，color（硬色）最后落 ⇒ 同给时 color 赢
+        check(
+            'Text · tone() 与 color() 同给 ⇒ color() 赢',
+            self::argbOf(Text::make('x')->tone(ColorToken::Accent)->color($hard)->createRenderObject($light)) === $hard->toArgb(),
+        );
+
         $this->flushChecks();
     }
 
@@ -169,6 +175,64 @@ final class TextColorTest extends SmokeTestCase
         $this->flushChecks();
     }
 
+    /**
+     * 镜像完备：`ReactiveText` 的声明整份转交给它产出的 `Text`。
+     *
+     * ★ 判据只看结果（内层样式 vs 手配同轴的 `Text`）：转交是"传指针"还是"逐轴复写"
+     *   是内部选择，但**加一根轴却没转过去**必须变红 —— 逐轴 replay 那种写法正是
+     *   今天最容易漂的一处。
+     * ★ 这一组刻意让每条轴都显式给值：漏转 width/行数/字号/字重都会逐字段不等。
+     *   **角色不在这里判** —— 它只影响字号与颜色，而这两样都被显式轴盖住了，放在
+     *   这里等于让它不可观测（见下一条）。
+     */
+    public function testReactiveTextCarriesTheWholeDeclaration(): void
+    {
+        $ctx = smokeContext();
+
+        $reactive = ReactiveText::of(Cell::of('x'))
+            ->title()->size(21.0)->bold()->maxLines(2)->ellipsize()->tone(ColorToken::Accent);
+
+        $mirrored = self::styleAfterMount($reactive, $ctx);
+        $manual = Text::make('x')
+            ->title()->size(21.0)->bold()->maxLines(2)->ellipsize()->tone(ColorToken::Accent)
+            ->createRenderObject($ctx);
+
+        check(
+            'ReactiveText · 内层样式与手配同轴的 Text 逐字段相同（声明没有丢掉任何一轴）',
+            $mirrored !== null && $manual instanceof RenderText && $mirrored->equals($manual->style()),
+            $mirrored === null ? '没找到渲染盒' : $mirrored->cacheKey(),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 角色也要转交 —— 必须在**不带 `size()` / `tone()`** 的声明上判。
+     *
+     * ★ 角色在主题里只落成字号与颜色；给了显式字号与 `tone` 之后，`title()` 与
+     *   `body()` 解析出逐字段相同的样式（`equals()` 为真）⇒ 拿那种声明判"角色转了
+     *   没有"永远是绿的，转交时把 `role` 丢了也不会红。
+     */
+    public function testReactiveTextCarriesTheRole(): void
+    {
+        $ctx = smokeContext();
+        $title = $ctx->theme()->textStyle(TextRole::Title);
+        $body = $ctx->theme()->textStyle(TextRole::Body);
+
+        $mirrored = self::styleAfterMount(ReactiveText::of(Cell::of('x'))->title(), $ctx);
+
+        check(
+            'ReactiveText · 角色转交（标题字号到得了内层 Text）',
+            $mirrored !== null
+                && $mirrored->size === $title->size
+                && $mirrored->argb === $title->argb
+                && $title->size !== $body->size,
+            $mirrored === null ? '没找到渲染盒' : \sprintf('%.1f / %08X', $mirrored->size, $mirrored->argb),
+        );
+
+        $this->flushChecks();
+    }
+
     private static function argbOf(mixed $box): int
     {
         return $box instanceof RenderText ? $box->style()->argb : -2;
@@ -176,30 +240,42 @@ final class TextColorTest extends SmokeTestCase
 
     private static function argbAfterMount(Widget $widget, BuildContext $ctx): int
     {
+        $style = self::styleAfterMount($widget, $ctx);
+
+        return $style === null ? -2 : $style->argb;
+    }
+
+    private static function styleAfterMount(Widget $widget, BuildContext $ctx): ?TextStyle
+    {
         $element = $widget->createElement();
         $element->mount(null, $ctx);
         $element->settle();
 
-        return self::findRenderTextArgb($element);
+        $box = self::findTextElement($element);
+
+        return $box === null ? null : $box->style();
     }
 
-    private static function findRenderTextArgb(Element $element): int
+    /** 树里第一个 `RenderText` 的盒（`ReactiveText` 的内层文本在子树里，不在根上） */
+    private static function findTextElement(Element $element): ?RenderText
     {
         $box = $element->effectiveBox();
         if ($box instanceof RenderText) {
-            return $box->style()->argb;
+            return $box;
         }
+
         for ($i = 0; $i < $element->childCount(); $i++) {
             $child = $element->childAt($i);
             if ($child === null) {
                 continue;
             }
-            $found = self::findRenderTextArgb($child);
-            if ($found !== -2) {
+
+            $found = self::findTextElement($child);
+            if ($found !== null) {
                 return $found;
             }
         }
 
-        return -2;
+        return null;
     }
 }
