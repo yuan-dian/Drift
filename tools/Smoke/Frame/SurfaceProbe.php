@@ -8,6 +8,7 @@ use Drift\Rendering\Color;
 use Drift\Rendering\DisplayList;
 use Drift\Rendering\RasterCanvas;
 use Drift\Rendering\RenderSurface;
+use Drift\Testing\RecordingSurface;
 
 /**
  * @internal 冒烟夹具：一个**可观测**的渲染表面。

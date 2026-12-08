@@ -6,7 +6,7 @@ namespace Drift\Dev\Tests\Feature\Widget;
 use App\Showcase\Pages\ButtonsPage;
 use App\Showcase\ShowcaseRoot;
 use Drift\Dev\Smoke\App\ShowcasePageWiring;
-use Drift\Dev\Smoke\Frame\RecordingSurface;
+use Drift\Testing\RecordingSurface;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Errors;
 use Drift\Geometry\BoxConstraints;

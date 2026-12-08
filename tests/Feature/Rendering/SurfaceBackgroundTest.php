@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Feature\Rendering;
 
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
-use Drift\Dev\Smoke\Frame\RecordingSurface;
+use Drift\Testing\RecordingSurface;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Platform\Win32\Win32SkiaSurface;
 use Drift\Rendering\Color;

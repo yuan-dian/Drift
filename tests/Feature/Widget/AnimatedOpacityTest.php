@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Feature\Widget;
 
 use Drift\App\Frame;
-use Drift\Dev\Smoke\Frame\RecordingSurface;
+use Drift\Testing\RecordingSurface;
 use Drift\Dev\Smoke\Layout\LayoutCountBox;
 use Drift\Dev\Smoke\Layout\LayoutCountWidget;
 use Drift\Dev\Tests\Support\SmokeTestCase;
