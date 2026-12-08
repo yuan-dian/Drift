@@ -128,6 +128,26 @@ Web 视图（`devtools/View/web/`）的错误几乎都不抛异常：少一段�
 
 **源码面板为什么不进端到端**：`/api/source` 的边界（逃逸、越界、大小、半径上限 ⇒ 最多 401 行）由 `SourceSnippetTest` 直测 `SourceCatalog`，参数名闭合由契约判据管；剩下的是样式。而页面挂着 `/api/events` 这条**永不结束**的 SSE，浏览器到自动化判据里就永远等不到"网络空闲" —— 这是不做端到端的又一条硬理由，不只是"依赖重"。
 
+
+
+## 应用自己的控件树测试（`Drift\Testing`，@experimental）
+
+框架内部的 `Drift\Dev\*` 夹具不对外承诺。应用要测自己的树，用独立包：
+
+```php
+use Drift\Testing\Finder;
+use Drift\Testing\Harness;
+
+$h = Harness::make($app->buildRoot(), 1280.0, 900.0)->pump();
+self::assertCount(1, $h->find(Finder::text("Submit")));
+self::assertNotNull($h->first(Finder::key("submit-button")));
+self::assertGreaterThan(0, $h->surface()->list()->count());
+```
+
+四件事要记牢：① `pump()` 走完整 `Frame::run()`，只 `settle()` 时 `LayoutBuilder` 还没拿到约束，树是空的；② `Finder::text()` 认三种来源：`Text::content()`、`Button::label()`（按钮标签是控件字段、不是子节点）、叶子产盒的 `RenderText`（`LiveText` 没有 `build()`，文字只在盒里）；③ `Finder` 还可以按 `key()` / `type()` / `semantics()` 查，查的是可见语义不是渲染盒；④ 公开面不绑定断言库，`check()` / `SmokeTestCase` 是框架内部搬冒烟段的转接器。
+
+`Harness` 住在顶层 `testing/`，不进任何应用的 AOT sources；`RecordingSurface` 只有一份实现，内部夹具留 subclass 兼容壳。`@experimental`：当前只有 pump + 查询 + 绘制命令表，输入注入（tap/type/scroll）等有了第二个真实消费者再加。
+
 ## 相关
 
 - [命令速查](../reference/cli.md)

@@ -41,6 +41,7 @@
   "autoload": {
     "psr-4": {
       "Drift\\DevTools\\": "devtools/",
+      "Drift\\Testing\\": "testing/",
       "Drift\\": "src/",
       "Drift\\Dev\\": "tools/",
       "Drift\\Dev\\Tests\\": "tests/"
