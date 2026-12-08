@@ -1,0 +1,212 @@
+# Builds the macOS arm64 deps package from the pinned Skia commit.
+#
+# Build-only by design: publishing the combined deps-vN release lives in deps.yml.
+# The raw .a tree is still uploaded because the macOS gate consumes it directly;
+# the zip/sha pair is consumed by deps.yml together with the other two packages.
+# This workflow never commits a lock, creates a tag, or uploads a Release asset.
+#
+# ★ 原生 arm64：macos-14 是 Apple Silicon 托管镜像，交叉编译完全不需要 ——
+#   这一点决定了它和 Windows/Linux 两条通道是同一形状，不是特例。
+# ★ 包里的 .a 只链系统 framework（AppKit / CoreGraphics / CoreText …），
+#   不额外产出 dylib；链接项由消费侧 project.macos.yml 的 ld-flags 声明。
+
+name: macOS arm64 deps
+
+on:
+  workflow_dispatch:
+    inputs:
+      skia_revision:
+        description: 'Skia commit (40-hex); empty means read SKIA_REVISION'
+        required: false
+        default: ''
+        type: string
+  workflow_call:
+    inputs:
+      skia_revision:
+        description: 'Skia commit (40-hex); empty means read SKIA_REVISION'
+        required: false
+        default: ''
+        type: string
+    outputs:
+      artifact_name:
+        description: Artifact holding raw Skia .a libs and the macOS deps package
+        value: ${{ jobs.build.outputs.artifact_name }}
+      lib_count:
+        description: Number of .a files produced by ninja
+        value: ${{ jobs.build.outputs.lib_count }}
+      sha256:
+        description: SHA256 of the built package
+        value: ${{ jobs.build.outputs.sha256 }}
+
+permissions:
+  contents: read
+
+env:
+  COMPOSER_NO_INTERACTION: 1
+  PHP_VERSION: '8.4'
+
+concurrency:
+  group: macos-deps-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build deps (macos-14)
+    # ★ 固定 macos-14（Apple Silicon）：`macos-latest` 已指向 15，跟着它漂等于
+    #   每次换 SDK，判据不可复现。与 macos-build.yml 同一个 pin。
+    runs-on: macos-14
+    # Skia 全量编译在 3 核上比 ubuntu 慢得多，240 分钟不够（git-sync-deps 也算在内）。
+    timeout-minutes: 300
+    outputs:
+      artifact_name: ${{ steps.resolve.outputs.artifact_name }}
+      lib_count: ${{ steps.verify_libs.outputs.lib_count }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Resolve inputs
+        id: resolve
+        shell: bash
+        run: |
+          set -euo pipefail
+          rev='${{ inputs.skia_revision }}'
+          if [ -z "$rev" ]; then rev="$(tr -d '\r\n' < SKIA_REVISION)"; fi
+          if [[ ! "$rev" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=Skia revision::must be a 40-hex commit, got '$rev' (unpinned cannot be built)"
+            exit 1
+          fi
+          printf '%s\n' "$rev" > SKIA_REVISION
+          echo "REV=$rev" >> "$GITHUB_ENV"
+          echo "deps_tag=$(tr -d '\r\n' < DEPS_VERSION)" >> "$GITHUB_ENV"
+          printf 'artifact_name=drift-skia-macos-%s-%s\n' "${{ github.run_id }}" "${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
+          echo "Skia=$rev (build-only; publish lives in deps.yml)"
+
+      # gn / ninja 不在这里装：build-skia.sh 回落到 Skia 自带的 bin/fetch-gn /
+      # bin/fetch-ninja（版本由 checkout 的 commit 钉住）。只验编译器与 SDK 存在，
+      # 并把版本留在日志里 —— 将来"我们的 args 只在 Xcode N 上成立"才查得动。
+      - name: Assert toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          for tool in git python3 clang++ xcrun; do
+            command -v "$tool" >/dev/null 2>&1 || { echo "::error title=Missing tool::$tool not found on runner"; exit 1; }
+          done
+          sdk="$(xcrun --sdk macosx --show-sdk-path)"
+          test -d "$sdk" || { echo "::error title=No SDK::xcrun reported $sdk"; exit 1; }
+          clang++ --version | head -2
+          xcodebuild -version
+          echo "SDK: $sdk"
+          uname -m
+
+      - name: Setup PHP ${{ env.PHP_VERSION }}
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: curl, zip, mbstring
+          coverage: none
+
+      # ★ 不删 Xcode：这条通道的全部工具链都在里面，删了等于自毁。
+      #   只清与本构建无关的第三方运行时（dotnet / Android / Mono）。
+      - name: Free disk space
+        shell: bash
+        run: |
+          sudo rm -rf /usr/local/share/dotnet "$HOME/.dotnet" \
+                      "$HOME/Library/Android" /Library/Frameworks/Mono.framework 2>/dev/null || true
+          df -h . | tail -1
+
+      # BSD df 没有 -B：按 1K 块报，这里换算成 KB 再比。
+      - name: Assert disk headroom
+        shell: bash
+        run: |
+          free_kb="$(df -k . | awk 'NR==2 {print $4}')"
+          need_kb=$((12 * 1024 * 1024))
+          if [ "$free_kb" -lt "$need_kb" ]; then
+            echo "::error title=Disk::only $((free_kb/1024/1024)) GB free; a full Skia build needs ~12 GB"
+            exit 1
+          fi
+          echo "disk headroom ok: $((free_kb/1024/1024)) GB"
+
+      - name: Build Skia from pinned commit
+        shell: bash
+        env:
+          OUT: ${{ github.workspace }}/cpp/skia-macos
+        run: |
+          set -o pipefail
+          # --out 与 windows/linux 分开：.a 与 .lib 绝不能落进同一棵树
+          # （pack-deps 假定一个平台一种后缀）。
+          bash tools/skia/build-skia.sh --platform=macos --rev="$REV" --out="$OUT" --replace
+
+      - name: Verify macOS outputs
+        id: verify_libs
+        shell: bash
+        env:
+          OUT: ${{ github.workspace }}/cpp/skia-macos
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          libs=("$OUT"/out/Release-x64/*.a)
+          count=${#libs[@]}
+          if [ "$count" -eq 0 ]; then
+            echo "::error title=No .a::ninja produced no macOS static libs"
+            exit 1
+          fi
+          for lib in "${libs[@]}"; do
+            file "$lib" | grep -q 'current ar archive' || {
+              echo "::error title=Bad .a::$lib is not an ar archive"; exit 1
+            }
+          done
+          args="$OUT/out/Release-x64/args.gn"
+          test -s "$args" || { echo "::error title=No args.gn::gn did not record build args"; exit 1; }
+          # 目录名是历史包袱（out/Release-x64 三平台共用），真正的架构只在 args.gn 里：
+          # 不钉这两行，拿到一份 x64 产物也能一路绿到链接期。
+          grep -q '^target_cpu = "arm64"$' "$args" || {
+            echo "::error title=Wrong arch::args.gn has no target_cpu = \"arm64\""; cat "$args"; exit 1
+          }
+          grep -q '^target_os = "mac"$' "$args" || {
+            echo "::error title=Wrong os::args.gn has no target_os = \"mac\""; cat "$args"; exit 1
+          }
+          # clang 下 -MT 是「给依赖文件指定 target」，缺参数直接报错 —— 不许泄漏。
+          if grep -q -- '-MT' "$args"; then
+            echo "::error title=-MT leaked::MSVC -MT reached a macOS build"
+            exit 1
+          fi
+          printf 'lib_count=%d\n' "$count" >> "$GITHUB_OUTPUT"
+          echo "macOS Skia: $count static libs, args.gn pins arm64 + mac"
+          ls -lh "${libs[@]}"
+
+      - name: Pack macOS package
+        shell: bash
+        run: php tools/pack-deps.php --platform=macos-arm64
+
+      - name: Refresh package outputs
+        id: package
+        shell: bash
+        run: |
+          sha="$(php -r '$j=json_decode((string) file_get_contents("deps.lock.json"), true); echo ($j["platforms"]["macos-arm64"]["sha256"] ?? "");')"
+          [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::pack-deps produced no SHA256"; exit 1; }
+          printf 'sha256=%s\n' "$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.resolve.outputs.artifact_name }}
+          path: |
+            ${{ github.workspace }}/cpp/skia-macos/out/Release-x64/*.a
+            ${{ github.workspace }}/cpp/skia-macos/out/Release-x64/args.gn
+            ${{ github.workspace }}/cpp/skia-macos/include
+            # Skia 的公共头会 #include "modules/skcms/skcms.h" 等私有头；
+            # 只传 include/ 会让消费侧编译期直接炸在 SkGradient.h。
+            ${{ github.workspace }}/cpp/skia-macos/modules
+            ${{ github.workspace }}/cpp/skia-macos/src
+            ${{ github.workspace }}/dist/drift-deps-macos-arm64.zip
+            ${{ github.workspace }}/dist/drift-deps-macos-arm64.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build-only summary
+        shell: bash
+        run: |
+          echo "macOS Skia package built as artifact; no commit/tag/release was written."
+          echo "This channel never advances the deps version (still $deps_tag)."
+          echo "The package joins the released asset set at its Platforms.php sinceTag."

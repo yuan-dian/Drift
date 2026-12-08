@@ -80,12 +80,14 @@ $releaseFile = $root . '/.github/workflows/release.yml';
 $windowsDepsFile = $root . '/.github/workflows/windows-deps.yml';
 $linuxFile = $root . '/.github/workflows/linux-build.yml';
 $linuxDepsFile = $root . '/.github/workflows/linux-deps.yml';
+$macosDepsFile = $root . '/.github/workflows/macos-deps.yml';
 $crossDepsFile = $root . '/.github/workflows/deps.yml';
 
 foreach (['windows-build.yml' => $buildFile, 'verify.yml' => $verifyFile,
           'release.yml' => $releaseFile, 'windows-deps.yml' => $windowsDepsFile,
           'linux-build.yml' => $linuxFile,
           'linux-deps.yml' => $linuxDepsFile,
+          'macos-deps.yml' => $macosDepsFile,
           'deps.yml' => $crossDepsFile] as $name => $path) {
     if (!is_file($path)) {
         fail("{$name} 不存在 —— workflow 通道缺失");
@@ -97,6 +99,7 @@ $release = (string) file_get_contents($releaseFile);
 $windowsDeps = (string) file_get_contents($windowsDepsFile);
 $linux = (string) file_get_contents($linuxFile);
 $linuxDeps = (string) file_get_contents($linuxDepsFile);
+$macosDeps = (string) file_get_contents($macosDepsFile);
 $crossDeps = (string) file_get_contents($crossDepsFile);
 
 foreach (['workflow' => ['.github/workflows/windows-build.yml', $build],
@@ -105,13 +108,15 @@ foreach (['workflow' => ['.github/workflows/windows-build.yml', $build],
           'windows-deps' => ['.github/workflows/windows-deps.yml', $windowsDeps],
           'linux' => ['.github/workflows/linux-build.yml', $linux],
           'linux-deps' => ['.github/workflows/linux-deps.yml', $linuxDeps],
+          'macos-deps' => ['.github/workflows/macos-deps.yml', $macosDeps],
           'deps' => ['.github/workflows/deps.yml', $crossDeps]] as $file => [$path, $text]) {
     assertContextScope($path, $text);
 }
 fwrite(STDOUT, "  ok     表达式上下文作用域（job/workflow 级 env 不碰 runner/steps/job/env）\n");
 
 foreach (['windows-build.yml' => $build, 'verify.yml' => $verify,
-          'linux-build.yml' => $linux, 'linux-deps.yml' => $linuxDeps] as $name => $text) {
+          'linux-build.yml' => $linux, 'linux-deps.yml' => $linuxDeps,
+          'macos-deps.yml' => $macosDeps] as $name => $text) {
     if (preg_match('/^\s*if:\s*false\s*$/m', $text)) {
         fail("{$name} 存在 if: false —— job 被关掉，等于没有");
     }
@@ -324,15 +329,17 @@ foreach (['git tag', 'php tools/release-deps.php', 'php tools/fetch-deps.php',
     }
 }
 
-// 发布编排：两个构建作业各出各包，唯一一个 publish 作业写锁 / tag / Release。
+// 发布编排：每个平台一个构建作业各出各包，唯一一个 publish 作业写锁 / tag / Release。
 $crossDepsAnchors = [
     'paths: [DEPS_VERSION]' => '依赖版本变化才触发发布',
     'uses: ./.github/workflows/windows-deps.yml' => '消费 Windows 构建通道',
     'uses: ./.github/workflows/linux-deps.yml' => '消费 Linux 构建通道',
-    'needs: [windows, linux]' => '等两个平台都构建完',
+    'uses: ./.github/workflows/macos-deps.yml' => '消费 macOS 构建通道',
+    'needs: [windows, linux, macos]' => '等三个平台都构建完',
     'actions/download-artifact@v4' => '取回两个平台资产',
     'php tools/pack-deps.php --platform=win-x64' => '合成锁里的 win-x64 条目',
     'php tools/pack-deps.php --platform=linux-x64' => '合成锁里的 linux-x64 条目',
+    'php tools/pack-deps.php --platform=macos-arm64' => '合成锁里的 macos-arm64 条目',
     'php tools/sync-lock-anchors.php' => '同步 README 两个平台哈希',
     'php tools/gen-version.php' => '同步 DEPS_VERSION 派生产物（漏了 version --check 必红）',
     'git add deps.lock.json README.md src/Core/Version.php examples/*/project.yml dev/*/project.yml dev/project.yml' => '提交派生产物（否则 main 的 DEPS_TAG 永远停旧版）',
@@ -341,6 +348,7 @@ $crossDepsAnchors = [
     'php tools/release-deps.php' => '统一上传双平台资产',
     '--platform=win-x64 --force' => '从已发布资产回验 Windows 包',
     '--platform=linux-x64 --force' => '从已发布资产回验 Linux 包',
+    '--platform=macos-arm64 --force' => '从已发布资产回验 macOS 包',
 ];
 foreach ($crossDepsAnchors as $needle => $label) {
     if (!str_contains($crossDeps, $needle)) {
@@ -354,7 +362,8 @@ foreach ($crossDepsAnchors as $needle => $label) {
 //   只看生效行：注释里讨论这件事本身是需要的，不该被自己拦住。
 foreach (['windows-build.yml' => $build, 'verify.yml' => $verify,
           'release.yml' => $release, 'windows-deps.yml' => $windowsDeps,
-          'linux-deps.yml' => $linuxDeps, 'deps.yml' => $crossDeps] as $name => $text) {
+          'linux-deps.yml' => $linuxDeps, 'macos-deps.yml' => $macosDeps,
+          'deps.yml' => $crossDeps] as $name => $text) {
     if (str_contains($stripComments($text), 'self-hosted')) {
         fail("{$name} 声明了 self-hosted —— 没有注册 runner 时任务只会静默排队，不会失败");
     }
@@ -591,7 +600,7 @@ fwrite(STDOUT, '  ok     Skia 构建平台化：' . count($skiaPlatformAnchors) 
 fwrite(STDOUT, '  ok     真 AOT 通道完整：' . count($buildAnchors) . " 个环节\n");
 fwrite(STDOUT, '  ok     发版先构建 Skia 再编译：' . count($releaseAnchors) . " 个环节\n");
 fwrite(STDOUT, '  ok     Windows 依赖构建通道：' . count($windowsDepsAnchors) . " 个环节（不发布）\n");
-fwrite(STDOUT, '  ok     双平台依赖发布编排：' . count($crossDepsAnchors) . " 个环节\n");
+fwrite(STDOUT, '  ok     多平台依赖发布编排：' . count($crossDepsAnchors) . " 个环节\n");
 fwrite(STDOUT, "  ok     构建通道全在托管 runner 上（无 self-hosted 静默排队）\n");
 fwrite(STDOUT, "  ok     gn / ninja 走 Skia 自带预编译包（不装 depot_tools）\n");
 fwrite(STDOUT, "  ok     gn gen 在 Skia 源码目录内执行（source root 靠 .gn 定位）\n");
@@ -1420,6 +1429,48 @@ foreach ([
     }
 }
 fwrite(STDOUT, '  ok     Linux Skia 构建通道：' . count($linuxDepsAnchors) . " 个 build-only 环节\n");
+
+// ── macOS Skia 构建通道（build-only，不发布）────────────────────────────
+// 与 Linux 同形，差异只有三处：runner 是 arm64 托管镜像、没有 fontconfig、
+// args.gn 里必须钉住 arm64 + mac（目录名 out/Release-x64 三平台共用，不声明架构）。
+$macosDepsAnchors = [
+    'runs-on: macos-14' => '固定 Apple Silicon 托管镜像（macos-latest 已指向 15，会跟着漂）',
+    'workflow_dispatch:' => '手动兜底',
+    'workflow_call:' => '发布编排可复用',
+    'xcrun --sdk macosx --show-sdk-path' => '显式验 SDK 并留路径在日志里',
+    '--platform=macos' => '显式钉 macOS 分支（不靠 uname 猜）',
+    'tools/skia/build-skia.sh' => '复用同一份 Skia 构建配方',
+    'out/Release-x64/*.a' => '产物是 macOS 静态库',
+    'grep -q \'^target_cpu = "arm64"$\'' => 'args.gn 必须钉住 arm64（目录名不声明架构）',
+    'grep -q \'^target_os = "mac"$\'' => 'args.gn 必须声明目标系统',
+    "grep -q -- '-MT'" => '拦截 MSVC 静态 CRT 标志泄漏到 macOS 构建',
+    'cpp/skia-macos/include' => '公共头必须随 .a 一起交',
+    'cpp/skia-macos/modules' => '私有头必须随 .a 一起交（SkGradient.h 引用 modules/skcms/skcms.h）',
+    'cpp/skia-macos/src' => 'src/ 私有头也在 headers.txt 里，漏传会在编译中途才炸',
+    'php tools/pack-deps.php --platform=macos-arm64' => '打包 macOS 资产',
+    'dist/drift-deps-macos-arm64.zip' => '上传 macOS 资产',
+    'actions/upload-artifact@v4' => '产物交给发布编排与 macOS 门',
+];
+foreach ($macosDepsAnchors as $needle => $label) {
+    if (!str_contains($macosDeps, $needle)) {
+        fail('macos-deps.yml 缺环节：' . $label . '（' . $needle . '）');
+    }
+}
+$macosDepsLive = $stripComments($macosDeps);
+foreach ([
+    'php tools/release-deps.php' => '发布依赖资产',
+    'php tools/fetch-deps.php' => '发布后回验（本通道没有发布）',
+    'git tag' => '打 tag（deps 版本是不可变的）',
+    'git commit' => '提交锁（发布编排是唯一写者）',
+    'git push' => '推提交（发布编排是唯一写者）',
+    'publish:' => '发布开关（build-only 通道不该有）',
+    'contents: write' => '写权限（build-only 只需 contents: read）',
+] as $needle => $label) {
+    if (str_contains($macosDepsLive, $needle)) {
+        fail('macos-deps.yml 出现 ' . $label . ' —— 这是 build-only 通道，不许碰发布链路（' . $needle . '）');
+    }
+}
+fwrite(STDOUT, '  ok     macOS Skia 构建通道：' . count($macosDepsAnchors) . " 个 build-only 环节\n");
 
 // ── Route 架构（注解即导航 → 启动期反射 → reducer 可选 → 命名解耦）──────
 // 这一层最容易"悄悄退化"的地方：
