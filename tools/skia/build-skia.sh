@@ -17,8 +17,8 @@ Usage: bash tools/skia/build-skia.sh [options]
   --skia-dir=<path>    Skia checkout (default: <repo>/.skia-src)
   --out=<path>         output tree (default: <repo>/cpp/skia)
   --jobs=<n>           ninja parallelism
-  --platform=<name>    'windows' (MSVC/SDK/.lib) or 'linux' (clang/.a);
-                       default: auto-detect from `uname -s`
+  --platform=<name>    'windows' (MSVC/SDK/.lib) / 'linux' (clang/.a) /
+                       'macos' (clang/.a, arm64); default: auto-detect from `uname -s`
   --dry-run            print platform decision + final gn args, do NOT clone/sync/build
   --replace            allow overwriting a non-empty --out directory
 
@@ -69,14 +69,20 @@ else
   case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*|Windows_NT*) platform="windows" ;;
     Linux) platform="linux" ;;
-    *) die "unsupported host '$(uname -s)'; pass --platform=windows|linux explicitly" ;;
+    Darwin) platform="macos" ;;
+    *) die "unsupported host '$(uname -s)'; pass --platform=windows|linux|macos explicitly" ;;
   esac
 fi
-[[ "$platform" == "windows" || "$platform" == "linux" ]] \
-  || die "unknown platform '$platform' (expected windows|linux)"
+[[ "$platform" == "windows" || "$platform" == "linux" || "$platform" == "macos" ]] \
+  || die "unknown platform '$platform' (expected windows|linux|macos)"
 
-# gn 的输出目录名与平台无关（只是源码树里的一个子目录），两平台共用同一个
+# gn 的输出目录名与平台无关（只是源码树里的一个子目录），三个平台共用同一个
 # out/Release-x64；真正分开的是 --out 目标目录（调用方给）与库后缀。
+# ★ 名字里的 `x64` 是历史包袱，不是架构声明：macOS arm64 的产物也落在
+#   out/Release-x64 下。改成按架构命名要同时动 pack-deps / fetch-deps / 三个
+#   workflow，而这条链「三平台同形」本身就是可验证性 —— 不值得为一处命名去换。
+#   真实的架构记录在 args.gn 的 target_cpu 里，也会进 deps.lock.json 的
+#   skiaBuildArgs（锁说的是真话，目录名只是目录名）。
 out_dir="out/Release-x64"
 if [[ "$platform" == "windows" ]]; then
   lib_ext="lib"
@@ -130,6 +136,15 @@ build_gn_args() {
   done
   if [[ "$platform" == "linux" ]]; then
     args="$(printf '%s\n' "$args" | sed '/extra_cflags = \[ "-MT" \]/d')"
+  elif [[ "$platform" == "macos" ]]; then
+    # 与 Linux 同法删 -MT（clang 里那是「给依赖文件指定 target」，缺参数直接报错）。
+    args="$(printf '%s\n' "$args" | sed '/extra_cflags = \[ "-MT" \]/d')"
+    # tpl 里的 target_cpu = "x64" 是给 Windows/Linux 的；arm64 在这里覆盖。
+    # 不在 tpl 里做成变量：那会改写两岸既有产物的 args.gn（产物内容跟着变）。
+    args="$(printf '%s\n' "$args" | sed 's/^target_cpu = "x64"$/target_cpu = "arm64"/')"
+    printf '%s\n' "$args" | grep -q '^target_cpu = "arm64"$' \
+      || die 'macos: failed to rewrite target_cpu in args.gn.tpl'
+    args+=$'\ntarget_os = "mac"'
   else
     args+=$'\ncc = "clang"'
     args+=$'\ncxx = "clang++"'
@@ -155,6 +170,8 @@ printf 'Checkout      : %s\n' "$skia_dir"
 printf 'Output        : %s (libs: *.%s)\n' "$out" "$lib_ext"
 if [[ "$platform" == "windows" ]]; then
   printf 'Toolchain     : %s / SDK %s / LLVM %s\n' "$win_vc" "$win_sdk_version" "$clang_win"
+elif [[ "$platform" == "macos" ]]; then
+  printf 'Toolchain     : clang (Skia default) / Xcode SDK\n'
 else
   printf 'Toolchain     : clang (Skia default) / system libc\n'
 fi
