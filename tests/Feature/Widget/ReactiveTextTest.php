@@ -110,7 +110,7 @@ final class ReactiveTextTest extends SmokeTestCase
 
         check('文本读点 · 前缀 + 值拼好', $text->content() === 'n=0', $text->content());
         check('文本读点 · 样式转发到内部 Text', $text->role() === TextRole::Body);
-        check('文本读点 · 显式字号转发', $text->explicitSize() === 18.0);
+        check('文本读点 · 显式字号转发', $text->textStyleSpec()?->size === 18.0);
 
         $page->count->set(3);
         $element->settle();
