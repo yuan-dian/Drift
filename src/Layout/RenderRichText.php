@@ -46,10 +46,10 @@ final class RenderRichText extends RenderBox
     ) {
     }
 
-    /** 段落默认色（`span->argb = -1` 的 run 用它）；`style` 未带色时按黑 */
+    /** 段落默认色（`span->argb = -1` 的 run 用它） */
     private function color(): Color
     {
-        return $this->style->argb === -1 ? Color::black() : Color::fromArgb($this->style->argb);
+        return TextPaint::color($this->style);
     }
 
     /** @internal 冒烟 / 调试 */

@@ -7,7 +7,6 @@ use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Scale;
 use Drift\Geometry\Size;
 use Drift\Rendering\Canvas;
-use Drift\Rendering\Color;
 use Drift\Rendering\Paint;
 use Drift\Text\Paragraph;
 use Drift\Text\TextMetricsProvider;
@@ -129,7 +128,7 @@ final class RenderText extends RenderBox
             return;
         }
 
-        $color = $this->style->argb === -1 ? Color::black() : Color::fromArgb($this->style->argb);
+        $color = TextPaint::color($this->style);
         $canvas->drawParagraph($this->paragraph, $this->paint ??= Paint::fill($color), 0.0, 0.0);
     }
 }
