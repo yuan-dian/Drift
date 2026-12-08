@@ -98,7 +98,11 @@ final class VersionAnchorTest extends SmokeTestCase
             $this->root . '/src/Core/Version.php',
             \str_replace("DEPS_TAG = 'deps-v1'", "DEPS_TAG = 'deps-v2'", (string) \file_get_contents($this->root . '/src/Core/Version.php')),
         );
-        \file_put_contents($this->root . '/README.md', \str_repeat('a', 64) . "\n" . \str_repeat('b', 64) . "\n");
+        // README 的哈希块按「# <平台 id> + 哈希」成对解析（sync-lock-anchors 整段重写的那段）。
+        \file_put_contents(
+            $this->root . '/README.md',
+            "```text\n# win-x64\n" . \str_repeat('a', 64) . "\n```\n",
+        );
         \file_put_contents($this->root . '/deps.lock.json', (string) \json_encode([
             'driftVersion' => '0.1.0-preview.1',
             'depsTag' => 'deps-v2',
@@ -123,6 +127,62 @@ final class VersionAnchorTest extends SmokeTestCase
         $this->flushChecks();
     }
 
+    /**
+     * 同一份「缺 macOS」的锁：deps-v2 下合法，deps-v3 下必须红。
+     *
+     * 平台表里 macOS 早就有一行，但它自 deps-v3 起才随包发布 —— 若判据按
+     * "表里全部平台"算，这条锁在 deps-v2 下也会红（发不出去）；若按"锁里有什么"
+     * 算，deps-v3 少一个平台也不响（半份锁照样发）。两个方向都得咬。
+     */
+    public function testMacosJoinsAssetSetAtDepsV3(): void
+    {
+        $this->seed(\str_repeat('a', 40), 'ci');
+        $hash = \str_repeat('a', 64);
+        $lock = static fn (string $tag): string => (string) \json_encode([
+            'driftVersion' => '0.1.0-preview.1',
+            'depsTag' => $tag,
+            'skiaRevision' => \str_repeat('a', 40),
+            'provenance' => 'ci',
+            'schema' => 2,
+            'sha256' => $hash,
+            'platforms' => [
+                'linux-x64' => ['asset' => 'drift-deps-linux-x64.zip', 'sha256' => $hash],
+                'win-x64' => ['asset' => 'drift-deps-win-x64.zip', 'sha256' => $hash],
+            ],
+        ]);
+
+        $use = function (string $tag) use ($hash): void {
+            \file_put_contents($this->root . '/DEPS_VERSION', $tag . "\n");
+            \file_put_contents(
+                $this->root . '/src/Core/Version.php',
+                "<?php\npublic const string VERSION = '0.1.0-preview.1';\npublic const string DEPS_TAG = '{$tag}';\n",
+            );
+            \file_put_contents(
+                $this->root . '/README.md',
+                "```text\n# win-x64\n{$hash}\n# linux-x64\n{$hash}\n```\n",
+            );
+        };
+
+        $use('deps-v2');
+        \file_put_contents($this->root . '/deps.lock.json', $lock('deps-v2'));
+        $v2 = $this->errors();
+        check(
+            '版本锚点 · deps-v2 的锁没有 macOS 不算缺口（那时它还没随包发布）',
+            !\str_contains($v2, 'macos-arm64'),
+            $v2,
+        );
+
+        $use('deps-v3');
+        \file_put_contents($this->root . '/deps.lock.json', $lock('deps-v3'));
+        $v3 = $this->errors();
+        check(
+            '版本锚点 · 升到 deps-v3 后同一份锁必须报缺 macOS（半份锁不许发）',
+            \str_contains($v3, '缺平台 macos-arm64'),
+            $v3,
+        );
+
+        $this->flushChecks();
+    }
     public function testConsistentAnchorsPass(): void
     {
         $this->seed(\str_repeat('a', 40), 'ci');

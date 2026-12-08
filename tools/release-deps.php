@@ -97,7 +97,9 @@ if (($lock['driftVersion'] ?? null) !== driftVersion($root)
     exit(1);
 }
 
-// 选平台：deps-v1 保持旧单包形状；v2 起所有已发布平台必须齐全，缺一个就停。
+// 选平台：deps-v1 保持旧单包形状；v2 起该 tag 的资产集必须齐全，缺一个就停。
+// 资产集按 sinceTag 算而不是"表里全部"：新平台的通道可以先就位，
+// 它的第一个资产要等它自己的第一个 tag（Platforms::releasedAt()）。
 /** @var array<string, array{platform:array,lock:array,zip:string,sha:string,asset:string}> $selected */
 $selected = [];
 if (Platforms::multiPlatformTag($depsTag)) {
@@ -105,7 +107,7 @@ if (Platforms::multiPlatformTag($depsTag)) {
         fwrite(STDERR, "✗ {$depsTag} 需要 schema=2 的 platforms 表；先跑 php tools/pack-deps.php --platform=…\n");
         exit(1);
     }
-    foreach (Platforms::published() as $p) {
+    foreach (Platforms::releasedAt($depsTag) as $p) {
         $entry = $lock['platforms'][$p['id']] ?? null;
         if (!is_array($entry)) {
             fwrite(STDERR, "✗ deps.lock.json 缺平台 {$p['id']} —— 发版会漏资产，别用半份锁发 v2\n");

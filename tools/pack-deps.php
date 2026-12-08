@@ -46,9 +46,14 @@ try {
     fwrite(STDERR, $e->getMessage() . "\n");
     exit(1);
 }
-if (!$platform['published']) {
-    fwrite(STDERR, "平台 {$platformId} 还没有已发布的构建通道；先把产物接进 CI 再改 Platforms.php。\n");
-    exit(1);
+// 平台若自更晚的 tag 起才随包发布，这里的包仍是**发布编排的输入**（build-only 通道
+// 先产出、tag 到位才发），所以只提示不拦；拦的判据在 version --check：
+// 那份锁一旦被提交，它就会红（见「锁里有该 tag 还不该有的平台」）。
+$tagNo = Platforms::tagNumber($depsTag);
+$sinceNo = Platforms::tagNumber($platform['sinceTag']);
+if ($tagNo === null || $sinceNo === null || $sinceNo > $tagNo) {
+    fwrite(STDERR, "提示：{$platformId} 自 {$platform['sinceTag']} 起随包发布，当前 DEPS_VERSION 是 {$depsTag}。\n");
+    fwrite(STDERR, "      这份锁只在本地产物链里有效，别提交 —— version --check 会把它判红。\n");
 }
 $out ??= $root . '/dist/' . $platform['asset'];
 $skiaPrefix = $platform['skiaDir'];
@@ -86,7 +91,8 @@ $argsFile = $skia . '/out/Release-x64/args.gn';
 if (is_file($argsFile)) {
     foreach (file($argsFile, FILE_IGNORE_NEW_LINES) as $line) {
         $line = trim($line);
-        if (preg_match('/^(is_debug|target_cpu|cc|cxx|skia_[a-z_]+)\s*=/', $line)) {
+        // target_os 只在 macOS 的 args.gn 里出现；不收集它，锁就说不清那份 .a 是给谁的。
+        if (preg_match('/^(is_debug|target_cpu|target_os|cc|cxx|skia_[a-z_]+)\s*=/', $line)) {
             $buildArgs[] = $line;
         }
     }
