@@ -305,16 +305,27 @@ final class TextAreaState extends EditableTextState implements Scrollable, Scrol
         return [Axis::Vertical];
     }
 
-    public function offset(?Axis $axis = null): float
+    public function offset(): float
     {
-        return $axis === null || $axis === Axis::Vertical ? $this->lane()->offset() : 0.0;
+        return $this->offsetOn(Axis::Vertical) ?? 0.0;
+    }
+
+    /** 横向不是本容器的轴 ⇒ `null`（不是"在顶端"） */
+    public function offsetOn(Axis $axis): ?float
+    {
+        return $axis === Axis::Vertical ? $this->lane()->offset() : null;
+    }
+
+    public function maxOffset(): float
+    {
+        return $this->maxOffsetOn(Axis::Vertical) ?? 0.0;
     }
 
     /** 能滚到的上限（盒没挂 ⇒ 0，调用方据此当成"没有可滚"） */
-    public function maxOffset(?Axis $axis = null): float
+    public function maxOffsetOn(Axis $axis): ?float
     {
-        if ($axis !== null && $axis !== Axis::Vertical) {
-            return 0.0;
+        if ($axis !== Axis::Vertical) {
+            return null;
         }
 
         $box = $this->box();
@@ -322,19 +333,29 @@ final class TextAreaState extends EditableTextState implements Scrollable, Scrol
         return $box === null ? 0.0 : $box->maxScroll(Axis::Vertical);
     }
 
-    /** 滚到绝对偏移（用 Δ 表达 ⇒ 夹取仍只有 `ScrollLane::move()` 一条路径） */
-    public function scrollTo(float $offset, ?Axis $axis = null): void
+    public function scrollTo(float $offset): void
     {
-        if ($axis !== null && $axis !== Axis::Vertical) {
+        $this->scrollToOn(Axis::Vertical, $offset);
+    }
+
+    /** 滚到绝对偏移（用 Δ 表达 ⇒ 夹取仍只有 `ScrollLane::move()` 一条路径） */
+    public function scrollToOn(Axis $axis, float $offset): void
+    {
+        if ($axis !== Axis::Vertical) {
             return;
         }
 
         $this->scrollBy($offset - $this->lane()->offset());
     }
 
-    public function animateTo(float $offset, float $durationMs, Curve $curve, ?Axis $axis = null): void
+    public function animateTo(float $offset, float $durationMs, Curve $curve): void
     {
-        if ($axis !== null && $axis !== Axis::Vertical) {
+        $this->animateToOn(Axis::Vertical, $offset, $durationMs, $curve);
+    }
+
+    public function animateToOn(Axis $axis, float $offset, float $durationMs, Curve $curve): void
+    {
+        if ($axis !== Axis::Vertical) {
             return;
         }
 

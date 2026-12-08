@@ -107,12 +107,12 @@ final class SemanticsBuilder
                 foreach ($metrics->scrollAxes() as $axis) {
                     if ($axis === Axis::Horizontal) {
                         $n->scrollAxes |= 1;
-                        $n->scrollOffsetH = $metrics->offset(Axis::Horizontal);
-                        $n->scrollMaxH = $metrics->maxOffset(Axis::Horizontal);
+                        $n->scrollOffsetH = $metrics->offsetOn(Axis::Horizontal) ?? 0.0;
+                        $n->scrollMaxH = $metrics->maxOffsetOn(Axis::Horizontal) ?? 0.0;
                     } else {
                         $n->scrollAxes |= 2;
-                        $n->scrollOffsetV = $metrics->offset(Axis::Vertical);
-                        $n->scrollMaxV = $metrics->maxOffset(Axis::Vertical);
+                        $n->scrollOffsetV = $metrics->offsetOn(Axis::Vertical) ?? 0.0;
+                        $n->scrollMaxV = $metrics->maxOffsetOn(Axis::Vertical) ?? 0.0;
                     }
                 }
             }

@@ -89,10 +89,10 @@ final class LazyListState extends State implements Scrollable, ScrollMetrics, Co
      * 视口取上一帧 build 的估计：布局期才有精确值，之后没有 State 钩子。
      */
     #[\Override]
-    public function maxOffset(?Axis $axis = null): float
+    public function maxOffsetOn(Axis $axis): ?float
     {
-        if ($axis !== null && $axis !== $this->mainAxis()) {
-            return 0.0;   // 单轴容器的交叉轴
+        if ($axis !== $this->mainAxis()) {
+            return null;   // 单轴容器的交叉轴
         }
 
         if ($this->builtViewport < 0.0) {

@@ -14,8 +14,10 @@ use Drift\Widget\Curve;
  *
  * ★ 两者只在"Δ 落地后要不要重造窗口"上分岔（`LazyListState::scrollBy()` 多一步换窗），
  *   其余七个方法逐字相同 ⇒ 收在这里，"主轴判据"与"找盒"各只有一份。
- * ★ `maxOffset()` 是唯一的例外：`LazyList` 覆写它（内容长度由"项数 × 格长"精确给出，
+ * ★ `maxOffsetOn()` 是唯一的例外：`LazyList` 覆写它（内容长度由"项数 × 格长"精确给出，
  *   不靠布局；问盒会答上一份内容的上界）。默认实现（问盒）留给 `ScrollView`。
+ *   `maxOffset()` 一律经 `maxOffsetOn(主轴)` 派生 ⇒ 覆写只有一处，不会出现
+ *   "读了主轴是 A、读了轴是 B" 的两份答案。
  * ★ 宿主须 `use SingleAxisScrollHost` 提供 `$lane`、`use ScrollControllerHost` 提供
  *   句柄绑定，并实现两个事实来源（主轴 / 自己的盒）。
  * ★ `TextArea` 不进来：它的盒是 `RenderTextArea`（没有 `revealDelta()`），
@@ -39,20 +41,32 @@ trait ScrollViewHost
         return [$this->mainAxis()];
     }
 
-    /** 当前偏移（省略轴 / 主轴 ⇒ 真值，已按上一帧内容长度夹过上界；交叉轴 ⇒ 0） */
-    public function offset(?Axis $axis = null): float
+    /** 当前偏移（主轴） */
+    public function offset(): float
     {
-        return $this->acceptsAxis($axis) ? $this->lane()->offset() : 0.0;
+        return $this->offsetOn($this->mainAxis()) ?? 0.0;
+    }
+
+    /** 该轴的偏移；交叉轴 ⇒ `null`（本容器没有那根轴，不是"在顶端"） */
+    public function offsetOn(Axis $axis): ?float
+    {
+        return $axis === $this->mainAxis() ? $this->lane()->offset() : null;
     }
 
     /**
-     * 内容能滚到的最大偏移（盒没挂 ⇒ 0）。
+     * 内容能滚到的最大偏移（主轴；盒没挂 ⇒ 0）。
      * 每次问盒：内容长度随布局变，缓存就是"用上一帧回答这一帧"。
      */
-    public function maxOffset(?Axis $axis = null): float
+    public function maxOffset(): float
     {
-        if (!$this->acceptsAxis($axis)) {
-            return 0.0;
+        return $this->maxOffsetOn($this->mainAxis()) ?? 0.0;
+    }
+
+    /** 该轴的上界；交叉轴 ⇒ `null` */
+    public function maxOffsetOn(Axis $axis): ?float
+    {
+        if ($axis !== $this->mainAxis()) {
+            return null;
         }
 
         $box = $this->scrollBox();
@@ -60,29 +74,33 @@ trait ScrollViewHost
         return $box === null ? 0.0 : $box->maxScroll($this->mainAxis());
     }
 
-    /** 滚到绝对偏移（用 Δ 表达 ⇒ 夹取仍只有 `ScrollLane::move()` 一条路径） */
-    public function scrollTo(float $offset, ?Axis $axis = null): void
+    public function scrollTo(float $offset): void
     {
-        if (!$this->acceptsAxis($axis)) {
+        $this->scrollToOn($this->mainAxis(), $offset);
+    }
+
+    /** 滚到绝对偏移（用 Δ 表达 ⇒ 夹取仍只有 `ScrollLane::move()` 一条路径） */
+    public function scrollToOn(Axis $axis, float $offset): void
+    {
+        if ($axis !== $this->mainAxis()) {
             return;
         }
 
         $this->scrollBy($offset - $this->lane()->offset());
     }
 
-    public function animateTo(float $offset, float $durationMs, Curve $curve, ?Axis $axis = null): void
+    public function animateTo(float $offset, float $durationMs, Curve $curve): void
     {
-        if (!$this->acceptsAxis($axis)) {
+        $this->animateToOn($this->mainAxis(), $offset, $durationMs, $curve);
+    }
+
+    public function animateToOn(Axis $axis, float $offset, float $durationMs, Curve $curve): void
+    {
+        if ($axis !== $this->mainAxis()) {
             return;
         }
 
         $this->lane()->animateTo($offset, $durationMs, $curve);
-    }
-
-    /** `null` = 主轴；认不得的轴 ⇒ 不接（单轴容器的交叉轴） */
-    private function acceptsAxis(?Axis $axis): bool
-    {
-        return $axis === null || $axis === $this->mainAxis();
     }
 
     public function scrollAxis(): Axis
