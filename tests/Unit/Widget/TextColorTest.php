@@ -8,13 +8,18 @@ use Drift\Layout\RenderRichText;
 use Drift\Layout\RenderText;
 use Drift\Rendering\Color;
 use Drift\Rendering\ColorToken;
+use Drift\State\Cell;
 use Drift\Text\TextRole;
 use Drift\Text\TextStyle;
 use Drift\Theme\ThemeData;
 use Drift\Widget\BuildContext;
+use Drift\Widget\Element;
+use Drift\Widget\LiveText;
+use Drift\Widget\ReactiveText;
 use Drift\Widget\RichText;
 use Drift\Widget\Span;
 use Drift\Widget\Text;
+use Drift\Widget\Widget;
 
 /**
  * 颜色属于样式（R1）：主题角色、`tone()`、`color()`、显式 `style()` 全部落到
@@ -129,8 +134,72 @@ final class TextColorTest extends SmokeTestCase
         $this->flushChecks();
     }
 
+    public function testReactiveAndLiveTextForwardEveryOverride(): void
+    {
+        $ctx = smokeContext();
+        $hard = Color::fromHex('#123456');
+        $styled = TextStyle::of(30.0)->withArgb(0xFF00FF00);
+        $accent = ThemeData::light()->color(ColorToken::Accent)->toArgb();
+
+        // ReactiveText 走 State::build() 抄给内部 Text，与 trait 是两条路，必须各自对账
+        $rt = static fn(): array => [
+            self::argbAfterMount(ReactiveText::of(Cell::of('x'))->body()->tone(ColorToken::Accent), $ctx),
+            self::argbAfterMount(ReactiveText::of(Cell::of('x'))->body()->color($hard), $ctx),
+            self::argbAfterMount(ReactiveText::of(Cell::of('x'))->body()->style($styled), $ctx),
+        ];
+        $reactive = $rt();
+        check(
+            'ReactiveText · tone/color/style 都转发到内部 Text（State 抄写路径）',
+            $reactive === [$accent, $hard->toArgb(), 0xFF00FF00],
+            \implode('/', \array_map(static fn(int $v): string => \sprintf('%08X', $v), $reactive)),
+        );
+
+        $lt = static fn(): array => [
+            self::argbAfterMount(LiveText::of(Cell::of('x'))->body()->tone(ColorToken::Accent), $ctx),
+            self::argbAfterMount(LiveText::of(Cell::of('x'))->body()->color($hard), $ctx),
+            self::argbAfterMount(LiveText::of(Cell::of('x'))->body()->style($styled), $ctx),
+        ];
+        $live = $lt();
+        check(
+            'LiveText · tone/color/style 都落到 RenderText（trait 派生路径）',
+            $live === [$accent, $hard->toArgb(), 0xFF00FF00],
+            \implode('/', \array_map(static fn(int $v): string => \sprintf('%08X', $v), $live)),
+        );
+
+        $this->flushChecks();
+    }
+
     private static function argbOf(mixed $box): int
     {
         return $box instanceof RenderText ? $box->style()->argb : -2;
+    }
+
+    private static function argbAfterMount(Widget $widget, BuildContext $ctx): int
+    {
+        $element = $widget->createElement();
+        $element->mount(null, $ctx);
+        $element->settle();
+
+        return self::findRenderTextArgb($element);
+    }
+
+    private static function findRenderTextArgb(Element $element): int
+    {
+        $box = $element->effectiveBox();
+        if ($box instanceof RenderText) {
+            return $box->style()->argb;
+        }
+        for ($i = 0; $i < $element->childCount(); $i++) {
+            $child = $element->childAt($i);
+            if ($child === null) {
+                continue;
+            }
+            $found = self::findRenderTextArgb($child);
+            if ($found !== -2) {
+                return $found;
+            }
+        }
+
+        return -2;
     }
 }

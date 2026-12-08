@@ -11,6 +11,7 @@ use Drift\Errors;
 use Drift\Input\AcceleratorTable;
 use Drift\Platform\Clipboard;
 use Drift\Platform\Dialog;
+use Drift\Platform\Launcher;
 use Drift\Text\DeterministicFontManager;
 use Drift\Text\DeterministicMetricsProvider;
 use Drift\Text\DeterministicShaper;
@@ -57,6 +58,9 @@ final class AppScope
 
     /** 剪贴板端口（同上） */
     private ?Clipboard $clipboard = null;
+
+    /** 外部地址打开端口（同上） */
+    private ?Launcher $launcher = null;
 
     private ?IoPoller $io = null;
 
@@ -322,6 +326,19 @@ final class AppScope
     public function setClipboard(?Clipboard $clipboard): self
     {
         $this->clipboard = $clipboard;
+
+        return $this;
+    }
+
+    /** 外部地址打开端口 —— 一个进程一份（无窗口状态） */
+    public function launcher(): ?Launcher
+    {
+        return $this->launcher;
+    }
+
+    public function setLauncher(?Launcher $launcher): self
+    {
+        $this->launcher = $launcher;
 
         return $this;
     }

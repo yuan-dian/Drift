@@ -40,6 +40,13 @@ final class FakeEnvironment implements Environment
 
     public string $clipboard = '';
 
+    /** @var list<string> 交给系统的地址 */
+    public array $openedUrls = [];
+
+    public bool $urlSupported = true;
+
+    public bool $urlResult = true;
+
     /** 无边框窗：`true` ⇒ 顶条画自绘按钮。默认 `false`（有原生标题栏） */
     public bool $windowDragSupported = false;
 
@@ -154,6 +161,18 @@ final class FakeEnvironment implements Environment
     public function hasClipboardText(): bool
     {
         return $this->clipboard !== '';
+    }
+
+    public function canOpenUrl(): bool
+    {
+        return $this->urlSupported;
+    }
+
+    public function openUrl(string $url): bool
+    {
+        $this->openedUrls[] = $url;
+
+        return $this->urlResult;
     }
 
     // ── 窗口 ────────────────────────────────────────────────────────────

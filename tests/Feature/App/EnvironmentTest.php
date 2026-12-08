@@ -11,6 +11,7 @@ use Drift\Dev\Smoke\App\FakeClipboard;
 use Drift\Dev\Smoke\App\FakeDialog;
 use PHPUnit\Framework\TestCase;
 use Drift\Errors;
+use Drift\Platform\Launcher;
 use Drift\Widget\Environment;
 
 /**
@@ -98,6 +99,52 @@ final class EnvironmentTest extends TestCase
         // `buildRoot()` 之后才注册也能生效：门面是同一个实例，不是构造期快照
         self::assertInstanceOf(Environment::class, $env);
         self::assertSame($env, $app->environment());
+    }
+
+    public function testOpenUrlWithoutPortAnswersFalseAndSaysSoOnce(): void
+    {
+        Errors::reset();
+        $env = self::app()->environment();
+
+        self::assertFalse($env->canOpenUrl());
+        self::assertFalse($env->openUrl('https://example.test/a'));
+        self::assertFalse($env->openUrl('https://example.test/b'));
+
+        $hits = array_filter(
+            Errors::recentDiagnostics(),
+            static fn(string $line): bool => str_contains($line, '没有外部地址打开实现'),
+        );
+        self::assertCount(1, $hits, '缺端口留一条诊断，且只在第一次留');
+    }
+
+    public function testOpenUrlChecksProtocolBeforeHandOff(): void
+    {
+        Errors::reset();
+        $launcher = new class implements Launcher {
+            /** @var list<string> */
+            public array $urls = [];
+
+            public bool $result = true;
+
+            public function openUrl(string $url): bool
+            {
+                $this->urls[] = $url;
+
+                return $this->result;
+            }
+        };
+        $env = self::app(AppScope::make()->setLauncher($launcher))->environment();
+
+        self::assertTrue($env->canOpenUrl());
+        self::assertFalse($env->openUrl('file:///C:/secret'));
+        self::assertFalse($env->openUrl('https:///missing-host'));
+        self::assertSame([], $launcher->urls, '非 http(s) 不得落到平台端口');
+
+        self::assertTrue($env->openUrl('https://example.test/open'));
+        self::assertSame(['https://example.test/open'], $launcher->urls);
+
+        $launcher->result = false;
+        self::assertFalse($env->openUrl('http://example.test/fail'), '系统拒绝必须原样返回 false');
     }
 
     /** 门面不暴露帧内方法 —— Store 拿它也摸不到 `frame()` / `attach()` */

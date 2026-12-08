@@ -20,6 +20,17 @@
 
 ## Unreleased
 
+- **复核修复：外部打开不再冻住 UI，公开契约能查到 `LiveText`**：
+  X11 的 `xdg-open` 是同步脚本（多数实现末行前台跑浏览器），初版用 `proc_close` 等退出码 —— 点一次「试听」消息泵就冻住到浏览器关闭。改成后台派发，返回值只表示「已交给系统」（Win32 仍能从 `ShellExecuteW` 读到拒绝码，两侧语义差异写进 `Launcher` / `Environment` 的契约注释）。工具探测从 `shell_exec('command -v …')` 改为纯 PATH 扫描并缓存结论：能力发现会在装配期与 build 期反复问，每次 fork 一个 `sh` 是白付的；三个 X11 端口（zenity/yad/xdg-open）共用 `X11\Tool::find()`。
+  `Finder::text()` 补上第三类来源 —— 叶子产盒的 `RenderText`：`LiveText` 没有 `build()`、树里没有 `Text` 子节点，此前按可见语义查不到（`ReactiveText` 却能查到，两条同义路径行为不一致）。
+
+- **外部打开能力 `Launcher` + `Environment::openUrl()`（A164）**：
+  `Platform::launcher()` 是第四个可空壳服务（Win32 `ShellExecuteW` / X11 `xdg-open`），
+  `AppScope::setLauncher()` 一处装配。应用只认 `Environment::canOpenUrl()` / `openUrl(string)`：
+  只收 http(s)，平台不支持 ⇒ `false` + 一条 DIAGNOSTIC。协议策略只在门面一处，平台实现是薄桥；
+  系统拒绝打开是外部条件而非缺陷，只留诊断并返回 `false` —— `RECOVERABLE` 在 debug 下会
+  `exit(3)`，曾让「试听」失败直接退出应用。当前没有本地文件路径的消费者，故**不做 `openPath`**。
+
 - **公开测试契约 `Drift\Testing\`（A163，@experimental）**：应用此前要测自己的控件树，只能 import 内部的 `Drift\Dev\*` 夹具 —— 那些不对外承诺，而且 `src/` 会被 AOT 全量编进 exe，测试 API 不能放那里。新增独立顶层包 `testing/`：
   - `Harness::make(Widget, w, h, ?theme)->pump()`：真跑 `Frame::run()`，不是只 `settle()` —— `LayoutBuilder` 的 builder 挂在帧的约束回路上，只 mount+settle 拿到空树。
   - `Finder::text()/key()/type()/semantics()`：按可见语义查，不按渲染盒。`text()` 同时认 `Text::content()` 与 `Button::label()` —— 按钮标签是控件字段、树里没有 `Text` 子节点。

@@ -19,6 +19,7 @@ use Drift\Input\WindowDeactivatedEvent;
 use Drift\Platform\Clipboard;
 use Drift\Platform\Dialog;
 use Drift\Platform\InputSource;
+use Drift\Platform\Launcher;
 use Drift\Platform\Platform;
 use Drift\Platform\PlatformHooks;
 use Drift\Platform\Screen;
@@ -55,6 +56,8 @@ final class Win32Platform implements Platform
     private ?Win32Clipboard $clipboard = null;
 
     private ?Win32Dialog $dialog = null;
+
+    private ?Win32Launcher $launcher = null;
 
     /** @var array<int, Win32SurfaceProvider> 按窗口句柄缓存（同一窗口只造一个表面） */
     private array $surfaces = [];
@@ -175,6 +178,11 @@ final class Win32Platform implements Platform
     public function tray(): ?Tray
     {
         return null;   // M2+
+    }
+
+    public function launcher(): ?Launcher
+    {
+        return $this->launcher ??= new Win32Launcher();
     }
 
     /**

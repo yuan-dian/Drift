@@ -14,6 +14,7 @@ use Drift\Input\WindowDeactivatedEvent;
 use Drift\Platform\Clipboard;
 use Drift\Platform\Dialog;
 use Drift\Platform\InputSource;
+use Drift\Platform\Launcher;
 use Drift\Platform\Platform;
 use Drift\Platform\PlatformHooks;
 use Drift\Platform\Screen;
@@ -53,6 +54,8 @@ final class X11Platform implements Platform
     private ?X11Dialog $dialog = null;
 
     private ?X11Tray $tray = null;
+
+    private ?X11Launcher $launcher = null;
 
     /** @var list<array<string, mixed>> */
     private array $pending = [];
@@ -133,6 +136,15 @@ final class X11Platform implements Platform
         }
 
         return $this->tray ??= new X11Tray();
+    }
+
+    public function launcher(): ?Launcher
+    {
+        if (!X11Launcher::available()) {
+            return null;
+        }
+
+        return $this->launcher ??= new X11Launcher();
     }
 
     public function consumeModalBlockedMs(): float

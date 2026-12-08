@@ -28,7 +28,7 @@ final class PlatformContractTest extends SmokeTestCase
 {
     private const EXPECTED = [
         'clipboard', 'configDir', 'consumeModalBlockedMs', 'dialog', 'fatalBox',
-        'hooks', 'imeCaret', 'input', 'now', 'pumpEvents', 'screen', 'surface', 'tray',
+        'hooks', 'imeCaret', 'input', 'launcher', 'now', 'pumpEvents', 'screen', 'surface', 'tray',
         'uiLanguages', 'waitEvents', 'window',
     ];
 
@@ -41,7 +41,7 @@ final class PlatformContractTest extends SmokeTestCase
         sort($methods);
 
         check(
-            'Platform · 接口方法集 == 登记的 16 个（新增端口必须同步契约）',
+            'Platform · 接口方法集 == 登记的 17 个（新增端口必须同步契约）',
             $methods === self::EXPECTED,
             'actual=' . implode(',', $methods),
         );
@@ -96,8 +96,9 @@ final class PlatformContractTest extends SmokeTestCase
         check('Headless · screen() 返回 Screen', $platform->screen(1) instanceof Screen);
         check('Headless · window() 返回 WindowHost', $platform->window() instanceof WindowHost);
         check('Headless · input() 返回 InputSource', $platform->input(1) instanceof InputSource);
-        check('Headless · 三个可空壳服务都答 null', $platform->surface(1) === null
-            && $platform->clipboard() === null && $platform->dialog() === null && $platform->tray() === null);
+        check('Headless · 四个可空壳服务都答 null', $platform->surface(1) === null
+            && $platform->clipboard() === null && $platform->dialog() === null
+            && $platform->tray() === null && $platform->launcher() === null);
         check('Headless · waitEvents() 返回 WakeReason', $platform->waitEvents(-1.0) instanceof WakeReason);
         check('Headless · pumpEvents() 返回条数', $platform->pumpEvents() === 0);
         check('Headless · consumeModalBlockedMs() 读后为 0', $platform->consumeModalBlockedMs() === 0.0);

@@ -103,6 +103,20 @@ interface Environment
 
     public function hasClipboardText(): bool;
 
+    /**
+     * 能否把地址交给系统默认处理器（build 期据此画不画入口）。
+     * 比 `openUrl()` 多一个读点：按钮要先禁用，不能等点了才失败。
+     */
+    public function canOpenUrl(): bool;
+
+    /**
+     * 只收 http(s)；平台没实现 ⇒ false。协议非法 ⇒ 响亮报告并返回 false。
+     *
+     * ★ `true` = 已交给系统，**不是**"一定打开成功"：X11 的 `xdg-open` 是同步脚本，
+     *   等它退出会冻住消息泵，所以平台只能后台派发、拿不到系统拒绝。
+     */
+    public function openUrl(string $url): bool;
+
     // ── 窗口（无边框窗才支持；顶条要能拖、能自绘按钮）─────────────────
 
     /**
