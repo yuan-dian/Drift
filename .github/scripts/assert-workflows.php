@@ -81,6 +81,7 @@ $windowsDepsFile = $root . '/.github/workflows/windows-deps.yml';
 $linuxFile = $root . '/.github/workflows/linux-build.yml';
 $linuxDepsFile = $root . '/.github/workflows/linux-deps.yml';
 $macosDepsFile = $root . '/.github/workflows/macos-deps.yml';
+$macosBuildFile = $root . '/.github/workflows/macos-build.yml';
 $crossDepsFile = $root . '/.github/workflows/deps.yml';
 
 foreach (['windows-build.yml' => $buildFile, 'verify.yml' => $verifyFile,
@@ -88,6 +89,7 @@ foreach (['windows-build.yml' => $buildFile, 'verify.yml' => $verifyFile,
           'linux-build.yml' => $linuxFile,
           'linux-deps.yml' => $linuxDepsFile,
           'macos-deps.yml' => $macosDepsFile,
+          'macos-build.yml' => $macosBuildFile,
           'deps.yml' => $crossDepsFile] as $name => $path) {
     if (!is_file($path)) {
         fail("{$name} 不存在 —— workflow 通道缺失");
@@ -100,6 +102,7 @@ $windowsDeps = (string) file_get_contents($windowsDepsFile);
 $linux = (string) file_get_contents($linuxFile);
 $linuxDeps = (string) file_get_contents($linuxDepsFile);
 $macosDeps = (string) file_get_contents($macosDepsFile);
+$macosBuild = (string) file_get_contents($macosBuildFile);
 $crossDeps = (string) file_get_contents($crossDepsFile);
 
 foreach (['workflow' => ['.github/workflows/windows-build.yml', $build],
@@ -109,6 +112,7 @@ foreach (['workflow' => ['.github/workflows/windows-build.yml', $build],
           'linux' => ['.github/workflows/linux-build.yml', $linux],
           'linux-deps' => ['.github/workflows/linux-deps.yml', $linuxDeps],
           'macos-deps' => ['.github/workflows/macos-deps.yml', $macosDeps],
+          'macos-build' => ['.github/workflows/macos-build.yml', $macosBuild],
           'deps' => ['.github/workflows/deps.yml', $crossDeps]] as $file => [$path, $text]) {
     assertContextScope($path, $text);
 }
@@ -116,7 +120,7 @@ fwrite(STDOUT, "  ok     表达式上下文作用域（job/workflow 级 env 不�
 
 foreach (['windows-build.yml' => $build, 'verify.yml' => $verify,
           'linux-build.yml' => $linux, 'linux-deps.yml' => $linuxDeps,
-          'macos-deps.yml' => $macosDeps] as $name => $text) {
+          'macos-deps.yml' => $macosDeps, 'macos-build.yml' => $macosBuild] as $name => $text) {
     if (preg_match('/^\s*if:\s*false\s*$/m', $text)) {
         fail("{$name} 存在 if: false —— job 被关掉，等于没有");
     }
@@ -1471,6 +1475,30 @@ foreach ([
     }
 }
 fwrite(STDOUT, '  ok     macOS Skia 构建通道：' . count($macosDepsAnchors) . " 个 build-only 环节\n");
+
+// ── macOS 端到端门（编真 Mach-O → 真 AppKit 窗口 → 消息泵）──────────────
+// 这条门的两处输入最容易"统一成别的平台的样子"而悄悄退化：
+//   ① setup-php 退回 `@v2`：2.40 之前的 macOS installer 不提供缓存的 ZTS 构建，
+//      也不会传播安装错误 ⇒ 要么从源码编（40 分钟超时）要么静默装错版本；
+//   ② 删掉 brew 依赖：tpc 在非 Windows 上无条件链 gmp/gmpxx/mpfr，
+//      而 macOS 的 -L 只含 Homebrew 前缀 ⇒ 链接期 `library not found for -lgmp`。
+// 两者都不会让 Windows/Linux 两条门变红，所以只能在这里钉。
+$macosGateAnchors = [
+    'runs-on: macos-15' => '固定 Apple Silicon 托管镜像（macos-latest 会跟着镜像升级漂）',
+    'shivammathur/setup-php@bc12f5cef4c73a871331e196ff380d38232ba293' => 'pin 到 2.40.0-beta（macOS ZTS 缓存 + 错误传播）',
+    'brew install cmake gmp mpfr pkg-config' => 'tpc 无条件链 gmp/gmpxx/mpfr，Homebrew 前缀是唯一 -L',
+    'probes/macos_apple/app-gate.sh' => '应用门（examples/hello）',
+    'probes/macos_apple/build.sh' => '平台桥门（真窗口 + 消息泵）',
+    'if: failure()' => '失败现场必须留档',
+];
+foreach ($macosGateAnchors as $needle => $label) {
+    if (!str_contains($macosBuild, $needle)) {
+        fail('macos-build.yml 缺环节：' . $label . '（' . $needle . '）');
+    }
+}
+// 退回 `@v2` 由上面那条 pin 锚点直接拦下（pin 的 SHA 不在就等于丢了缓存与错误传播），
+// 不另设反向判据 —— 两条判据守同一件事时，其中一条必然不可达。
+fwrite(STDOUT, '  ok     macOS 端到端门：' . count($macosGateAnchors) . " 个链路环节\n");
 
 // ── Route 架构（注解即导航 → 启动期反射 → reducer 可选 → 命名解耦）──────
 // 这一层最容易"悄悄退化"的地方：

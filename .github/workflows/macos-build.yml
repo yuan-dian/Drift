@@ -74,8 +74,12 @@ jobs:
           ref: ${{ env.PHPX_REF }}
           path: third_party/phpx
 
+      # ★ pin 到 2.40.0-beta 的 commit，不用 `@v2`：TypePHP 官方 macOS 门就是这么钉的，
+      #   依据是 2.40 的 installer 才提供**缓存的** macOS ZTS 构建、且会传播安装错误；
+      #   走 v2 在这台镜像上要么从源码编（40 分钟门直接超时），要么静默装错版本。
+      #   Linux / Windows 两条门没有这个约束，保持 `@v2`。
       - name: Setup PHP ${{ matrix.php }} ZTS
-        uses: shivammathur/setup-php@v2
+        uses: shivammathur/setup-php@bc12f5cef4c73a871331e196ff380d38232ba293 # 2.40.0-beta
         with:
           php-version: ${{ matrix.php }}
           coverage: none
@@ -84,6 +88,15 @@ jobs:
           fail-fast: true
           phpts: ts
           update: true
+
+      # ★ 必须有：tpc 在非 Windows 平台上无条件链 gmp / gmpxx / mpfr
+      #   （`NativeBuildConfigurationTrait::getLibraries()`），而 macOS 的 `-L`
+      #   只含 `/opt/homebrew/lib` 与 `/usr/local/lib`（`Macos::buildPhpLibPaths()`）。
+      #   镜像自带 cmake，但不保证带这三个 Homebrew 包 —— 缺了就是链接期
+      #   `ld: library not found for -lgmp`，且报错位置离根因很远。
+      - name: Install build dependencies
+        shell: bash
+        run: brew install cmake gmp mpfr pkg-config
 
       - name: Verify ZTS and embed library
         shell: bash
