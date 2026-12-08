@@ -196,6 +196,23 @@ jobs:
           [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::pack-deps produced no SHA256"; exit 1; }
           printf 'sha256=%s\n' "$sha" >> "$GITHUB_OUTPUT"
 
+      # 首次跑最难定位的是「args.gn 到底写了什么」：成功路径上它随 artifact 上传，
+      # 失败路径上什么都没有，只能靠日志里零散几行猜。这一步只补证据，不改任何判据。
+      - name: Dump macOS build context
+        if: failure()
+        shell: bash
+        env:
+          OUT: ${{ github.workspace }}/cpp/skia-macos
+        run: |
+          echo "──── args.gn ────"
+          cat "$OUT/out/Release-x64/args.gn" 2>/dev/null || echo "(缺失：gn gen 没成功)"
+          echo "──── 产物 ────"
+          ls -lh "$OUT/out/Release-x64" 2>/dev/null | head -40 || echo "(缺失)"
+          echo "──── 环境 ────"
+          uname -a
+          xcodebuild -version 2>/dev/null || true
+          xcrun --sdk macosx --show-sdk-version 2>/dev/null || true
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.resolve.outputs.artifact_name }}
