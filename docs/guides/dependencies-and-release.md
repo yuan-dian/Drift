@@ -98,7 +98,7 @@ Skia 构建通道（`windows-deps.yml`）跑在 `windows-2022` 托管镜像上�
 
 - `windows-deps.yml`：`DEPS_VERSION` 不直接触发它；从固定 commit 编 Windows Skia 并产出 win-x64 包 artifact。被产品发版调用时也只产 artifact。
 - `linux-deps.yml`：从同一 commit 编 Linux Skia，产出原始 `.a` 树（供 X11 门）与 linux-x64 包 artifact；同样不写 lock、不打 tag、不发 Release。
-- `macos-deps.yml`：在 `macos-14`（Apple Silicon）上**原生**编 macOS Skia（不交叉编译），产出原始 `.a` 树（供 macOS 门）与 macos-arm64 包 artifact；同样不写 lock、不打 tag、不发 Release。它断言 `args.gn` 里 `target_cpu = "arm64"` 与 `target_os = "mac"` —— 输出目录名 `out/Release-x64` 三平台共用，架构只在 `args.gn` 里。
+- `macos-deps.yml`：在 `macos-15`（Apple Silicon）上**原生**编 macOS Skia（不交叉编译），产出原始 `.a` 树（供 macOS 门）与 macos-arm64 包 artifact；同样不写 lock、不打 tag、不发 Release。它断言 `args.gn` 里 `target_cpu = "arm64"` 与 `target_os = "mac"` —— 输出目录名 `out/Release-x64` 三平台共用，架构只在 `args.gn` 里。
 - `deps.yml`：**唯一监听 `DEPS_VERSION` 变化的发布编排**。等三个构建作业都成功后下载三份包，重打包合成一份三平台锁，同步 README 锚点，提交 lock → 打 `deps-vN` tag → `release-deps.php` 上传全部资产 → 三个平台各回取一次。任一平台红就不写远端。
 - `release.yml`：`push` 产品 `v*` tag 时**只调用 `windows-deps.yml`** 编出 Skia，verify 与 dev 壳消费这份 artifact，最后建 **draft** release；它不覆盖公共 `deps-vN` 资产。
 - `windows-build.yml`：真 AOT + 真机门。它对 `DEPS_VERSION` 做 `paths-ignore`，不随版本提升立刻跑；`workflow_run` 订阅 `deps.yml` 后还要查 Publish job 的 conclusion，只有真发布才补跑。

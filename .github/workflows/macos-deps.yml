@@ -5,7 +5,7 @@
 # the zip/sha pair is consumed by deps.yml together with the other two packages.
 # This workflow never commits a lock, creates a tag, or uploads a Release asset.
 #
-# ★ 原生 arm64：macos-14 是 Apple Silicon 托管镜像，交叉编译完全不需要 ——
+# ★ 原生 arm64：macos-15 是 Apple Silicon 托管镜像，交叉编译完全不需要 ——
 #   这一点决定了它和 Windows/Linux 两条通道是同一形状，不是特例。
 # ★ 包里的 .a 只链系统 framework（AppKit / CoreGraphics / CoreText …），
 #   不额外产出 dylib；链接项由消费侧 project.macos.yml 的 ld-flags 声明。
@@ -59,10 +59,11 @@ concurrency:
 
 jobs:
   build:
-    name: Build deps (macos-14)
-    # ★ 固定 macos-14（Apple Silicon）：`macos-latest` 已指向 15，跟着它漂等于
-    #   每次换 SDK，判据不可复现。与 macos-build.yml 同一个 pin。
-    runs-on: macos-14
+    name: Build deps (macos-15)
+    # ★ 固定 macos-15（Apple Silicon）：`macos-latest` 会跟着下一次镜像升级漂走，
+    #   判据不可复现。与 macos-build.yml 同一个 pin —— 原来的 `macos-14` 已被
+    #   GitHub 下架，请求会直接回 `configuration ... is not supported`。
+    runs-on: macos-15
     # Skia 全量编译在 3 核上比 ubuntu 慢得多，240 分钟不够（git-sync-deps 也算在内）。
     timeout-minutes: 300
     outputs:

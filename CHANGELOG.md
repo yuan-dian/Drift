@@ -36,7 +36,7 @@
     busy 光标 API）；滚动方向符号按 Apple 文档取正，真机需复核。
 
 - **macOS 有了 Skia 构建通道，资产自 `deps-v3` 起随包发布**：新增 `.github/workflows/macos-deps.yml`
-  （`macos-14` / Apple Silicon 原生编，不交叉编译），与 Windows / Linux 两条通道同形 —— 只产
+  （`macos-15` / Apple Silicon 原生编，不交叉编译），与 Windows / Linux 两条通道同形 —— 只产
   artifact，不写锁、不打 tag、不发 Release；`deps.yml` 因此多一个构建作业、第三份解包与第三次
   打包，提交信息变成三个平台。
   - `tools/skia/build-skia.sh` 加 `--platform=macos`：删 `-MT`（clang 里那是"给依赖文件指定

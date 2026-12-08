@@ -40,10 +40,13 @@ env:
 jobs:
   macos-e2e:
     name: macOSPlatform e2e (PHP ${{ matrix.php }} ZTS / tpc v0.10)
-    # ★ 固定 macos-14（Apple Silicon / arm64）：tpc 的平台表里 macOS 只有
-    #   `macos-arm64` 一项，Intel runner 会走另一条没验过的链接路径。
-    #   `macos-latest` 已指向 15，跟着它漂等于每次换编译器，判据不可复现。
-    runs-on: macos-14
+    # ★ 固定 macos-15（Apple Silicon / arm64）：tpc 的平台表里 macOS 只有
+    #   `macos-arm64` 一项，Intel 那条（`macos-15-intel`）会走另一条没验过的
+    #   链接路径。`macos-latest` 会跟着下一次镜像升级漂走，判据不可复现。
+    #   ★ 原来是 `macos-14`，它已被 GitHub 下架 —— 请求会直接回
+    #   `configuration 'macos-14-arm64-us-default' is not supported`（job 连
+    #   runner 都没分到）。下架是外部事件，不升就整条门都跑不起来。
+    runs-on: macos-15
     timeout-minutes: 40
     # 单腿而不是双矩阵：这一门证的是"第三平台可达"，PHP 版本矩阵由 Windows /
     # Linux 两条门覆盖；macOS 的 ZTS 构建在本仓没验过的版本上只会带来噪音。

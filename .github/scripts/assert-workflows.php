@@ -1434,7 +1434,7 @@ fwrite(STDOUT, '  ok     Linux Skia 构建通道：' . count($linuxDepsAnchors) 
 // 与 Linux 同形，差异只有三处：runner 是 arm64 托管镜像、没有 fontconfig、
 // args.gn 里必须钉住 arm64 + mac（目录名 out/Release-x64 三平台共用，不声明架构）。
 $macosDepsAnchors = [
-    'runs-on: macos-14' => '固定 Apple Silicon 托管镜像（macos-latest 已指向 15，会跟着漂）',
+    'runs-on: macos-15' => '固定 Apple Silicon 托管镜像（macos-latest 会跟着镜像升级漂）',
     'workflow_dispatch:' => '手动兜底',
     'workflow_call:' => '发布编排可复用',
     'xcrun --sdk macosx --show-sdk-path' => '显式验 SDK 并留路径在日志里',
