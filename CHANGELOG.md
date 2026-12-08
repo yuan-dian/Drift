@@ -20,6 +20,40 @@
 
 ## Unreleased
 
+- **Breaking：文本外观收成一份声明（A165）**：`Text` / `ReactiveText` / `LiveText` / `RichText`
+  各有 7 条平行字段、`RichText` 是第 4 份半套、`TextStyleResolution` 要 7 个 abstract 访问器、
+  `ReactiveTextState` 用 12 段分支把声明逐轴抄给内部 `Text` —— 加一根轴要改 5 处。
+  更要紧的是其中两根轴被写成了"非空字段 + 隐含默认值"（`maxLines = 0` / `ellipsize = false`）：
+  那不是覆盖，是**第二份基线**，于是 `style(TextStyle::of(22)->withMaxLines(3))` 的行数被无条件
+  盖成 0（文档承诺了、实现没兑现）。
+  - 新增 `TextStyleSpec`（不可变，角色 + 基线 + 6 条可空覆盖轴）与 `Traits/TextStyleSetters`
+    （12 个链式 setter + 一个读口，字段住 trait ⇒ `Row`/`Column` 不为它付费）。合并规则只在 `Traits/TextStyleResolution::resolvedStyle()`
+    一处（两次主题查表 + `TextStyleSpec::applyTo()` 的逐轴矩阵），矩阵在 Unit 层一张表判完。
+  - `TextStyleResolution` 从 7 个 abstract 收到 1 个（77 → 27 行）；`ReactiveTextState` 的拷贝塌成
+    `$text->adoptStyleSpec($widget->textStyleSpec())` 一行 —— 以后加轴不必记得改这里。
+  - `RichText` 并入同一对 trait，**净得** `style()` / `color()` / `tone()` / `bold()`（此前整段换色
+    只能给每个 `Span` 各写一次）。
+  - **删掉 7 个未标注的访问器 ×3 类**（`explicitSize()` / `explicitBold()` / `maxLinesValue()` /
+    `ellipsizeValue()` / `explicitStyle()` / `explicitColor()` / `toneToken()`）、`ReactiveText::roleInt()`
+    与 `RichText::maxLinesValue()` / `ellipsizeValue()`；判据改用 `textStyleSpec()` 的字段。
+  - `maxLines()` / `ellipsize()` 现在**只在自己被调过时**覆盖基线：`style()` 里带的这两个值生效，
+    旧行为是缺陷。
+
+- **Breaking：滚动读数按轴显式（A166）**：`ScrollMetrics` 的四个方法原本是 `?Axis $axis = null`
+  （省略 = 主轴）—— 读代码看不出在问哪根轴，问错还静默答 0。改为成对出现：
+  `offset()` / `offsetOn(Axis): ?float`、`maxOffset()` / `maxOffsetOn(Axis): ?float`、
+  `scrollTo()` / `scrollToOn(Axis, float)`、`animateTo()` / `animateToOn(Axis, float, float, Curve)`。
+  `?float` 的 `null` 才是"本容器没有这根轴"（`0` 与"在顶端"同形）。`LazyList` 的覆写点从
+  `maxOffset()` 迁到 `maxOffsetOn()`，`maxOffset()` 一律由它派生 ⇒ 不会再出现"读主轴是 A、读轴是 B"。
+
+- **正文色只剩一条路（A167）**：`RenderTextArea` 曾另收一个 `Color $textColor`，而 `TextAreaBox`
+  造的 `TextStyle` 压根不带 `argb` ⇒ 多行框的正文色不在样式里，A160 的"换色只剩一条路"对它不成立。
+  `TextAreaBox` 补 `withArgb()`、`RenderTextArea` 删掉那个参数；`argb === -1 ⇒ 黑` 的四份复写收进
+  `Layout\TextPaint::color()`。
+
+- **`Drift\Dev\Smoke\Frame\RecordingSurface` 兼容壳退场**：12 处引用改用 `Drift\Testing\RecordingSurface`。
+  留着就是同一物两个类名，`::class` 比较不相等。
+
 - **复核修复：外部打开不再冻住 UI，公开契约能查到 `LiveText`**：
   X11 的 `xdg-open` 是同步脚本（多数实现末行前台跑浏览器），初版用 `proc_close` 等退出码 —— 点一次「试听」消息泵就冻住到浏览器关闭。改成后台派发，返回值只表示「已交给系统」（Win32 仍能从 `ShellExecuteW` 读到拒绝码，两侧语义差异写进 `Launcher` / `Environment` 的契约注释）。工具探测从 `shell_exec('command -v …')` 改为纯 PATH 扫描并缓存结论：能力发现会在装配期与 build 期反复问，每次 fork 一个 `sh` 是白付的；三个 X11 端口（zenity/yad/xdg-open）共用 `X11\Tool::find()`。
   `Finder::text()` 补上第三类来源 —— 叶子产盒的 `RenderText`：`LiveText` 没有 `build()`、树里没有 `Text` 子节点，此前按可见语义查不到（`ReactiveText` 却能查到，两条同义路径行为不一致）。
@@ -34,7 +68,7 @@
 - **公开测试契约 `Drift\Testing\`（A163，@experimental）**：应用此前要测自己的控件树，只能 import 内部的 `Drift\Dev\*` 夹具 —— 那些不对外承诺，而且 `src/` 会被 AOT 全量编进 exe，测试 API 不能放那里。新增独立顶层包 `testing/`：
   - `Harness::make(Widget, w, h, ?theme)->pump()`：真跑 `Frame::run()`，不是只 `settle()` —— `LayoutBuilder` 的 builder 挂在帧的约束回路上，只 mount+settle 拿到空树。
   - `Finder::text()/key()/type()/semantics()`：按可见语义查，不按渲染盒。`text()` 同时认 `Text::content()` 与 `Button::label()` —— 按钮标签是控件字段、树里没有 `Text` 子节点。
-  - `RecordingSurface`：实现提升到公开包，内部 `Drift\Dev\Smoke\Frame\RecordingSurface` 留 subclass 兼容壳，158 个内部测试零改动、只保留一份实现。
+  - `RecordingSurface`：实现提升到公开包（内部引用已全部改用这个 FQN，兼容壳已退场）。
   - 公开面不绑定断言库；`check()` / `SmokeTestCase` 是框架内部搬冒烟段的转接器。当前只有 pump + 查询 + 绘制命令表，输入注入等第二个真实消费者再加。
 
 - **`Bind::of(Readable, $map)`：把读点的值当参数递进来（A162）**：

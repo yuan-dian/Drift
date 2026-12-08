@@ -18,7 +18,9 @@ Text::make('品牌')->body()->color(Color::fromHex('#0969da')); // 硬色，换�
 Text::make('标题')->title()->style(TextStyle::of(22.0));       // 整份替换，未带色时继承角色色
 ```
 
-优先级固定一次：`style()` 整份替换 → 样式没带色时继承角色色 → `tone()` → `color()` → `size()` / `maxLines()` / `ellipsize()` / `bold()`。所以"换字号不会把字变黑"，而 `tone()` 与 `color()` 同时给时 `color()` 赢。`ReactiveText` / `LiveText` 有同样的三个方法（派生逻辑共用一处 trait，不会三份漂移）。
+优先级只在一处（`Traits\TextStyleResolution`，配合 `TextStyleSpec::applyTo()` 的逐轴矩阵）：`style()` 整份替换 → 样式没带色时继承角色色 → `tone()` → `color()` → `size()` / `maxLines()` / `ellipsize()` / `bold()`。所以"换字号不会把字变黑"，`tone()` 与 `color()` 同时给时 `color()` 赢，而 `maxLines()` / `ellipsize()` **只在调过时才覆盖** —— `style(TextStyle::of(22.0)->withMaxLines(3))` 的 3 行是真的生效。
+
+"没设"与"设成默认值"是两件事：`maxLines(0)` 表示不限行、`bold(false)` 表示不粗，它们都是能声明出来的取值，不会被当成"没设"。`Text` / `ReactiveText` / `LiveText` / `RichText` 共用这一份声明（`TextStyleSetters` + `TextStyleSpec`），所以段落级样式在富文本上同样可用，`Span` 仍只给增量。
 
 要**同一行里多处换色**用 `RichText` + `Span`，别给 `Text` 塞数组。
 
