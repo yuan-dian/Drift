@@ -55,8 +55,7 @@ final class RenderToggle extends RenderProxyBox
 
         $this->setChild(new RenderText(
             $label,
-            TextStyle::of($style->fontSize),
-            $style->label,
+            TextStyle::of($style->fontSize)->withArgb($style->label->toArgb()),
             $metrics,
         ));
     }

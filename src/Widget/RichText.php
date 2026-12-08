@@ -9,7 +9,6 @@ use Drift\Input\PointerEvent;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderRichText;
 use Drift\Text\TextRole;
-use Drift\Text\TextStyle;
 
 /**
  * 富文本控件（W8-5，2026-10-24）—— 一段文本里可以有多个样式段。
@@ -156,8 +155,12 @@ final class RichText extends RenderBoxWidget
         $theme = $context->theme();
         $role = $this->role();
 
-        // 段落基线（§15.7 纪律 3）：主题 token 与显式字号只在这里合并一次
-        $base = TextStyle::of($this->size < 0.0 ? $theme->textSize($role) : $this->size)
+        // 段落基线（§15.7 纪律 3）：主题样式（含颜色）与显式字号只在这里合并一次
+        $base = $theme->textStyle($role);
+        if ($this->size >= 0.0) {
+            $base = $base->withSize($this->size);
+        }
+        $base = $base
             ->withMaxLines($this->maxLinesValue())
             ->withEllipsize($this->ellipsizeValue());
 
@@ -169,7 +172,6 @@ final class RichText extends RenderBoxWidget
         return new RenderRichText(
             $spans,
             $base,
-            $theme->textColor($role),
             $context->metrics(),
         );
     }

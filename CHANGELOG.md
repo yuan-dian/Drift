@@ -20,6 +20,65 @@
 
 ## Unreleased
 
+- **按钮的盒样式归主题：`ButtonTheme` 让应用能改"按钮默认长什么样"（A161）**：
+  `Button::resolveBoxStyle()` 原先写死 `match ($variant)` 的四份 `BoxStyle`，应用没有
+  任何入口改默认外观，只能在每个调用点重写 `->background()->border()->radius()`
+  （实验项目 5 处逐字重复）。现在变体 → 样式的**值**住 `ButtonTheme`（`ThemeExtension`，
+  四个 `?BoxStyle` 字段，`null` = 按全局主题推导），`Button` 只做"变体 → 字段"的分派：
+
+  ```php
+  $theme = ThemeData::light()->withExtension(new ButtonTheme(
+      default: new BoxStyle($green, $border, 1.0, 8.0),
+  ));
+  ```
+
+  ★ 主题表是**整份替换**该变体，不做字段级合并 —— 应用要能表达"去掉描边"，而
+  `BoxStyle::mergedOver()` 的 `hasBorder()` 语义表达不了"清掉"。字段级合并只发生在
+  **显式修饰 vs 主题表**那一次（`->background()` 只压底色，描边仍取主题表），合并实现
+  仍只有 `BoxStyle::mergedOver()` 一处。
+
+  ★ 高度 / 内距**不进**这张表：它们是 `Modifier` 的几何声明，`->height(46)` 与
+  `->width(104)` 同级，是调用点的布局决策。收进来会让"一个按钮想矮一点"变成必须再注册
+  一份变体。
+
+  ★ 为什么不是 `ThemeData::buttonStyle(ButtonVariant)`：`ButtonVariant` 住 `Drift\Widget`，
+  而 §4.3 的 `Theme|Widget` 环写明"反向只走 `BuildContext.php` 一条文件例外"。分派留在
+  `Button`、值住主题层，与 `TableTheme` 同一个样板。
+
+  判据四级各一条（`tests/Unit/Theme/ButtonThemeTest.php`）：未挂扩展 ⇒ 内置 token 推导；
+  挂了但没给该变体 ⇒ 仍走内置；给了 ⇒ 主题表赢（含"无描边"）；显式修饰 ⇒ 压过主题表且
+  只压声明的维度。变异两向全咬红。
+
+- **颜色是样式的字段：`TextStyle` 收编 `argb`，换色不再需要 `ThemeScope` 壳（A160）**：
+  文本原先被拆成**两条轨** —— `ThemeData::textStyle(role)` 给字形、`textColor(role)` 给
+  颜色，`RenderText` 再把颜色当构造参数单独收。结果是"给一段文字换个色"必须**绕开
+  `Text`** 包一层 `ThemeScope`（实验项目里那个壳叫 `label()`，37 处），而颜色映射存在
+  两处 ⇒ 漂移即"判等说相同、实际画不同"。现在颜色进 `TextStyle`：`textStyle()` 返回
+  含色的完整样式，`textColor()` 降级为同一映射的糖；`Text` / `ReactiveText` / `LiveText`
+  各加三个覆盖口 —— `style()`（整份替换）、`tone(ColorToken)`（随主题）、`color(Color)`
+  （硬色），派生逻辑三控件共用 `TextStyleResolution` 一处。
+
+  优先级固定一次：`style()` 整份替换 → 样式没带色时继承角色色 → `tone()` → `color()`
+  → `size()` / `maxLines()` / `ellipsize()` / `bold()`。**"换字号不该把字变黑"是显式
+  保住的行为**，靠第二步。
+
+  ★ 颜色**不进 `cacheKey()`**：它只参与绘制、不影响塑形，放进来只为"颜色属于样式"这
+  一个来源，排版缓存键仍按排版输入算。★ 表示用 `int argb` 而非 `Color`：`Drift\Text`
+  不得依赖 `Drift\Rendering`（§4.3，这条由 `dependency-direction` 规则当场咬红过一次），
+  `-1` = 未指定，与 `TextSpan::$argb` 同一条表示。`ThemeData::$styles` 静态驻留样式实例，
+  键为 `(字号, argb)` ⇒ 相邻两帧同一实例，`RenderText::matchesConfiguration()` 走身份比较。
+
+  判据：`textStyle()` / `textColor()` 全角色同源；换色**判不等但缓存键不变**（两个方向
+  都断言）；同角色解析出**同一个实例**；`tone()` 跟随主题、`color()` 不跟随。变异三向
+  全咬红（argb 进 `cacheKey()` / `color()` 不生效 / 去掉样式驻留）。
+
+  **Breaking**：`RenderText` / `RenderRichText` / `RenderTextField` 构造去掉 `Color` 参数
+  （颜色从 `TextStyle` 取；`RenderTextField` 的占位符色仍是独立参数 —— 那是同一个样式的
+  另一个状态色）；`TextStyle` 构造末位新增可选 `int $argb = -1`（位置参数调用不受影响）；
+  `ThemeData::textStyle()` 现在**带颜色** —— 若外部代码把它当"纯排版样式"再自己配
+  `Paint`，颜色会被样式里的值覆盖。新增 `TextStyle::withArgb()`、
+  `Text` / `ReactiveText` / `LiveText::style()/tone()/color()`。
+
 - **构建可达的匿名路径可证了：取包删掉整个 token 路径 + 一键端到端验证器（A159）**：
   1.0「构建可达」要求陌生人 clone 后不靠 token 编出 hello，但 `depsToken()` 默认会读
   `GITHUB_TOKEN` / `GH_TOKEN` / `~/.git-credentials` —— 在配了 token 的机器上跑绿的是

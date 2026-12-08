@@ -89,8 +89,7 @@ final class RenderButton extends RenderProxyBox
 
         $this->setChild(new RenderText(
             $label,
-            TextStyle::of($fontSize),
-            $labelColor,
+            TextStyle::of($fontSize)->withArgb($labelColor->toArgb()),
             $metrics,
         ));
     }

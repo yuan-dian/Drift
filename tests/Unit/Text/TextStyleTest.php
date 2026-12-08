@@ -20,10 +20,12 @@ use Drift\Text\TextStyle;
 final class TextStyleTest extends SmokeTestCase
 {
     /**
-     * `equals()` 与 `cacheKey()` **互为判据**：改任何一个字段，两者必须同时说"不等"。
+     * `equals()` 与 `cacheKey()` **互为判据**：改任何一个**排版字段**，两者必须同时说"不等"。
      *
      * ★ 走两个独立实现而不是只断言 `equals() === false`：这样"逐字段比较漏了一维"
      *   会被 `cacheKey()` 抓住，反之亦然 —— 单一实现的话，"漏"和"对"没有区别。
+     * ★ 颜色**故意不在此列**：它只参与绘制，不进排版缓存键。这一条由
+     *   `testColorChangesEqualityButNotCacheKey()` 单独钉住 —— 否则两处判据会互相掩护。
      */
     public function testEqualsAgreesWithCacheKeyOnEveryField(): void
     {
@@ -48,9 +50,31 @@ final class TextStyleTest extends SmokeTestCase
         );
     }
 
-    /** 两个**独立构造**的同值样式必须判等（不能比身份） */
-    public function testIndependentlyConstructedEqualStylesAreEqual(): void
+    /**
+     * 颜色：判等说"不等"，缓存键说"相同" —— 这是**唯一**这样的字段。
+     *
+     * ★ 两个方向都要断言：只测一半的话，"颜色被误加进缓存键"（缓存翻倍）或
+     *   "颜色被误移出 equals"（换色复用旧盒、画旧色）都只有一边会红。
+     */
+    public function testColorChangesEqualityButNotCacheKey(): void
     {
+        $base = TextStyle::of(14.0)->withArgb(0xFF000000);
+        $recolored = $base->withArgb(0xFFFF0000);
+
+        check(
+            'TextStyle · 换色 ⇒ 判不等（否则复用出旧盒、画旧色）',
+            $base !== $recolored && !$base->equals($recolored),
+        );
+        check(
+            'TextStyle · 换色 ⇒ 缓存键不变（颜色不影响塑形，不该多算一遍）',
+            $base->cacheKey() === $recolored->cacheKey(),
+        );
+
+        $this->flushChecks();
+    }
+
+    /** 两个**独立构造**的同值样式必须判等（不能比身份） */
+    public function testIndependentlyConstructedEqualStylesAreEqual(): void    {
         $a = TextStyle::of(14.0)->withMaxLines(2);
         $b = TextStyle::of(14.0)->withMaxLines(2);
 
@@ -79,6 +103,7 @@ final class TextStyleTest extends SmokeTestCase
             'withMaxLines' => $base->withMaxLines(0),
             'withEllipsize' => $base->withEllipsize(false),
             'withFamily' => $base->withFamily($base->family),
+            'withArgb' => $base->withArgb(-1),
         ];
 
         $wrong = [];

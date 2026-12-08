@@ -4,9 +4,23 @@
 
 ## 文本样式
 
-`TextStyle`（`src/Text/`）是值对象：构造参数有 `size`（默认 14.0）、`weight`、`slant`、`lineHeight`（默认 1.2）、`letterSpacing`、`align`、`maxLines`、`ellipsize`，`family` 是 readonly 的 `FontFamily`。改样式用 `withSize()` / `withWeight()` / `withFamily()` 等 `with*` 方法返回新实例，不就地改；`cacheKey()` / `equals()` 供排版缓存与门控使用。
+`TextStyle`（`src/Text/`）是值对象：构造参数有 `size`（默认 14.0）、`weight`、`slant`、`lineHeight`（默认 1.2）、`letterSpacing`、`align`、`maxLines`、`ellipsize`、`argb`（颜色，`-1` = 未指定），`family` 是 readonly 的 `FontFamily`。改样式用 `withSize()` / `withWeight()` / `withFamily()` / `withArgb()` 等 `with*` 方法返回新实例，不就地改；`cacheKey()` / `equals()` 供排版缓存与门控使用。
 
-展示用 `Text::make(string)`，语义字号用 `TextRole` 收口：`TextRole` 有 `Unset` / `Title` / `Heading` / `Body` / `Caption` / `Error`，`Unset` 是显式 case 不是哨兵数字，0 因此是合法取值。`Text::make(...)->body()` / `->caption()` 这类方法把角色写进控件；`ThemeData::textSize()` / `textColor()` 再把角色解析成实际值。
+★ **颜色是样式的一项，但不进 `cacheKey()`**：它只参与绘制、不影响塑形，排版缓存键仍按排版输入算（`(text, style, maxWidth, scale)`）。`equals()` 收它 —— 换了色必须判不等，否则复用出旧盒、画旧色。
+
+展示用 `Text::make(string)`，语义字号用 `TextRole` 收口：`TextRole` 有 `Unset` / `Title` / `Heading` / `Body` / `Caption` / `Error`，`Unset` 是显式 case 不是哨兵数字，0 因此是合法取值。`Text::make(...)->body()` / `->caption()` 这类方法把角色写进控件；`ThemeData::textStyle()` 再把角色解析成**完整样式（含颜色）**，`textColor()` 只是"只要颜色"时的糖，两者同一份映射。
+
+给一段文字换色**不必包 `ThemeScope`**，`Text` 上有三个覆盖口：
+
+```php
+Text::make('已保存')->caption()->tone(ColorToken::Success);   // 随主题（推荐）
+Text::make('品牌')->body()->color(Color::fromHex('#0969da')); // 硬色，换肤不变
+Text::make('标题')->title()->style(TextStyle::of(22.0));       // 整份替换，未带色时继承角色色
+```
+
+优先级固定一次：`style()` 整份替换 → 样式没带色时继承角色色 → `tone()` → `color()` → `size()` / `maxLines()` / `ellipsize()` / `bold()`。所以"换字号不会把字变黑"，而 `tone()` 与 `color()` 同时给时 `color()` 赢。`ReactiveText` / `LiveText` 有同样的三个方法（派生逻辑共用一处 trait，不会三份漂移）。
+
+要**同一行里多处换色**用 `RichText` + `Span`，别给 `Text` 塞数组。
 
 `Text` 是纯展示，不进语义树（叶子内容不给角色）；可访问名由包住它的按钮给。可编辑用 `TextField` / `TextArea`，它们有 `TextFieldState` 与 IME。
 
@@ -27,6 +41,7 @@
 - `ThemeScope::make(ThemeData, Widget)` 给一整棵子树换表，嵌套时最内层赢；
 - `withHighContrast()` 用框架自带高对比配色，`withExtension(ThemeExtension)` 挂应用自定义 token，取用走 `BuildContext::extension(Foo::class)`（类名作键，编译期常量，拼错不会静默拿到 null）；应用侧包一个 `Foo::of($ctx)` 把转型收在一处，`ShowcaseBrand` 是样板。
 - 复合控件把**自己的配色决策**做成一个 `ThemeExtension`，而不是散在控件里逐个 `color()`：`TableTheme` 是样板 —— 字段全可空（`null` = 按全局主题推导），于是 `new TableTheme(selectedFill: $c)` 只改选中底、其余仍跟主题走。取用走 `ThemeData::tableTheme()`，它内部兜了"未挂扩展"这一支，控件不必自己判空。
+- `ButtonTheme` 是同一个样板的第二例：四个变体各一个 `?BoxStyle`，没注册的走内置 token 推导。`new ButtonTheme(default: new BoxStyle($green, $border, 1.0, 8.0))` 一次注册就改掉全应用次级按钮的外观，调用点不必再写 `->background()->border()->radius()`。★ 主题表是**整份替换**该变体（要能表达"去掉描边"），字段级合并只发生在显式修饰与主题表之间；高度 / 内距仍走 `->height()` —— 那是布局，不是外观。
 
 封闭枚举对**应用**是封闭的：应用不能新增成员，要自定义语义值走扩展缝（框架自己长 token 是另一回事，那要连 `highContrastValue()` 一起给）。换主题的入口是 `Element::applyContext()`：无状态节点立即重建，有状态节点只标脏、帧末刷新——推迟不是丢。
 

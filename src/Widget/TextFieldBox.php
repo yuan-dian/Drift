@@ -81,8 +81,10 @@ final class TextFieldBox extends RenderBoxWidget
     public function createRenderObject(BuildContext $context): RenderBox
     {
         // token → 值只在这里合并一次；`maxLines(1)` 由这里保证
-        // （`RenderTextField` 的插入符几何依赖它）。
-        $style = TextStyle::of($context->textSize(TextRole::Body))->withMaxLines(1);
+        // （`RenderTextField` 的插入符几何依赖它）。颜色随样式走，不再单传一个 `Color`。
+        $style = TextStyle::of($context->textSize(TextRole::Body))
+            ->withMaxLines(1)
+            ->withArgb($context->textColor(TextRole::Body)->toArgb());
 
         $gap = $context->metric(MetricToken::Gap);
         $radius = $context->metric(MetricToken::Radius);
@@ -104,7 +106,6 @@ final class TextFieldBox extends RenderBoxWidget
         $render = new RenderTextField(
             $this->text,
             $style,
-            $context->textColor(TextRole::Body),
             $this->placeholder,
             $context->textColor(TextRole::Caption),   // 占位符 = 弱化色
             $box,

@@ -6,8 +6,11 @@ namespace Drift\Widget;
 use Drift\Errors;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderText;
+use Drift\Rendering\Color;
+use Drift\Rendering\ColorToken;
 use Drift\State\Cell;
 use Drift\Text\TextRole;
+use Drift\Text\TextStyle;
 use Drift\Widget\Traits\TextStyleResolution;
 
 /**
@@ -56,6 +59,9 @@ final class LiveText extends StatefulWidget
     private int $bold = -1;
     private int $maxLines = 0;
     private int $ellipsize = 0;
+    private ?TextStyle $style = null;
+    private ?Color $color = null;
+    private ?ColorToken $tone = null;
 
     public function title(): static { $this->mutate(); $this->role = TextRole::Title->value; return $this; }
     public function heading(): static { $this->mutate(); $this->role = TextRole::Heading->value; return $this; }
@@ -66,6 +72,9 @@ final class LiveText extends StatefulWidget
     public function bold(bool $v = true): static { $this->mutate(); $this->bold = $v ? 1 : 0; return $this; }
     public function maxLines(int $n): static { $this->mutate(); $this->maxLines = $n; return $this; }
     public function ellipsize(bool $v = true): static { $this->mutate(); $this->ellipsize = $v ? 1 : 0; return $this; }
+    public function style(TextStyle $style): static { $this->mutate(); $this->style = $style; return $this; }
+    public function color(Color $color): static { $this->mutate(); $this->color = $color; return $this; }
+    public function tone(ColorToken $token): static { $this->mutate(); $this->tone = $token; return $this; }
 
     public function source(): Cell { return $this->source; }
     public function prefix(): string { return $this->prefix; }
@@ -75,6 +84,9 @@ final class LiveText extends StatefulWidget
     public function explicitBold(): ?bool { return match ($this->bold) { -1 => null, 0 => false, default => true }; }
     public function maxLinesValue(): int { return $this->maxLines; }
     public function ellipsizeValue(): bool { return $this->ellipsize === 1; }
+    public function explicitStyle(): ?TextStyle { return $this->style; }
+    public function explicitColor(): ?Color { return $this->color; }
+    public function toneToken(): ?ColorToken { return $this->tone; }
 
     public function createState(): State
     {
@@ -100,7 +112,6 @@ final class LiveText extends StatefulWidget
         return new RenderText(
             $this->prefix . (string) $state->value() . $this->suffix,
             $this->resolvedStyle($context, $role),
-            $this->resolvedColor($context, $role),
             $context->metrics(),
         );
     }
