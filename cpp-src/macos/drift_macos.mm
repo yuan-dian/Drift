@@ -152,7 +152,7 @@ static const char *keyNameFromCode(unsigned short code)
         case 40: return "K";  case 41: return ";";  case 42: return "\\";
         case 43: return ",";  case 44: return "/";  case 45: return "N";
         case 46: return "M";  case 47: return ".";  case 48: return "Tab";
-        case 49: return "Space"; case 50: return "`"; case 51: return "BackSpace";
+        case 49: return "Space"; case 50: return "`"; case 51: return "Backspace";
         case 53: return "Escape"; case 65: return "Delete";
         case 76: return "Enter"; case 96: return "F5"; case 97: return "F6";
         case 98: return "F7";  case 99: return "F3"; case 100: return "F8";
