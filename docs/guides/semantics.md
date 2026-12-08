@@ -33,7 +33,7 @@
 `SemanticsNode` 的状态字段用**三态**表达"有没有这个概念"，不是合成一个 bool：
 
 - `selectState` / `expandState`：`0` = 无此概念 / `1` = 未选或折叠 / `2` = 已选或展开。若把 `0` 与 `1` 混成一个 `false`，每个按钮都会对客户端声称"未选中"，UIA 侧就得给所有节点挂 `IsSelected`。
-- `scrollAxes`：**位掩码**，`0` = 非滚动容器（不给 `IScrollProvider`）/ `1` 水平 / `2` 垂直 / `3` 两根都有（`Table`）。与 `selectState` 同构的三态：`0` 与"滚动容器但内容装得下"必须分开——后者有概念但该轴 `Scrollable=false`。配套 `scrollOffsetH/Hmax` / `scrollOffsetV/MaxV` / `scrollViewportW/H` 从容器 State 的 `ScrollMetrics` 现读（`offset($axis)` / `maxOffset($axis)`，省略轴 = 主轴）。为什么是位掩码而不是单值：位置是**每根轴**的属性，UIA 的 `HorizontallyScrollable` / `VerticallyScrollable` 本来就各答各的（A158）。
+- `scrollAxes`：**位掩码**，`0` = 非滚动容器（不给 `IScrollProvider`）/ `1` 水平 / `2` 垂直 / `3` 两根都有（`Table`）。与 `selectState` 同构的三态：`0` 与"滚动容器但内容装得下"必须分开——后者有概念但该轴 `Scrollable=false`。配套 `scrollOffsetH/Hmax` / `scrollOffsetV/MaxV` / `scrollViewportW/H` 从容器 State 的 `ScrollMetrics` 现读（`offsetOn($axis)` / `maxOffsetOn($axis)`；`null` = 该容器没有这根轴，不是 `0`）。为什么是位掩码而不是单值：位置是**每根轴**的属性，UIA 的 `HorizontallyScrollable` / `VerticallyScrollable` 本来就各答各的（A158）。
 - `rangeMin` / `rangeMax`：只对 `slider` / `progress` 有意义，供 UIA 的 `IRangeValueProvider` 用。
 - `hint` / `automationId` / `acceleratorKey`：静态描述，空串表示"不答"，不是状态。
 - `level`：1-based 业务深度，`0` = 未声明，不给 UIA 的 `Level` 属性。

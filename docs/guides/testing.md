@@ -146,7 +146,7 @@ self::assertGreaterThan(0, $h->surface()->list()->count());
 
 四件事要记牢：① `pump()` 走完整 `Frame::run()`，只 `settle()` 时 `LayoutBuilder` 还没拿到约束，树是空的；② `Finder::text()` 认三种来源：`Text::content()`、`Button::label()`（按钮标签是控件字段、不是子节点）、叶子产盒的 `RenderText`（`LiveText` 没有 `build()`，文字只在盒里）；③ `Finder` 还可以按 `key()` / `type()` / `semantics()` 查，查的是可见语义不是渲染盒；④ 公开面不绑定断言库，`check()` / `SmokeTestCase` 是框架内部搬冒烟段的转接器。
 
-`Harness` 住在顶层 `testing/`，不进任何应用的 AOT sources；`RecordingSurface` 只有一份实现，内部夹具留 subclass 兼容壳。`@experimental`：当前只有 pump + 查询 + 绘制命令表，输入注入（tap/type/scroll）等有了第二个真实消费者再加。
+`Harness` 住在顶层 `testing/`，不进任何应用的 AOT sources；`RecordingSurface` 只有一份实现（内部引用也用同一个 FQN，没有第二层子类）。`@experimental`：当前只有 pump + 查询 + 绘制命令表，输入注入（tap/type/scroll）等有了第二个真实消费者再加。
 
 ## 相关
 
