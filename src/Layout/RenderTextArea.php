@@ -37,7 +37,6 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
     public function __construct(
         private readonly string $text,
         private readonly TextStyle $style,
-        private readonly Color $textColor,
         private readonly string $placeholder,
         private readonly Color $placeholderColor,
         private readonly BoxStyle $box,
@@ -402,6 +401,12 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
         return $this->box;
     }
 
+    /** @internal 冒烟 / 调试：解析后的完整样式（正文色在 `argb` 里，不是第二个参数） */
+    public function style(): TextStyle
+    {
+        return $this->style;
+    }
+
     /** @internal 断言用：当前滚动条透明度 */
     public function barOpacity(): float
     {
@@ -451,7 +456,7 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
         }
 
         if ($this->paragraph !== null && $this->paragraph->lineCount() > 0) {
-            $color = $this->text === '' ? $this->placeholderColor : $this->textColor;
+            $color = $this->text === '' ? $this->placeholderColor : TextPaint::color($this->style);
             $canvas->drawParagraph(
                 $this->paragraph,
                 Paint::fill($color),

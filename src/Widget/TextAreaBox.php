@@ -118,7 +118,10 @@ final class TextAreaBox extends RenderBoxWidget
     public function createRenderObject(BuildContext $context): RenderBox
     {
         // token → 值只在这里合并一次；`maxLines(0)` = 不限行（按宽度折行 + 按 `\n` 硬断）。
-        $style = TextStyle::of($context->textSize(TextRole::Body))->withMaxLines(0);
+        // 正文色随样式走（与 `TextFieldBox` 同一条路），不再单传一个 `Color`。
+        $style = TextStyle::of($context->textSize(TextRole::Body))
+            ->withMaxLines(0)
+            ->withArgb($context->textColor(TextRole::Body)->toArgb());
 
         $gap = $context->metric(MetricToken::Gap);
         $radius = $context->metric(MetricToken::Radius);
@@ -143,7 +146,6 @@ final class TextAreaBox extends RenderBoxWidget
         $render = new RenderTextArea(
             $this->text,
             $style,
-            $context->textColor(TextRole::Body),
             $this->placeholder,
             $context->textColor(TextRole::Caption),
             $box,
