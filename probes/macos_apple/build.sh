@@ -63,15 +63,20 @@ echo "[OK] Mach-O 产出 $(du -h "$ws/macos_apple_e2e" | cut -f1)"
 
 echo "=== 运行（真窗口 + 真消息泵）==="
 # wait 必须有界：应用若卡在 waitEvents()，无限等会把 CI 挂到 6h 超时。
+# ★ GNU timeout 不在 macOS 上（TypePHP 官方 CI 也踩过：省掉看门狗后不响应的
+#   进程会把 job 挂死）。perl 随 macOS 分发，alarm 在 exec 之后仍然生效，
+#   超时以 SIGALRM 杀掉应用本身 —— 不是杀包装壳，run.log 不会丢。
 gate_timeout="${DRIFT_MACOS_TIMEOUT:-120}"
 DRIFT_MACOS_TARGET_FRAMES="${DRIFT_MACOS_TARGET_FRAMES:-120}" \
-    timeout "${gate_timeout}" ./macos_apple_e2e > "$ws/run.log" 2>&1
+    perl -e 'alarm shift; exec @ARGV' "${gate_timeout}" ./macos_apple_e2e > "$ws/run.log" 2>&1
 rc=$?
 echo "--- run.log（末 40 行）---"
 tail -40 "$ws/run.log"
 
-if [ $rc -eq 124 ]; then
-    err "应用 ${gate_timeout}s 未退出：消息泵或关窗链卡住（timeout 已强杀）"
+# 142 = 128 + SIGALRM(14)。不是 GNU timeout 的 124 —— 那条支路在这条门上
+# 永远不会走到，留着只会把真超时误记成"未知退出码"。
+if [ $rc -eq 142 ]; then
+    err "应用 ${gate_timeout}s 未退出：消息泵或关窗链卡住（perl 看门狗已强杀）"
     exit 1
 fi
 
