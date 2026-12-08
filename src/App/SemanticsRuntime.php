@@ -198,12 +198,12 @@ final class SemanticsRuntime
             $moved = false;
             foreach ($metrics->scrollAxes() as $axis) {
                 $pct = $axis === Axis::Horizontal ? $horizontalPercent : $verticalPercent;
-                $max = $metrics->maxOffset($axis);
+                $max = $metrics->maxOffsetOn($axis) ?? 0.0;
                 if ($pct < 0.0 || $max <= 0.0) {
                     continue;
                 }
 
-                $metrics->scrollTo($max * min(100.0, $pct) / 100.0, $axis);
+                $metrics->scrollToOn($axis, $max * min(100.0, $pct) / 100.0);
                 $moved = true;
             }
 

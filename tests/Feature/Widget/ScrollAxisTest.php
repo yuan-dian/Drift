@@ -6,6 +6,7 @@ namespace Drift\Dev\Tests\Feature\Widget;
 use Drift\Dev\Tests\Support\ScrollFixtures;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\Axis;
+use Drift\Widget\Curve;
 
 /**
  * 单轴容器的**按轴语义**（`Scrollable::scrollByAxis`）。
@@ -54,6 +55,40 @@ final class ScrollAxisTest extends SmokeTestCase
             'Scroll · 按轴：横向视口收到 Horizontal ⇒ 生效（主轴由 Widget 决定，不由调用方猜）',
             $state !== null && $state->offset() === $before + 50.0,
             'h=' . (string) ($state?->offset() ?? -1.0) . ' expect=' . ($before + 50.0),
+        );
+    }
+
+    /**
+     * 读交叉轴答 `null`，不答 `0`：`0` 与"在顶端"同形，调用方没法区分
+     * "这根轴没动过" 与 "这个容器根本没有这根轴"。
+     */
+    public function testForeignAxisReadsNullNotZero(): void
+    {
+        $state = ScrollFixtures::stateOf(ScrollFixtures::vertical());
+
+        check(
+            'Scroll · 交叉轴读数 ⇒ null（"没有这根轴" ≠ "在顶端"）',
+            $state !== null
+                && $state->offsetOn(Axis::Horizontal) === null
+                && $state->maxOffsetOn(Axis::Horizontal) === null,
+            $state === null ? '没找到 State' : \var_export($state->offsetOn(Axis::Horizontal), true),
+        );
+
+        check(
+            'Scroll · `offset()` 与 `offsetOn(主轴)` 是同一份答案（派生不是第二份实现）',
+            $state !== null
+                && $state->offsetOn(Axis::Vertical) === $state->offset()
+                && $state->maxOffsetOn(Axis::Vertical) === $state->maxOffset(),
+        );
+
+        // 写同理：显式点了一根没有的轴 ⇒ 空操作（不改变主轴偏移）
+        $before = $state?->offset() ?? -1.0;
+        $state?->scrollToOn(Axis::Horizontal, 120.0);
+        $state?->animateToOn(Axis::Horizontal, 120.0, 160.0, Curve::linear());
+        check(
+            'Scroll · 交叉轴写入 ⇒ 空操作',
+            $state !== null && $state->offset() === $before,
+            'offset=' . (string) ($state?->offset() ?? -1.0),
         );
     }
 }

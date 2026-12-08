@@ -327,9 +327,9 @@ final class SemanticsScrollTest extends SmokeTestCase
             '滚动语义 · 表格 setSemanticsScroll(横 50%) ⇒ offsetX=hmax/2',
             $app->setSemanticsScroll($id, 50.0, -1.0) === true
                 && $tableState instanceof \Drift\Widget\Table\TableState
-                && abs($tableState->offset(\Drift\Geometry\Axis::Horizontal) - $hmax / 2.0) < 1.0,
+                && abs(($tableState->offsetOn(\Drift\Geometry\Axis::Horizontal) ?? -1.0) - $hmax / 2.0) < 1.0,
             'offsetX=' . ($tableState instanceof \Drift\Widget\Table\TableState
-                ? $tableState->offset(\Drift\Geometry\Axis::Horizontal) : -1.0) . ' hmax=' . $hmax,
+                ? (string) ($tableState->offsetOn(\Drift\Geometry\Axis::Horizontal) ?? -1.0) : -1.0) . ' hmax=' . $hmax,
         );
 
         $this->flushChecks();

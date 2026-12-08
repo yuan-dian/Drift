@@ -378,24 +378,40 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
         return [Axis::Vertical, Axis::Horizontal];
     }
 
-    /** 当前偏移（省略轴 = 主轴 / 竖向） */
-    public function offset(?Axis $axis = null): float
+    /** 当前偏移（主轴 = 竖向） */
+    public function offset(): float
+    {
+        return $this->offsetOn(Axis::Vertical) ?? 0.0;
+    }
+
+    /** 该轴的当前偏移（两根轴都有；`offsetY()` / `offsetX()` 是它们的别名） */
+    public function offsetOn(Axis $axis): ?float
     {
         return $axis === Axis::Horizontal ? $this->offsetX() : $this->offsetY();
     }
 
+    public function maxOffset(): float
+    {
+        return $this->maxOffsetOn(Axis::Vertical) ?? 0.0;
+    }
+
     /** 该轴能滚到的上限（盒没挂 ⇒ 0，调用方据此当成"没有可滚"） */
-    public function maxOffset(?Axis $axis = null): float
+    public function maxOffsetOn(Axis $axis): ?float
     {
         $box = $this->element()?->effectiveBoxOf(RenderTable::class);
 
-        return $box instanceof RenderTable ? $box->maxScroll(self::axisOf($axis)) : 0.0;
+        return $box instanceof RenderTable ? $box->maxScroll($axis) : 0.0;
+    }
+
+    public function scrollTo(float $offset): void
+    {
+        $this->scrollToOn(Axis::Vertical, $offset);
     }
 
     /** 滚到绝对偏移（用 Δ 表达 ⇒ 夹取仍只有 `ScrollLane::move()` 一条路径） */
-    public function scrollTo(float $offset, ?Axis $axis = null): void
+    public function scrollToOn(Axis $axis, float $offset): void
     {
-        if (self::axisOf($axis) === Axis::Horizontal) {
+        if ($axis === Axis::Horizontal) {
             $this->scrollByAxis(Axis::Horizontal, $offset - $this->offsetX());
 
             return;
@@ -404,15 +420,14 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
         $this->scrollBy($offset - $this->offsetY());
     }
 
-    public function animateTo(float $offset, float $durationMs, Curve $curve, ?Axis $axis = null): void
+    public function animateTo(float $offset, float $durationMs, Curve $curve): void
     {
-        $this->lane(self::axisOf($axis))->animateTo($offset, $durationMs, $curve);
+        $this->animateToOn(Axis::Vertical, $offset, $durationMs, $curve);
     }
 
-    /** `null` = 主轴（竖向） */
-    private static function axisOf(?Axis $axis): Axis
+    public function animateToOn(Axis $axis, float $offset, float $durationMs, Curve $curve): void
     {
-        return $axis ?? Axis::Vertical;
+        $this->lane($axis)->animateTo($offset, $durationMs, $curve);
     }
 
     public function scrollAxis(): Axis
