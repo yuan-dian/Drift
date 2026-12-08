@@ -158,37 +158,45 @@ final class ThemeData
     }
 
     /**
-     * 字号 → 样式实例的驻留。
+     * 样式实例的驻留。
      *
      * ★ 存在的理由是**身份**：`Text::resolveStyle()` 每帧每文本都要一份样式；每次都
-     *   `new` 的话 `RenderText::matchesConfiguration()` 只能逐字段比（9 项），而这里
-     *   返回的实例相邻两帧是同一个 ⇒ 一次身份比较就够。
-     * ★ 键是**字号**而不是角色：`TextStyle::of()` 只由字号决定，同字号的不同角色本就
-     *   该共享。也正因如此它可以放静态（不依赖主题，`==` 的值语义不受影响，理由同
-     *   `$defaultColors`）；字号取值天然离散（角色表 + 显式写死），不会无界增长。
-     * ★ 键用 `(string)`，与 `TextStyle::cacheKey()` 同源：排版缓存本来就把这两个
-     *   只差浮点尾数的字号当同一个键，这里保持同一边界。
+     *   `new` 的话 `RenderText::matchesConfiguration()` 只能逐字段比，而这里返回的
+     *   实例相邻两帧是同一个 ⇒ 一次身份比较就够。
+     * ★ 键是 **(字号, 颜色)** 而不是角色：同字号同色的不同角色本就该共享。放静态
+     *   不依赖主题实例（理由同 `$defaultColors`）；取值天然离散，不会无界增长。
+     * ★ 键用 `(string)`，与 `TextStyle::cacheKey()` 同源：排版缓存本来就把只差浮点
+     *   尾数的字号当同一个键，这里保持同一边界。
      *
      * @var array<string, TextStyle>
      */
-    private static array $stylesBySize = [];
+    private static array $styles = [];
 
+    /** 角色 → 颜色 token。颜色映射只此一处，`textStyle()` / `textColor()` 同源。 */
+    private function textColorToken(TextRole $role): ColorToken
+    {
+        return match ($role) {
+            TextRole::Error => ColorToken::Danger,
+            TextRole::Caption => ColorToken::Muted,
+            TextRole::Title, TextRole::Heading, TextRole::Body, TextRole::Unset
+                => ColorToken::Text,
+        };
+    }
+
+    /** 文本角色 → 完整样式（含颜色）。字号显式覆盖由 `Text` 在上层做。 */
     public function textStyle(TextRole $role): TextStyle
     {
         $size = $this->textSize($role);
+        $argb = $this->color($this->textColorToken($role))->toArgb();
+        $key = (string) $size . '|' . $argb;
 
-        return self::$stylesBySize[(string) $size] ??= TextStyle::of($size);
+        return self::$styles[$key] ??= TextStyle::of($size)->withArgb($argb);
     }
 
-    /** 文本语义角色 → 颜色。`Error` 走 `Danger`，其余按主次分 */
+    /** 只要颜色时的读法（占位符 / 光标）；与 `textStyle()` 同一份映射，不另立一套 */
     public function textColor(TextRole $role): Color
     {
-        return match ($role) {
-            TextRole::Error => $this->color(ColorToken::Danger),
-            TextRole::Caption => $this->color(ColorToken::Muted),
-            TextRole::Title, TextRole::Heading, TextRole::Body, TextRole::Unset
-                => $this->color(ColorToken::Text),
-        };
+        return $this->color($this->textColorToken($role));
     }
 
     /**
@@ -242,5 +250,18 @@ final class ThemeData
     public function extensions(): array
     {
         return $this->extensions;
+    }
+
+    /**
+     * 按钮盒样式；未挂 `ButtonTheme` 时给默认实例。
+     *
+     * ★ 与 `tableTheme()` 同一个理由：控件不该写 `extension(ButtonTheme::class) ?? fallback()`
+     *   那串判空 + 转类型，它落在每个按钮每次重建的路径上。
+     */
+    public function buttonTheme(): ButtonTheme
+    {
+        $extension = $this->extensions[ButtonTheme::class] ?? null;
+
+        return $extension instanceof ButtonTheme ? $extension : ButtonTheme::fallback();
     }
 }

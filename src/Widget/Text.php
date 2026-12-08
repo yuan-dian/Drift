@@ -8,6 +8,7 @@ use Drift\Geometry\Scale;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderText;
 use Drift\Rendering\Color;
+use Drift\Rendering\ColorToken;
 use Drift\Text\TextRole;
 use Drift\Text\TextStyle;
 use Drift\Widget\Traits\TextStyleResolution;
@@ -34,6 +35,9 @@ final class Text extends RenderBoxWidget
     private int $bold = -1;
     private int $maxLines = 0;
     private int $ellipsize = 0;
+    private ?TextStyle $style = null;
+    private ?Color $color = null;
+    private ?ColorToken $tone = null;
 
     public function __construct(string $content)
     {
@@ -72,6 +76,15 @@ final class Text extends RenderBoxWidget
     public function maxLines(int $n): static     { $this->mutate(); $this->maxLines = $n; return $this; }
     public function ellipsize(bool $v = true): static { $this->mutate(); $this->ellipsize = $v ? 1 : 0; return $this; }
 
+    /** 整份替换角色样式；未带颜色时仍继承角色色（见 `TextStyleResolution`） */
+    public function style(TextStyle $style): static { $this->mutate(); $this->style = $style; return $this; }
+
+    /** 硬色：不随主题变（品牌色 / 反白）；跟随主题请用 `tone()` */
+    public function color(Color $color): static { $this->mutate(); $this->color = $color; return $this; }
+
+    /** token 色：随主题解析；与 `color()` 同时给时 `color()` 优先 */
+    public function tone(ColorToken $token): static { $this->mutate(); $this->tone = $token; return $this; }
+
     public function content(): string
     {
         return $this->content;
@@ -108,12 +121,26 @@ final class Text extends RenderBoxWidget
         return $this->ellipsize === 1;
     }
 
+    public function explicitStyle(): ?TextStyle
+    {
+        return $this->style;
+    }
+
+    public function explicitColor(): ?Color
+    {
+        return $this->color;
+    }
+
+    public function toneToken(): ?ColorToken
+    {
+        return $this->tone;
+    }
+
     public function createRenderObject(BuildContext $context): RenderBox
     {
         return new RenderText(
             $this->content,
             $this->resolveStyle($context),
-            $this->resolveColor($context),
             $context->metrics(),
         );
     }
@@ -136,7 +163,6 @@ final class Text extends RenderBoxWidget
         return $box->matchesConfiguration(
             $this->content,
             $this->resolveStyle($context),
-            $this->resolveColor($context),
             $context->metrics(),
             // 与 createRenderObject() 一致：`Text` 不暴露缩放，盒拿默认 1.0。
             Scale::identity(),
@@ -147,10 +173,5 @@ final class Text extends RenderBoxWidget
     private function resolveStyle(BuildContext $context): TextStyle
     {
         return $this->resolvedStyle($context, $this->role());
-    }
-
-    private function resolveColor(BuildContext $context): Color
-    {
-        return $this->resolvedColor($context, $this->role());
     }
 }

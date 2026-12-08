@@ -42,7 +42,6 @@ final class RenderTextField extends RenderBox implements TextInputBox
     public function __construct(
         private readonly string $text,
         private readonly TextStyle $style,
-        private readonly Color $textColor,
         private readonly string $placeholder,
         private readonly Color $placeholderColor,
         private readonly BoxStyle $box,
@@ -321,6 +320,12 @@ final class RenderTextField extends RenderBox implements TextInputBox
         return $this->style->size;
     }
 
+    /** 正文色从 `style` 取（与 `RenderText` 同一条路）；`-1` = 未指定时按黑 */
+    private function textColor(): Color
+    {
+        return $this->style->argb === -1 ? Color::black() : Color::fromArgb($this->style->argb);
+    }
+
     /** @internal 冒烟 / 调试：当前显示的是占位符还是真实文本 */
     public function isShowingPlaceholder(): bool
     {
@@ -366,7 +371,7 @@ final class RenderTextField extends RenderBox implements TextInputBox
         $canvas->translate($this->insets->left, $this->insets->top);
 
         if ($this->paragraph !== null && $this->paragraph->lineCount() > 0) {
-            $color = $this->text === '' ? $this->placeholderColor : $this->textColor;
+            $color = $this->text === '' ? $this->placeholderColor : $this->textColor();
 
             $canvas->drawParagraph($this->paragraph, Paint::fill($color), 0.0, 0.0);
         }

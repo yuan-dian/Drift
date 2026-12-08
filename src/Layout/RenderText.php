@@ -30,7 +30,7 @@ final class RenderText extends RenderBox
     private ?Paragraph $paragraph = null;
 
     /**
-     * `color` 是构造注入的 readonly ⇒ 一支 Paint 跟着盒活，跨帧复用。
+     * `color` 从 `style` 取 ⇒ 一支 Paint 跟着盒活，跨帧复用。
      *
      * ★ 早先这里缓存的是一个 `DisplayList`：每帧 reset → 录 1 条 `drawParagraph`
      *   → replay 回真画布 —— 纯绕路（`analysis/17` §5.1 点名过）。录制没有缓存语义，
@@ -41,33 +41,30 @@ final class RenderText extends RenderBox
     public function __construct(
         private readonly string $content,
         private readonly TextStyle $style,
-        private readonly Color $color,
         private readonly TextMetricsProvider $metrics,
         private readonly Scale $scale = new Scale(1.0),
     ) {
     }
 
     /**
-     * 新配置与本盒**完全等价**吗（内容 / 样式 / 颜色 / 度量源 / 缩放）？
+     * 新配置与本盒**完全等价**吗（内容 / 样式 / 度量源 / 缩放）？
      *
      * 只做全同判定、不做就地改写：`paragraph` 是 `performLayout()` 的产物，就地换内容
      * 会让盒带着上一轮的段落到 `paint()`（静默画旧字）。
      *
      * ★ 每项都先比身份再比值：`Text` 的派生样式来自 `ThemeData::textStyle()` 的缓存，
      *   普通文本相邻两帧拿到的是**同一个实例** ⇒ 一次身份比较即可，不必逐字段。
-     *   身份不等时才回落值比较（显式写了 `->size()` / `->bold()` 的文本走这条）。
+     *   身份不等时才回落值比较（显式写了 `->size()` / `->color()` 的文本走这条）。
      * ★ `metrics` 只比身份：换度量器就是换排版结果，必须造新盒。
      */
     public function matchesConfiguration(
         string $content,
         TextStyle $style,
-        Color $color,
         TextMetricsProvider $metrics,
         Scale $scale,
     ): bool {
         return $this->content === $content
             && ($this->style === $style || $this->style->equals($style))
-            && ($this->color === $color || $this->color->equals($color))
             && $this->metrics === $metrics
             && $this->scale->equals($scale);
     }
@@ -82,6 +79,12 @@ final class RenderText extends RenderBox
     public function styleSize(): float
     {
         return $this->style->size;
+    }
+
+    /** @internal 冒烟 / 调试：解析后的完整样式（颜色也在里面，实例可比较身份） */
+    public function style(): TextStyle
+    {
+        return $this->style;
     }
 
     /** @internal 冒烟 / 调试：maxLines 真的限住了几行 */
@@ -126,6 +129,7 @@ final class RenderText extends RenderBox
             return;
         }
 
-        $canvas->drawParagraph($this->paragraph, $this->paint ??= Paint::fill($this->color), 0.0, 0.0);
+        $color = $this->style->argb === -1 ? Color::black() : Color::fromArgb($this->style->argb);
+        $canvas->drawParagraph($this->paragraph, $this->paint ??= Paint::fill($color), 0.0, 0.0);
     }
 }

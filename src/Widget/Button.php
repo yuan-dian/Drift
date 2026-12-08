@@ -301,27 +301,25 @@ class Button extends RenderBoxWidget implements Activatable
     }
 
     /**
-     * 变体 → 盒样式；用户经 `background()/border()/radius()` 设的优先，字段级合并。
+     * 变体 → 盒样式：主题表给默认，用户经 `background()/border()/radius()` 设的优先，
+     * 字段级合并。
      *
-     * radius 取 `> 0` 才用用户的（BoxStyle 以 0 表示"未设/直角"）；用户那份从 `$mods`
-     * 派生，"设过没有"由 `Modifier` 的 hasBackground / hasBorder / radius !== 0 表达。
+     * ★ 变体 → 字段的分派留在这里（枚举在这一层），**值**全在 `ButtonTheme` 里 ——
+     *   应用一个 `withExtension(new ButtonTheme(default: ...))` 就能改"按钮默认长什么样"，
+     *   不必在每个调用点重写整条 `->background()->border()->radius()`。
+     * ★ radius 取 `> 0` 才用用户的（BoxStyle 以 0 表示"未设/直角"）；用户那份从 `$mods`
+     *   派生，"设过没有"由 `Modifier` 的 hasBackground / hasBorder / radius !== 0 表达。
      */
     protected function resolveBoxStyle(BuildContext $context): BoxStyle
     {
-        $radius = $context->metric(MetricToken::Radius);
-        $border = $context->metric(MetricToken::BorderWidth);
+        $theme = $context->theme();
+        $buttons = $theme->buttonTheme();
 
         $themeBox = match ($this->variant) {
-            ButtonVariant::Default => new BoxStyle(
-                $context->color(ColorToken::Chrome),
-                $context->color(ColorToken::Border),
-                $border,
-                $radius,
-            ),
-            ButtonVariant::Primary => new BoxStyle($context->color(ColorToken::Accent), null, 0.0, $radius),
-            ButtonVariant::Danger => new BoxStyle($context->color(ColorToken::Danger), null, 0.0, $radius),
-            // 扁平：什么都不画（`BoxStyle::none()`）；渲染盒照常占位、命中 ⇒ 视觉无盒但行为仍是按钮。
-            ButtonVariant::Flat => BoxStyle::none(),
+            ButtonVariant::Default => $buttons->defaultBox($theme),
+            ButtonVariant::Primary => $buttons->primaryBox($theme),
+            ButtonVariant::Danger => $buttons->dangerBox($theme),
+            ButtonVariant::Flat => $buttons->flatBox($theme),
         };
 
         $userBox = $this->mods()->boxStyle();

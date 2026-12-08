@@ -34,23 +34,34 @@ final class RenderRichText extends RenderBox
 {
     private ?Paragraph $paragraph = null;
 
-    /** 复用缓冲：`color` 是构造注入的 readonly ⇒ 一支 Paint 跟着盒活 */
+    /** 复用缓冲：颜色随 `style` 走 ⇒ 一支 Paint 跟着盒活 */
     private ?Paint $paint = null;
 
     /** @param list<TextSpan> $spans */
     public function __construct(
         private readonly array $spans,
         private readonly TextStyle $style,
-        private readonly Color $color,
         private readonly TextMetricsProvider $metrics,
         private readonly Scale $scale = new Scale(1.0),
     ) {
+    }
+
+    /** 段落默认色（`span->argb = -1` 的 run 用它）；`style` 未带色时按黑 */
+    private function color(): Color
+    {
+        return $this->style->argb === -1 ? Color::black() : Color::fromArgb($this->style->argb);
     }
 
     /** @internal 冒烟 / 调试 */
     public function styleSize(): float
     {
         return $this->style->size;
+    }
+
+    /** @internal 冒烟 / 调试：段落基线样式（颜色也在里面，实例可比较身份） */
+    public function style(): TextStyle
+    {
+        return $this->style;
     }
 
     /** @internal 冒烟 / 调试 */
@@ -164,7 +175,7 @@ final class RenderRichText extends RenderBox
         // 装饰与段落**同序直画**（背景垫在字下）—— 不再过 `DisplayList`：
         // 录一条再回放只是把"直接画"做了两遍（`analysis/17` §5.1）。
         $this->paintRunDecorations($canvas);
-        $canvas->drawParagraph($this->paragraph, $this->paint ??= Paint::fill($this->color), 0.0, 0.0);
+        $canvas->drawParagraph($this->paragraph, $this->paint ??= Paint::fill($this->color()), 0.0, 0.0);
     }
 
     /**
@@ -198,7 +209,7 @@ final class RenderRichText extends RenderBox
                 }
 
                 if ($run->underline) {
-                    $underlineColor = $run->argb >= 0 ? Color::fromArgb($run->argb) : $this->color;
+                    $underlineColor = $run->argb >= 0 ? Color::fromArgb($run->argb) : $this->color();
                     $canvas->drawRect(
                         new Rect($pen, $line->baseline + 2.0, $run->width, 1.0),
                         Paint::fill($underlineColor),

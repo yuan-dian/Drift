@@ -56,8 +56,7 @@ final class RenderSegment extends RenderProxyBox
 
         $this->setChild(new RenderText(
             $label,
-            TextStyle::of($this->style->fontSize),
-            $color,
+            TextStyle::of($this->style->fontSize)->withArgb($color->toArgb()),
             $metrics,
         ));
     }

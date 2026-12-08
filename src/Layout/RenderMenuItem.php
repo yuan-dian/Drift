@@ -56,7 +56,7 @@ final class RenderMenuItem extends RenderProxyBox
 
         // 行：label · Spacer(flex 1) · chord（无 chord 时省略后两段）
         $row = new RenderFlex(false, 12.0, EdgeInsets::zero(), FlexAlign::Center, Overflow::Report);
-        $row->addChild(new RenderText($label, TextStyle::of($fontSize), $labelColor, $metrics));
+        $row->addChild(new RenderText($label, TextStyle::of($fontSize)->withArgb($labelColor->toArgb()), $metrics));
 
         if ($chord !== null) {
             // 份额 1 的纯转发盒（`RenderFlexible` 在 M2-4 删除）。它不经 Element
@@ -64,7 +64,7 @@ final class RenderMenuItem extends RenderProxyBox
             $gap = new RenderProxy();
             $gap->setFlexIntent(1, 0, \NAN, null);
             $row->addChild($gap);
-            $row->addChild(new RenderText($chord, TextStyle::of($fontSize), $chordColor, $metrics));
+            $row->addChild(new RenderText($chord, TextStyle::of($fontSize)->withArgb($chordColor->toArgb()), $metrics));
         }
 
         $this->setChild($row);

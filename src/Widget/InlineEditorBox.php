@@ -70,7 +70,9 @@ final class InlineEditorBox extends RenderBoxWidget
      */
     public static function editorStyle(BuildContext $context): TextStyle
     {
-        return TextStyle::of($context->textSize(TextRole::Body))->withMaxLines(1);
+        return TextStyle::of($context->textSize(TextRole::Body))
+            ->withMaxLines(1)
+            ->withArgb($context->textColor(TextRole::Body)->toArgb());
     }
 
     public function text(): string
@@ -88,7 +90,6 @@ final class InlineEditorBox extends RenderBoxWidget
         return new RenderTextField(
             $this->text,
             self::editorStyle($context),
-            $context->textColor(TextRole::Body),
             '',                                   // 无占位符：单元格里没有"空值提示"这回事
             $context->textColor(TextRole::Caption),
             BoxStyle::none(),                     // ★ 无 chrome：底色/边框/圆角一律不画
