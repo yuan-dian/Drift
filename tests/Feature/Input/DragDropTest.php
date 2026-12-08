@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Feature\Input;
 
 use Drift\Dev\Smoke\App\MenuApplication;
-use Drift\Dev\Smoke\Frame\RecordingSurface;
+use Drift\Testing\RecordingSurface;
 use Drift\Dev\Smoke\Overlay\FlatBox;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;

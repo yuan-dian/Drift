@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Feature\Tools;
 
 use Drift\Dev\Golden\PageTree;
-use Drift\Dev\Smoke\Frame\RecordingSurface;
+use Drift\Testing\RecordingSurface;
 use Drift\Text\DeterministicFontManager;
 use Drift\Text\DeterministicMetricsProvider;
 use Drift\Text\DeterministicShaper;
