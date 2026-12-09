@@ -17,6 +17,26 @@ err() {
     fi
 }
 
+# 硬看门狗：SIGALRM 可捕获，AppKit 应用/AOT 运行时一旦装了 handler，
+# `alarm shift; exec @ARGV` 就杀不掉卡住的应用（run 48086506933 挂了 18 分钟）。
+# fork 出的子进程由父进程持有 alarm，超时用 SIGKILL —— 不可捕获，必然结束。
+# 137 = 128 + SIGKILL(9) 是超时码；其余退出码原样透传。
+run_bounded() {
+    local limit="$1" log="$2"
+    shift 2
+    perl -e '
+        my ($limit, @cmd) = @ARGV;
+        my $pid = fork();
+        die "fork: $!" unless defined $pid;
+        if ($pid == 0) { exec @cmd; exit 127; }
+        $SIG{ALRM} = sub { kill 9, $pid };
+        alarm $limit;
+        waitpid $pid, 0;
+        if ($? & 127) { exit 128 + ($? & 127) }
+        exit ($? >> 8);
+    ' "$limit" "$@" > "$log" 2>&1
+}
+
 if [ "$(uname -s)" != "Darwin" ]; then
     err "本门只能在 macOS 上跑（当前 $(uname -s)）"; exit 2
 fi
@@ -56,11 +76,11 @@ echo "=== 编译（tpc/clang，Objective-C++）==="
 #   job 日志也没有 build.log 进度，分不清是 tpc 类型推断慢还是 clang 在编大文件。
 #   同一个 perl 看门狗（macOS 没有 GNU timeout），超时后 build.log 末行即卡点。
 compile_timeout="${DRIFT_MACOS_COMPILE_TIMEOUT:-600}"
-perl -e 'alarm shift; exec @ARGV' "${compile_timeout}" \
-    php "$tpc" project.yml -O2 -m bin > "$ws/build.log" 2>&1
+run_bounded "${compile_timeout}" "$ws/build.log" \
+    php "$tpc" project.yml -O2 -m bin
 rc=$?
-if [ $rc -eq 142 ]; then
-    err "tpc 编译 ${compile_timeout}s 未完成（看门狗强杀），build.log 末行即卡点"
+if [ $rc -eq 137 ]; then
+    err "tpc 编译 ${compile_timeout}s 未完成（SIGKILL 强杀），build.log 末行即卡点"
     tail -40 "$ws/build.log"
     exit 1
 fi
@@ -73,20 +93,18 @@ echo "[OK] Mach-O 产出 $(du -h "$ws/macos_apple_e2e" | cut -f1)"
 
 echo "=== 运行（真窗口 + 真消息泵）==="
 # wait 必须有界：应用若卡在 waitEvents()，无限等会把 CI 挂到 6h 超时。
-# ★ GNU timeout 不在 macOS 上（TypePHP 官方 CI 也踩过：省掉看门狗后不响应的
-#   进程会把 job 挂死）。perl 随 macOS 分发，alarm 在 exec 之后仍然生效，
-#   超时以 SIGALRM 杀掉应用本身 —— 不是杀包装壳，run.log 不会丢。
+# ★ 用 run_bounded（SIGKILL）而不是 alarm + exec：应用吞掉 SIGALRM 时后者
+#   根本杀不掉进程，只能等 job 级 timeout —— 那既慢又没有卡点信息。
 gate_timeout="${DRIFT_MACOS_TIMEOUT:-120}"
 DRIFT_MACOS_TARGET_FRAMES="${DRIFT_MACOS_TARGET_FRAMES:-120}" \
-    perl -e 'alarm shift; exec @ARGV' "${gate_timeout}" ./macos_apple_e2e > "$ws/run.log" 2>&1
+    run_bounded "${gate_timeout}" "$ws/run.log" ./macos_apple_e2e
 rc=$?
 echo "--- run.log（末 40 行）---"
 tail -40 "$ws/run.log"
 
-# 142 = 128 + SIGALRM(14)。不是 GNU timeout 的 124 —— 那条支路在这条门上
-# 永远不会走到，留着只会把真超时误记成"未知退出码"。
-if [ $rc -eq 142 ]; then
-    err "应用 ${gate_timeout}s 未退出：消息泵或关窗链卡住（perl 看门狗已强杀）"
+# 137 = 128 + SIGKILL(9)。SIGALRM 的 142 与 GNU timeout 的 124 都不会出现。
+if [ $rc -eq 137 ]; then
+    err "应用 ${gate_timeout}s 未退出：消息泵或关窗链卡住（SIGKILL 强杀）"
     exit 1
 fi
 

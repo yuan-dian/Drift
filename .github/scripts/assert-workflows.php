@@ -1498,15 +1498,20 @@ foreach ($macosGateAnchors as $needle => $label) {
 }
 // 退回 `@v2` 由上面那条 pin 锚点直接拦下（pin 的 SHA 不在就等于丢了缓存与错误传播），
 // 不另设反向判据 —— 两条判据守同一件事时，其中一条必然不可达。
-// 看门狗单独钉：GNU timeout 不在 macOS 基础镜像里，换回它得到的是 127 +
-// 空 run.log（十条判据全红），而且只有真跑到那条门才看得见。编译与运行
-// 两段都必须有界 —— 只守运行段时，tpc 编译静默卡住要等 40 分钟 job 超时。
+// 看门狗单独钉三件事，缺一就是静默挂死：
+//   ① GNU timeout 不在 macOS 上，换回它得到 127 + 空 run.log（十条判据全红）；
+//   ② `alarm shift; exec @ARGV` 的 SIGALRM 可捕获，AppKit/AOT 装了 handler 就
+//     杀不掉卡住的应用（run 48086506933 挂了 18 分钟），必须走 SIGKILL；
+//   ③ 编译与运行两段都要有界，只守一段时另一段静默卡到 40 分钟 job 超时。
 $macosProbeBuild = (string) @file_get_contents($root . '/probes/macos_apple/build.sh');
-$watchdogs = substr_count($macosProbeBuild, "perl -e 'alarm shift; exec @ARGV'");
-if ($watchdogs !== 2) {
-    fail('probes/macos_apple/build.sh 的 perl 看门狗应有 2 处（编译 + 运行），实际 ' . $watchdogs . ' 处');
+if (!str_contains($macosProbeBuild, 'kill 9, $pid')) {
+    fail('probes/macos_apple/build.sh 的看门狗不是 SIGKILL —— SIGALRM 可被应用吞掉');
 }
-fwrite(STDOUT, '  ok     macOS 端到端门：' . count($macosGateAnchors) . " 个链路环节 + 2 段看门狗判据\n");
+$watchdogs = substr_count($macosProbeBuild, 'run_bounded "${');
+if ($watchdogs !== 2) {
+    fail('probes/macos_apple/build.sh 的 run_bounded 应有 2 处（编译 + 运行），实际 ' . $watchdogs . ' 处');
+}
+fwrite(STDOUT, '  ok     macOS 端到端门：' . count($macosGateAnchors) . " 个链路环节 + 3 条看门狗判据\n");
 
 // ── Route 架构（注解即导航 → 启动期反射 → reducer 可选 → 命名解耦）──────
 // 这一层最容易"悄悄退化"的地方：
