@@ -69,8 +69,13 @@ try {
     fwrite(STDERR, $e->getMessage() . "\n");
     exit(1);
 }
-if (!$platform['published']) {
-    fwrite(STDERR, "平台 {$platformId} 还没有已发布的资产；先接好构建通道再改 Platforms.php。\n");
+// 早于 sinceTag 的 tag 里没有这个资产：去下只会拿到 404，说清楚比让人读 curl 报错好。
+// `--url=` 显式给了包就不拦 —— 离线装包（内网 / 本机先编一份）正是这条路的用途。
+$tagNo = Platforms::tagNumber($tag ?? '');
+$sinceNo = Platforms::tagNumber($platform['sinceTag']);
+if ($url === null && $tag !== null && $tagNo !== null && $sinceNo !== null && $tagNo < $sinceNo) {
+    fwrite(STDERR, "{$tag} 不含 {$platformId} 的资产（该平台自 {$platform['sinceTag']} 起随包发布）。\n");
+    fwrite(STDERR, "  先升 DEPS_VERSION 让 deps.yml 一并发布，或用 --url=<本地包> 直接装。\n");
     exit(1);
 }
 $asset = $platform['asset'];

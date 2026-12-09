@@ -88,7 +88,9 @@ final class Contract
     {
         return [
             'stub' => self::catFiles($root . '/cpp-src', '.stub.php'),
-            'cc' => self::catFiles($root . '/cpp-src', '.cc'),
+            // `.mm`（Objective-C++）与 `.cc` 同等对待：macOS 桥只编 Objective-C++，
+            // 少了这个后缀它的实现会被判成「stub 没声明」而整片报红。
+            'cc' => self::catFiles($root . '/cpp-src', '.cc', '.mm'),
             'fakes' => self::catFiles($root . '/tools/fakes', '.php'),
         ];
     }
@@ -238,15 +240,22 @@ final class Contract
     }
 
     /** 递归收集：拆分后 stub / cc 分布在 `core/` `win32/` `skia/` 子目录里 */
-    private static function catFiles(string $dir, string $suffix): string
+    private static function catFiles(string $dir, string ...$suffixes): string
     {
         $files = [];
         $it = new \RecursiveIteratorIterator(
             new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS)
         );
         foreach ($it as $file) {
-            if ($file->isFile() && str_ends_with($file->getFilename(), $suffix)) {
-                $files[] = $file->getPathname();
+            if (!$file->isFile()) {
+                continue;
+            }
+            $name = $file->getFilename();
+            foreach ($suffixes as $suffix) {
+                if (str_ends_with($name, $suffix)) {
+                    $files[] = $file->getPathname();
+                    break;
+                }
             }
         }
         sort($files);

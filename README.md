@@ -117,7 +117,7 @@ PHPX_HOME=/path/to/phpx bash probes/linux_x11/build.sh
 | [`DEPS_VERSION`](DEPS_VERSION) | 配套二进制依赖包 tag（与代码版本解耦） | `deps-v2` |
 | [`SKIA_REVISION`](SKIA_REVISION) | 二进制包对应的 Skia 源码 commit | `13ffba25`（M148） |
 
-运行时代码用 `\Drift\Core\Version::VERSION`（另有 `BASE` / `PREVIEW` / `TAG` / `DEPS_TAG`）。**这个类是生成的，不要手改**：AOT 产物读不到仓库根目录，版本必须在编译期确定，不留第二份靠人同步的真相。用 `php tools/gen-version.php` 生成、`php tools/version.php --check` 检查对齐。当前依赖包校验值（由 `pack-deps.php` 写入、`fetch-deps.php` 校验，按平台顺序）：
+运行时代码用 `\Drift\Core\Version::VERSION`（另有 `BASE` / `PREVIEW` / `TAG` / `DEPS_TAG`）。**这个类是生成的，不要手改**：AOT 产物读不到仓库根目录，版本必须在编译期确定，不留第二份靠人同步的真相。用 `php tools/gen-version.php` 生成、`php tools/version.php --check` 检查对齐。当前依赖包校验值（由 `pack-deps.php` 写入、`fetch-deps.php` 校验，按平台名标注）：
 
 ```text
 # win-x64
