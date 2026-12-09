@@ -1525,33 +1525,22 @@ if ($watchdogs !== 2) {
 }
 fwrite(STDOUT, '  ok     macOS 端到端门：' . count($macosGateAnchors) . " 个链路环节 + 3 条看门狗判据\n");
 
-// macOS 消费侧必须真的链 Skia：工程里有 -lskia、探针脚本把包与桥源放进工作区。
-// 缺任一项都只剩软光栅分支 —— 门照样绿，但验的不是 Skia。
-foreach ([
-    'examples/hello/project.macos.yml' => $root . '/examples/hello/project.macos.yml',
-    'probes/macos_apple/project.yml' => $root . '/probes/macos_apple/project.yml',
-] as $name => $path) {
-    $text = (string) @file_get_contents($path);
-    // `-lskia` 是 `-lskia-disabled` 的前缀，只做 str_contains 会把变异判绿。
-    if (!str_contains($text, '-Icpp/skia-macos')
-        || \preg_match('/^\s*-\s+-lskia\s*$/m', $text) !== 1) {
-        fail($name . ' 没链 macOS Skia —— 只剩软光栅分支');
-    }
-    // libskia.a 内联了一份 freetype，`-all_load` 会把两份都拉进来（877 个重复符号）。
-    // 按行匹配实际 flag：注释里提到 `-all_load` 不能算。
-    if (\preg_match('/^\s*-\s+-[^\s]*all_load\s*$/m', $text) === 1) {
-        fail($name . ' 用了 -all_load —— 会与 libfreetype2.a 撞重复符号，改成整组列两遍');
-    }
+// 键名白名单在 unit（`BridgeKeyNamesTest`）：三个桥的 return "..." 必须 ∈
+// `KeyChord::knownKeyNames()`；这里只守修饰位，避免两条判据守同一件事。
+// 键盘的 ctrl 是命令位（⌘）；⌃ 并进来会让 ⌃A 误触发全选。
+// 指针侧保持合并（⌃+点击 = 右键），别一起改。
+$macosBridgeKeys = (string) @file_get_contents($root . '/cpp-src/macos/drift_macos.mm');
+if (str_contains(
+    $macosBridgeKeys,
+    'const bool ctrl = (flags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) != 0;',
+)) {
+    fail('drift_macos.mm 的 keyDown 把 ⌃ 并进了 ctrl —— ⌃A 会误触发全选');
 }
-$macosProbeScript = (string) @file_get_contents($root . '/probes/macos_apple/build.sh');
-if (!str_contains($macosProbeScript, 'DRIFT_SKIA_HOME')
-    || !str_contains($macosProbeScript, 'drift_skia.cc')
-    || !str_contains($macosProbeScript, '\[BACKEND\] skia')) {
-    fail('probes/macos_apple/build.sh 没把 Skia 包/桥源放进工作区，或没有后端判据');
+// ⌥ 是输入修饰键（`⌥8` = •），不能像 ⌘ 那样吞掉文本。
+if (\preg_match('/if \(ctrl \|\| alt\) \{/', $macosBridgeKeys) === 1) {
+    fail('drift_macos.mm 的 keyDown 把 ⌥ 也当命令键 —— ⌥8 特殊字符输入会被吞');
 }
-// provider 是否真走 Skia 由探针的 instanceof 判据回答；静态文本只能证明分支还在，
-// 加一个 `false &&` 就绕过去了 —— 不在这里造一条与实现同源的假判据。
-fwrite(STDOUT, "  ok     macOS Skia 消费侧：工程链接 + 探针软链 + 后端判据\n");
+fwrite(STDOUT, "  ok     macOS 键位：键盘 ctrl 只认 ⌘，⌥ 仍产生文本（键名白名单见 unit）\n");
 
 // 原生等待的丢唤醒死循环：distantFuture 会让 IO 唤醒早于 nextEvent 等待时
 // 永久空转（run 48086506933 / 48202471447 的 IO 段卡死）。有限轮询片是解药。

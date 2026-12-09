@@ -5,6 +5,7 @@ namespace Drift\Widget\Menu;
 
 use Drift\Geometry\EdgeInsets;
 use Drift\Input\KeyChord;
+use Drift\Input\OsFamily;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderMenuItem;
 use Drift\Rendering\ColorToken;
@@ -81,7 +82,7 @@ final class MenuItem extends Button
 
         return new RenderMenuItem(
             $this->label(),
-            $this->chord?->label(),
+            $this->chord?->nativeLabel(OsFamily::current()),
             $this->separator,
             $theme->color(ColorToken::Text),
             $theme->color(ColorToken::Muted),

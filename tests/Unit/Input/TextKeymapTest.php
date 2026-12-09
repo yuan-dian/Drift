@@ -5,6 +5,7 @@ namespace Drift\Dev\Tests\Unit\Input;
 
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
+use Drift\Input\OsFamily;
 use Drift\Input\TextKeymap;
 use Drift\Text\TextChange;
 use Drift\Text\TextDraft;
@@ -83,6 +84,49 @@ final class TextKeymapTest extends TestCase
         self::assertTrue($draft->hasSelection());
         self::assertSame(0, $draft->selectionStart());
         self::assertSame(3, $draft->selectionEnd());
+    }
+
+    public function testAltArrowsMoveByWord(): void
+    {
+        $draft = self::atEnd('one two');
+
+        TextKeymap::apply($draft, KeyEvent::down(KeyChord::alt('Left')));
+        self::assertSame(4, $draft->caretOffset());
+
+        TextKeymap::apply($draft, KeyEvent::down(KeyChord::alt('Right')));
+        self::assertSame(7, $draft->caretOffset());
+    }
+
+    public function testEmacsControlKeys(): void
+    {
+        $draft = self::atEnd('abc');
+
+        TextKeymap::apply($draft, KeyEvent::down(KeyChord::control('B')));
+        self::assertSame(2, $draft->caretOffset());
+
+        TextKeymap::apply($draft, KeyEvent::down(KeyChord::control('F')));
+        self::assertSame(3, $draft->caretOffset());
+
+        TextKeymap::apply($draft, KeyEvent::down(KeyChord::control('A')));
+        self::assertSame(0, $draft->caretOffset());
+
+        TextKeymap::apply($draft, KeyEvent::down(KeyChord::control('E')));
+        self::assertSame(3, $draft->caretOffset());
+
+        TextKeymap::apply($draft, KeyEvent::down(KeyChord::control('H')));
+        self::assertSame('ab', $draft->text());
+    }
+
+    /** 同一个 `Ctrl+Backspace`：Win/Linux 删词，macOS（⌘）删到行首。 */
+    public function testCommandBackspaceSplitsByOs(): void
+    {
+        $win = self::atEnd('one two');
+        TextKeymap::apply($win, KeyEvent::down(KeyChord::ctrl('Backspace')), OsFamily::Windows);
+        self::assertSame('one ', $win->text());
+
+        $mac = self::atEnd('one two');
+        TextKeymap::apply($mac, KeyEvent::down(KeyChord::ctrl('Backspace')), OsFamily::Macos);
+        self::assertSame('', $mac->text());
     }
 
     public function testShiftLeftAndRightExtendSelection(): void

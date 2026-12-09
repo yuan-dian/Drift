@@ -56,6 +56,7 @@ struct MacEvent
     std::string key;
     std::string text;
     bool ctrl = false;
+    bool control = false;
     bool alt = false;
     bool shift = false;
     int w = 0;
@@ -119,6 +120,7 @@ static Array popEvent()
     } else if (event.type == "key") {
         out.set("key", String(event.key.c_str()));
         out.set("ctrl", Bool(event.ctrl));
+        out.set("control", Bool(event.control));
         out.set("alt", Bool(event.alt));
         out.set("shift", Bool(event.shift));
     } else if (event.type == "char") {
@@ -159,10 +161,30 @@ static const char *keyNameFromCode(unsigned short code)
         case 101: return "F9"; case 103: return "F11"; case 109: return "F10";
         case 111: return "F12"; case 115: return "Home"; case 116: return "PageUp";
         case 118: return "F4"; case 119: return "End"; case 121: return "PageDown";
-        case 122: return "F1"; case 123: return "ArrowLeft"; case 124: return "ArrowRight";
-        case 125: return "ArrowDown"; case 126: return "ArrowUp";
+        case 122: return "F1"; case 123: return "Left"; case 124: return "Right";
+        case 125: return "Down"; case 126: return "Up";
         default: return "";
     }
+}
+
+// 键名优先用当前布局的字符：AppKit 的 keyEquivalent 也按字符匹配，而物理
+// keyCode 在 AZERTY / Dvorak 上会把 ⌘Z 认成 ⌘W。功能键走 keyCode 表。
+static const char *keyNameFromEvent(NSEvent *event)
+{
+    static char buf[2] = {0, 0};
+    NSString *chars = event.charactersIgnoringModifiers;
+    if (chars.length > 0) {
+        const unichar c = [chars characterAtIndex:0];
+        if (c == ' ') {
+            return "Space";
+        }
+        if (c >= 0x21 && c < 0x7f) {
+            buf[0] = (char)((c >= 'a' && c <= 'z') ? c - ('a' - 'A') : c);
+            return buf;
+        }
+    }
+
+    return keyNameFromCode(event.keyCode);
 }
 
 // ── 视图：绘制 + 输入 ──────────────────────────────────────────────────────
@@ -272,24 +294,28 @@ static const char *keyNameFromCode(unsigned short code)
 - (void)keyDown:(NSEvent *)event
 {
     const NSEventModifierFlags flags = event.modifierFlags;
-    const bool ctrl = (flags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) != 0;
+    // ctrl 是「命令位」（⌘）；⌃ 单独上报，给 Emacs 键用（不占命令位）。
+    const bool ctrl = (flags & NSEventModifierFlagCommand) != 0;
+    const bool control = (flags & NSEventModifierFlagControl) != 0;
     const bool alt = (flags & NSEventModifierFlagOption) != 0;
     const bool shift = (flags & NSEventModifierFlagShift) != 0;
 
-    const char *name = keyNameFromCode(event.keyCode);
+    const char *name = keyNameFromEvent(event);
     if (name[0] != '\0') {
         MacEvent out;
         out.type = "key";
         out.hwnd = self.winId;
         out.key = name;
         out.ctrl = ctrl;
+        out.control = control;
         out.alt = alt;
         out.shift = shift;
         pushEvent(out);
     }
 
-    if (ctrl || alt) {
-        return;   // 加速键不产生文本（与 Win32 / X11 同口径）
+    if (ctrl) {
+        // ⌘ 是命令修饰键，不产生文本；⌥ 是输入修饰键（`⌥8` = •），继续走 characters。
+        return;
     }
 
     NSString *text = event.characters;
