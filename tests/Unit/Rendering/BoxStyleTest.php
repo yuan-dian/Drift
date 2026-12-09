@@ -14,18 +14,21 @@ use Drift\Rendering\Modifier;
 use Drift\Rendering\RecordingCanvas;
 
 /**
- * `BoxStyle`：**"没设过"与"画不出"是两件事**，且"底色怎么画"只有一个答案。
+ * `BoxStyle`（**解析值**）：底色 / 边框怎么画只有一份实现。
  *
- * ## 为什么这两条要单独钉（S1 收尾，2026-10-31）
+ * ## 为什么这条要单独钉（S1 收尾，2026-10-31）
  *
  * `Modifier` 的视觉四维（底 / 渐变 / 边 / 圆角）收成**一个** `BoxStyle` 字段之后，
- * `BoxStyle` 从"派生出来的第二份表达"变成了**唯一存储**。它的两个判据随之升级为
- * 结构性的，写错的代价也变了：
+ * `BoxStyle` 从"派生出来的第二份表达"变成了**唯一存储**。它的判据随之升级为结构性
+ * 的，写错的代价也变了：
  *
  * | 判据 | 拿错会怎样 |
  * |---|---|
- * | `isBlank()` vs `isNone()` | `->radius(4)`（无底无边）被判成"没声明" ⇒ 静默丢掉 |
  * | `backgroundPaint()` 是唯一实现 | 第二套底色实现漏改 ⇒ 该控件静默不生效 |
+ * | `borderPaint()` 与它对称 | 边框渐变 / 虚线各写一遍 ⇒ 漏一处静默失效 |
+ *
+ * ★ A177 之后 `BoxStyle` 只是**解析值**（每根轴都有值），"设过没有"住在
+ *   {@see \Drift\Rendering\BoxSpec}，那边的判据在 `BoxSpecTest` 里。
  *
  * ## 为什么 `backgroundPaint()` 的判据落在 **base color**
  *
@@ -37,69 +40,6 @@ use Drift\Rendering\RecordingCanvas;
  */
 final class BoxStyleTest extends SmokeTestCase
 {
-    /**
-     * `isNone()` = 画面上什么也没有；`isBlank()` = 一个样式字段都没设过。
-     *
-     * ★ 表里前两行是**唯一的差别来源**，其余行两者同真同假 —— 只有"设了但不画"
-     *   才分叉。没有那两行，这条判据等于没测（两个方法写成同一个也全绿）。
-     *
-     * @return array<string, array{0: BoxStyle, 1: bool, 2: bool}> [样式, isNone, isBlank]
-     */
-    private static function blankCases(): array
-    {
-        return [
-            // 什么也没设 —— 两者都真（唯一的重合区）
-            'none()' => [BoxStyle::none(), true, true],
-            // ★ 只设圆角：画面一样（无底无边），但声明确实发生过
-            'radius only' => [new BoxStyle(radius: 4.0), true, false],
-            // ★ 只设边框色、宽度 0：同上（`hasBorder()` 要求宽度 > 0）
-            'border color, width 0' => [new BoxStyle(borderColor: Color::fromRgb(1, 2, 3), borderWidth: 0.0), true, false],
-            // ★ 只设虚线（无边框）：同上 —— 虚线是描边的属性，没有描边就画不出东西，
-            //   但"设过"这件事必须被记住（否则 `->borderDash(...)` 被静默丢掉）
-            'dash only' => [new BoxStyle(borderDash: new DashPattern(6.0, 4.0)), true, false],
-            // 以下"确实画得出东西" —— 两者都假
-            'fill' => [new BoxStyle(background: Color::fromRgb(1, 2, 3)), false, false],
-            'gradient' => [
-                new BoxStyle(backgroundGradient: Gradient::vertical([Color::white(), Color::black()])),
-                false,
-                false,
-            ],
-            'border' => [new BoxStyle(borderColor: Color::fromRgb(1, 2, 3), borderWidth: 1.0), false, false],
-        ];
-    }
-
-    public function testIsBlankVersusIsNone(): void
-    {
-        $wrong = [];
-        foreach (self::blankCases() as $name => [$style, $none, $blank]) {
-            if ($style->isNone() !== $none) {
-                $wrong[] = $name . '：isNone 期望 ' . self::tf($none) . ' 实际 ' . self::tf($style->isNone());
-            }
-            if ($style->isBlank() !== $blank) {
-                $wrong[] = $name . '：isBlank 期望 ' . self::tf($blank) . ' 实际 ' . self::tf($style->isBlank());
-            }
-        }
-
-        check('BoxStyle · isNone() 与 isBlank() 各自的结果（只在"设了但不画"处分叉）', $wrong === [], implode('；', $wrong));
-    }
-
-    /**
-     * ★ **两者必须真的分叉** —— 否则上面那张表可以靠"两个方法同义"通过。
-     *
-     * 这条是上一条的**自证**：如果 `isBlank()` 被写成 `return $this->isNone()`，
-     * 上面那张表仍有 4/6 行对得上，只有这两行会红；而这里把"存在分叉"本身
-     * 钉成断言，失败消息直接说出后果。
-     */
-    public function testRadiusOnlyIsDroppedIfJudgedByIsNone(): void
-    {
-        $style = new BoxStyle(radius: 4.0);
-
-        check(
-            'BoxStyle · 只设圆角 ⇒ isNone() 真而 isBlank() 假（拿 isNone 当判据会静默丢掉 ->radius(4)）',
-            $style->isNone() === true && $style->isBlank() === false,
-            'isNone=' . self::tf($style->isNone()) . ' isBlank=' . self::tf($style->isBlank()),
-        );
-    }
 
     /**
      * `backgroundPaint()` 的四种组合 —— **每一格都断言 base color**。
@@ -192,9 +132,10 @@ final class BoxStyleTest extends SmokeTestCase
             && $paint->gradient === null
             && $paint->color->equals($solid),
         );
+        $none = BoxStyle::none();
         check(
             'BoxStyle · 没有渐变时 withoutBackgroundGradient() 返回自身（零成本）',
-            BoxStyle::none()->withoutBackgroundGradient()->isBlank(),
+            $none->withoutBackgroundGradient() === $none,
         );
     }
 
@@ -203,7 +144,7 @@ final class BoxStyleTest extends SmokeTestCase
      *
      * ★ 为什么这条判据落在**录下来的 paint** 上：`BoxStyle::$borderDash` 的唯一
      *   消费者是 `Modifier::paintBehind()` 的边框分支。漏了那一跳 ⇒ 字段声明了、
-     *   `isBlank()` 认了、**画出来是实线**，全程不报错。
+     *   声明层认了、**画出来是实线**，全程不报错。
      * ★ 反过来，软光栅（`RasterCanvas::drawRect`）会把虚线降级成实线 ⇒ **像素判据
      *   抓不到这条**，只能看 paint。
      */
@@ -314,7 +255,7 @@ final class BoxStyleTest extends SmokeTestCase
     /**
      * 只声明渐变不声明实色：`hasBorder()` 必须为真，base 取首色标。
      *
-     * `hasBorder()` 原先写"有颜色且有宽度" ⇒ 这条静默无边框，且 `isBlank()` 也认不出来。
+     * `hasBorder()` 原先写"有颜色且有宽度" ⇒ 这条静默无边框。
      */
     public function testBorderGradientAloneCountsAsBorder(): void
     {
@@ -327,53 +268,14 @@ final class BoxStyleTest extends SmokeTestCase
         $paint = $style->borderPaint(80.0, 40.0);
 
         check(
-            'BoxStyle · 只有渐变也算有边框（hasBorder 真、isBlank 假）',
-            $style->hasBorder() && !$style->isBlank(),
-            'hasBorder=' . self::tf($style->hasBorder()) . ' isBlank=' . self::tf($style->isBlank()),
+            'BoxStyle · 只有渐变也算有边框（hasBorder 真）',
+            $style->hasBorder(),
+            'hasBorder=' . self::tf($style->hasBorder()),
         );
         check(
             'BoxStyle · 只有渐变时 base 取首色标',
             $paint !== null && $paint->color->equals($first) && $paint->hasGradient(),
             $paint === null ? 'paint=null' : self::rgba($paint->color),
-        );
-
-        $this->flushChecks();
-    }
-
-    /**
-     * `mergedOver()`：边框是**一组**，整组取用户或整组取主题。
-     *
-     * ★ 拆开取会拼出"用户颜色 + 主题宽度"这种谁都没声明过的样式 ——
-     *   而逐字段手写时 `AppBar` 连 `borderDash` 都漏了（静默丢能力）。
-     */
-    public function testMergedOverTakesBorderAsOneGroup(): void
-    {
-        $dash = new DashPattern(6.0, 4.0, 0.0);
-        $theme = BoxStyle::none()
-            ->withBackground(Color::fromRgb(255, 255, 255))
-            ->withBorder(Color::fromRgb(1, 2, 3), 2.0)
-            ->withBorderDash($dash);
-
-        // 只给了颜色、没给宽度 ⇒ 不算有边框 ⇒ 整组取主题
-        $onlyColor = BoxStyle::none()->withBorder(Color::fromRgb(9, 9, 9), 0.0)->mergedOver($theme);
-        check(
-            'BoxStyle · 只设颜色不设宽度 ⇒ 边框整组取主题（含虚线图案）',
-            $onlyColor->borderColor !== null
-            && $onlyColor->borderColor->equals(Color::fromRgb(1, 2, 3))
-            && $onlyColor->borderWidth === 2.0
-            && $onlyColor->borderDash === $dash,
-            'w=' . (string) $onlyColor->borderWidth . ' dash=' . ($onlyColor->borderDash === null ? 'null' : 'set'),
-        );
-
-        // 用户设了完整边框 ⇒ 整组取用户（主题的虚线不该漏进来）
-        $full = BoxStyle::none()->withBorder(Color::fromRgb(9, 9, 9), 5.0)->mergedOver($theme);
-        check(
-            'BoxStyle · 用户设了边框 ⇒ 整组取用户（不继承主题虚线）',
-            $full->borderColor !== null
-            && $full->borderColor->equals(Color::fromRgb(9, 9, 9))
-            && $full->borderWidth === 5.0
-            && $full->borderDash === null,
-            'w=' . (string) $full->borderWidth . ' dash=' . ($full->borderDash === null ? 'null' : 'set'),
         );
 
         $this->flushChecks();

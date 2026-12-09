@@ -12,15 +12,17 @@ use Drift\Rendering\MetricToken;
  *
  * ★ 每个变体一个字段而不是 `array<ButtonVariant, BoxStyle>`：`ButtonVariant` 住控件层，
  *   主题层不反向依赖控件层（与 `TableTheme` 同一条边界）。变体 → 字段的分派留在
- *   `Button::resolveBoxStyle()`，那里本来就持有枚举。
- * ★ 只收 `BoxStyle`，**不重复实现合并**：应用覆盖与变体内置、显式修饰与主题表之间的
- *   合并都只有 `BoxStyle::mergedOver()` 一处。高度 / 内距不在这里 —— 它们是 `Modifier`
+ *   `Button::themeBoxStyle()`，那里本来就持有枚举。
+ * ★ 只收 `BoxStyle`（基线），**不重复实现合并**：用户声明叠在基线之上只有
+ *   `BoxSpec::resolve()` 一处。高度 / 内距不在这里 —— 它们是 `Modifier`
  *   的几何声明（`->height()`），再收一份就是第二套高度模型。
  *
  * @api
  */
 final class ButtonTheme implements ThemeExtension
 {
+    use ThemeExtensionDefault;
+
     /**
      * @param ?BoxStyle $default 次级按钮：有底有边（Chrome + Border）
      * @param ?BoxStyle $primary 强调按钮：实心 Accent、无描边
@@ -100,7 +102,7 @@ final class ButtonTheme implements ThemeExtension
     /**
      * 未挂扩展时的实例。
      *
-     * ★ 必须驻留：`resolveBoxStyle()` 每次重建都取一次，每次 new 就是每个按钮每次重建
+     * ★ 必须驻留：`themeBoxStyle()` 每次重建都取一次，每次 new 就是每个按钮每次重建
      *   一次分配；字段全 readonly，共享无副作用。
      *
      * @internal

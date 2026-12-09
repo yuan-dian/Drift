@@ -156,4 +156,71 @@ final class ThemeScopeTest extends SmokeTestCase
 
         $this->flushChecks();
     }
+
+    /**
+     * ⑥ `derive()`：从**父主题**派生，注册过的扩展与自定义 token 全部带过来。
+     *
+     * ★ 这条守的是一个 footgun：`make()` 要整份主题，于是"只想改一个 token"的调用方
+     *   会现造 `ThemeData::light()` —— 而注册过的 `ButtonTheme` 就在这棵子树里丢了，
+     *   不报错、只是按钮突然变回默认长相。派生把它变成一行。
+     * ★ 变异：把 `derive()` 内部改成 `ThemeData::light()` ⇒ 这条红（注册值丢了）。
+     */
+    public function testDeriveKeepsParentExtensions(): void
+    {
+        $context = smokeContext();
+        $registered = new \Drift\Theme\ButtonTheme(primary: \Drift\Rendering\BoxStyle::none());
+        $parent = ThemeData::light()->withExtension($registered);
+
+        $derived = ThemeScope::derive(
+            static fn (ThemeData $t): ThemeData => $t->withColor(\Drift\Rendering\ColorToken::Accent, \Drift\Rendering\Color::fromRgb(1, 2, 3)),
+            new ThemeSpy(),
+        )->createElement();
+        $derived->mount(null, $context->withTheme($parent));
+
+        $seen = $derived->childAt(0)?->state();
+        $childTheme = $derived->childAt(0)?->context()->theme();
+        check(
+            'ThemeScope · derive() 派生出的是父主题的副本（改的 token 生效）',
+            $childTheme->color(\Drift\Rendering\ColorToken::Accent)->equals(\Drift\Rendering\Color::fromRgb(1, 2, 3)),
+            'accent=' . $childTheme->color(\Drift\Rendering\ColorToken::Accent)->toArgb(),
+        );
+        check(
+            'ThemeScope · derive() 不丢父主题注册过的扩展（ButtonTheme 仍在）',
+            $childTheme->buttonTheme() === $registered,
+        );
+        check('ThemeScope · derive() 的子层确实看到了派生的表', $seen !== null && !$seen->sawDark);
+
+        $this->flushChecks();
+    }
+
+    /**
+     * ⑦ `derive()` 读的是**当前** ctx 的父主题，不是构造时那份。
+     *
+     * ★ 同一份 `ThemeScope` 实例挂到亮/暗两棵子树下，必须派生出两个不同结果 ——
+     *   否则"派生"退化成"构造时快照"，而这在两层 scope 嵌套时**看不出来**（都暗）。
+     */
+    public function testDeriveReadsCurrentParentTheme(): void
+    {
+        $context = smokeContext();
+        $derive = static fn (ThemeData $t): ThemeData => $t->withColor(
+            \Drift\Rendering\ColorToken::Accent,
+            $t->isDark() ? \Drift\Rendering\Color::fromRgb(9, 9, 9) : \Drift\Rendering\Color::fromRgb(1, 1, 1),
+        );
+
+        $light = ThemeScope::derive($derive, new ThemeSpy())->createElement();
+        $light->mount(null, $context->withTheme(ThemeData::light()));
+        $dark = ThemeScope::derive($derive, new ThemeSpy())->createElement();
+        $dark->mount(null, $context->withTheme(ThemeData::dark()));
+
+        $lightAccent = $light->childAt(0)?->context()->theme()->color(\Drift\Rendering\ColorToken::Accent);
+        $darkAccent = $dark->childAt(0)?->context()->theme()->color(\Drift\Rendering\ColorToken::Accent);
+
+        check(
+            'ThemeScope · derive() 读当前父主题（同一份声明在亮/暗下派生出不同结果）',
+            $lightAccent !== null && $darkAccent !== null && !$lightAccent->equals($darkAccent),
+            sprintf('light=%d dark=%d', $lightAccent?->toArgb() ?? 0, $darkAccent?->toArgb() ?? 0),
+        );
+
+        $this->flushChecks();
+    }
 }

@@ -32,7 +32,7 @@ namespace Drift\Layout;
  * ★ **`Card` 回到"自己是一层盒"**（2026-10-31，走本类）：M2-5 曾把它改成
  *   `StatelessWidget`，在 `build()` 里把样式写成**子控件**的 `mods`。那条路要求
  *   孩子产盒、不产盒两种各走一条（后者得先套 `SizedBox`），还会**覆盖孩子自己的
- *   样式**。现在 `Card` 就是 `RenderProxy` + 主题默认样式（`defaultBoxStyle()`），
+ *   样式**。现在 `Card` 就是 `RenderProxy` + 主题基线（`themeBoxStyle()`），
  *   孩子原样挂在下面 —— 与 `Padding` / `SizedBox` 同一条路，零 `instanceof` 分支。
  *
  * ⇒ **"修饰是字段，不是节点"这条判据在 W5 兑现完毕**：今天没有任何"只为施加一个

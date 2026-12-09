@@ -16,6 +16,8 @@ use Drift\Rendering\ColorToken;
  */
 final class TableTheme implements ThemeExtension
 {
+    use ThemeExtensionDefault;
+
     /** 选中底：`Accent` 压到 36/255，够看出行被选中又不盖住文字。 */
     private const int SELECTED_ALPHA = 36;
 

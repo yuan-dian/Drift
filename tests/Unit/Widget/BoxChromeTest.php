@@ -25,10 +25,10 @@ use Drift\Widget\Text;
  *
  * ## 纪律 2：自绘 chrome 的控件必须"剥 + 合并"
  *
- * `paintsBoxChrome()` 为 `true` ⇒ 交给盒的 `$mods` 剥掉视觉三字段（否则描边画两遍，
+ * `paintsBoxChrome()` 为 `true` ⇒ 交给盒的 `$mods` 剥掉盒声明（`withoutBoxSpec()`，否则描边画两遍，
  * **不幂等**：`Paint::stroke` 带抗锯齿，golden 实测差 32 / 322 像素）。
- * 但剥掉之后**必须**把用户设的那份合并进 `BoxStyle` —— 只剥不合并 = 用户设置变死字段，
- * 比双画更糟。本文件的第二条判据就是钉这个配对。
+ * 但剥掉之后**必须**在 `createRenderObject()` 里解析出用户设的那份 `BoxStyle` —— 只剥不解析
+ * = 用户设置变死字段，比双画更糟。本文件的第二条判据就是钉这个配对。
  */
 final class BoxChromeTest extends SmokeTestCase
 {
@@ -69,14 +69,14 @@ final class BoxChromeTest extends SmokeTestCase
     }
 
     /**
-     * 判据 2：交给**盒**的 `$mods` 已剥掉视觉三字段（否则描边画两遍）。
+     * 判据 2：交给**盒**的 `$mods` 已剥掉盒声明（否则描边画两遍）。
      *
      * ★ 用 `findBoxOf()` 读挂载后盒上的 `mods()` —— 那正是 `RenderBox::paint()` 每一帧
      *   真正读的那一份，不是 Widget 上的声明。
      * ★ 同时断言 `shadow` **保留**：`Button` 的浮起影子走 `ShadowPainter`，而用户显式
-     *   `->shadow()` 走 `paintBehind()` —— 剥视觉时把它一起剥掉会静默吞掉用户声明。
+     *   `->shadow()` 走 `paintBehind()` —— 剥声明时把它一起剥掉会静默吞掉用户声明。
      */
-    public function testOwnChromeWidgetsStripBoxVisualFromBoxMods(): void
+    public function testOwnChromeWidgetsStripBoxSpecFromBoxMods(): void
     {
         $ctx = smokeContext();
 

@@ -186,7 +186,8 @@ trait WidgetModifiers
 
     /**
      * 边框改虚线（`null` = 回到实线）。
-     * 只改图案：颜色与宽度归 `border()`；没声明 `border()` 时它什么也不做。
+     * 只声明图案这一轴：颜色与宽度照常逐轴取 —— 没声明 `border()` 时拿到的是主题那根边，
+     * 不是"什么也不做"。
      * @api
      */
     public function borderDash(?DashPattern $dash): static

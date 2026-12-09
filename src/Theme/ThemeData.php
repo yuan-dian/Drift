@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Theme;
 
+use Drift\Errors;
 use Drift\Rendering\Color;
 use Drift\Rendering\ColorToken;
 use Drift\Rendering\MetricToken;
@@ -218,9 +219,24 @@ final class ThemeData
         return new self($this->dark, $colors, $this->metrics, $this->extensions, true);
     }
 
-    /** 挂一份应用侧自定义 token；同名扩展后写覆盖。 */
+    /**
+     * 挂一份应用侧自定义 token；同名扩展后写覆盖。
+     *
+     * ★ 键必须等于扩展自己的类名：`ThemeExtensionDefault::of()` 用 `extension(类名)` 查，
+     *   写了别的键就是"注册了却像没注册"（不报错，控件拿到 fallback 的那份）。
+     */
     public function withExtension(ThemeExtension $extension): self
     {
+        $class = \get_class($extension);
+        if ($extension->key() !== $class) {
+            Errors::report(\sprintf(
+                "主题扩展 %s 的 key() 返回 %s，必须返回自己的类名。"
+                    . "\n" . "修法：key() 写 `return self::class;` —— 读取侧按类名查表（ThemeExtensionDefault::of()）。",
+                $class,
+                $extension->key(),
+            ));
+        }
+
         $extensions = $this->extensions;
         $extensions[$extension->key()] = $extension;
 
@@ -241,9 +257,7 @@ final class ThemeData
      */
     public function tableTheme(): TableTheme
     {
-        $extension = $this->extensions[TableTheme::class] ?? null;
-
-        return $extension instanceof TableTheme ? $extension : TableTheme::fallback();
+        return TableTheme::ofTheme($this);
     }
 
     /** @return array<string, ThemeExtension> */
@@ -260,8 +274,6 @@ final class ThemeData
      */
     public function buttonTheme(): ButtonTheme
     {
-        $extension = $this->extensions[ButtonTheme::class] ?? null;
-
-        return $extension instanceof ButtonTheme ? $extension : ButtonTheme::fallback();
+        return ButtonTheme::ofTheme($this);
     }
 }

@@ -23,9 +23,8 @@ use Drift\Widget\Widget;
  * ★ 三组分头钉住三个会静默退化的地方：
  *   - 输入域：`BoxStyle` 自持在 `RenderTextField`，`mods` 那份是 0 —— 不覆写
  *     `outlineRadius()` 就退回方环（§49.1 探针量过的坑）；
- *   - 方角控件：用 **Flat 变体**（`BoxStyle::none()` ⇒ radius 真的是 0；§51 起
- *     Toggle 自绘本体形状，且 `->radius(0)` 会被 `resolveBoxStyle()` 当成没声明
- *     回落到主题 6.0，两者都不能当「碰巧方角」的代表）；直角不该被外扩削出倒角；
+ *   - 方角控件：用 **Flat 变体**（`BoxStyle::none()` ⇒ radius 真的是 0；Toggle 自绘
+ *     本体形状、根本不经盒，两者都不能当「碰巧方角」的代表）；直角不该被外扩削出倒角；
  *   - radius 声明：环得跟着控件的 radius 走，不是硬编码一档。
  * ★ 只写「直角顶点不变」会把「整个角都不画」判绿 ⇒ 每组都配一条正向吃色证据。
  */

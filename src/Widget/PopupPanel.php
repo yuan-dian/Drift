@@ -8,13 +8,15 @@ use Drift\Layout\RenderBox;
 use Drift\Layout\RenderPopupPanel;
 use Drift\Rendering\BoxStyle;
 use Drift\Rendering\ColorToken;
+use Drift\Rendering\MetricToken;
 
 /**
  * 浮层面板。
  *
  * 只管形体（底 / 边框 / 投影 / 内边距 / 统一宽），"浮在哪儿"归 `Application`：
  * 它管生命周期与落位，控件只管形体。
- * ★ 默认底与边框取主题 token，应用想改就用通用修饰 `->background()` / `->border()`。
+ * ★ 默认底 / 边框 / 圆角取主题 token，应用想改就用通用修饰 `->background()` / `->border()` /
+ *   `->radius()`。
  *
  * @api
  */
@@ -92,20 +94,30 @@ final class PopupPanel extends SingleChildRenderObjectWidget
 
     public function createRenderObject(BuildContext $context): RenderBox
     {
-        $theme = $context->theme();
-
-        // token → 值只在这里合并一次；用户显式声明则整体覆盖
-        $style = $this->mods()->boxStyle() ?? BoxStyle::none()
-            ->withBackground($theme->color(ColorToken::Surface))
-            ->withBorder($theme->color(ColorToken::Border), 1.0);
-
         return new RenderPopupPanel(
             $this->padding,
             $this->minWidth,
             $this->shadowBlur,
-            $style,
+            $this->resolveBoxStyle($context) ?? BoxStyle::none(),
             $this->maxHeight,
         );
+    }
+
+    /**
+     * 主题基线：`Surface` 底 + 1px `Border` + `Radius` 圆角；用户声明逐轴盖上去。
+     *
+     * ★ 圆角取 `MetricToken::Radius`（与按钮同一档）：浮层与按钮同族，主题调一处两边一起变；
+     *   要直角写 `->radius(0)`（A177 之后表达得出）。
+     * ★ 面板**不裁内容**（与 `Card` 同口径）：内容贴边内缩 ≥ `0.3×radius` 时角上不会露出来，
+     *   当前消费者内距都 ≥ 4；全出血内容得自己内缩或 `->radius(0)`。
+     */
+    #[\Override]
+    protected function themeBoxStyle(BuildContext $context): ?BoxStyle
+    {
+        return BoxStyle::none()
+            ->withBackground($context->color(ColorToken::Surface))
+            ->withBorder($context->color(ColorToken::Border), 1.0)
+            ->withRadius($context->metric(MetricToken::Radius));
     }
 
     /** @internal 见 `RenderBoxWidget::paintsBoxChrome()`：`RenderPopupPanel` 自己画底与边 */

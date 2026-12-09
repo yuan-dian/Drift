@@ -426,7 +426,7 @@ final class Fixtures
      */
     public static function dividerOf(?Element $el): ?Element
     {
-        return self::stackKidOf($el, static fn(Widget $w): bool => $w->mods()->fillColor() !== null);
+        return self::stackKidOf($el, static fn(Widget $w): bool => $w->mods()->boxSpec()?->background !== null);
     }
 
     /** 往手柄上打一个指针事件（走手柄声明的 pointer） */

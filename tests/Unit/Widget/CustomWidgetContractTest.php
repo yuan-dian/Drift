@@ -58,7 +58,6 @@ final class CustomWidgetContractTest extends SmokeTestCase
         $hooks = [
             'paintsBoxChrome' => 'return false;',
             'paintsDisabledLook' => 'return false;',
-            'defaultBoxStyle' => 'return null;',
         ];
 
         foreach ($hooks as $name => $needle) {
@@ -75,6 +74,22 @@ final class CustomWidgetContractTest extends SmokeTestCase
                 $name,
             );
         }
+
+        // 盒样式的两个口子分工固定：覆写点 = `themeBoxStyle()`（protected），
+        // 合并点 = `resolveBoxStyle()`（final）。合并点可覆写 ⇒ 每个控件各写一套
+        // "用户设了没有"的判据，A177 之前正是这么分叉出两条相反语义的合并路径。
+        $theme = $ref->getMethod('themeBoxStyle');
+        check(
+            '自定义控件 · themeBoxStyle() 是 protected 非 final（控件给主题基线）',
+            $theme->isProtected() && !$theme->isFinal(),
+            'protected=' . ($theme->isProtected() ? '真' : '假'),
+        );
+        $resolve = $ref->getMethod('resolveBoxStyle');
+        check(
+            '自定义控件 · resolveBoxStyle() 是 final（盒样式只有一处合并）',
+            $resolve->isFinal(),
+            'final=' . ($resolve->isFinal() ? '真' : '假'),
+        );
 
         $this->flushChecks();
     }

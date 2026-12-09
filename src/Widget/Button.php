@@ -260,7 +260,7 @@ class Button extends RenderBoxWidget implements Activatable
 
         return new RenderButton(
             $label,
-            $this->resolveBoxStyle($context),
+            $this->resolveBoxStyle($context) ?? BoxStyle::none(),
             $this->resolveForeground($context),
             $insets,
             $fontSize,
@@ -279,7 +279,7 @@ class Button extends RenderBoxWidget implements Activatable
     /**
      * @internal 见 `RenderBoxWidget::paintsBoxChrome()`：`RenderButton::paintOwnChrome()`
      *   自己画底 / 边 / 浮起影子（两相位叠色由 `RenderBox::paint()` 统一画）
-     *   ⇒ 交给盒的 `$mods` 要剥掉视觉三字段，
+     *   ⇒ 交给盒的 `$mods` 要剥掉盒声明（`withoutBoxSpec()`），
      *   ★ 否则描边会画两遍（不幂等，golden 实测差 32 像素）。
      */
     public function paintsBoxChrome(): bool
@@ -301,30 +301,26 @@ class Button extends RenderBoxWidget implements Activatable
     }
 
     /**
-     * 变体 → 盒样式：主题表给默认，用户经 `background()/border()/radius()` 设的优先，
-     * 字段级合并。
+     * 变体 → 盒样式基线：主题表给值，用户经 `background()/border()/radius()` 逐轴覆盖。
      *
      * ★ 变体 → 字段的分派留在这里（枚举在这一层），**值**全在 `ButtonTheme` 里 ——
      *   应用一个 `withExtension(new ButtonTheme(default: ...))` 就能改"按钮默认长什么样"，
      *   不必在每个调用点重写整条 `->background()->border()->radius()`。
-     * ★ radius 取 `> 0` 才用用户的（BoxStyle 以 0 表示"未设/直角"）；用户那份从 `$mods`
-     *   派生，"设过没有"由 `Modifier` 的 hasBackground / hasBorder / radius !== 0 表达。
+     * ★ `->radius(0)` / `->border($c, 0.0)` 现在都表达得出来（旧两态合并会把它们当
+     *   "没设"而回退主题值，`Flat` 变体为此专门绕路写死了一整套 box）。
      */
-    protected function resolveBoxStyle(BuildContext $context): BoxStyle
+    #[\Override]
+    protected function themeBoxStyle(BuildContext $context): ?BoxStyle
     {
         $theme = $context->theme();
         $buttons = $theme->buttonTheme();
 
-        $themeBox = match ($this->variant) {
+        return match ($this->variant) {
             ButtonVariant::Default => $buttons->defaultBox($theme),
             ButtonVariant::Primary => $buttons->primaryBox($theme),
             ButtonVariant::Danger => $buttons->dangerBox($theme),
             ButtonVariant::Flat => $buttons->flatBox($theme),
         };
-
-        $userBox = $this->mods()->boxStyle();
-
-        return $userBox === null ? $themeBox : $userBox->mergedOver($themeBox);
     }
 
     /** 变体 → 前景色（标签与图标共用；强调底上用画布色 ⇒ 明暗自适应） */

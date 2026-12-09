@@ -588,9 +588,9 @@ final class InspectorFixtureApplication extends Application
 {
     public function buildRoot(): Widget
     {
-        // 边框放在 `Column` 上而不是按钮上：自绘 chrome 的控件（Button）在
-        // `Element::syncBox()` 里会被 `withoutBoxVisual()` 剥掉视觉三字段，
-        // 盒的 `boxStyle` 因此是 null——那上面量 border 永远是 0，判据恒绿。
+        // 边框放在 `Column` 上而不是按钮上：自绘 chrome 的控件（Button）的盒样式
+        // 由 `RenderButton` 自己画，`Element::syncBox()` 不往盒上落 ⇒ 盒的
+        // `boxStyle` 是 null，那上面量 border 永远是 0，判据恒绿。
         return Column::make()
             ->border(Color::fromRgb(0x30, 0x30, 0x30), 3.0)
             ->padding(EdgeInsets::all(20.0))

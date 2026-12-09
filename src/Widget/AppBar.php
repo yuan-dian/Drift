@@ -129,26 +129,26 @@ final class AppBar extends MultiChildRenderObjectWidget
         return $out;
     }
 
-    /** 用户设的 `->background()` / `->border()` / `->radius()` 逐字段覆盖主题盒。 */
     public function createRenderObject(BuildContext $context): RenderBox
     {
-        $theme = $context;
-        $pad = $theme->metric(MetricToken::Padding);
-
-        $themeBox = new BoxStyle(
-            $theme->color(ColorToken::Chrome),
-            $theme->color(ColorToken::Border),
-            $theme->metric(MetricToken::BorderWidth),
-            0.0,
-        );
-
-        $userBox = $this->mods()->boxStyle();
-        $style = $userBox === null ? $themeBox : $userBox->mergedOver($themeBox);
+        $pad = $context->metric(MetricToken::Padding);
 
         return new RenderAppBar(
-            $style,
-            $theme->metric(MetricToken::Gap),
+            $this->resolveBoxStyle($context) ?? BoxStyle::none(),
+            $context->metric(MetricToken::Gap),
             EdgeInsets::symmetric($pad, $pad * 0.5),
+        );
+    }
+
+    /** 主题基线：`Chrome` 底 + 1px 底边；用户 `->background()` 等逐轴盖上去 */
+    #[\Override]
+    protected function themeBoxStyle(BuildContext $context): ?BoxStyle
+    {
+        return new BoxStyle(
+            $context->color(ColorToken::Chrome),
+            $context->color(ColorToken::Border),
+            $context->metric(MetricToken::BorderWidth),
+            0.0,
         );
     }
 

@@ -4,10 +4,11 @@ declare(strict_types=1);
 namespace Drift\Rendering;
 
 /**
- * 盒样式：只管"画成什么样"，不管几何。
+ * 盒样式**解析值**：只管"画成什么样"，不管几何，也不管"用户说过什么"。
  *
  * 语义颜色走主题角色、盒绘制样式走这里、文本样式走文本族、宽高间距走几何面。
- * `null` 字段 = 该项不绘制。
+ * 每根轴都有值（`null` 字段 = 该项不绘制），**没有"没设"这一态** —— 声明层是
+ * {@see BoxSpec}，两者分开才有"明确 0"与"没设"的区分。
  *
  * @api
  */
@@ -130,27 +131,6 @@ final readonly class BoxStyle
     }
 
     /**
-     * **一个样式字段都没设过** —— 与 `isNone()` 是两件事，别互换。
-     *
-     * ★ 差别只在"设了但不画"的组合：只设了圆角（无底无边）、或只设了边框色而宽度
-     *   为 0。那些情况 `isNone()` 为真（画面确实一样），但**声明确实发生过** ——
-     *   `Modifier::isDefault()` 与 `withoutBoxVisual()` 要的正是"发生过没有"：
-     *   前者决定"声明了修饰却无处可去"要不要响亮失败，后者决定要不要剥。
-     *   拿 `isNone()` 当这个判据 ⇒ `->radius(4)` 会被当成"没声明"，静默丢掉。
-     */
-    public function isBlank(): bool
-    {
-        return $this->background === null
-            && $this->backgroundGradient === null
-            && $this->borderColor === null
-            && $this->borderGradient === null
-            && $this->radius === 0.0
-            // ★ 只设了虚线也算"设过"：它确实会改变画面（一旦有边框），
-            //   漏这一项 ⇒ `->borderDash(...)` 被当成"没声明"、静默丢掉。
-            && $this->borderDash === null;
-    }
-
-    /**
      * 底色的画笔（渐变比例坐标在这里按盒尺寸落成绝对像素）。
      *
      * 收口成一个方法：三个自绘 chrome 的渲染盒各自写"有底就 Paint::fill"时，
@@ -201,29 +181,6 @@ final readonly class BoxStyle
         }
 
         return $this->borderDash !== null ? $paint->withDash($this->borderDash) : $paint;
-    }
-
-    /**
-     * 用户盒叠在主题盒上：用户设了的整组赢，没设的取主题。
-     *
-     * 收成一个方法：逐字段手写时每加一个字段要改所有调用点，漏一处静默丢能力
-     * （`AppBar` 的 `borderDash` 就这么丢的）。边框四件（色 / 宽 / 图案 / 渐变）
-     * 整组取一边 —— 只设颜色不设宽度时不该和主题宽度拼成一半。
-     * `radius` 的哨兵是 0 而不是 `null`（历史口径）。
-     */
-    public function mergedOver(BoxStyle $theme): self
-    {
-        $border = $this->hasBorder();
-
-        return new self(
-            $this->background ?? $theme->background,
-            $border ? $this->borderColor : $theme->borderColor,
-            $border ? $this->borderWidth : $theme->borderWidth,
-            $this->radius > 0.0 ? $this->radius : $theme->radius,
-            $this->backgroundGradient ?? $theme->backgroundGradient,
-            $border ? $this->borderDash : $theme->borderDash,
-            $border ? $this->borderGradient : $theme->borderGradient,
-        );
     }
 
     /**
