@@ -485,11 +485,14 @@ function main(): void
         echo "[FAIL] surface provider\n";
         exit(1);
     }
-    echo "[BACKEND] raster\n";
+    $surface = $provider->surface();
+    // 只看桥函数是否存在会把"provider 忘了接分支"判绿；按实例类型才是真判据。
+    $backend = $surface instanceof \Drift\Platform\Macos\MacosSkiaSurface ? 'skia' : 'raster';
+    echo "[BACKEND] {$backend}\n";
     echo "surface ready\n";
 
     $app = new MacosProbeApplication();
-    $app->attach($provider->surface(), $constraints);
+    $app->attach($surface, $constraints);
     $app->configure($platform, $handle, (int) (\getenv('DRIFT_MACOS_TARGET_FRAMES') ?: 120));
     echo "attached\n";
 

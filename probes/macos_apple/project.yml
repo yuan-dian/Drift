@@ -9,8 +9,9 @@
 # ★ 路径基准：build.sh 把本文件连同 app/ native/ core/ src/ 复制到隔离工作区 $ws，
 #   再 `cd $ws && tpc project.yml`，所以这里所有 sources 路径相对 $ws。
 #
-# ★ **不链 Skia**：macOS 侧没有预编译 Skia 包，M1 走 CPU 软光栅（RasterCanvas）。
-#   链一堆 `.a` 却只有一条永远走不到的分支，比不链更糟。
+# ★ 链 macOS Skia（deps-v3 的 `cpp/skia-macos`）：与 Win32 / X11 共用
+#   `cpp-src/skia/drift_skia.cc`，差异只在库名与 framework。`build.sh` 把包
+#   软链到工作区的 `cpp/skia-macos`，并把桥源复制进 `native/`。
 #
 # ★ `-fobjc-arc`：桥是 Objective-C++（`.mm`）。ARC 必须显式开 —— 不开时
 #   `[[NSWindow alloc] init...]` 的持有语义靠手写 retain/release，一处漏写就是
@@ -29,15 +30,31 @@ cxx-std: c++20
 job: 4
 
 cxx-flags:
+  - -Icpp/skia-macos
   - -fobjc-arc
   # 桥里 `openURL:` 是 10.15 起废弃但同步给结果的那个版本 —— 见 drift_macos.mm 的注释。
   - -Wno-deprecated-declarations
 
 ld-flags:
+  - -Lcpp/skia-macos/out/Release-x64
+  # ld64 没有 GNU 的 --start-group；13 个 .a 之间存在反向依赖，手写顺序换版本就复发。
+  # `-all_load` 让静态库成员全部进入链接，顺序无关；代价只是产物变大。
+  - -Wl,-all_load
+  - -lskia
+  - -lskcms
+  - -lexpat
+  - -lfreetype2
+  - -lpng
+  - -lz
+  - -ljpeg
+  - -lwebp
+  - -lwuffs
+  - -lbentleyottmann
   - -framework AppKit
   - -framework Foundation
   - -framework CoreGraphics
   - -framework ImageIO
+  - -framework CoreText
   - -framework CoreFoundation
 
 sources:

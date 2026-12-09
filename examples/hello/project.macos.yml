@@ -8,7 +8,9 @@
 #   app/（main.php + src/ + bin/macos/）  src/（框架）  native/  core/
 # 所以 sources 全部相对 $ws，而不是本文件所在目录。
 #
-# ★ 不链 Skia：macOS 侧没有预编译包，M1 走 CPU 软光栅（RasterCanvas）。
+# ★ 链 macOS Skia（deps-v3 的 `cpp/skia-macos`）：桥仍是 CPU 光栅，
+#   与 Win32 / X11 共用 `cpp-src/skia/drift_skia.cc`，差异只在库名与 framework。
+#   `app-gate.sh` 把包软链到工作区的 `cpp/skia-macos`。
 
 name: hello
 version: 0.1.0
@@ -20,14 +22,30 @@ cxx-std: c++20
 job: 4
 
 cxx-flags:
+  - -Icpp/skia-macos
   - -fobjc-arc
   - -Wno-deprecated-declarations
 
 ld-flags:
+  - -Lcpp/skia-macos/out/Release-x64
+  # ld64 没有 GNU 的 --start-group；13 个 .a 之间存在反向依赖，手写顺序换版本就复发。
+  # `-all_load` 让静态库成员全部进入链接，顺序无关；代价只是产物变大。
+  - -Wl,-all_load
+  - -lskia
+  - -lskcms
+  - -lexpat
+  - -lfreetype2
+  - -lpng
+  - -lz
+  - -ljpeg
+  - -lwebp
+  - -lwuffs
+  - -lbentleyottmann
   - -framework AppKit
   - -framework Foundation
   - -framework CoreGraphics
   - -framework ImageIO
+  - -framework CoreText
   - -framework CoreFoundation
 
 sources:

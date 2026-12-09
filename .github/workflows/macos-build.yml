@@ -10,16 +10,20 @@ on:
       - 'src/**'
       - 'cpp-src/macos/**'
       - 'cpp-src/core/**'
+      - 'cpp-src/skia/**'
       - 'probes/macos_apple/**'
       - 'examples/hello/**'
+      - 'deps.lock.json'
       - '.github/workflows/macos-build.yml'
   pull_request:
     paths:
       - 'src/**'
       - 'cpp-src/macos/**'
       - 'cpp-src/core/**'
+      - 'cpp-src/skia/**'
       - 'probes/macos_apple/**'
       - 'examples/hello/**'
+      - 'deps.lock.json'
       - '.github/workflows/macos-build.yml'
   workflow_dispatch:
 
@@ -133,6 +137,20 @@ jobs:
 
       - name: Install compiler dependencies
         run: composer install --working-dir=third_party/typephp --prefer-dist --no-progress
+
+      # 取已发布的 deps-v3 macOS 包（sha256 入库、匿名直链）。缺包就当场停：
+      # 这一门要证「Skia 在 macOS 上能编能跑」，静默退回软光栅等于假绿。
+      - name: Restore macOS Skia
+        shell: bash
+        run: |
+          php tools/fetch-deps.php --platform=macos-arm64
+          skia_home="${GITHUB_WORKSPACE}/cpp/skia-macos"
+          if [ ! -f "$skia_home/out/Release-x64/libskia.a" ] \
+            || [ ! -f "$skia_home/include/core/SkCanvas.h" ]; then
+            echo "::error title=Bad Skia package::Skia 产物不全：$skia_home —— 缺 libskia.a 或 SkCanvas.h；不许退回软光栅"
+            exit 1
+          fi
+          echo "DRIFT_SKIA_HOME=${skia_home}" >> "${GITHUB_ENV}"
 
       - name: Build PHPX
         shell: bash
