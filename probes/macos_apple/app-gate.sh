@@ -32,8 +32,16 @@ err() {
 [ -f "$tpc" ] || { err "tpc 不存在: $tpc"; exit 2; }
 command -v clang++ >/dev/null 2>&1 || { err "clang++ 缺失"; exit 2; }
 
+skia_home="${DRIFT_SKIA_HOME:-$repo/cpp/skia-macos}"
+if [ ! -f "$skia_home/out/Release-x64/libskia.a" ] \
+    || [ ! -f "$skia_home/include/core/SkCanvas.h" ]; then
+    err "macOS Skia 产物缺失：$skia_home（设置 DRIFT_SKIA_HOME 指向解包目录）"
+    exit 2
+fi
+skia_home="$(cd "$skia_home" && pwd)"
+
 rm -rf "$ws"
-mkdir -p "$ws/app" "$ws/native" "$ws/core"
+mkdir -p "$ws/app" "$ws/native" "$ws/core" "$ws/cpp"
 cp "$repo/examples/hello/main.php" "$ws/app/"
 cp -r "$repo/examples/hello/src" "$ws/app/src"
 cp -r "$repo/examples/hello/bin/macos" "$ws/app/bin"
@@ -43,6 +51,10 @@ cp -r "$repo/src" "$ws/src"
 cp "$repo/cpp-src/macos/drift_macos.stub.php" "$repo/cpp-src/macos/drift_macos.mm" "$ws/native/"
 cp "$repo/cpp-src/core/io_pool.cc" "$repo/cpp-src/core/io_pool.h" "$ws/core/"
 cp "$repo/cpp-src/macos/io_wake.cc" "$repo/cpp-src/macos/io_wake.h" "$ws/native/"
+# Skia 桥是平台无关的一份；不复制 ⇒ 链接期 `drift_skia_*` 全 undefined。
+cp "$repo/cpp-src/skia/drift_skia.stub.php" "$repo/cpp-src/skia/drift_skia.cc" "$ws/native/"
+ln -sfn "$skia_home" "$ws/cpp/skia-macos"
+[ -d "$repo/cpp/fonts" ] && ln -sfn "$repo/cpp/fonts" "$ws/cpp/fonts"
 
 cd "$ws" || exit 2
 echo "=== 编译 examples/hello（tpc/clang，Objective-C++）==="

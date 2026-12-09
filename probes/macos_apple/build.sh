@@ -57,8 +57,16 @@ if ! launchctl print "gui/$(id -u)" >/dev/null 2>&1; then
     echo "[WARN] 当前进程看不到 gui/$(id -u) 域：AppKit 可能连不上 WindowServer"
 fi
 
+skia_home="${DRIFT_SKIA_HOME:-$repo/cpp/skia-macos}"
+if [ ! -f "$skia_home/out/Release-x64/libskia.a" ] \
+    || [ ! -f "$skia_home/include/core/SkCanvas.h" ]; then
+    err "macOS Skia 产物缺失：$skia_home（设置 DRIFT_SKIA_HOME 指向解包目录）"
+    exit 2
+fi
+skia_home="$(cd "$skia_home" && pwd)"
+
 rm -rf "$ws"
-mkdir -p "$ws/app" "$ws/native" "$ws/core"
+mkdir -p "$ws/app" "$ws/native" "$ws/core" "$ws/cpp"
 cp -r "$repo/src" "$ws/src"
 cp "$repo/cpp-src/macos/drift_macos.stub.php" "$repo/cpp-src/macos/drift_macos.mm" "$ws/native/"
 # IO 池：core 是平台无关池体（单独 core/ 目录，drift_macos.mm 用 ../core/io_pool.h 引它），
@@ -67,6 +75,10 @@ cp "$repo/cpp-src/macos/drift_macos.stub.php" "$repo/cpp-src/macos/drift_macos.m
 #   ThreadTaskHost 静默不可用。
 cp "$repo/cpp-src/core/io_pool.cc" "$repo/cpp-src/core/io_pool.h" "$ws/core/"
 cp "$repo/cpp-src/macos/io_wake.cc" "$repo/cpp-src/macos/io_wake.h" "$ws/native/"
+# Skia 桥是平台无关的一份；不复制 ⇒ 链接期 `drift_skia_*` 全 undefined。
+cp "$repo/cpp-src/skia/drift_skia.stub.php" "$repo/cpp-src/skia/drift_skia.cc" "$ws/native/"
+ln -sfn "$skia_home" "$ws/cpp/skia-macos"
+[ -d "$repo/cpp/fonts" ] && ln -sfn "$repo/cpp/fonts" "$ws/cpp/fonts"
 cp "$probe_dir/app/main.php" "$ws/app/"
 cp "$probe_dir/project.yml" "$ws/project.yml"
 
@@ -115,6 +127,7 @@ grep -q '\[CLIP\] RESULT: PASS' "$ws/run.log" || { err "剪贴板 UTF-8 往返�
 grep -q '\[IO\] RESULT: PASS' "$ws/run.log" || { err "IO 池失败：core/io_pool 或 CFRunLoopWakeUp 唤醒未编进工程"; fail=1; }
 grep -q '\[DEC\] RESULT: PASS' "$ws/run.log" || { err "图片解码失败：ImageIO 通道序或缩放路径"; fail=1; }
 grep -q '\[WM\] RESULT: PASS' "$ws/run.log" || { err "窗口管理失败：客户区几何往返不自洽 / 最小尺寸 / 最大化"; fail=1; }
+grep -q '\[BACKEND\] skia' "$ws/run.log" || { err "Skia 后端未启用：桥没链上或 provider 回退到了软光栅"; fail=1; }
 grep -q '\[EVENT\] close-requested received' "$ws/run.log" || { err "关闭链断：windowShouldClose 没上报 close-requested"; fail=1; }
 grep -q 'loop exited, frames=' "$ws/run.log" || { err "EventLoop 未收工"; fail=1; }
 grep -q '=== RESULT: PASS ===' "$ws/run.log" || { err "探针整体未通过"; fail=1; }
