@@ -7,9 +7,10 @@
 [![Verify](https://github.com/yuan-dian/Drift/actions/workflows/verify.yml/badge.svg)](https://github.com/yuan-dian/Drift/actions/workflows/verify.yml)
 [![Windows x64](https://github.com/yuan-dian/Drift/actions/workflows/windows-build.yml/badge.svg)](https://github.com/yuan-dian/Drift/actions/workflows/windows-build.yml)
 [![Linux x64](https://github.com/yuan-dian/Drift/actions/workflows/linux-build.yml/badge.svg)](https://github.com/yuan-dian/Drift/actions/workflows/linux-build.yml)
+[![macOS arm64](https://github.com/yuan-dian/Drift/actions/workflows/macos-build.yml/badge.svg)](https://github.com/yuan-dian/Drift/actions/workflows/macos-build.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-> **技术预览** · Windows 10/11 x64（完整桌面）与 Linux x64/X11（能力子集） · API 不保证向后兼容。
+> **技术预览** · Windows 10/11 x64（完整桌面）与 Linux x64/X11、macOS arm64/AppKit（能力子集） · API 不保证向后兼容。
 > 源码可见，但**不是 1.0**；第三方请勿把它当作稳定依赖。
 
 Drift 是一个 **声明式 + 自绘 + 单语言 AOT** 的桌面 GUI 框架：用 PHP 写界面，经 TypePHP 编译为独立可执行程序（Windows `.exe` / Linux ELF），目标机无需 PHP 运行时。架构与 Flutter 同构——Widget / Element / RenderObject 三棵树、单向下行、约束布局与组合根注入——界面全部自绘，绘制走 Skia。
@@ -21,7 +22,7 @@ Drift 是一个 **声明式 + 自绘 + 单语言 AOT** 的桌面 GUI 框架：�
 - **单语言交付**：业务与框架都是 PHP；发布产物是原生程序，没有额外脚本层或运行时绑定。
 - **可预测的 UI**：不可变 Widget + 三棵树 + 单遍约束布局；`RecordingCanvas` 让布局与绘制可重放、可快照、可逐字节比对。
 - **自绘一致性**：不包装原生控件；Skia 自绘 + 字体回退链，避免平台控件风格和文本度量漂移。
-- **工程有牙齿**：`bin/drift verify` 统一入口 + 缺陷题库变异自证 + golden 基线 + T0/T1/T2 分层真机门；公开 CI 覆盖 Win32 与 Linux X11 两条真机链。
+- **工程有牙齿**：`bin/drift verify` 统一入口 + 缺陷题库变异自证 + golden 基线 + T0/T1/T2 分层真机门；公开 CI 覆盖 Win32、Linux X11 与 macOS AppKit 三条真机链。
 
 借鉴 Flutter 的三棵树与约束布局、SwiftUI 的 modifier 链；有意不借自动依赖追踪、双向绑定、原生控件包装与运行期 ABI 握手。现行结论与失效条件见[裁决索引](docs/decisions/README.md)。
 
@@ -161,7 +162,7 @@ f65e3073629bd5b41e45dffabdae31723c254c65a5c113bc9b00a0ffc89c147c
 
 ## 当前边界
 
-技术预览，Windows x64 完整桌面 + Linux x64/X11 能力子集，API 可能变；能力面已经够写真实业务应用（见 `examples/watermark`）。尚无触控 / 笔、i18n / RTL、统一 `create` 脚手架、第三方组件生态与包管理、安装器 / 签名 / 自动更新；Linux 侧缺口见[平台支持](#平台支持)。缺失项与「有意不为」以[框架概览](docs/start/overview.md)和[裁决索引](docs/decisions/README.md)为准。
+技术预览，Windows x64 完整桌面 + Linux x64/X11、macOS arm64/AppKit 能力子集，API 可能变；能力面已经够写真实业务应用（见 `examples/watermark`）。尚无触控 / 笔、i18n / RTL、统一 `create` 脚手架、第三方组件生态与包管理、安装器 / 签名 / 自动更新；Linux 侧缺口见[平台支持](#平台支持)。缺失项与「有意不为」以[框架概览](docs/start/overview.md)和[裁决索引](docs/decisions/README.md)为准。
 
 ## 参与贡献
 
