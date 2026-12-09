@@ -285,6 +285,11 @@ if (!str_contains($buildLive, 'workflows: ["Cross-platform deps"]')) {
 if (!str_contains($buildLive, 'types: [completed]')) {
     fail('windows-build.yml 的 workflow_run 缺 types: [completed]');
 }
+// verify.yml 也需要在版本提升的红窗里让路：version / genversion 必须等 deps.yml
+// 回写锁与派生副本后才有意义；那一窗由 deps.yml 自己的 version --check 守。
+if (substr_count($stripComments($verify), 'paths-ignore: [DEPS_VERSION]') !== 2) {
+    fail('verify.yml 的 push / pull_request 必须 paths-ignore: [DEPS_VERSION] —— 否则 bump commit 会因旧锁与旧派生副本误红');
+}
 if (!str_contains($buildLive, "github.event.workflow_run.conclusion == 'success'")) {
     fail('windows-build.yml 的 aot job 缺 conclusion == success 条件 —— deps 失败时也会拿旧包白编');
 }

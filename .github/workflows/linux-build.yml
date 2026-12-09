@@ -33,7 +33,7 @@ on:
   workflow_dispatch:
     inputs:
       skia_run_id:
-        description: '非空时从 linux-deps 的 build-only run 取 Skia（发版链路）；留空则取已发布的 deps-v2 包'
+        description: '非空时从 linux-deps 的 build-only run 取 Skia（发版链路）；留空则取已发布的 deps-v3 包'
         required: false
         type: string
 
@@ -215,7 +215,7 @@ jobs:
           fi
 
       # 两条通道都只**恢复**预编 Skia，不在这里重编：
-      # 日常 PR 取已发布的 deps-v2 包（sha256 入库、永久可重下，与 Windows 门同构）；
+      # 日常 PR 取已发布的 deps-v3 包（sha256 入库、永久可重下，与 Windows 门同构）；
       # linux-deps.yml 的 artifact 只留 14 天，run 还在但包已没 ⇒ 拿它当常规输入会
       # 定时炸（gh run download 报 no valid artifacts found to download），只留给
       # 显式传 run id 的发版链路。两条都验 Skia 真存在，不许静默退回软光栅。

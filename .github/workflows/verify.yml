@@ -6,7 +6,11 @@ name: Verify
 on:
   push:
     branches: [main]
+    # DEPS_VERSION 提升后、deps.yml 回写锁与派生副本前，version / genversion 必然红。
+    # 那一窗由 deps.yml 自己的 version --check 守，这里不重复红一次。
+    paths-ignore: [DEPS_VERSION]
   pull_request:
+    paths-ignore: [DEPS_VERSION]
   workflow_dispatch:   # 手动触发 gate-full（全量慢项）；不设定时任务
 
 # 对齐上游 swoole/typephp（windows-build.yml / linux-x64.yml）的 CI 惯例：

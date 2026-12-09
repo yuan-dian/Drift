@@ -6,7 +6,7 @@
 
 `cpp/skia*` 与 `cpp/fonts` 不进 git，`/cpp/` 与 `/dist/` 都在 `.gitignore` 里。新机器 clone 完之后，从 GitHub Releases 的独立 `deps-vN` tag 取预编译包；仓库公开，资产匿名可下载。fork 私有镜像或匿名直链被限流时可给 token。
 
-- **deps-v2（当前发布）**：每个平台一个资产 —— `drift-deps-win-x64.zip` 解压得到 `cpp/skia/`，`drift-deps-linux-x64.zip` 解压得到 `cpp/skia-linux/`；两者共享一份带 `platforms` 表的 `deps.lock.json`，均从同一 `SKIA_REVISION` 真编并回验。macOS 只在平台表里预留 `macos-arm64`，未接构建通道前不发布。
+- **deps-v3（当前发布）**：每个平台一个资产 —— `drift-deps-win-x64.zip` → `cpp/skia/`、`drift-deps-linux-x64.zip` → `cpp/skia-linux/`、`drift-deps-macos-arm64.zip` → `cpp/skia-macos/`；三者共享一份带 `platforms` 表的 `deps.lock.json`，均从同一 `SKIA_REVISION` 真编并回验。macOS 为 Apple Silicon 原生构建，`args.gn` 钉住 `arm64` + `mac`。
 - **deps-v1（历史）**：只有 `drift-deps-win-x64.zip` 一个 Windows 资产，解压得到 `cpp/skia/`；仍可供旧 pin 回取。
 
 资产名是契约，一个字都不能改。包内所有路径落在 `cpp/` 下，解压到仓库根不会污染工作区；许可全文随包附带。
@@ -43,7 +43,7 @@ DRIFT_DEPS_URL=https://mirror.example.com/drift php tools/fetch-deps.php
 派生产物与守门判据：
 
 - `gen-version.php` 生成 `src/Core/Version.php`（`VERSION` / `BASE` / `PREVIEW` / `TAG` / `DEPS_TAG` 常量）与 `examples/*/project.yml` 的版本字段；由 `version --check` + `gen-version --check` 守。
-- `pack-deps.php --platform=<id>` 重写当前平台条目与包内清单、zip 注释里的锚点；deps-v2 的锁由发布编排按 win-x64 → linux-x64 顺序合成，顶层 win-x64 镜像只兼容旧消费点。
+- `pack-deps.php --platform=<id>` 重写当前平台条目与包内清单、zip 注释里的锚点；deps-v3 的锁由发布编排按 win-x64 → linux-x64 → macos-arm64 顺序合成，顶层 win-x64 镜像只兼容旧消费点。
 - `release-deps.php` 与 `fetch-deps.php` 默认取的 tag 来自运行时读 `DEPS_VERSION`；前者拒绝 `--tag` 与真相源不一致。
 - `CHANGELOG.md` 的版本小节和 git tag 由人工维护，`version --check` 含 HEAD tag 比对。
 
@@ -107,7 +107,7 @@ php tools/pack-deps.php --platform=win-x64
 
 **红窗隔离**：`TAG` 由 `DEPS_VERSION` 唯一决定，但资产要先真编才存在。版本提升的 push 若直接触发 `windows-build`，它会在多平台包发布前就去 fetch `deps-vN`，红在资产缺失而不是代码问题。所以版本提升只启动 `deps.yml`；发布成功后由 `workflow_run` 补一次真机门。两侧必须成对：只加 `paths-ignore` 不接补跑，等于版本提升后完全没有真机门，是另一种静默缺口。
 
-**前置条件**：`SKIA_REVISION` 必须是 40 位 commit；当前 `deps-v2` 已由该 commit 在 Windows / Linux 上真编、回验并发布，`DEPS_VERSION` 与 Release tag 一致。后续换版只能升 `DEPS_VERSION` 触发 `deps.yml` 的完整多平台构建与发布，不能手动改文件冒充发布完成。
+**前置条件**：`SKIA_REVISION` 必须是 40 位 commit；当前 `deps-v3` 已由该 commit 在 Windows / Linux / macOS 三平台上真编、回验并发布，`DEPS_VERSION` 与 Release tag 一致。后续换版只能升 `DEPS_VERSION` 触发 `deps.yml` 的完整多平台构建与发布，不能手动改文件冒充发布完成。
 
 **平台自哪个 tag 起随包发布**由 `Platforms.php` 的 `sinceTag` 声明，不是「表里有就发」（A170）。macOS 的通道已就位、资产自 `deps-v3` 起随包发布：在 `deps-v2` 的锁里它不该有条目，`version --check` 也就不要求它；升到 `deps-v3` 后同一份锁必须报缺 macOS。判据双向 —— 早要求会让当时那个版本发不出去，晚要求会让半份锁照样发。build-only 通道可以在 tag 到位前先打包（那是发布编排的输入），但那份锁一旦被提交，`version --check` 会把它判红：闸门在提交前，不在产物链上。
 

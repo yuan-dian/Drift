@@ -200,6 +200,13 @@ function driftVersionCheck(?string $root = null): array
         // deps-v2 起按「# <平台 id> + 哈希」成对解析，不按位置：按位置取时新增一个
         // 平台会让后面每个哈希都挪一格，而挪过之后仍然"每个都能对上某个平台"。
         $readme = (string) @file_get_contents($root . '/README.md');
+        // README 的「当前值」表是给人看的第二份版本锚点；原来只核哈希块，
+        // 于是 deps-v3 已发布而表里还写 deps-v2 时 version --check 照样绿。
+        if (preg_match('/^\|\s*\[`DEPS_VERSION`\]\(DEPS_VERSION\)\s*\|[^\r\n]*\|\s*`([^`]+)`\s*\|/m', $readme, $rm) !== 1) {
+            $errors[] = 'README.md 版本表缺 DEPS_VERSION 当前值行 —— 换 tag 后同步这一行';
+        } elseif ($rm[1] !== $depsTag) {
+            $errors[] = 'README.md 版本表的 DEPS_VERSION 是 ' . $rm[1] . '，应为 ' . $depsTag . ' —— 换 tag 后同步这一行';
+        }
 
         if (\Drift\Dev\Deps\Platforms::multiPlatformTag($depsTag)) {
             if (($lock['schema'] ?? null) !== 2 || !is_array($lock['platforms'] ?? null)) {

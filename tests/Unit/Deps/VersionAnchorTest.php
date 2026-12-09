@@ -46,7 +46,10 @@ final class VersionAnchorTest extends SmokeTestCase
         \file_put_contents($this->root . '/DEPS_VERSION', "deps-v1\n");
         \file_put_contents($this->root . '/SKIA_REVISION', $rev . "\n");
         \file_put_contents($this->root . '/CHANGELOG.md', "## v{$version}\n");
-        \file_put_contents($this->root . '/README.md', $hash . "\n");
+        \file_put_contents(
+            $this->root . '/README.md',
+            "| [`DEPS_VERSION`](DEPS_VERSION) | 配套二进制依赖包 tag | `deps-v1` |\n" . $hash . "\n",
+        );
         \file_put_contents(
             $this->root . '/src/Core/Version.php',
             "<?php\npublic const string VERSION = '{$version}';\npublic const string DEPS_TAG = 'deps-v1';\n",
@@ -101,7 +104,8 @@ final class VersionAnchorTest extends SmokeTestCase
         // README 的哈希块按「# <平台 id> + 哈希」成对解析（sync-lock-anchors 整段重写的那段）。
         \file_put_contents(
             $this->root . '/README.md',
-            "```text\n# win-x64\n" . \str_repeat('a', 64) . "\n```\n",
+            "| [`DEPS_VERSION`](DEPS_VERSION) | 配套二进制依赖包 tag | `deps-v2` |\n"
+                . "```text\n# win-x64\n" . \str_repeat('a', 64) . "\n```\n",
         );
         \file_put_contents($this->root . '/deps.lock.json', (string) \json_encode([
             'driftVersion' => '0.1.0-preview.1',
@@ -159,7 +163,8 @@ final class VersionAnchorTest extends SmokeTestCase
             );
             \file_put_contents(
                 $this->root . '/README.md',
-                "```text\n# win-x64\n{$hash}\n# linux-x64\n{$hash}\n```\n",
+                "| [`DEPS_VERSION`](DEPS_VERSION) | 配套二进制依赖包 tag | `{$tag}` |\n"
+                    . "```text\n# win-x64\n{$hash}\n# linux-x64\n{$hash}\n```\n",
             );
         };
 
@@ -183,6 +188,23 @@ final class VersionAnchorTest extends SmokeTestCase
 
         $this->flushChecks();
     }
+    public function testReadmeVersionRowMustMatch(): void
+    {
+        $this->seed(\str_repeat('a', 40), 'ci');
+        \file_put_contents(
+            $this->root . '/README.md',
+            "| [`DEPS_VERSION`](DEPS_VERSION) | 配套二进制依赖包 tag | `deps-v2` |\n" . \str_repeat('a', 64) . "\n",
+        );
+
+        $errors = $this->errors();
+        check(
+            '版本锚点 · README 版本表写错 deps tag 必须报红（哈希块绿也不算）',
+            \str_contains($errors, 'README.md 版本表的 DEPS_VERSION 是 deps-v2'),
+            $errors,
+        );
+        $this->flushChecks();
+    }
+
     public function testConsistentAnchorsPass(): void
     {
         $this->seed(\str_repeat('a', 40), 'ci');
