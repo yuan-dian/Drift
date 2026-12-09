@@ -51,6 +51,29 @@ function driftSkiaRevisionValid(string $rev): bool
 }
 
 /**
+ * README 里「当前依赖包校验值」那段的 `# <平台 id>` + 哈希成对行。
+ *
+ * 按名字取而不是按位置：按位置取时新增一个平台会让后面每个哈希都挪一格，
+ * 而挪过之后每个哈希仍然"能对上某个平台" —— 顺序错了看不出问题。
+ *
+ * @return array<string, string>
+ */
+function driftReadmeHashes(string $readme): array
+{
+    $pattern = '/```text\r?\n((?:[ \t]*#[ \t]*[a-z0-9-]+[ \t]*\r?\n[0-9a-f]{64}[ \t]*\r?\n)+)```/i';
+    if (preg_match($pattern, $readme, $block) !== 1) {
+        return [];
+    }
+    $out = [];
+    preg_match_all('/#[ \t]*([a-z0-9-]+)[ \t]*\r?\n([0-9a-f]{64})/i', $block[1], $rows, PREG_SET_ORDER);
+    foreach ($rows as $row) {
+        $out[strtolower($row[1])] = strtolower($row[2]);
+    }
+
+    return $out;
+}
+
+/**
  * 用数组形式起进程：Windows 上 exec() 会经 cmd.exe，命令里的 `2>/dev/null`
  * 会被当成路径并吐一堆 "The system cannot find the path specified."。
  * @return list<string>
@@ -174,16 +197,16 @@ function driftVersionCheck(?string $root = null): array
 
         // README 里那份校验值是给人的，pack-deps 不会自动同步它：换包忘改就会让
         // 使用者校验失败，而上面所有版本判据都还是绿的。
+        // deps-v2 起按「# <平台 id> + 哈希」成对解析，不按位置：按位置取时新增一个
+        // 平台会让后面每个哈希都挪一格，而挪过之后仍然"每个都能对上某个平台"。
         $readme = (string) @file_get_contents($root . '/README.md');
-        preg_match_all('/\b[0-9a-f]{64}\b/i', $readme, $rm);
-        $hashes = array_map('strtolower', $rm[0]);
 
         if (\Drift\Dev\Deps\Platforms::multiPlatformTag($depsTag)) {
             if (($lock['schema'] ?? null) !== 2 || !is_array($lock['platforms'] ?? null)) {
                 $errors[] = 'deps-v2 起 deps.lock.json 必须有 schema=2 与 platforms 表 —— 缺一个平台项就会静默漏发资产';
             } else {
-                $expectedHashes = [];
-                foreach (\Drift\Dev\Deps\Platforms::published() as $p) {
+                $readmeHashes = driftReadmeHashes($readme);
+                foreach (\Drift\Dev\Deps\Platforms::releasedAt($depsTag) as $p) {
                     $entry = $lock['platforms'][$p['id']] ?? null;
                     if (!is_array($entry)) {
                         $errors[] = "deps.lock.json 缺平台 {$p['id']} —— 不能只打包一个平台就发 {$depsTag}";
@@ -195,8 +218,30 @@ function driftVersionCheck(?string $root = null): array
                     $sha = (string) ($entry['sha256'] ?? '');
                     if (preg_match('/^[0-9a-f]{64}$/', $sha) !== 1) {
                         $errors[] = "deps.lock.json 的 {$p['id']} 缺合法 SHA256";
-                    } else {
-                        $expectedHashes[] = $sha;
+                        continue;
+                    }
+                    $listed = $readmeHashes[$p['id']] ?? null;
+                    if ($listed === null) {
+                        $errors[] = "README.md 的哈希块缺 {$p['id']} —— 跑 php tools/sync-lock-anchors.php 按锁重写这一段";
+                    } elseif (!hash_equals($sha, $listed)) {
+                        $errors[] = "README.md 的 {$p['id']} 哈希与 deps.lock.json 不一致 —— 换包后跑 sync-lock-anchors.php";
+                    }
+                }
+                // 锁里出现该 tag 还不该有的平台，说明有人在 tag 到位前打了它的包。
+                // 这种锁一旦提交，消费侧会按它去下一个根本不存在的资产。
+                $known = array_map(static fn (array $p): string => $p['id'], \Drift\Dev\Deps\Platforms::releasedAt($depsTag));
+                foreach (array_keys($lock['platforms']) as $id) {
+                    if (in_array((string) $id, $known, true)) {
+                        continue;
+                    }
+                    $meta = \Drift\Dev\Deps\Platforms::all()[(string) $id] ?? null;
+                    $errors[] = $meta === null
+                        ? "deps.lock.json 有未知平台 {$id} —— 平台表里没有它，资产名无从校验"
+                        : "deps.lock.json 有平台 {$id}，但它自 {$meta['sinceTag']} 起才随包发布（当前 {$depsTag}）—— 这份锁不该提交";
+                }
+                foreach (array_keys($readmeHashes) as $id) {
+                    if (!in_array((string) $id, $known, true)) {
+                        $errors[] = "README.md 的哈希块有 {$id}，但 {$depsTag} 不含该平台 —— 跑 sync-lock-anchors.php 按锁重写";
                     }
                 }
                 // 顶层镜像只照顾旧消费点；它与 win-x64 平台项分叉时，两个读者会看到不同真相。
@@ -204,15 +249,10 @@ function driftVersionCheck(?string $root = null): array
                 if (is_array($win) && ($lock['sha256'] ?? null) !== ($win['sha256'] ?? null)) {
                     $errors[] = 'deps.lock.json 顶层 sha256 与 platforms.win-x64 不一致 —— pack-deps 必须同时写两处';
                 }
-                sort($expectedHashes);
-                $readmeHashes = $hashes;
-                sort($readmeHashes);
-                if ($expectedHashes !== [] && $readmeHashes !== $expectedHashes) {
-                    $errors[] = 'README.md 的 SHA256 必须按平台列出全部资产（当前 lock 有 '
-                        . count($expectedHashes) . ' 个，README 有 ' . count($readmeHashes) . ' 个）';
-                }
             }
         } else {
+            preg_match_all('/\b[0-9a-f]{64}\b/i', $readme, $rm);
+            $hashes = array_map('strtolower', $rm[0]);
             if ($hashes === []) {
                 $errors[] = 'README.md 里找不到 SHA256 —— 换包后要同步「当前包的校验值」';
             } else {

@@ -1,0 +1,197 @@
+name: macOS arm64
+
+# macOS 门要编整套 src + AppKit 桥。只在它真正依赖的输入变动时触发：
+# src / cpp-src/macos / cpp-src/core（平台无关 IO 池）/ probes/macos_apple / 本文件。
+# 与 Linux 门同口径：只改 README 的 PR 不该占一台 macOS runner。
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'cpp-src/macos/**'
+      - 'cpp-src/core/**'
+      - 'probes/macos_apple/**'
+      - 'examples/hello/**'
+      - '.github/workflows/macos-build.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'cpp-src/macos/**'
+      - 'cpp-src/core/**'
+      - 'probes/macos_apple/**'
+      - 'examples/hello/**'
+      - '.github/workflows/macos-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  COMPOSER_NO_INTERACTION: 1
+  COMPOSER_PROCESS_TIMEOUT: 0
+  # 与 Windows / Linux 门同批 pin：CI 输入可复现。
+  TPC_REF: d4d48cd9ccc5c0d291ff4fb4224560e3cdb6b632
+  PHPX_REF: a8e438379f859a43fc736c503eb9acc768202996
+
+jobs:
+  macos-e2e:
+    name: macOSPlatform e2e (PHP ${{ matrix.php }} ZTS / tpc v0.10)
+    # ★ 固定 macos-15（Apple Silicon / arm64）：tpc 的平台表里 macOS 只有
+    #   `macos-arm64` 一项，Intel 那条（`macos-15-intel`）会走另一条没验过的
+    #   链接路径。`macos-latest` 会跟着下一次镜像升级漂走，判据不可复现。
+    #   ★ 原来是 `macos-14`，它已被 GitHub 下架 —— 请求会直接回
+    #   `configuration 'macos-14-arm64-us-default' is not supported`（job 连
+    #   runner 都没分到）。下架是外部事件，不升就整条门都跑不起来。
+    runs-on: macos-15
+    timeout-minutes: 40
+    # 单腿而不是双矩阵：这一门证的是"第三平台可达"，PHP 版本矩阵由 Windows /
+    # Linux 两条门覆盖；macOS 的 ZTS 构建在本仓没验过的版本上只会带来噪音。
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.5']
+    env:
+      PHPX_HOME: ${{ github.workspace }}/third_party/phpx
+      TPC: ${{ github.workspace }}/third_party/typephp/bin/tpc.php
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout pinned TypePHP
+        uses: actions/checkout@v4
+        with:
+          repository: swoole/typephp
+          ref: ${{ env.TPC_REF }}
+          path: third_party/typephp
+
+      - name: Checkout pinned PHPX
+        uses: actions/checkout@v4
+        with:
+          repository: swoole/phpx
+          ref: ${{ env.PHPX_REF }}
+          path: third_party/phpx
+
+      # ★ pin 到 2.40.0-beta 的 commit，不用 `@v2`：TypePHP 官方 macOS 门就是这么钉的，
+      #   依据是 2.40 的 installer 才提供**缓存的** macOS ZTS 构建、且会传播安装错误；
+      #   走 v2 在这台镜像上要么从源码编（40 分钟门直接超时），要么静默装错版本。
+      #   Linux / Windows 两条门没有这个约束，保持 `@v2`。
+      - name: Setup PHP ${{ matrix.php }} ZTS
+        uses: shivammathur/setup-php@bc12f5cef4c73a871331e196ff380d38232ba293 # 2.40.0-beta
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          extensions: mbstring, curl, openssl, zip
+          tools: composer:v2
+        env:
+          fail-fast: true
+          phpts: ts
+          update: true
+
+      # ★ 必须有：tpc 在非 Windows 平台上无条件链 gmp / gmpxx / mpfr
+      #   （`NativeBuildConfigurationTrait::getLibraries()`），而 macOS 的 `-L`
+      #   只含 `/opt/homebrew/lib` 与 `/usr/local/lib`（`Macos::buildPhpLibPaths()`）。
+      #   镜像自带 cmake，但不保证带这三个 Homebrew 包 —— 缺了就是链接期
+      #   `ld: library not found for -lgmp`，且报错位置离根因很远。
+      - name: Install build dependencies
+        shell: bash
+        run: brew install cmake gmp mpfr pkg-config
+
+      - name: Verify ZTS and embed library
+        shell: bash
+        run: |
+          php -r 'if (!PHP_ZTS) { fwrite(STDERR, "Expected ZTS PHP\n"); exit(1); }'
+          php -r 'if (!str_starts_with(PHP_VERSION, "${{ matrix.php }}.")) { fwrite(STDERR, "Expected PHP ${{ matrix.php }}.x, got " . PHP_VERSION . "\n"); exit(1); }'
+          for ext in mbstring curl openssl zip; do
+            php -r 'exit(extension_loaded($argv[1]) ? 0 : 1);' "$ext" || {
+              echo "::error title=缺扩展::setup-php 未启用 ${ext}"
+              exit 1
+            }
+          done
+          php_home="$(php-config --prefix)"
+          test -x "${php_home}/bin/php-config"
+          # macOS 的动态库是 .dylib（tpc 的 Macos 平台按这个后缀链接）。
+          if [ ! -f "${php_home}/lib/libphp.dylib" ] && [ ! -f "${php_home}/lib/libphp.so" ]; then
+            echo "::error title=缺 libphp::php-config --prefix=${php_home} 下既没有 libphp.dylib 也没有 libphp.so"
+            ls -l "${php_home}/lib" || true
+            exit 1
+          fi
+          echo "PHP_HOME=${php_home}" >> "${GITHUB_ENV}"
+
+      # 与 TypePHP 官方 .github/actions/patch-php-headers 同款，patch 取自同一个 pinned commit。
+      # macOS 的 SDK 头目录归 runner 用户所有，不需要 sudo。
+      - name: Patch php_hash.h for C++
+        shell: bash
+        run: |
+          include_dir="$(php-config --include-dir)"
+          if grep -Fq 'char *base = ecalloc(' "${include_dir}/ext/hash/php_hash.h"; then
+            curl -fsSL https://raw.githubusercontent.com/swoole/typephp/${{ env.TPC_REF }}/.github/patches/php-hash-cxx.patch \
+              | patch --directory="${include_dir}" --strip=1
+          fi
+
+      - name: Install compiler dependencies
+        run: composer install --working-dir=third_party/typephp --prefer-dist --no-progress
+
+      - name: Build PHPX
+        shell: bash
+        run: |
+          cmake -S "${PHPX_HOME}" -B "${PHPX_HOME}/build" \
+            -D CMAKE_BUILD_TYPE=Release -D BUILD_TESTS=OFF -D BUILD_EXT=OFF -D GITHUB_ACTION=ON \
+            -D php_dir="${PHP_HOME}"
+          cmake --build "${PHPX_HOME}/build" --target phpx --parallel "$(sysctl -n hw.ncpu)"
+          test -f "${PHPX_HOME}/lib/libphpx.dylib"
+          # macOS 上 DYLD_* 与 LD_LIBRARY_PATH 是两套；tpc 起的 clang 链接要能找到 libphpx。
+          echo "DYLD_FALLBACK_LIBRARY_PATH=${PHPX_HOME}/lib:${PHP_HOME}/lib" >> "${GITHUB_ENV}"
+
+      - name: App build gate (examples/hello)
+        shell: bash
+        env:
+          # ★ 不能提到 job 级 env：`runner` 上下文在 job 级 env 里不可用，
+          #   GitHub 会整份判为"无效工作流"。
+          APP_WS: ${{ runner.temp }}/drift-hello-macos-gate
+        run: bash probes/macos_apple/app-gate.sh "${APP_WS}"
+
+      - name: macOS bridge gate
+        shell: bash
+        env:
+          MACOS_WS: ${{ runner.temp }}/drift-macos-verify
+        run: |
+          # 步骤被取消或提前退出时不留孤儿：残留的 macos_apple_e2e 会一直占着
+          # WindowServer 连接，后面的日志上传与 runner 回收都变慢。
+          cleanup() { pkill -f 'macos_apple_e2e' || true; }
+          trap cleanup EXIT
+          bash probes/macos_apple/build.sh "${MACOS_WS}"
+
+      - name: Dump macOS failure context
+        if: failure()
+        shell: bash
+        env:
+          MACOS_WS: ${{ runner.temp }}/drift-macos-verify
+          APP_WS: ${{ runner.temp }}/drift-hello-macos-gate
+        run: |
+          for f in "${APP_WS}/build.log" "${MACOS_WS}/build.log" "${MACOS_WS}/run.log"; do
+            echo "──── ${f} ────"
+            if [ -f "${f}" ]; then tail -80 "${f}"; else echo "(缺失)"; fi
+          done
+          echo "──── 环境 ────"
+          uname -a
+          sw_vers
+          clang++ --version
+          php -v
+          echo "──── 残留进程 ────"
+          pgrep -af 'macos_apple_e2e' || true
+
+      - name: Upload macOS failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-failure-logs-php${{ matrix.php }}
+          path: |
+            ${{ runner.temp }}/drift-macos-verify/*.log
+            ${{ runner.temp }}/drift-macos-verify/project.yml
+            ${{ runner.temp }}/drift-hello-macos-gate/*.log
+            ${{ runner.temp }}/drift-hello-macos-gate/project.yml
+          if-no-files-found: ignore
+          retention-days: 7

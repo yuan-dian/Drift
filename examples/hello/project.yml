@@ -50,6 +50,8 @@ sources:
     if: PHP_OS_FAMILY == 'Windows'
   - path: bin/x11
     if: PHP_OS_FAMILY == 'Linux'
+  - path: bin/macos
+    if: PHP_OS_FAMILY == 'Darwin'
   - vendor/yuan-dian/drift/src
   - vendor/yuan-dian/drift/cpp-src/core
   - vendor/yuan-dian/drift/cpp-src/skia
@@ -57,3 +59,5 @@ sources:
     if: PHP_OS_FAMILY == 'Windows'
   - path: vendor/yuan-dian/drift/cpp-src/x11
     if: PHP_OS_FAMILY == 'Linux'
+  - path: vendor/yuan-dian/drift/cpp-src/macos
+    if: PHP_OS_FAMILY == 'Darwin'

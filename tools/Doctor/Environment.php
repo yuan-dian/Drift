@@ -606,12 +606,17 @@ final class Environment
      */
     private static function skiaCheck(string $root): Check
     {
-        $libs = glob("{$root}/cpp/skia/out/Release-x64/*.lib") ?: [];
-        $fonts = glob("{$root}/cpp/fonts/*.ttf") ?: [];
-        // ★ 下界跟平台表走（= base.yml 实际链接的 skia .lib 数）。写死 20 是 deps-v1
-        //   未裁剪时代的值，v2 裁完只有 13 个 ⇒ doctor 误判残缺、卡死 AOT 真机门。
+        // ★ 目录名与后缀都跟平台表走。写死 `cpp/skia` + `.lib` 在 Linux / macOS 上恒判
+        //   残缺（那份产物是 `.a`，还落在 cpp/skia-linux / cpp/skia-macos）—— 判据错红
+        //   之后，"去取依赖包"这条指引会把人指到错的地方。
         //   Platforms 由 doctor.php → version.php 已 require_once，不要重复 require。
-        $minLibs = \Drift\Dev\Deps\Platforms::get(\Drift\Dev\Deps\Platforms::WIN)['minLibs'];
+        $platform = \Drift\Dev\Deps\Platforms::get(\Drift\Dev\Deps\Platforms::current());
+        $ext = $platform['libExt'];
+        $libs = glob("{$root}/{$platform['skiaDir']}/out/Release-x64/*.{$ext}") ?: [];
+        $fonts = glob("{$root}/cpp/fonts/*.ttf") ?: [];
+        // ★ 下界也跟平台表走（= base.yml 实际链接的 skia 库数）。写死 20 是 deps-v1
+        //   未裁剪时代的值，v2 裁完只有 13 个 ⇒ doctor 误判残缺、卡死 AOT 真机门。
+        $minLibs = $platform['minLibs'];
         $libOk = count($libs) >= $minLibs;
         $fontOk = count($fonts) >= self::MIN_FONTS;
 
@@ -620,14 +625,14 @@ final class Environment
                 'skia',
                 'Skia 依赖包',
                 Check::OK,
-                count($libs) . ' 个 .lib · ' . count($fonts) . ' 个字体',
+                count($libs) . " 个 .{$ext} · " . count($fonts) . ' 个字体',
                 true,
             );
         }
 
         $missing = [];
         if (!$libOk) {
-            $missing[] = '.lib ' . count($libs) . '/' . $minLibs;
+            $missing[] = ".{$ext} " . count($libs) . '/' . $minLibs;
         }
         if (!$fontOk) {
             $missing[] = '字体 ' . count($fonts) . '/' . self::MIN_FONTS;

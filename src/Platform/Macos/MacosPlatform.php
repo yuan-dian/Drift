@@ -1,0 +1,331 @@
+<?php
+declare(strict_types=1);
+
+namespace Drift\Platform\Macos;
+
+use Drift\Geometry\Axis;
+use Drift\Input\CloseRequestedEvent;
+use Drift\Input\KeyChord;
+use Drift\Input\KeyEvent;
+use Drift\Input\PointerEvent;
+use Drift\Input\ScrollEvent;
+use Drift\Input\ThemeChangedEvent;
+use Drift\Input\WindowDeactivatedEvent;
+use Drift\Platform\Clipboard;
+use Drift\Platform\Dialog;
+use Drift\Platform\InputSource;
+use Drift\Platform\Launcher;
+use Drift\Platform\Platform;
+use Drift\Platform\PlatformHooks;
+use Drift\Platform\Screen;
+use Drift\Platform\SurfaceProvider;
+use Drift\Platform\Tray;
+use Drift\Platform\WakeReason;
+use Drift\Platform\WindowHost;
+
+use function drift_macos_config_dir;
+use function drift_macos_fatal_box;
+use function drift_macos_now_ms;
+use function drift_macos_ui_languages;
+use function drift_macos_wait;
+
+/**
+ * macOS 平台实现：装配六个子端口，把桥的命名事件翻译成框架类型。
+ *
+ * ★ 与 Win32Platform 同构：桥 ABI 一律物理像素，指针 / 滚轮坐标在这里除 dpr
+ *   转逻辑单位，窗口几何的换算留在 {@see MacosWindowHost}（那里每个方法都要用）。
+ * ★ 壳服务现状：clipboard 与 launcher 是真实现；dialog / tray 在 M1 返回 null
+ *   —— 「平台没接」的合法写法，不是"支持但没生效"。
+ * ★ 关闭链与 Win32 一致：`windowShouldClose:` 只在守卫置位时上报，销毁走
+ *   `windowWillClose:` → `quit` 事件；X11 那条 `WM_DELETE_WINDOW` 恒上报的差异
+ *   不搬过来。
+ *
+ * @api platform
+ */
+final class MacosPlatform implements Platform
+{
+    private ?MacosWindowHost $window = null;
+
+    private ?MacosPlatformHooks $hooks = null;
+
+    /** @var array<int, MacosInputSource> */
+    private array $inputs = [];
+
+    /** @var array<int, MacosSurfaceProvider> */
+    private array $surfaces = [];
+
+    /** 壳服务懒建：不支持的是 null，不拿空对象冒充 */
+    private ?MacosClipboard $clipboard = null;
+
+    private ?MacosLauncher $launcher = null;
+
+    /** @var list<array<string, mixed>> */
+    private array $pending = [];
+
+    public function hooks(): PlatformHooks
+    {
+        return $this->hooks ??= new MacosPlatformHooks($this);
+    }
+
+    public function screen(int $windowHandle): Screen
+    {
+        return new MacosScreen($this->displayHost(), $windowHandle);
+    }
+
+    public function window(): WindowHost
+    {
+        return $this->displayHost();
+    }
+
+    private function displayHost(): MacosWindowHost
+    {
+        return $this->window ??= new MacosWindowHost();
+    }
+
+    public function surface(int $windowHandle): ?SurfaceProvider
+    {
+        if ($windowHandle <= 0) {
+            return null;
+        }
+
+        // 传同一个窗口宿主：表面创建时要现读客户区尺寸（attach 的同步首帧早于 resize 事件）。
+        return $this->surfaces[$windowHandle] ??= new MacosSurfaceProvider($windowHandle, $this->displayHost());
+    }
+
+    public function input(int $windowHandle): InputSource
+    {
+        return $this->inputOf($windowHandle);
+    }
+
+    private function inputOf(int $windowHandle): MacosInputSource
+    {
+        if ($windowHandle <= 0) {
+            $windowHandle = $this->displayHost()->handle() ?? 0;
+        }
+
+        return $this->inputs[$windowHandle] ??= new MacosInputSource();
+    }
+
+    public function fatalBox(string $title, string $body): void
+    {
+        // 桥有 NSAlert 版本；但走到这一步时渲染栈多半已经崩了，NSAlert 要的
+        // 是一个活着的 AppKit —— 两件事互不担保，故先写 stderr 再尝试弹框。
+        \fwrite(\STDERR, "[FATAL] {$title}: {$body}\n");
+
+        if (\function_exists('drift_macos_fatal_box')) {
+            drift_macos_fatal_box($title, $body);
+        }
+    }
+
+    public function clipboard(): ?Clipboard
+    {
+        // 桥函数缺失 = 纯 PHP 单测（没有 AOT 产物），退回 null 让调用方走降级。
+        if (!\function_exists('drift_macos_clipboard_read_text')) {
+            return null;
+        }
+
+        return $this->clipboard ??= new MacosClipboard();
+    }
+
+    public function dialog(): ?Dialog
+    {
+        // NSAlert / NSOpenPanel 未接：M1 不做原生模态（它要跑嵌套 runloop，
+        // 与"泵消息由 PHP 驱动"这一条正面冲突）。null = 平台没接。
+        return null;
+    }
+
+    public function tray(): ?Tray
+    {
+        // NSStatusItem 未接：同上，null 是合法回答。
+        return null;
+    }
+
+    public function launcher(): ?Launcher
+    {
+        if (!MacosLauncher::available()) {
+            return null;
+        }
+
+        return $this->launcher ??= new MacosLauncher();
+    }
+
+    public function consumeModalBlockedMs(): float
+    {
+        // 没有原生模态（dialog() 恒 null），这段时长恒为 0。
+        return 0.0;
+    }
+
+    public function waitEvents(float $timeoutMs): WakeReason
+    {
+        $event = drift_macos_wait($timeoutMs);
+        $type = (string) ($event['type'] ?? 'quit');
+
+        if ($type === 'quit') {
+            return WakeReason::Quit;
+        }
+        if ($type === 'timeout') {
+            return WakeReason::Timeout;
+        }
+        if ($type === 'wake') {
+            return WakeReason::Woken;
+        }
+
+        $this->pending[] = $event;
+
+        return WakeReason::Message;
+    }
+
+    public function pumpEvents(): int
+    {
+        if ($this->pending === []) {
+            return 0;
+        }
+
+        $pending = $this->pending;
+        $this->pending = [];
+
+        $count = 0;
+        foreach ($pending as $event) {
+            $count += $this->translate($event);
+        }
+
+        return $count;
+    }
+
+    private function translate(array $event): int
+    {
+        $type = (string) ($event['type'] ?? 'quit');
+        if ($type === 'quit' || $type === 'noop' || $type === 'timer' || $type === 'dpi') {
+            return 0;
+        }
+        $handle = (int) ($event['hwnd'] ?? 0);
+
+        if ($type === 'theme') {
+            // 与 Win32 / X11 同口径：显式发 ThemeChangedEvent（带一次外观快照），
+            // AppShell 据此换主题 + 全树重建；事件不进命中链/加速键。
+            MacosAppearance::invalidate();
+            $appearance = $handle > 0
+                ? $this->screen($handle)->appearance()
+                : MacosAppearance::current();
+            $this->inputOf($handle)->push(new ThemeChangedEvent($appearance));
+
+            return 1;
+        }
+
+        if ($type === 'resize') {
+            // 桥给的 w/h 已是物理像素（点 × backing），与表面分配口径一致。
+            $target = $handle > 0 ? $handle : ($this->displayHost()->handle() ?? 0);
+            $provider = $this->surfaces[$target] ?? null;
+            if ($provider !== null) {
+                $provider->surface()->resize(
+                    max(0, (int) ($event['w'] ?? 0)),
+                    max(0, (int) ($event['h'] ?? 0)),
+                    MacosDpr::of($target),
+                );
+            }
+
+            return 0;
+        }
+
+        if ($type === 'close-requested') {
+            $this->inputOf($handle)->push(new CloseRequestedEvent());
+
+            return 1;
+        }
+
+        if ($type === 'deactivate') {
+            // 窗口失焦：与 Win32Platform 同口径，收口进行中的指针手势
+            // （capture/gesture/drag），不动浮层。
+            $this->inputOf($handle)->push(new WindowDeactivatedEvent());
+
+            return 1;
+        }
+
+        if ($type === 'wheel') {
+            // 桥给的是 WHEEL_DELTA 倍数（一格 = 120），这里收成"格"；
+            // 坐标除 dpr 转逻辑单位，轴与方向已由桥定好，PHP 只做归一化。
+            $dpr = MacosDpr::of($handle);
+            $this->inputOf($handle)->push(ScrollEvent::make(
+                (float) ((int) ($event['x'] ?? 0)) / $dpr,
+                (float) ((int) ($event['y'] ?? 0)) / $dpr,
+                (float) ((int) ($event['delta'] ?? 0)) / 120.0,
+                ($event['axis'] ?? '') === 'horizontal' ? Axis::Horizontal : Axis::Vertical,
+            ));
+
+            return 1;
+        }
+
+        if ($type === 'pointer') {
+            // 桥给 phase（0=down 1=move 2=up 3=leave，与 PointerPhase 同值），
+            // 坐标除 dpr 转逻辑单位 —— 与 Win32Platform 同口径。
+            $dpr = MacosDpr::of($handle);
+            $this->inputOf($handle)->push(PointerEvent::fromBridge(
+                (float) ((int) ($event['x'] ?? 0)) / $dpr,
+                (float) ((int) ($event['y'] ?? 0)) / $dpr,
+                (int) ($event['button'] ?? 0),
+                (int) ($event['phase'] ?? 0),
+                (bool) ($event['ctrl'] ?? false),
+                (bool) ($event['alt'] ?? false),
+                (bool) ($event['shift'] ?? false),
+            ));
+
+            return 1;
+        }
+
+        if ($type === 'key') {
+            $name = (string) ($event['key'] ?? '');
+            if ($name !== '') {
+                $this->inputOf($handle)->push(KeyEvent::down(KeyChord::make(
+                    $name,
+                    (bool) ($event['ctrl'] ?? false),
+                    (bool) ($event['alt'] ?? false),
+                    (bool) ($event['shift'] ?? false),
+                )));
+
+                return 1;
+            }
+        }
+
+        if ($type === 'char') {
+            // 文本输入走 character()：KeyEvent::character 用首字符做 chord、
+            // 原文做 text —— TextField 的 TextKeymap 只看 isText()，加速键不看。
+            $text = (string) ($event['text'] ?? '');
+            if ($text !== '') {
+                $this->inputOf($handle)->push(KeyEvent::character($text));
+
+                return 1;
+            }
+        }
+
+        return 0;
+    }
+
+    public function imeCaret(int $windowHandle, ?array $rect): void
+    {
+        // 候选窗定位要 `NSTextInputClient` 全套（marked text / firstRectForCharacterRange /
+        // doCommandBySelector），M1 不接；不声明一个"收了参数但什么也不做"的桥函数
+        // 去冒充已接 —— 那正是静默降级。
+    }
+
+    public function now(): float
+    {
+        return drift_macos_now_ms();
+    }
+
+    public function configDir(): string
+    {
+        // `~/Library/Application Support`，不含应用身份（与 X11 / Win32 同契约）。
+        return drift_macos_config_dir();
+    }
+
+    /**
+     * @return list<string> 空数组 = 系统答不上来（不是错误）
+     *
+     * ★ 读语言偏好的是桥不是 PHP：`NSLocale.preferredLanguages` 是平台事实，
+     *   与配置目录同一个归属。
+     */
+    public function uiLanguages(): array
+    {
+        return drift_macos_ui_languages();
+    }
+}

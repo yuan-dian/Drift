@@ -50,6 +50,10 @@
 #ifndef _WIN32
 #include <unistd.h>
 #endif
+#if defined(__APPLE__)
+// macOS 没有 /proc/self/exe：定位当前可执行文件只能问 dyld。
+#include <mach-o/dyld.h>
+#endif
 
 #include "include/core/SkBitmap.h"
 #include "include/core/SkBlurTypes.h"
@@ -178,6 +182,30 @@ std::string exeDirA() {
         n--;
     }
     return std::string(buf, (size_t)n);
+}
+#elif defined(__APPLE__)
+std::string exeDirA() {
+    // 先问长度再取：`_NSGetExecutablePath` 在缓冲不够时回填所需长度并返回 -1。
+    uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    if (size == 0 || size > 65536U) {
+        return std::string();
+    }
+    std::string buf(size, '\0');
+    if (_NSGetExecutablePath(&buf[0], &size) != 0) {
+        return std::string();
+    }
+    // 回填的 size 含结尾 NUL；按第一个 NUL 截断成真正的路径。
+    const size_t end = buf.find('\0');
+    if (end == std::string::npos) {
+        return std::string();
+    }
+    const size_t slash = buf.rfind('/', end);
+    if (slash == std::string::npos) {
+        return std::string();
+    }
+    // 含尾部 '/'，与 Windows 分支的语义一致（调用方直接拼文件名）。
+    return buf.substr(0, slash + 1);
 }
 #else
 std::string exeDirA() {

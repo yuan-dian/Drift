@@ -51,3 +51,6 @@ ignore:
   # X11 实现必须留下；Win32 实现不参与 Linux 编译（两套 stub 同名会冲突）。
   - src/Platform/Win32
   - app/bin/win32
+  # macOS 实现调 `drift_macos_*`，这份工程里没有那些符号 ⇒ 不剪就是翻译期
+  # `Call to undefined function`。
+  - src/Platform/Macos

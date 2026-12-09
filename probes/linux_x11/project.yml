@@ -59,3 +59,6 @@ sources:
 ignore:
   # 与 Windows 对称：X11 实现必须留下，Win32 实现只会被 AOT 全量编进 ELF
   - src/Platform/Win32
+  # macOS 实现调 `drift_macos_*`，这份工程里没有那些符号 ⇒ 不剪就是翻译期
+  # `Call to undefined function`。
+  - src/Platform/Macos

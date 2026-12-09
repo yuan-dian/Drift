@@ -17,6 +17,7 @@ require __DIR__ . '/functions.php';
 require_once __DIR__ . '/../../tools/fakes/skia.php';
 require_once __DIR__ . '/../../tools/fakes/win32.php';
 require_once __DIR__ . '/../../tools/fakes/x11.php';
+require_once __DIR__ . '/../../tools/fakes/macos.php';
 
 /**
  * 本次运行的一切临时产物都落这一个目录，退出时整树删除。

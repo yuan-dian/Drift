@@ -1,0 +1,45 @@
+# examples/hello/project.macos.yml —— macOS/clang 的示例应用工程（macOS 组合根）
+#
+# 与 `project.yml`（Windows/MSVC + build/base.yml）对等：sources 共用应用源码，
+# 差异只在编译器 flags/libs。为什么独立一份：base.yml 是 MSVC 参数（platform: win32），
+# clang 用不了；Linux 侧同理有 `project.linux.yml`。
+#
+# 路径基准：app-gate.sh 把本文件与源码复制进隔离工作区，$ws 下布局为
+#   app/（main.php + src/ + bin/macos/）  src/（框架）  native/  core/
+# 所以 sources 全部相对 $ws，而不是本文件所在目录。
+#
+# ★ 不链 Skia：macOS 侧没有预编译包，M1 走 CPU 软光栅（RasterCanvas）。
+
+name: hello
+version: 0.1.0
+info:
+  Author: Drift
+  Description: Hello Drift —— macOS 真机门（同一份应用源的 clang 构建）
+mode: bin
+cxx-std: c++20
+job: 4
+
+cxx-flags:
+  - -fobjc-arc
+  - -Wno-deprecated-declarations
+
+ld-flags:
+  - -framework AppKit
+  - -framework Foundation
+  - -framework CoreGraphics
+  - -framework ImageIO
+  - -framework CoreFoundation
+
+sources:
+  - app
+  - native
+  - core
+  - src
+
+ignore:
+  # macOS 实现必须留下；另两个平台的实现不参与编译（它们的 PHP 侧会调
+  # `drift_win_*` / `drift_x11_*`，这份工程里没有那些符号）。
+  - src/Platform/Win32
+  - src/Platform/X11
+  - app/bin/win32
+  - app/bin/x11

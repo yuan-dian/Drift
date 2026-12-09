@@ -80,12 +80,16 @@ $releaseFile = $root . '/.github/workflows/release.yml';
 $windowsDepsFile = $root . '/.github/workflows/windows-deps.yml';
 $linuxFile = $root . '/.github/workflows/linux-build.yml';
 $linuxDepsFile = $root . '/.github/workflows/linux-deps.yml';
+$macosDepsFile = $root . '/.github/workflows/macos-deps.yml';
+$macosBuildFile = $root . '/.github/workflows/macos-build.yml';
 $crossDepsFile = $root . '/.github/workflows/deps.yml';
 
 foreach (['windows-build.yml' => $buildFile, 'verify.yml' => $verifyFile,
           'release.yml' => $releaseFile, 'windows-deps.yml' => $windowsDepsFile,
           'linux-build.yml' => $linuxFile,
           'linux-deps.yml' => $linuxDepsFile,
+          'macos-deps.yml' => $macosDepsFile,
+          'macos-build.yml' => $macosBuildFile,
           'deps.yml' => $crossDepsFile] as $name => $path) {
     if (!is_file($path)) {
         fail("{$name} 不存在 —— workflow 通道缺失");
@@ -97,6 +101,8 @@ $release = (string) file_get_contents($releaseFile);
 $windowsDeps = (string) file_get_contents($windowsDepsFile);
 $linux = (string) file_get_contents($linuxFile);
 $linuxDeps = (string) file_get_contents($linuxDepsFile);
+$macosDeps = (string) file_get_contents($macosDepsFile);
+$macosBuild = (string) file_get_contents($macosBuildFile);
 $crossDeps = (string) file_get_contents($crossDepsFile);
 
 foreach (['workflow' => ['.github/workflows/windows-build.yml', $build],
@@ -105,13 +111,16 @@ foreach (['workflow' => ['.github/workflows/windows-build.yml', $build],
           'windows-deps' => ['.github/workflows/windows-deps.yml', $windowsDeps],
           'linux' => ['.github/workflows/linux-build.yml', $linux],
           'linux-deps' => ['.github/workflows/linux-deps.yml', $linuxDeps],
+          'macos-deps' => ['.github/workflows/macos-deps.yml', $macosDeps],
+          'macos-build' => ['.github/workflows/macos-build.yml', $macosBuild],
           'deps' => ['.github/workflows/deps.yml', $crossDeps]] as $file => [$path, $text]) {
     assertContextScope($path, $text);
 }
 fwrite(STDOUT, "  ok     表达式上下文作用域（job/workflow 级 env 不碰 runner/steps/job/env）\n");
 
 foreach (['windows-build.yml' => $build, 'verify.yml' => $verify,
-          'linux-build.yml' => $linux, 'linux-deps.yml' => $linuxDeps] as $name => $text) {
+          'linux-build.yml' => $linux, 'linux-deps.yml' => $linuxDeps,
+          'macos-deps.yml' => $macosDeps, 'macos-build.yml' => $macosBuild] as $name => $text) {
     if (preg_match('/^\s*if:\s*false\s*$/m', $text)) {
         fail("{$name} 存在 if: false —— job 被关掉，等于没有");
     }
@@ -324,23 +333,26 @@ foreach (['git tag', 'php tools/release-deps.php', 'php tools/fetch-deps.php',
     }
 }
 
-// 发布编排：两个构建作业各出各包，唯一一个 publish 作业写锁 / tag / Release。
+// 发布编排：每个平台一个构建作业各出各包，唯一一个 publish 作业写锁 / tag / Release。
 $crossDepsAnchors = [
     'paths: [DEPS_VERSION]' => '依赖版本变化才触发发布',
     'uses: ./.github/workflows/windows-deps.yml' => '消费 Windows 构建通道',
     'uses: ./.github/workflows/linux-deps.yml' => '消费 Linux 构建通道',
-    'needs: [windows, linux]' => '等两个平台都构建完',
-    'actions/download-artifact@v4' => '取回两个平台资产',
+    'uses: ./.github/workflows/macos-deps.yml' => '消费 macOS 构建通道',
+    'needs: [windows, linux, macos]' => '等三个平台都构建完',
+    'actions/download-artifact@v4' => '取回三个平台资产',
     'php tools/pack-deps.php --platform=win-x64' => '合成锁里的 win-x64 条目',
     'php tools/pack-deps.php --platform=linux-x64' => '合成锁里的 linux-x64 条目',
-    'php tools/sync-lock-anchors.php' => '同步 README 两个平台哈希',
+    'php tools/pack-deps.php --platform=macos-arm64' => '合成锁里的 macos-arm64 条目',
+    'php tools/sync-lock-anchors.php' => '同步 README 各平台哈希',
     'php tools/gen-version.php' => '同步 DEPS_VERSION 派生产物（漏了 version --check 必红）',
     'git add deps.lock.json README.md src/Core/Version.php examples/*/project.yml dev/*/project.yml dev/project.yml' => '提交派生产物（否则 main 的 DEPS_TAG 永远停旧版）',
     'php tools/version.php --check' => '发布前版本锚点全绿',
     'git tag "$TAG"' => '唯一写 tag 的地方',
-    'php tools/release-deps.php' => '统一上传双平台资产',
+    'php tools/release-deps.php' => '统一上传三平台资产',
     '--platform=win-x64 --force' => '从已发布资产回验 Windows 包',
     '--platform=linux-x64 --force' => '从已发布资产回验 Linux 包',
+    '--platform=macos-arm64 --force' => '从已发布资产回验 macOS 包',
 ];
 foreach ($crossDepsAnchors as $needle => $label) {
     if (!str_contains($crossDeps, $needle)) {
@@ -354,7 +366,8 @@ foreach ($crossDepsAnchors as $needle => $label) {
 //   只看生效行：注释里讨论这件事本身是需要的，不该被自己拦住。
 foreach (['windows-build.yml' => $build, 'verify.yml' => $verify,
           'release.yml' => $release, 'windows-deps.yml' => $windowsDeps,
-          'linux-deps.yml' => $linuxDeps, 'deps.yml' => $crossDeps] as $name => $text) {
+          'linux-deps.yml' => $linuxDeps, 'macos-deps.yml' => $macosDeps,
+          'deps.yml' => $crossDeps] as $name => $text) {
     if (str_contains($stripComments($text), 'self-hosted')) {
         fail("{$name} 声明了 self-hosted —— 没有注册 runner 时任务只会静默排队，不会失败");
     }
@@ -432,6 +445,8 @@ $linuxAnchors = [
     'if: failure()' => '日志上传必须在失败时才触发，成功不占 artifact 配额',
     "php: ['8.4', '8.5']" => 'X11 门必须与 Windows / verify 同口径跑 PHP 双版本',
     'php-version: ${{ matrix.php }}' => 'setup-php 必须按矩阵腿取版本，不能写死单一版本',
+    'extensions: mbstring, curl, openssl, zip' => 'setup-php 必须显式声明构建所需扩展（与 Windows 门同口径）',
+    'extension_loaded($argv[1])' => '声明后回读扩展，缺扩展要在 composer 前报出',
     'php${{ matrix.php }}' => '产物名带 PHP 版本，双腿同时失败时不互相覆盖',
 ];
 foreach ($linuxAnchors as $needle => $label) {
@@ -591,7 +606,7 @@ fwrite(STDOUT, '  ok     Skia 构建平台化：' . count($skiaPlatformAnchors) 
 fwrite(STDOUT, '  ok     真 AOT 通道完整：' . count($buildAnchors) . " 个环节\n");
 fwrite(STDOUT, '  ok     发版先构建 Skia 再编译：' . count($releaseAnchors) . " 个环节\n");
 fwrite(STDOUT, '  ok     Windows 依赖构建通道：' . count($windowsDepsAnchors) . " 个环节（不发布）\n");
-fwrite(STDOUT, '  ok     双平台依赖发布编排：' . count($crossDepsAnchors) . " 个环节\n");
+fwrite(STDOUT, '  ok     多平台依赖发布编排：' . count($crossDepsAnchors) . " 个环节\n");
 fwrite(STDOUT, "  ok     构建通道全在托管 runner 上（无 self-hosted 静默排队）\n");
 fwrite(STDOUT, "  ok     gn / ninja 走 Skia 自带预编译包（不装 depot_tools）\n");
 fwrite(STDOUT, "  ok     gn gen 在 Skia 源码目录内执行（source root 靠 .gn 定位）\n");
@@ -1420,6 +1435,112 @@ foreach ([
     }
 }
 fwrite(STDOUT, '  ok     Linux Skia 构建通道：' . count($linuxDepsAnchors) . " 个 build-only 环节\n");
+
+// ── macOS Skia 构建通道（build-only，不发布）────────────────────────────
+// 与 Linux 同形，差异只有三处：runner 是 arm64 托管镜像、没有 fontconfig、
+// args.gn 里必须钉住 arm64 + mac（目录名 out/Release-x64 三平台共用，不声明架构）。
+$macosDepsAnchors = [
+    'runs-on: macos-15' => '固定 Apple Silicon 托管镜像（macos-latest 会跟着镜像升级漂）',
+    'workflow_dispatch:' => '手动兜底',
+    'workflow_call:' => '发布编排可复用',
+    'xcrun --sdk macosx --show-sdk-path' => '显式验 SDK 并留路径在日志里',
+    '--platform=macos' => '显式钉 macOS 分支（不靠 uname 猜）',
+    'tools/skia/build-skia.sh' => '复用同一份 Skia 构建配方',
+    'out/Release-x64/*.a' => '产物是 macOS 静态库',
+    'grep -q \'^target_cpu = "arm64"$\'' => 'args.gn 必须钉住 arm64（目录名不声明架构）',
+    'grep -q \'^target_os = "mac"$\'' => 'args.gn 必须声明目标系统',
+    "grep -q -- '-MT'" => '拦截 MSVC 静态 CRT 标志泄漏到 macOS 构建',
+    'cpp/skia-macos/include' => '公共头必须随 .a 一起交',
+    'cpp/skia-macos/modules' => '私有头必须随 .a 一起交（SkGradient.h 引用 modules/skcms/skcms.h）',
+    'cpp/skia-macos/src' => 'src/ 私有头也在 headers.txt 里，漏传会在编译中途才炸',
+    'php tools/pack-deps.php --platform=macos-arm64' => '打包 macOS 资产',
+    'dist/drift-deps-macos-arm64.zip' => '上传 macOS 资产',
+    'actions/upload-artifact@v4' => '产物交给发布编排与 macOS 门',
+];
+foreach ($macosDepsAnchors as $needle => $label) {
+    if (!str_contains($macosDeps, $needle)) {
+        fail('macos-deps.yml 缺环节：' . $label . '（' . $needle . '）');
+    }
+}
+$macosDepsLive = $stripComments($macosDeps);
+foreach ([
+    'php tools/release-deps.php' => '发布依赖资产',
+    'php tools/fetch-deps.php' => '发布后回验（本通道没有发布）',
+    'git tag' => '打 tag（deps 版本是不可变的）',
+    'git commit' => '提交锁（发布编排是唯一写者）',
+    'git push' => '推提交（发布编排是唯一写者）',
+    'publish:' => '发布开关（build-only 通道不该有）',
+    'contents: write' => '写权限（build-only 只需 contents: read）',
+] as $needle => $label) {
+    if (str_contains($macosDepsLive, $needle)) {
+        fail('macos-deps.yml 出现 ' . $label . ' —— 这是 build-only 通道，不许碰发布链路（' . $needle . '）');
+    }
+}
+fwrite(STDOUT, '  ok     macOS Skia 构建通道：' . count($macosDepsAnchors) . " 个 build-only 环节\n");
+
+// ── macOS 端到端门（编真 Mach-O → 真 AppKit 窗口 → 消息泵）──────────────
+// 这条门的两处输入最容易"统一成别的平台的样子"而悄悄退化：
+//   ① setup-php 退回 `@v2`：2.40 之前的 macOS installer 不提供缓存的 ZTS 构建，
+//      也不会传播安装错误 ⇒ 要么从源码编（40 分钟超时）要么静默装错版本；
+//   ② 删掉 brew 依赖：tpc 在非 Windows 上无条件链 gmp/gmpxx/mpfr，
+//      而 macOS 的 -L 只含 Homebrew 前缀 ⇒ 链接期 `library not found for -lgmp`。
+// 两者都不会让 Windows/Linux 两条门变红，所以只能在这里钉。
+$macosGateAnchors = [
+    'runs-on: macos-15' => '固定 Apple Silicon 托管镜像（macos-latest 会跟着镜像升级漂）',
+    'shivammathur/setup-php@bc12f5cef4c73a871331e196ff380d38232ba293' => 'pin 到 2.40.0-beta（macOS ZTS 缓存 + 错误传播）',
+    'brew install cmake gmp mpfr pkg-config' => 'tpc 无条件链 gmp/gmpxx/mpfr，Homebrew 前缀是唯一 -L',
+    'extensions: mbstring, curl, openssl, zip' => 'setup-php 必须显式声明构建所需扩展（与 Windows 门同口径）',
+    'extension_loaded($argv[1])' => '声明后回读扩展，缺扩展要在 composer 前报出',
+    'probes/macos_apple/app-gate.sh' => '应用门（examples/hello）',
+    'probes/macos_apple/build.sh' => '平台桥门（真窗口 + 消息泵）',
+    'if: failure()' => '失败现场必须留档',
+];
+foreach ($macosGateAnchors as $needle => $label) {
+    if (!str_contains($macosBuild, $needle)) {
+        fail('macos-build.yml 缺环节：' . $label . '（' . $needle . '）');
+    }
+}
+// 退回 `@v2` 由上面那条 pin 锚点直接拦下（pin 的 SHA 不在就等于丢了缓存与错误传播），
+// 不另设反向判据 —— 两条判据守同一件事时，其中一条必然不可达。
+// 看门狗单独钉三件事，缺一就是静默挂死：
+//   ① GNU timeout 不在 macOS 上，换回它得到 127 + 空 run.log（十条判据全红）；
+//   ② `alarm shift; exec @ARGV` 的 SIGALRM 可捕获，AppKit/AOT 装了 handler 就
+//     杀不掉卡住的应用（run 48086506933 挂了 18 分钟），必须走 SIGKILL；
+//   ③ 编译与运行两段都要有界，只守一段时另一段静默卡到 40 分钟 job 超时。
+$macosProbeBuild = (string) @file_get_contents($root . '/probes/macos_apple/build.sh');
+if (!str_contains($macosProbeBuild, 'kill 9, $pid')) {
+    fail('probes/macos_apple/build.sh 的看门狗不是 SIGKILL —— SIGALRM 可被应用吞掉');
+}
+$watchdogs = substr_count($macosProbeBuild, 'run_bounded "${');
+if ($watchdogs !== 2) {
+    fail('probes/macos_apple/build.sh 的 run_bounded 应有 2 处（编译 + 运行），实际 ' . $watchdogs . ' 处');
+}
+fwrite(STDOUT, '  ok     macOS 端到端门：' . count($macosGateAnchors) . " 个链路环节 + 3 条看门狗判据\n");
+
+// 原生等待的丢唤醒死循环：distantFuture 会让 IO 唤醒早于 nextEvent 等待时
+// 永久空转（run 48086506933 / 48202471447 的 IO 段卡死）。有限轮询片是解药。
+$macosBridgeMm = (string) @file_get_contents($root . '/cpp-src/macos/drift_macos.mm');
+// C++ 注释用 // 和 /* */，上面那个 $stripComments 只去 YAML 的 #，别复用。
+$macosBridgeLive = (string) preg_replace('~/\*.*?\*/|//[^\r\n]*~s', '', $macosBridgeMm);
+if (str_contains($macosBridgeLive, 'distantFuture')) {
+    fail('drift_macos.mm 的 wait() 又用 distantFuture —— IO 唤醒早于等待发出就永久空转');
+}
+if (!str_contains($macosBridgeLive, 'ms < 0.0 ? pollSliceMs : ms')) {
+    fail('drift_macos.mm 的 wait() 没把无界等待切成有限轮询片 —— 丢唤醒无法自愈');
+}
+fwrite(STDOUT, "  ok     macOS 桥等待：有限轮询片，无 distantFuture 死循环\n");
+
+// AppKit 的 zoom/miniaturize 带动画（实测阻塞 717ms ⇒ 首帧 FrameClock
+// RECOVERABLE ⇒ 真机 abort 3）。判据必须说清临时窗口 + 沉降，不能只在主窗口上验。
+$macosProbeMain = (string) @file_get_contents($root . '/probes/macos_apple/app/main.php');
+if (!str_contains($macosProbeMain, 'maximizeToggle($tmp)')
+    || !str_contains($macosProbeMain, 'minimize($tmp)')) {
+    fail('macOS 探针的 AppKit 动画判据不在临时窗口 —— 主窗口首帧会被动画阻塞 abort');
+}
+if (!str_contains($macosProbeMain, '$settle = $platform->now() + 800.0')) {
+    fail('macOS 探针的动画判据后没有沉降等待 —— 动画尾帧会落进首帧时钟');
+}
+fwrite(STDOUT, "  ok     macOS 探针：动画在临时窗口 + 沉降，首帧时钟干净\n");
 
 // ── Route 架构（注解即导航 → 启动期反射 → reducer 可选 → 命名解耦）──────
 // 这一层最容易"悄悄退化"的地方：

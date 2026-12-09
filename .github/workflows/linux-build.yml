@@ -91,6 +91,7 @@ jobs:
         with:
           php-version: ${{ matrix.php }}
           coverage: none
+          extensions: mbstring, curl, openssl, zip
           tools: composer:v2
         env:
           fail-fast: true
@@ -102,6 +103,12 @@ jobs:
         run: |
           php -r 'if (!PHP_ZTS) { fwrite(STDERR, "Expected ZTS PHP\n"); exit(1); }'
           php -r 'if (!str_starts_with(PHP_VERSION, "${{ matrix.php }}.")) { fwrite(STDERR, "Expected PHP ${{ matrix.php }}.x, got " . PHP_VERSION . "\n"); exit(1); }'
+          for ext in mbstring curl openssl zip; do
+            php -r 'exit(extension_loaded($argv[1]) ? 0 : 1);' "$ext" || {
+              echo "::error title=缺扩展::setup-php 未启用 ${ext}"
+              exit 1
+            }
+          done
           php_home="$(php-config --prefix)"
           test -x "${php_home}/bin/php-config"
           test -f "${php_home}/lib/libphp.so"
