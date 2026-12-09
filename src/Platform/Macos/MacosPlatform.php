@@ -274,16 +274,25 @@ final class MacosPlatform implements Platform
 
         if ($type === 'key') {
             $name = (string) ($event['key'] ?? '');
-            if ($name !== '') {
-                $this->inputOf($handle)->push(KeyEvent::down(KeyChord::make(
-                    $name,
-                    (bool) ($event['ctrl'] ?? false),
-                    (bool) ($event['alt'] ?? false),
-                    (bool) ($event['shift'] ?? false),
-                )));
-
-                return 1;
+            if ($name === '') {
+                return 0;
             }
+
+            // ⌘↑/↓、⌥←/→ 在 macOS 上是文档两端与按词移动，统一在这里落成语义键位。
+            $mapped = MacosKeymap::normalize(
+                $name,
+                (bool) ($event['ctrl'] ?? false),
+                (bool) ($event['alt'] ?? false),
+            );
+            $this->inputOf($handle)->push(KeyEvent::down(KeyChord::make(
+                $mapped['key'],
+                $mapped['ctrl'],
+                $mapped['alt'],
+                (bool) ($event['shift'] ?? false),
+                (bool) ($event['control'] ?? false),
+            )));
+
+            return 1;
         }
 
         if ($type === 'char') {

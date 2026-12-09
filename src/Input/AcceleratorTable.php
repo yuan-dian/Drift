@@ -84,11 +84,12 @@ final class AcceleratorTable
     private static function keyOf(KeyChord $chord): string
     {
         return sprintf(
-            '%s|%d|%d|%d',
+            '%s|%d|%d|%d|%d',
             $chord->key,
             $chord->ctrl ? 1 : 0,
             $chord->alt ? 1 : 0,
             $chord->shift ? 1 : 0,
+            $chord->control ? 1 : 0,
         );
     }
 }

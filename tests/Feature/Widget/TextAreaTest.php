@@ -234,9 +234,61 @@ final class TextAreaTest extends SmokeTestCase
         $this->flushChecks();
     }
 
+    /** ⌃A / ⌃E / ⌃K：Emacs 行级键（macOS 标配） */
+    public function testEmacsLineKeys(): void
+    {
+        [$state] = $this->mount("abc\ndefgh");
+        $state->beginEditing();
+        $state->moveCaret(7);   // 第二行中间
+
+        $state->handleKey(KeyEvent::down(KeyChord::control('A')));
+        $lineStart = $state->caretOffset();
+        $state->handleKey(KeyEvent::down(KeyChord::control('E')));
+        $lineEnd = $state->caretOffset();
+
+        $state->moveCaret(7);
+        $state->handleKey(KeyEvent::down(KeyChord::control('K')));
+
+        check('TextArea · ⌃A 到行首', $lineStart === 4, "offset={$lineStart}");
+        check('TextArea · ⌃E 到行尾', $lineEnd === 9, "offset={$lineEnd}");
+        check('TextArea · ⌃K 删到行尾', $state->text() === "abc\ndef", "text={$state->text()}");
+
+        $this->flushChecks();
+    }
+
+    /** Home / ⌃A 之后上下移从行首重新起列，不沿用进入行首前的目标列 */
+    public function testLineEdgeResetsGoalColumn(): void
+    {
+        [$state] = $this->mount("abcdef\nghijkl\nmnopqr");
+        $state->beginEditing();
+        $state->moveCaret(9);   // 第二行 "gh|ijkl" 的 i 之后（列 2）
+
+        // 先上下移一次，把目标列钉成 2；再回到行首。
+        $state->handleKey(KeyEvent::down(KeyChord::down()));
+        $state->handleKey(KeyEvent::down(KeyChord::up()));
+        $state->handleKey(KeyEvent::down(KeyChord::home()));
+        $state->handleKey(KeyEvent::down(KeyChord::down()));
+
+        check('TextArea · Home 后目标列清零', $state->caretOffset() === 14, "offset={$state->caretOffset()}");
+
+        $this->flushChecks();
+    }
+
+    /** 行级删除在行边界也要吞，不能落到 TextKeymap 降级成删到文档两端 */
+    public function testLineDeleteAtLineEdgeDoesNotCrossLines(): void
+    {
+        [$state] = $this->mount("abc\ndefgh");
+        $state->beginEditing();
+        $state->moveCaret(3);   // 第一行行尾
+        $state->handleKey(KeyEvent::down(KeyChord::control('K')));
+
+        check('TextArea · 行尾 ⌃K 不跨行', $state->text() === "abc\ndefgh", "text={$state->text()}");
+
+        $this->flushChecks();
+    }
+
     /**
      * `Ctrl+Home` / `Ctrl+End` 一步到**文档**两端，与无修饰的 `Home`/`End` 分开。
-     *
      * ★ 多行框的 `interceptKey()` 排在 `TextKeymap` 之前，按"键名"匹配 `Home`/`End`
      *   ⇒ `Ctrl+Home` 会被它当成行首吃掉，`TextKeymap` 里那四条映射永远不生效。
      *   这条判据专抓这一层：`Home` 到行首（4），`Ctrl+Home` 必须到全文首（0）。

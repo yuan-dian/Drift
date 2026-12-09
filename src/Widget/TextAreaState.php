@@ -7,8 +7,9 @@ use Drift\Errors;
 use Drift\Geometry\Axis;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Size;
-use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
+use Drift\Input\TextIntent;
+use Drift\Input\TextKeymap;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderTextArea;
 use Drift\Text\Paragraph;
@@ -103,9 +104,19 @@ final class TextAreaState extends EditableTextState implements Scrollable, Scrol
     {
         $chord = $event->chord;
 
+        // 行级动作要段落信息，只有这里能执行；其余动作落回 TextKeymap。
+        $intent = TextKeymap::intentOf($chord);
+        if ($intent !== null && $intent->isLineScoped()) {
+            // 行级移动换了列基准，目标列不能跨过去（否则 Home 后 ↓ 会斜着跑）。
+            $this->goalX = null;
+
+            return $this->applyLineIntent($intent);
+        }
+
         // 上下移是**唯一**保留目标列的键（翻页也是行移动，同样保留）；其余任何键都把它清掉
         $vertical = $chord->key === 'Up' || $chord->key === 'Down'
-            || $chord->key === 'PageUp' || $chord->key === 'PageDown';
+            || $chord->key === 'PageUp' || $chord->key === 'PageDown'
+            || ($chord->control && ($chord->key === 'N' || $chord->key === 'P'));
         if (!$vertical) {
             $this->goalX = null;
         }
@@ -137,21 +148,42 @@ final class TextAreaState extends EditableTextState implements Scrollable, Scrol
             if ($chord->key === 'PageUp' || $chord->key === 'PageDown') {
                 $this->moveVerticalByPage($chord->key === 'PageDown' ? 1 : -1, $chord->shift);
             } else {
-                $this->moveVertical($chord->key === 'Down' ? 1 : -1, $chord->shift);
+                $this->moveVertical($chord->key === 'Down' || $chord->key === 'N' ? 1 : -1, $chord->shift);
             }
 
             return true;
         }
 
-        // ★ 只认**无 Ctrl** 的 `Home`/`End`：`Ctrl+Home` 是文档首，归 `TextKeymap`。
-        //   按键名匹配而不判修饰键，会把它当行首吃掉 ⇒ 那张表里的四条映射永不生效。
-        if (!$chord->ctrl && ($chord->key === 'Home' || $chord->key === 'End')) {
-            $this->moveToLineEdge($chord->key === 'End', $chord->shift);
-
-            return true;
-        }
-
         return false;
+    }
+
+    /** `MoveLine*` / `SelectLine*` / `DeleteToLine*`：只有多行框有"行"这一层。 */
+    private function applyLineIntent(TextIntent $intent): bool
+    {
+        switch ($intent) {
+            case TextIntent::MoveLineStart:
+                $this->moveToLineEdge(false, false);
+
+                return true;
+            case TextIntent::MoveLineEnd:
+                $this->moveToLineEdge(true, false);
+
+                return true;
+            case TextIntent::SelectLineStart:
+                $this->moveToLineEdge(false, true);
+
+                return true;
+            case TextIntent::SelectLineEnd:
+                $this->moveToLineEdge(true, true);
+
+                return true;
+            case TextIntent::DeleteToLineStart:
+                return $this->deleteToLineStart();
+            case TextIntent::DeleteToLineEnd:
+                return $this->deleteToLineEnd();
+            default:
+                return false;
+        }
     }
 
     /**
@@ -244,6 +276,50 @@ final class TextAreaState extends EditableTextState implements Scrollable, Scrol
         }
 
         $this->settle($extend ? $draft->extendSelectionTo($target) : $draft->moveCaret($target));
+    }
+
+    /** ⌘Backspace：删到行首（不含换行）。已在行首也吞，不跨行。 */
+    private function deleteToLineStart(): bool
+    {
+        $paragraph = $this->paragraph();
+        if ($paragraph === null) {
+            return false;
+        }
+
+        $draft = $this->draft();
+        $offset = $draft->caretOffset();
+        $line = $paragraph->lines[$paragraph->lineIndexAt($offset)];
+        $lineStart = $line->textStart;
+        if ($lineStart >= $offset) {
+            // 边界也吞：返回 false 会让 TextKeymap 把它降级成"删到文档首"，跨行删。
+            return true;
+        }
+
+        $this->settle($draft->deleteBackwardTo($lineStart));
+
+        return true;
+    }
+
+    /** ⌃K / ⌘Delete：删到行尾（不含换行）。已在行尾也吞，不跨行。 */
+    private function deleteToLineEnd(): bool
+    {
+        $paragraph = $this->paragraph();
+        if ($paragraph === null) {
+            return false;
+        }
+
+        $draft = $this->draft();
+        $offset = $draft->caretOffset();
+        $line = $paragraph->lines[$paragraph->lineIndexAt($offset)];
+        $lineEnd = $line->textStart + $line->textLength;
+        if ($lineEnd <= $offset) {
+            // 边界也吞：返回 false 会让 TextKeymap 把它降级成"删到文档尾"，跨行删。
+            return true;
+        }
+
+        $this->settle($draft->deleteForwardTo($lineEnd));
+
+        return true;
     }
 
     // ── 滚动（`Scrollable`）──────────────────────────────────────────────

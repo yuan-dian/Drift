@@ -291,13 +291,13 @@ static const char *keyName(KeySym sym)
         case 0x0020: return "Space";
         case 0xff0d: return "Enter";
         case 0xff1b: return "Escape";
-        case 0xff08: return "BackSpace";
+        case 0xff08: return "Backspace";
         case 0xff09: return "Tab";
         case 0xffff: return "Delete";
-        case 0xff51: return "ArrowLeft";
-        case 0xff52: return "ArrowUp";
-        case 0xff53: return "ArrowRight";
-        case 0xff54: return "ArrowDown";
+        case 0xff51: return "Left";
+        case 0xff52: return "Up";
+        case 0xff53: return "Right";
+        case 0xff54: return "Down";
         case 0xff50: return "Home";
         case 0xff57: return "End";
         case 0xff55: return "PageUp";

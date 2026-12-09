@@ -34,6 +34,7 @@ final readonly class KeyChord
         public bool $ctrl,
         public bool $alt,
         public bool $shift,
+        public bool $control = false,
     ) {
     }
 
@@ -55,14 +56,25 @@ final readonly class KeyChord
      *   真机上**从来没生效过**，而它的单元测试拿小写 chord 直接喂 ⇒ 实现与测试
      *   同源，一起绿。这类错误没有独立判据能发现，只能让"两种写法"不存在。
      */
-    public static function make(string $key, bool $ctrl = false, bool $alt = false, bool $shift = false): self
+    public static function make(string $key, bool $ctrl = false, bool $alt = false, bool $shift = false, bool $control = false): self
     {
-        return new self(\strlen($key) === 1 ? \strtoupper($key) : $key, $ctrl, $alt, $shift);
+        return new self(\strlen($key) === 1 ? \strtoupper($key) : $key, $ctrl, $alt, $shift, $control);
     }
 
     public static function ctrl(string $key): self
     {
         return self::make($key, ctrl: true);
+    }
+
+    /**
+     * 字面 **Control** 键（macOS 的 ⌃），不是命令位。
+     *
+     * ★ 与 `ctrl()` 分开：`⌃A` 在 macOS 是行首，`⌘A`（= `ctrl('A')`）是全选；
+     *   合到一位会让两者再也分不开。Win/Linux 上桥不上报这一位，恒 `false`。
+     */
+    public static function control(string $key): self
+    {
+        return self::make($key, control: true);
     }
 
     public static function alt(string $key): self
@@ -80,7 +92,6 @@ final readonly class KeyChord
     {
         return new self('F' . (string) $n, false, false, false);
     }
-
     public static function tab(): self
     {
         return self::make('Tab');
@@ -153,13 +164,17 @@ final readonly class KeyChord
         return $this->key === $other->key
             && $this->ctrl === $other->ctrl
             && $this->alt === $other->alt
-            && $this->shift === $other->shift;
+            && $this->shift === $other->shift
+            && $this->control === $other->control;
     }
 
     /** 调试/日志用（`'Ctrl+Shift+A'`）—— 不是给 UI 显示的本地化文案 */
     public function label(): string
     {
         $parts = [];
+        if ($this->control) {
+            $parts[] = 'Control';
+        }
         if ($this->ctrl) {
             $parts[] = 'Ctrl';
         }
@@ -172,5 +187,70 @@ final readonly class KeyChord
         $parts[] = $this->key;
 
         return implode('+', $parts);
+    }
+
+    /**
+     * 本平台习惯的显示文本（菜单 / 提示）—— `label()` 仍是调试用。
+     *
+     * ★ macOS 用符号（`⇧⌘Z` / `⌥←`），Win/Linux 用 `Ctrl+Shift+Z`。
+     *   修饰键顺序按 Apple HIG：`⌃⌥⇧⌘`；这里没有 `⌃` 语义位，所以是 `⌥⇧⌘`。
+     * ★ 纯函数、显式收 `$os`：测试与未来「主题携带 OS 家族」都能直接喂，
+     *   不依赖进程实际跑在哪。
+     */
+    public function nativeLabel(OsFamily $os): string
+    {
+        if ($os !== OsFamily::Macos) {
+            return $this->label();
+        }
+
+        $mods = '';
+        if ($this->control) {
+            $mods .= '⌃';
+        }
+        if ($this->alt) {
+            $mods .= '⌥';
+        }
+        if ($this->shift) {
+            $mods .= '⇧';
+        }
+        if ($this->ctrl) {
+            $mods .= '⌘';
+        }
+
+        return $mods . self::macKeyName($this->key);
+    }
+
+    /** macOS 菜单的键名习惯：方向键与编辑键用符号，F 键 / 字母原样。 */
+    private static function macKeyName(string $key): string
+    {
+        return match ($key) {
+            'Left' => '←',
+            'Right' => '→',
+            'Up' => '↑',
+            'Down' => '↓',
+            'Enter' => '↩',
+            'Backspace' => '⌫',
+            'Delete' => '⌦',
+            'Tab' => '⇥',
+            'Escape' => 'Esc',
+            'PageUp' => 'PgUp',
+            'PageDown' => 'PgDn',
+            default => $key,
+        };
+    }
+
+    /**
+     * 桥允许返回的键名（`@internal`，跨语言契约判据用）。
+     *
+     * ★ 单字符（字母 / 数字 / 标点）与 `F1`–`F24` 不列：判据按形状放行，
+     *   这里只收「有名字的功能键」。
+     */
+    public static function knownKeyNames(): array
+    {
+        return [
+            'Tab', 'Enter', 'Escape', 'Backspace', 'Delete',
+            'Left', 'Right', 'Up', 'Down', 'Home', 'End', 'PageUp', 'PageDown',
+            'Space', 'Apps',
+        ];
     }
 }

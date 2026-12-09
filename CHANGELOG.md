@@ -20,6 +20,25 @@
 
 ## Unreleased
 
+- **文本编辑收成「键位 → `TextIntent` → 动作」（A176）**：`TextKeymap` 不再把 Win/Linux 键位
+  当语义键位、靠 macOS 补丁；平台差异只在 `intentOf(KeyChord, OsFamily)` 一处。
+  `⌘Backspace` / `⌘Delete` 现在正确删到行首/行尾（此前误当删词）。行级动作由
+  `TextAreaState` 执行，其余落 `TextDraft`；单行框降级文档两端。
+
+- **`⌃` 升级为独立语义位，macOS Emacs 键落地（A175）**：`KeyChord` 加 `$control`（字面 Control，
+  与命令位 `$ctrl` 分开——`⌃A` 行首、`⌘A` 全选）。桥不再丢弃 `⌃`，`⌃F/B` 字符移动、
+  `⌃D/H` 删前后、`⌃A/E` 行首行尾、`⌃K` 删到行尾、`⌃N/P` 上下行；行级走 `TextAreaState`，
+  单行走 `TextKeymap`。`⌃Y`（yank）需要 kill ring，未做。
+
+- **`⌥` 特殊字符与 `⌘←/→` 行首行尾（A174）**：桥之前把 `⌥` 和 `⌘` 一起当命令键，
+  `⌥8` 的 •、`⌥` + 字母的 å 都被吞；现在只挡 `⌘`，`⌥` 继续产生文本。
+  `⌘←/→` 落成裸 `Home/End`（多行框走 `moveToLineEdge`），`⌘↑/↓` 仍是文档首/尾。
+
+- **菜单快捷键按平台显示（A173）**：`MenuItem` 原来直接印 `label()`，macOS 上显示 `Ctrl+R` /
+  `Alt+Left`。新增 `KeyChord::nativeLabel(OsFamily)`：macOS 用 `⌥⇧⌘` + 键名符号（`⌘R` /
+  `⌥←` / `⌘↩`），Win/Linux 保持 `Ctrl+Shift+Key`；`OsFamily::current()` 读宿主家族。
+  桥键名判据升级为白名单（`BridgeKeyNamesTest`），替代只抓已知错的 `Arrow*` / `BackSpace` 黑名单。
+
 - **新增第三平台 macOS arm64（AppKit），M1 未在真机验证（P7）**：`src/Platform/Macos/` 与
   `cpp-src/macos/` 一套壳 + 适配器，接窗口生命周期、事件泵、贴帧、DPI、系统外观、剪贴板、
   外部打开、错误框、IO 池与图片解码。端口形状一个没改 —— 新平台只加壳与适配器。
@@ -29,14 +48,19 @@
     `backingScaleFactor` 做一次；`place()` 与 `position()` 都按客户区左上角，往返自洽。
   - 渲染已接 Skia（A171）：`MacosSurfaceProvider` 按 `function_exists('drift_skia_canvas_create')`
     运行期探测，有桥走 `MacosSkiaSurface`（每帧新建 + 显式 `dispose()`），否则退回软光栅；
-    两个工程文件链 `cpp/skia-macos`（`-Wl,-all_load` + system framework），`macos-build.yml`
+    两个工程文件链 `cpp/skia-macos`（10 个 `.a` 整组列两遍 + system framework；ld64 无
+    `--start-group`，`-all_load` 会撞 freetype 重复符号），`macos-build.yml`
     从 deps-v3 取包，探针新增 `[BACKEND] skia` 判据 —— 回退软光栅即红。
     `dialog()` / `tray()` 返回 `null`，材质 / `NSAccessibility` / IME 候选窗是显式 no-op。
   - 新增 `probes/macos_apple/`（探针门 + hello 编译可达性门）与 `.github/workflows/macos-build.yml`；
     `examples/hello` 加 `bin/macos` 组合根与 `project.macos.yml`。
-  - **已知缺口（接真机前必须处理）**：`KeyChord` 缺 Meta 位，桥把 ⌘ 并进 `ctrl` 上报 ——
-    加速键能跑，但"⌘ 与 Ctrl 是同一个键"在真机上是错的；`Wait` 光标回落箭头（macOS 无公开
-    busy 光标 API）；滚动方向符号按 Apple 文档取正，真机需复核。
+  - **键位已收口（A172–A176）**：不加 `$meta`，`$ctrl` 是命令位，macOS 只认 ⌘；`$control`
+    是字面 ⌃ 的独立位（`⌃A` 行首、`⌘A` 全选），方向键名统一成 `Left/Right/Up/Down`，
+    键名优先布局字符；`⌘↑/↓` → 文档首/尾、`⌘←/→` → 行首/行尾，菜单按平台显示 `⌘R` / `⌥←`。
+    编辑键收成「键位 → `TextIntent` → 动作」，平台差异只在 `intentOf()` 一处；`⌥` 特殊字符放行。
+  - **已知缺口**：`Wait` 光标回落箭头（macOS 无公开 busy 光标 API）；滚动方向符号按 Apple
+    文档取正，真机需复核；`⌃Y` / `⌃W` 的 kill ring 未接；`⌘Backspace` 在行首的并行动为
+    （当前吞掉不删，macOS 原生会合并行）留待真机验证。
 
 - **macOS 有了 Skia 构建通道，资产自 `deps-v3` 起随包发布**：新增 `.github/workflows/macos-deps.yml`
   （`macos-15` / Apple Silicon 原生编，不交叉编译），与 Windows / Linux 两条通道同形 —— 只产
