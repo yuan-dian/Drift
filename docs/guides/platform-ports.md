@@ -10,7 +10,7 @@
 |---|---|---|---|
 | Win32 x64 | 完整桌面实现 | `drift-build`（增量）+ `probe-window`；发版用 `--full` | 触控 / 笔未做；`tray()` 恒 `null`（与 X11 相反：X11 只要有托盘宿主就能用，Win32 是**这个服务没做**） |
 | Linux x64（X11） | 已过公开 CI 端到端门，桌面窗口能力齐全 | `bash probes/linux_x11/build.sh`（Xvfb + fluxbox + xclip + yad + Linux Skia `.a`） | 无 Wayland / AT-SPI / 完整 IME 组合输入 / per-monitor DPI（每屏一值）；系统色靠 HC 兜底配色；材质空实现；剪贴板仅 UTF-8 纯文本，对话框/托盘/打开地址分别依赖 zenity 或 yad、托盘宿主、xdg-open |
-| macOS arm64（AppKit） | 已接 M1（**未在真机验证**） | `bash probes/macos_apple/build.sh`（clang + Objective-C++，无 Skia）+ `probes/macos_apple/app-gate.sh`（hello 编译可达性）；CI 见 `macos-build.yml` | 渲染仍是 CPU 软光栅（arm64 Skia 包已由 `macos-deps.yml` 原生编出、自 `deps-v3` 起随包发布，但资产还没发出来，消费侧未接）；`dialog()` / `tray()` 恒 `null`（M1 不做原生模态，它要跑嵌套 runloop，与"泵消息由 PHP 驱动"冲突）；完整 IME 未接（要 `NSTextInputClient` 全套）；`NSAccessibility` 未接；材质空实现；`Wait` 光标回落箭头（macOS 无公开的 busy 光标 API） |
+| macOS arm64（AppKit） | 已接 M1（**未在真机验证**） | `bash probes/macos_apple/build.sh`（clang + Objective-C++，无 Skia）+ `probes/macos_apple/app-gate.sh`（hello 编译可达性）；CI 见 `macos-build.yml` | 渲染仍是 CPU 软光栅（arm64 Skia 包已由 `macos-deps.yml` 原生编出并随 `deps-v3` 发布，消费侧未接）；`dialog()` / `tray()` 恒 `null`（M1 不做原生模态，它要跑嵌套 runloop，与"泵消息由 PHP 驱动"冲突）；完整 IME 未接（要 `NSTextInputClient` 全套）；`NSAccessibility` 未接；材质空实现；`Wait` 光标回落箭头（macOS 无公开的 busy 光标 API） |
 
 ## 端口集合与"没有"的三种写法
 
