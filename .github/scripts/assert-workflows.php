@@ -1496,6 +1496,9 @@ $macosGateAnchors = [
     'brew install cmake gmp mpfr pkg-config' => 'tpc 无条件链 gmp/gmpxx/mpfr，Homebrew 前缀是唯一 -L',
     'extensions: mbstring, curl, openssl, zip' => 'setup-php 必须显式声明构建所需扩展（与 Windows 门同口径）',
     'extension_loaded($argv[1])' => '声明后回读扩展，缺扩展要在 composer 前报出',
+    'php tools/fetch-deps.php --platform=macos-arm64' => '取已发布的 deps-v3 macOS 包（缺包当场停）',
+    'skia_home="${GITHUB_WORKSPACE}/cpp/skia-macos"' => 'Restore 解到仓库根的 cpp/skia-macos',
+    'out/Release-x64/libskia.a' => 'Restore 后必须验到静态库，不许退回软光栅',
     'probes/macos_apple/app-gate.sh' => '应用门（examples/hello）',
     'probes/macos_apple/build.sh' => '平台桥门（真窗口 + 消息泵）',
     'if: failure()' => '失败现场必须留档',
@@ -1521,6 +1524,34 @@ if ($watchdogs !== 2) {
     fail('probes/macos_apple/build.sh 的 run_bounded 应有 2 处（编译 + 运行），实际 ' . $watchdogs . ' 处');
 }
 fwrite(STDOUT, '  ok     macOS 端到端门：' . count($macosGateAnchors) . " 个链路环节 + 3 条看门狗判据\n");
+
+// macOS 消费侧必须真的链 Skia：工程里有 -lskia、探针脚本把包与桥源放进工作区。
+// 缺任一项都只剩软光栅分支 —— 门照样绿，但验的不是 Skia。
+foreach ([
+    'examples/hello/project.macos.yml' => $root . '/examples/hello/project.macos.yml',
+    'probes/macos_apple/project.yml' => $root . '/probes/macos_apple/project.yml',
+] as $name => $path) {
+    $text = (string) @file_get_contents($path);
+    // `-lskia` 是 `-lskia-disabled` 的前缀，只做 str_contains 会把变异判绿。
+    if (!str_contains($text, '-Icpp/skia-macos')
+        || \preg_match('/^\s*-\s+-lskia\s*$/m', $text) !== 1) {
+        fail($name . ' 没链 macOS Skia —— 只剩软光栅分支');
+    }
+    // libskia.a 内联了一份 freetype，`-all_load` 会把两份都拉进来（877 个重复符号）。
+    // 按行匹配实际 flag：注释里提到 `-all_load` 不能算。
+    if (\preg_match('/^\s*-\s+-[^\s]*all_load\s*$/m', $text) === 1) {
+        fail($name . ' 用了 -all_load —— 会与 libfreetype2.a 撞重复符号，改成整组列两遍');
+    }
+}
+$macosProbeScript = (string) @file_get_contents($root . '/probes/macos_apple/build.sh');
+if (!str_contains($macosProbeScript, 'DRIFT_SKIA_HOME')
+    || !str_contains($macosProbeScript, 'drift_skia.cc')
+    || !str_contains($macosProbeScript, '\[BACKEND\] skia')) {
+    fail('probes/macos_apple/build.sh 没把 Skia 包/桥源放进工作区，或没有后端判据');
+}
+// provider 是否真走 Skia 由探针的 instanceof 判据回答；静态文本只能证明分支还在，
+// 加一个 `false &&` 就绕过去了 —— 不在这里造一条与实现同源的假判据。
+fwrite(STDOUT, "  ok     macOS Skia 消费侧：工程链接 + 探针软链 + 后端判据\n");
 
 // 原生等待的丢唤醒死循环：distantFuture 会让 IO 唤醒早于 nextEvent 等待时
 // 永久空转（run 48086506933 / 48202471447 的 IO 段卡死）。有限轮询片是解药。

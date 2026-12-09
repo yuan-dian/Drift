@@ -27,7 +27,10 @@
     `tools/Abi/Contract.php` 的收集器因此按**扩展名族**取实现（`.cc` + `.mm`，A169）。
   - 坐标口径统一为「**ABI 边界一律物理像素**」：AppKit 的点↔像素换算只在桥内按
     `backingScaleFactor` 做一次；`place()` 与 `position()` 都按客户区左上角，往返自洽。
-  - 渲染只有 CPU 软光栅（`MacosSurfaceProvider` 没有 Skia 分支 —— macOS 侧没有那份产物）。
+  - 渲染已接 Skia（A171）：`MacosSurfaceProvider` 按 `function_exists('drift_skia_canvas_create')`
+    运行期探测，有桥走 `MacosSkiaSurface`（每帧新建 + 显式 `dispose()`），否则退回软光栅；
+    两个工程文件链 `cpp/skia-macos`（`-Wl,-all_load` + system framework），`macos-build.yml`
+    从 deps-v3 取包，探针新增 `[BACKEND] skia` 判据 —— 回退软光栅即红。
     `dialog()` / `tray()` 返回 `null`，材质 / `NSAccessibility` / IME 候选窗是显式 no-op。
   - 新增 `probes/macos_apple/`（探针门 + hello 编译可达性门）与 `.github/workflows/macos-build.yml`；
     `examples/hello` 加 `bin/macos` 组合根与 `project.macos.yml`。
@@ -49,6 +52,10 @@
     两件事在 macOS 上第一次分开，合在一个布尔上只能谎报。`version --check` 与 `sync-lock-anchors`
     的期望改按 `Platforms::releasedAt($tag)` 算，README 的哈希块从"按位置替换"改成
     "`# <平台 id>` + 哈希成对、按锁整段重写"。
+
+- **deps-v3 三平台依赖包已发布**：`Cross-platform deps` run `48213832571` success，Release `deps-v3` 含 win-x64 / linux-x64 / macos-arm64 各 zip + sha256；发布提交 `bfa78db2` 上 `version --check` 绿。Windows `workflow_run` 补跑 `48215779090` success。
+  - 依赖版本提升的 Verify 红窗已收：`verify.yml` 与 `windows-build.yml` 对 `DEPS_VERSION` 做 paths-ignore；bump commit `2475b66e` 上的旧锁不再被当作产品失败，锁与派生副本的真实性由 `deps.yml` 自己的 `version --check` 守。
+  - `version --check` 增加 README 当前 DEPS_VERSION 行校验 + 变异自证，避免哈希块是 v3、人读表还停在 v2 的静默缺口。
 
 - **Breaking：文本外观收成一份声明（A165）**：`Text` / `ReactiveText` / `LiveText` / `RichText`
   各有 7 条平行字段、`RichText` 是第 4 份半套、`TextStyleResolution` 要 7 个 abstract 访问器、
