@@ -393,11 +393,12 @@ function probeImageDecode(string $dir): void
 /**
  * 窗口管理判据：客户区几何往返 + 最小尺寸 + 最大化 + DPI。
  *
- * ★ 跑在**主窗口**上（不另建临时窗口）：macOS 的 `windowWillClose:` 在最后
- *   一个窗口关闭时会推 `quit`，临时窗口先销毁会把 quit 留在队列里，主循环
- *   一启动就收工。测完把几何摆回去即可。
  * ★ place 与 position 都按**客户区**左上角，所以往返必须自洽：摆 400x300 @ (120,140)
  *   读回就得是 400x300 @ (120,140)。这是"桥内左下↔左上翻转写对没有"的直接判据。
+ * ★ 最大化/最小化在**临时窗口**上验，与主窗口同构于 X11 探针。原因：AppKit 的
+ *   zoom/miniaturize 带动画，主线程阻塞几百 ms；放在跑帧的主窗口上，这段
+ *   阻塞会被首帧的 FrameClock 读成 717ms 卡顿 ⇒ RECOVERABLE ⇒ 真机 abort(3)，
+ *   关闭链还没来得及上报就死了。临时窗口销毁不会置 quit（主窗口还在）。
  */
 function probeWindowManagement(MacosPlatform $platform, int $handle): void
 {
@@ -405,6 +406,28 @@ function probeWindowManagement(MacosPlatform $platform, int $handle): void
     $win = $platform->window();
 
     echo '[WM] dpr=' . $platform->screen($handle)->scale() . "\n";
+
+    // 动画类状态先验（临时窗口）：AppKit 的 zoom/miniaturize 会阻塞主线程几百 ms。
+    // 放在主窗口 place 之前，这段挂起落在 EventLoop 首帧之前，不会被 FrameClock
+    // 读成 717ms 卡顿而 abort；临时窗口 destroy 不置 quit（主窗口还在）。
+    $tmp = $win->createWindow('macOS WM probe', 200, 160);
+    if ($tmp <= 0) {
+        echo "[FAIL] createWindow (tmp)\n";
+        exit(1);
+    }
+    $win->show($tmp);
+    $win->maximizeToggle($tmp);
+    echo '[WM] zoomed=' . ($win->isMaximized($tmp) ? '1' : '0') . "\n";
+    $win->minimize($tmp);
+    echo "[WM] minimized=1\n";
+    $win->destroy($tmp);
+
+    // 等 AppKit 的 zoom/miniaturize 动画彻底结算再进主循环：否则动画的
+    // 几百 ms 会落到 EventLoop 首帧的 FrameClock 上，被当成"卡死"abort。
+    $settle = $platform->now() + 800.0;
+    while ($platform->now() < $settle) {
+        $platform->waitEvents(20.0);
+    }
 
     $win->setMinSize($handle, 400, 300);
     echo "[WM] min 400x300\n";
@@ -417,12 +440,6 @@ function probeWindowManagement(MacosPlatform $platform, int $handle): void
     $px = $pos === null ? -1 : (int) \round($pos->x);
     $py = $pos === null ? -1 : (int) \round($pos->y);
     echo "[WM] place {$pw}x{$ph} @ {$px},{$py}\n";
-
-    $win->maximizeToggle($handle);
-    echo '[WM] zoomed=' . ($win->isMaximized($handle) ? '1' : '0') . "\n";
-
-    $win->minimize($handle);
-    echo "[WM] minimized=1\n";
 
     // 摆回主窗口尺寸，后面的帧与贴图按 320x240 跑。
     $win->place($handle, Rect::fromLtrb(160.0, 180.0, 480.0, 420.0), false);

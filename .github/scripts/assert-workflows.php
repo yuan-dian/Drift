@@ -1526,6 +1526,18 @@ if (!str_contains($macosBridgeLive, 'ms < 0.0 ? pollSliceMs : ms')) {
 }
 fwrite(STDOUT, "  ok     macOS 桥等待：有限轮询片，无 distantFuture 死循环\n");
 
+// AppKit 的 zoom/miniaturize 带动画（实测阻塞 717ms ⇒ 首帧 FrameClock
+// RECOVERABLE ⇒ 真机 abort 3）。判据必须说清临时窗口 + 沉降，不能只在主窗口上验。
+$macosProbeMain = (string) @file_get_contents($root . '/probes/macos_apple/app/main.php');
+if (!str_contains($macosProbeMain, 'maximizeToggle($tmp)')
+    || !str_contains($macosProbeMain, 'minimize($tmp)')) {
+    fail('macOS 探针的 AppKit 动画判据不在临时窗口 —— 主窗口首帧会被动画阻塞 abort');
+}
+if (!str_contains($macosProbeMain, '$settle = $platform->now() + 800.0')) {
+    fail('macOS 探针的动画判据后没有沉降等待 —— 动画尾帧会落进首帧时钟');
+}
+fwrite(STDOUT, "  ok     macOS 探针：动画在临时窗口 + 沉降，首帧时钟干净\n");
+
 // ── Route 架构（注解即导航 → 启动期反射 → reducer 可选 → 命名解耦）──────
 // 这一层最容易"悄悄退化"的地方：
 //   ① 导航元数据双写：RouteManifest 又长出写 id/icon/title 的清单（注解之外）；
