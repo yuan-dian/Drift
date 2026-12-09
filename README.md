@@ -121,9 +121,11 @@ PHPX_HOME=/path/to/phpx bash probes/linux_x11/build.sh
 
 ```text
 # win-x64
-90aafe68a178f8b97e365a6733ee48e64cfa83a61d81e961e1398487e5b68d16
+6e6efd0559276350fb6858a27753d08a39f9007fac637cc0ee32e6a770988d12
 # linux-x64
-dc444fbdfb168832a4b9d890c9e422f3ba18bce35093b304c86fa93a32e6c73c
+f65e3073629bd5b41e45dffabdae31723c254c65a5c113bc9b00a0ffc89c147c
+# macos-arm64
+23f9496a71ab82f71b4d92432c24ff247b7dac5d16e3a4f41cac4831a6f57d22
 ```
 
 同一份 `cpp/` 重打包 SHA 不变（条目按路径排序、ZIP 时间统一）；取包命令、离线分发与发布流程见[依赖与发布](docs/guides/dependencies-and-release.md)。
