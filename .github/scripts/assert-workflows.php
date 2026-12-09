@@ -1513,6 +1513,19 @@ if ($watchdogs !== 2) {
 }
 fwrite(STDOUT, '  ok     macOS 端到端门：' . count($macosGateAnchors) . " 个链路环节 + 3 条看门狗判据\n");
 
+// 原生等待的丢唤醒死循环：distantFuture 会让 IO 唤醒早于 nextEvent 等待时
+// 永久空转（run 48086506933 / 48202471447 的 IO 段卡死）。有限轮询片是解药。
+$macosBridgeMm = (string) @file_get_contents($root . '/cpp-src/macos/drift_macos.mm');
+// C++ 注释用 // 和 /* */，上面那个 $stripComments 只去 YAML 的 #，别复用。
+$macosBridgeLive = (string) preg_replace('~/\*.*?\*/|//[^\r\n]*~s', '', $macosBridgeMm);
+if (str_contains($macosBridgeLive, 'distantFuture')) {
+    fail('drift_macos.mm 的 wait() 又用 distantFuture —— IO 唤醒早于等待发出就永久空转');
+}
+if (!str_contains($macosBridgeLive, 'ms < 0.0 ? pollSliceMs : ms')) {
+    fail('drift_macos.mm 的 wait() 没把无界等待切成有限轮询片 —— 丢唤醒无法自愈');
+}
+fwrite(STDOUT, "  ok     macOS 桥等待：有限轮询片，无 distantFuture 死循环\n");
+
 // ── Route 架构（注解即导航 → 启动期反射 → reducer 可选 → 命名解耦）──────
 // 这一层最容易"悄悄退化"的地方：
 //   ① 导航元数据双写：RouteManifest 又长出写 id/icon/title 的清单（注解之外）；

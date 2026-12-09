@@ -709,11 +709,14 @@ Array php_drift_macos_wait(Float timeoutMs)
         }
 
         const double ms = (double)timeoutMs;
-        NSDate *until = ms < 0.0
-            ? [NSDate distantFuture]
-            : [NSDate dateWithTimeIntervalSinceNow:ms / 1000.0];
-
+        // ★ 无界等待不能用 distantFuture：worker 在 nextEvent 进入等待**之前**
+        //   发出 CFRunLoopWakeUp 时唤醒丢失（管道有字节，但没人再叫 runloop），
+        //   for(;;) 就永久空转。改成 50ms 一片的有限等待：超时回循环顶，
+        //   ioWakeDrain() 下一次必把丢掉的唤醒补上。ms >= 0 语义不变。
+        constexpr double pollSliceMs = 50.0;
         for (;;) {
+            NSDate *until = [NSDate dateWithTimeIntervalSinceNow:
+                (ms < 0.0 ? pollSliceMs : ms) / 1000.0];
             NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny
                                                 untilDate:until
                                                    inMode:NSDefaultRunLoopMode
