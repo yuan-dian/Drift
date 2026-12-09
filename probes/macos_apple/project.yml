@@ -37,9 +37,20 @@ cxx-flags:
 
 ld-flags:
   - -Lcpp/skia-macos/out/Release-x64
-  # ld64 没有 GNU 的 --start-group；13 个 .a 之间存在反向依赖，手写顺序换版本就复发。
-  # `-all_load` 让静态库成员全部进入链接，顺序无关；代价只是产物变大。
-  - -Wl,-all_load
+  # ld64 没有 GNU 的 --start-group：整组列两遍，第一遍满足正向依赖，第二遍补反向。
+  # 不能用 `-all_load` —— libskia.a 内联了一份 freetype，与 libfreetype2.a 强制
+  # 全量会撞重复符号（run 48237489126 报了 877 个）。
+  - -lskia
+  - -lskcms
+  - -lexpat
+  - -lfreetype2
+  - -lpng
+  - -lz
+  - -ljpeg
+  - -lwebp
+  - -lwuffs
+  - -lbentleyottmann
+  # 第二遍：补 libskia.a 对上面这些库的反向引用
   - -lskia
   - -lskcms
   - -lexpat

@@ -1537,6 +1537,11 @@ foreach ([
         || \preg_match('/^\s*-\s+-lskia\s*$/m', $text) !== 1) {
         fail($name . ' 没链 macOS Skia —— 只剩软光栅分支');
     }
+    // libskia.a 内联了一份 freetype，`-all_load` 会把两份都拉进来（877 个重复符号）。
+    // 按行匹配实际 flag：注释里提到 `-all_load` 不能算。
+    if (\preg_match('/^\s*-\s+-[^\s]*all_load\s*$/m', $text) === 1) {
+        fail($name . ' 用了 -all_load —— 会与 libfreetype2.a 撞重复符号，改成整组列两遍');
+    }
 }
 $macosProbeScript = (string) @file_get_contents($root . '/probes/macos_apple/build.sh');
 if (!str_contains($macosProbeScript, 'DRIFT_SKIA_HOME')
