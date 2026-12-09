@@ -11,10 +11,13 @@ use Drift\Geometry\FlexAlign;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderProxy;
 use Drift\Rendering\BoxShadow;
+use Drift\Rendering\BoxStyle;
 use Drift\Rendering\Color;
 use Drift\Rendering\DisplayList;
+use Drift\Rendering\MetricToken;
 use Drift\Rendering\RasterCanvas;
 use Drift\Rendering\RecordingCanvas;
+use Drift\Theme\ThemeData;
 use Drift\Widget\Button;
 use Drift\Widget\Card;
 use Drift\Widget\Column;
@@ -28,7 +31,7 @@ use Drift\Widget\Text;
  *   ① 内边距**真进**盒尺寸（少了它内容贴边，卡片退化成一个描边矩形）
  *   ② 内容原点 = padding（盒尺寸对、偏移对不上 ⇒ 内容画在角上）
  *   ③ 内禀宽含 padding（Row/Dock 量出的自然宽窄一圈 ⇒ 文字被挤）
- *   ④ 显式 `->background()` ⇒ 默认边框/圆角**整套让位**（§15.7 纪律 3）
+ *   ④ 用户声明**逐轴**叠在主题基线上：改底色不丢边角，`->radius(0)` 真能直角（A177）
  *   ⑤ 阴影三层外扩且由外向内加深（单层实心 = 描边，不是影子）
  *   ⑥ **结构节点套代理盒 / 产盒孩子不套壳**（两种孩子两条路，见文末两个方法）
  * ★ M2-5 起 `RenderCard` 已删，Card 是 `StatelessWidget` ⇒ `effectiveBox()` 拿到的
@@ -48,6 +51,15 @@ final class CardTest extends SmokeTestCase
         $box?->layout(BoxConstraints::unbounded());
 
         return $box;
+    }
+
+    /** 指定主题下 Card 的解析样式（A179：基线归层看的就是这份值） */
+    private static function resolvedCardStyle(ThemeData $theme): ?BoxStyle
+    {
+        $el = Card::make(Text::make('卡片内容'))->createElement();
+        $el->mount(null, smokeContext()->withTheme($theme));
+
+        return $el->effectiveBox()?->mods()->boxStyle();
     }
 
     /**
@@ -149,31 +161,94 @@ final class CardTest extends SmokeTestCase
         );
     }
 
-    public function testExplicitBackgroundDisplacesBorderAndCorner(): void
+    /**
+     * 用户声明**逐轴**叠在主题基线上（A177）。
+     *
+     * ★ 本方法原先钉住的是旧行为："调了 `->background()` ⇒ 默认边框与圆角整套让位"。
+     *   那不是设计，是 `BoxStyle` 两态合并的产物 —— 声明层每根轴都表达不出"没设"，
+     *   只能全有全无；于是 `music` 里每张卡片都得把 `background/border/radius` 三行
+     *   逐字复述一遍，否则改一个就丢两个。
+     * ★ 三格分别守：① 只改底色 ⇒ 边与角照旧；② `->radius(0)` 是**明确直角**（旧实现
+     *   被当成"没设"、静默回退 2.0）；③ `->radius(12)` 只改圆角，底与边不能跟着丢
+     *   （旧实现实测 `bg=null border=null`，整块变白且不报错）。
+     */
+    public function testDeclarationsStackPerAxisOverThemeBaseline(): void
     {
         $red = Color::fromRgb(0xFF, 0x00, 0x00);
-        $box = self::laidOut(Card::make(Text::make('卡片内容'))->background($red));
-        $size = $box?->size();
-        if ($box === null || $size === null) {
-            check('Card · 显式 background ⇒ 默认边框让位', false, 'no box');
-            check('Card · 显式 background ⇒ 默认圆角也让位', false, 'no box');
 
-            return;
-        }
-        $canvas = self::paintAt($box, (int) ceil($size->width) + 8, (int) ceil($size->height) + 8, 4.0, 4.0);
+        $fill = self::laidOut(Card::make(Text::make('卡片内容'))->background($red));
+        $fillStyle = $fill?->mods()->boxStyle();
         check(
-            'Card · 显式 background ⇒ 默认边框让位（边上就是纯底色，不是灰描边）',
-            $canvas->pixelAt(4, (int) round(4.0 + $size->height / 2.0))->equals($red),
-            sprintf(
-                'rgb(%d,%d,%d)',
-                $canvas->pixelAt(4, (int) round(4.0 + $size->height / 2.0))->r,
-                $canvas->pixelAt(4, (int) round(4.0 + $size->height / 2.0))->g,
-                $canvas->pixelAt(4, (int) round(4.0 + $size->height / 2.0))->b,
-            ),
+            'Card · ->background() 只换底色，主题的 1px 边与 2 圆角照旧',
+            $fillStyle !== null
+                && $fillStyle->background?->equals($red) === true
+                && $fillStyle->hasBorder()
+                && $fillStyle->radius === 2.0,
+            $fillStyle === null ? 'no style' : sprintf('bg=%s border=%s r=%.6g',
+                $fillStyle->background === null ? 'null' : 'set',
+                $fillStyle->hasBorder() ? '有' : '无',
+                $fillStyle->radius),
+        );
+
+        $square = self::laidOut(Card::make(Text::make('卡片内容'))->radius(0.0));
+        $squareStyle = $square?->mods()->boxStyle();
+        check(
+            'Card · ->radius(0) 是明确直角（旧两态合并把它当"没设"，静默回退 2.0）',
+            $squareStyle !== null && $squareStyle->radius === 0.0 && $squareStyle->hasBorder(),
+            $squareStyle === null ? 'no style' : sprintf('r=%.6g border=%s',
+                $squareStyle->radius, $squareStyle->hasBorder() ? '有' : '无'),
+        );
+
+        $squareSize = $square?->size();
+        if ($square !== null && $squareSize !== null) {
+            $canvas = self::paintAt($square, (int) ceil($squareSize->width) + 8, (int) ceil($squareSize->height) + 8, 4.0, 4.0);
+            check(
+                'Card · 直角真画成直角（左上角有墨 —— 不再是圆角露出的白底）',
+                !$canvas->pixelAt(4, 4)->equals(Color::white()),
+            );
+        }
+
+        $round = self::laidOut(Card::make(Text::make('卡片内容'))->radius(12.0));
+        $roundStyle = $round?->mods()->boxStyle();
+        check(
+            'Card · ->radius(12) 只改圆角，底色与边框不跟着丢（旧实现两者都变 null）',
+            $roundStyle !== null
+                && $roundStyle->background !== null
+                && $roundStyle->hasBorder()
+                && $roundStyle->radius === 12.0,
+            $roundStyle === null ? 'no style' : sprintf('bg=%s border=%s r=%.6g',
+                $roundStyle->background === null ? 'null' : 'set',
+                $roundStyle->hasBorder() ? '有' : '无',
+                $roundStyle->radius),
+        );
+    }
+
+    /**
+     * A179：基线按轴归层 —— 跨族共享的边框宽度跟主题，族内圆角不跟通用旋钮。
+     *
+     * ★ 变异点：把 `withBorder(..., $theme->metric(MetricToken::BorderWidth))` 写回 1.0
+     *   ⇒ 第一条红；把 `withRadius(2.0)` 接回 `MetricToken::Radius` ⇒ 第二条红。
+     */
+    public function testBaselineAxisOwnership(): void
+    {
+        $border = self::resolvedCardStyle(
+            ThemeData::light()->withMetric(MetricToken::BorderWidth, 3.0),
         );
         check(
-            'Card · 显式 background ⇒ 默认圆角也让位（角上是纯底色 ⇒ 直角）',
-            $canvas->pixelAt(4, 4)->equals($red),
+            'Card · 边框宽度走主题 BorderWidth（跨族共享轴不写死）',
+            $border !== null
+                && $border->hasBorder()
+                && $border->borderWidth === 3.0,
+            $border === null ? 'no style' : sprintf('borderWidth=%.6g', $border->borderWidth),
+        );
+
+        $radius = self::resolvedCardStyle(
+            ThemeData::light()->withMetric(MetricToken::Radius, 18.0),
+        );
+        check(
+            'Card · 圆角保留族内 2.0，不随通用 Radius 变（避免与 Button 绑到一个旋钮）',
+            $radius !== null && $radius->radius === 2.0,
+            $radius === null ? 'no style' : sprintf('radius=%.6g', $radius->radius),
         );
     }
 
@@ -306,7 +381,7 @@ final class CardTest extends SmokeTestCase
      * 让**按钮底色变成卡片底色**（按钮的 `resolveBoxStyle()` 把 `$mods` 当"用户设的样式"）。
      * 旧注释把这叫"诚实的边界"，其实是错的层：卡片的底该**垫在**按钮下面。
      *
-     * 判据落点是**两份 `mods` 各自的 `fillColor()`**，不看像素 —— 像素上两块都在、
+     * 判据落点是**两份 `mods` 各自的盒样式**，不看像素 —— 像素上两块都在、
      * 顺序也对，看不出"谁被谁覆盖"。
      */
     public function testCardBackgroundDoesNotOverwriteChildStyle(): void
@@ -317,8 +392,9 @@ final class CardTest extends SmokeTestCase
         $el = Card::make(Button::make('x')->background($btnBg))->background($cardBg)->createElement();
         $el->mount(null, smokeContext());
 
-        $cardFill = $el->renderObject()?->mods()?->fillColor();
-        $childFill = $el->childAt(0)?->widget()->mods()->fillColor();
+        // 卡片自己不自绘 chrome ⇒ 盒上落的是**已解析值**；孩子（Button）自绘 ⇒ 只有声明
+        $cardFill = $el->renderObject()?->mods()?->boxStyle()?->background;
+        $childFill = $el->childAt(0)?->widget()->mods()->boxSpec()?->background;
 
         check(
             'Card · 卡片的底落在卡片自己的盒上',

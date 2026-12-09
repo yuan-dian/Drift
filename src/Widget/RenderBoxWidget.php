@@ -39,9 +39,10 @@ abstract class RenderBoxWidget extends Widget
     /**
      * 本控件自己画底 / 边 / 圆角吗（在 `paintOwnChrome()`）？
      *
-     * true ⇒ `Element::syncBox()` 会剥掉盒 `$mods` 的视觉三字段，避免描边重复绘制
-     * （抗锯齿描边不幂等，双画 golden 会差像素）。声明 true 必须在 `createRenderObject()`
-     * 里把用户样式合并进 `BoxStyle`，否则 `->background()` 等变成死字段。
+     * true ⇒ `Element::syncBox()` 会剥掉盒 `$mods` 的盒声明（`withoutBoxSpec()`），避免描边
+     * 重复绘制（抗锯齿描边不幂等，双画 golden 会差像素）。声明 true 必须在
+     * `createRenderObject()` 里覆写 `themeBoxStyle()` 解析出自己那份，否则 `->background()`
+     * 等变成死字段。
      *
      * @internal 只给 Element 用；应用不该调
      */
@@ -65,15 +66,37 @@ abstract class RenderBoxWidget extends Widget
     }
 
     /**
-     * 用户没声明盒样式时的默认样式（主题派生）；null = 没有默认。
+     * 本控件族盒样式的**主题基线**（`Card` 的底 / 边 / 圆角）；`null` = 没有基线。
      *
-     * 在 `Element::syncBox()` 与用户样式合成；只对不自绘 chrome 的控件生效。
-     * 判据是 `BoxStyle::isBlank()` 而非 `isNone()`：`->radius(4)` 也算设过。
+     * 只写基线，别在这里读用户声明：合成由 `resolveBoxStyle()` 一处做，控件各写一遍
+     * 就会各有一套"用户设了没有"的判据（旧 `mergedOver()` 时代正是这么分叉的）。
      *
-     * @internal 只给 Element 用；应用不该调
+     * @internal 控件扩展点
      */
-    public function defaultBoxStyle(BuildContext $context): ?BoxStyle
+    protected function themeBoxStyle(BuildContext $context): ?BoxStyle
     {
         return null;
+    }
+
+    /**
+     * 解析后的盒样式：用户声明叠在 `themeBoxStyle()` 上；两边都没有 ⇒ `null`。
+     *
+     * ★ 全仓唯一的盒样式合并点。`null` 不是"空样式"，是"没有任何盒样式要落"——
+     *   `Element::syncBox()` 据此整段跳过（绝大多数盒走这条，零分配）。
+     * ★ 自绘 chrome 的控件（`paintsBoxChrome()` 为真）在 `createRenderObject()` 里调它
+     *   并把结果交给 `Render*` 自己画；`Element` 不再往 `$mods` 里落一份。
+     *
+     * @internal 只给 Element 与自绘控件用；应用不该调
+     */
+    final public function resolveBoxStyle(BuildContext $context): ?BoxStyle
+    {
+        $spec = $this->mods()->boxSpec();
+        $theme = $this->themeBoxStyle($context);
+
+        if ($spec === null) {
+            return $theme;
+        }
+
+        return $spec->resolve($theme ?? BoxStyle::none());
     }
 }

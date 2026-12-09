@@ -30,7 +30,7 @@
 
 1. **Widget**：继承 `RenderBoxWidget`，字段 readonly、构造器即终态。构造里必须调 `parent::__construct()`（漏了 `$mods` 未初始化，`syncBox()` 读它时 Fatal）。要进 Tab 链还必须调 `markFocusable()`——默认 `false`，这是最容易漏的一步。
 2. **造盒**：`createRenderObject(BuildContext $context)` 只读 Widget 自己的字段。主题 token 只在这一层解析成 `Color` / `BoxStyle` 传进盒，Layout 层不依赖 Theme。末尾按需调 `setInteraction($hover, $pressed)` 声明两相位反馈色（不接反馈就给两个 `null`，零成本）。
-3. **`Element::syncBox()`**（框架做）：注入 `mods`、`defaultBoxStyle()`、光标；按 `paintsBoxChrome()` 剥掉视觉三字段、按 `paintsDisabledLook()` 去掉 dim；不产盒的 Widget 套了修饰会响亮失败而不是静默丢弃。
+3. **`Element::syncBox()`**（框架做）：注入 `mods`、盒样式基线（`themeBoxStyle()` + `resolveBoxStyle()`）、光标；自绘 chrome 的控件不落盒样式、按 `paintsDisabledLook()` 去掉 dim；不产盒的 Widget 套了修饰会响亮失败而不是静默丢弃。
 4. **盒**：继承 `RenderBox`，实现 `performLayout()` / `contentIntrinsicWidth()` / `contentIntrinsicHeight()` / `paintContent()` / `visitChildren()`。
 5. **形状与视觉**：回答下面两条形状契约，按需覆写钩子。
 
@@ -82,13 +82,13 @@ final class MyWidget extends RenderBoxWidget
 
 ## 常见静默坑
 
-**属性可见性。** 会被继承的类，字段不能是 `private`：tpc 按运行时类型查属性表，跨实例读 `private` 字段会静默取错；用 `protected readonly`。可空对象字段上直接 `?->` 会按运行时类名查表读，读成 `null` 也是静默的——字段层继续用"非空 + `bool` / 哨兵"的形状（例如 `RenderBox` 的 `child` + `hasChild`）。属性读**直接当实参**会撞 AOT 的 `C2440`，先把它落进局部标量再传。`paintsBoxChrome()` 返 `true` 时 `syncBox()` 会剥掉 mods 视觉三字段，控件有义务在 `createRenderObject()` 里把用户样式合并进自持 `BoxStyle`，否则 `->background()` 变死字段。
+**属性可见性。** 会被继承的类，字段不能是 `private`：tpc 按运行时类型查属性表，跨实例读 `private` 字段会静默取错；用 `protected readonly`。可空对象字段上直接 `?->` 会按运行时类名查表读，读成 `null` 也是静默的——字段层继续用"非空 + `bool` / 哨兵"的形状（例如 `RenderBox` 的 `child` + `hasChild`）。属性读**直接当实参**会撞 AOT 的 `C2440`，先把它落进局部标量再传。`paintsBoxChrome()` 返 `true` 时 `syncBox()` 会剥掉 mods 的**盒声明**（`withoutBoxSpec()`），控件有义务覆写 `themeBoxStyle()` 并让 `createRenderObject()` 解析出自己那份 `BoxStyle`（`resolveBoxStyle()`），否则 `->background()` 变死字段；自绘的形状还要由 `RenderBox::outlineRadius()` 覆写回答，不然焦点环退回方角。
 
 **闭包 arity。** 解释器会静默放行多传的参数，AOT 直接编译错（`expects exactly N arguments, M given`）。所有回调签名要逐字对齐：`AsyncValue::fold()` 四支必须同为 `callable(AsyncValue): mixed`，少一支当场抛；`then()` / `catch()` / `onProgress()` / `JobProgress` 的上报回调按各自声明的参数个数写。给盒构造加参数一律**追加在末尾**，插中间会静默错位。
 
 **受控语义。** 语义角色是**赋值**，不是覆写：角色由控件在自己的构造 / 设值处给 `Widget::semantics()` 字段赋值，绝不提供同名的虚方法让子类覆写——tpc 的去虚化会静默忽略覆写，症状是"所有节点角色为空"且不报错。同时，纯布局 / 装饰 / 动画包装（`Padding` / `Row` / `Stack` / `Card` 等）一律不给角色，叶子内容（`Text` / `Icon` / `Image`）也不给：Drift 没有语义合并，`hitTest()` 取最深节点，给 `Text` 角色会让光标移到按钮上时选中里面的文字。需要"文本可被找到"就用外层控件的 `semName`。
 
-其它容易踩的：`markFocusable()` 漏调（Tab 无任何现象）；`createState()` 不返回 `State`（AOT 签名错）；`?:` 两分支类型不同撞 `C2678`，按标志选已解析值统一写 `if/else`；`radius(0)` 不表达"我要直角"（会被回落到主题值）；测试只断"有像素变化"——形状退回整盒矩形时照样全绿，要成对断言（直角顶点不吃色 + 弧线吃色、盒心不是强调色、上边不是满格）。
+其它容易踩的：`markFocusable()` 漏调（Tab 无任何现象）；`createState()` 不返回 `State`（AOT 签名错）；`?:` 两分支类型不同撞 `C2678`，按标志选已解析值统一写 `if/else`；测试只断"有像素变化"——形状退回整盒矩形时照样全绿，要成对断言（直角顶点不吃色 + 弧线吃色、盒心不是强调色、上边不是满格）。
 
 ## 相关
 

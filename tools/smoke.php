@@ -2835,7 +2835,7 @@ check('Key · 封存后再给 Key 写了 Errors.log', str_contains(logText($log)
 //   参数、需要时由 `Modifier::boxStyle()` **派生**（`Button` / `PopupPanel` 这么用）。
 fresh($log);
 $boxProbe = new BoxProbe();
-check('盒样式 · 不用样式 ⇒ 派生结果为 null（零成本）', $boxProbe->mods()->boxStyle() === null);
+check('盒样式 · 不用样式 ⇒ 声明为空、派生结果也为 null（零成本）', $boxProbe->mods()->boxSpec() === null && $boxProbe->mods()->boxStyle() === null);
 
 
 // 裸 Widget 与产盒控件**走同一条路**
@@ -2845,23 +2845,25 @@ check('盒样式 · 裸 Widget 的 background() 进 mods', $plainProbe->mods()->
 
 $boxProbe->background(Color::white());
 check('盒样式 · 产盒控件的 background() 也进 mods（不再有第二条存储）', $boxProbe->mods()->hasVisual());
-check('盒样式 · boxStyle() 从 mods 派生出来', $boxProbe->mods()->boxStyle()?->hasBackground() === true);
+check('盒样式 · background() 进的是声明（BoxSpec），不是第二份存储', $boxProbe->mods()->boxSpec()?->background !== null);
 $boxProbe->border(Color::black(), 2.0);
 check(
-    '盒样式 · 链式叠加是整体替换，不丢前一项',
-    $boxProbe->mods()->boxStyle()?->hasBackground() === true
-        && $boxProbe->mods()->boxStyle()?->borderWidth === 2.0
+    '盒样式 · 链式叠加逐轴累积，不丢前一项',
+    $boxProbe->mods()->boxSpec()?->background !== null
+        && $boxProbe->mods()->boxSpec()?->borderWidth === 2.0
 );
 $boxProbe->radius(8.0);
-check('盒样式 · radius 独立改写', $boxProbe->mods()->boxStyle()?->radius === 8.0);
+check('盒样式 · radius 独立改写', $boxProbe->mods()->boxSpec()?->radius === 8.0);
 check('盒样式 · 链式返回自身（不产生新实例）', $boxProbe->radius(4.0) === $boxProbe);
 
-// 派生判据的边界：只有圆角、没有底也没有边 ⇒ 仍要有 BoxStyle（不能让 radius 丢在半路）
+// 三态判据：只设圆角（无底无边）⇒ 声明非空（radius 不丢在半路），解析后画面
+// 确实什么也不画 —— "设过"与"画得出"是两件事，判据必须分开测。
 $radiusOnly = new BoxProbe();
 $radiusOnly->radius(6.0);
 check(
-    '盒样式 · 只设 radius（无底无边）也派生得出来',
-    $radiusOnly->mods()->boxStyle()?->radius === 6.0
+    '盒样式 · 只设 radius ⇒ 声明留得住 6.0，且直接构造也能解析出来（不经 Element 也不静默丢）',
+    $radiusOnly->mods()->boxSpec()?->radius === 6.0
+        && $radiusOnly->mods()->boxStyle()?->radius === 6.0
 );
 
 // ⑫b 修饰是字段（arch-v2 `02` §11，M2-1）—— 值对象 + 15 个 Widget setter

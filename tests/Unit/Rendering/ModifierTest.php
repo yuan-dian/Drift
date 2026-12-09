@@ -10,6 +10,7 @@ use Drift\Geometry\Matrix2D;
 use Drift\Geometry\Size;
 use Drift\Layout\RenderBox;
 use Drift\Rendering\BoxShadow;
+use Drift\Rendering\BoxSpec;
 use Drift\Rendering\BoxStyle;
 use Drift\Rendering\CanvasCapabilities;
 use Drift\Rendering\Color;
@@ -116,9 +117,9 @@ final class ModifierTest extends SmokeTestCase
             'withRepaintBoundary' => [static fn(): Modifier => (new Modifier())->withRepaintBoundary(true), false, Modifier::DIFF_VISUAL],
             'withInset' => [static fn(): Modifier => (new Modifier())->withInset(Modifier::INSET_LEFT, 8.0), false, Modifier::DIFF_GEOMETRY],
             'withTransform' => [static fn(): Modifier => (new Modifier())->withTransform(Matrix2D::rotation(15.0)), false, Modifier::DIFF_VISUAL],
-            // ★ 传**非空**样式：传 `BoxStyle::none()` 等于没填，`isDefault()` 该保持真
-            'withBoxStyleIfBlank' => [
-                static fn(): Modifier => (new Modifier())->withBoxStyleIfBlank(BoxStyle::none()->withRadius(2.0)),
+            // ★ 传**非空**样式：传 `BoxStyle::none()` 等于没写，`isDefault()` 该保持真
+            'withBoxStyle' => [
+                static fn(): Modifier => (new Modifier())->withBoxStyle(BoxStyle::none()->withRadius(2.0)),
                 false,
                 Modifier::DIFF_VISUAL,
             ],
@@ -146,8 +147,8 @@ final class ModifierTest extends SmokeTestCase
         $declared = [];
         foreach ((new \ReflectionClass(Modifier::class))->getMethods(\ReflectionMethod::IS_PUBLIC) as $method) {
             // ★ `with*` = **加**一个字段的写入口，必须进表；`without*` = 派生一份
-            //   **减**字段的副本（`withoutBoxVisual()`），语义相反 ⇒ 不进表。
-            //   第一版只判 `str_starts_with($name, 'with')`，于是 `withoutBoxVisual`
+            //   **减**字段的副本（`withoutBoxSpec()`），语义相反 ⇒ 不进表。
+            //   第一版只判 `str_starts_with($name, 'with')`，于是 `withoutBoxSpec`
             //   被算成漏行 —— 前缀判据要连"否定前缀"一起想。
             if (\str_starts_with($method->name, 'with') && !\str_starts_with($method->name, 'without')) {
                 $declared[] = $method->name;
@@ -377,6 +378,7 @@ final class ModifierTest extends SmokeTestCase
                 '?' . Matrix2D::class => Matrix2D::rotation(15.0),
                 '?' . FlexAlign::class => FlexAlign::Center,
                 '?' . Alignment::class => Alignment::center(),
+                '?' . BoxSpec::class => BoxSpec::none()->withRadius(2.0),
                 default => throw new \RuntimeException(
                     '可空字段 `' . $property->getName() . '` 缺探针值：在 oneStepFrom() 补一行',
                 ),
@@ -387,143 +389,26 @@ final class ModifierTest extends SmokeTestCase
     }
 
     /**
-     * `withoutBoxVisual()`：**视觉四维全部剥掉，其余字段一个不动**。
+     * 声明与解析值是**两个字段**（A177）：`->background()` 只写声明，
+     * `withBoxStyle()` 只写解析值。
      *
-     * ## 为什么这条必须有（2026-10-31 修的 bug）
-     *
-     * 旧实现逐字段剥 `hasBackground` / `hasBorder` / `radius`，**漏了 `hasGradient`**
-     * ⇒ 声明了 `->gradient()` 的自绘 chrome 控件（`Button` / `AppBar` / `PopupPanel`）
-     * 把同一份渐变画两遍：`paintOwnChrome()` 一遍 + `RenderBox::paint()` 一遍。
-     * 半透明渐变叠加后偏暗，**不报错**，而且每帧白画一次。
-     *
-     * 探针实证（当时的输出）：`hasGradient` 仍为 `true`、`boxStyle()` 仍有值。
-     * 现在剥 = `BoxStyle::none()`，**没有字段列表可漏** —— 但"没有列表"这件事本身
-     * 也要有判据守着，否则哪天有人手写回"逐字段剥"又漏一个，仍然静默。
-     *
-     * ★ 表驱动而不是抽样：**每个视觉维度一行**，漏哪一行就是漏哪个维度。
-     *
-     * @return array<string, array{0: callable(): Modifier}> 每行一个"只设了一维"的修饰
+     * ★ 挡住"图省事合成一个字段"：合成后 `->radius(0)` 又要靠哨兵判"设过没有"，
+     *   而那个判据正是本轮修掉的静默回退来源（`Card + radius(0)` 静默变 2.0）。
+     * ★ 也挡住"声明写进解析值"：解析值里有主题基线，混进去就再也分不清谁设的。
      */
-    private static function visualOnlyCases(): array
+    public function testDeclarationAndResolvedValueAreSeparate(): void
     {
-        return [
-            'fill' => [static fn(): Modifier => (new Modifier())->withFill(Color::fromRgb(1, 2, 3))],
-            // ★ 漏剥的就是这一行（其余三行旧实现本来就剥了）
-            'gradient' => [
-                static fn(): Modifier => (new Modifier())->withGradient(
-                    Gradient::vertical([Color::fromRgba(9, 9, 9, 100), Color::white()]),
-                ),
-            ],
-            'stroke' => [static fn(): Modifier => (new Modifier())->withStroke(Color::fromRgb(1, 2, 3), 2.0)],
-            'radius' => [static fn(): Modifier => (new Modifier())->withRadius(6.0)],
-        ];
-    }
-
-    public function testWithoutBoxVisualStripsEveryVisualDimension(): void
-    {
-        $wrong = [];
-        foreach (self::visualOnlyCases() as $name => [$factory]) {
-            $stripped = $factory()->withoutBoxVisual();
-
-            if ($stripped->boxStyle() !== null) {
-                $wrong[] = $name . '：boxStyle() 仍非 null（会被画两遍）';
-            }
-            if ($stripped->fillColor() !== null) {
-                $wrong[] = $name . '：fillColor() 仍非 null';
-            }
-            if ($stripped->hasGradient()) {
-                $wrong[] = $name . '：hasGradient() 仍为真（漏剥渐变 ⇒ 渐变画两遍）';
-            }
-            if ($stripped->hasVisual()) {
-                $wrong[] = $name . '：hasVisual() 仍为真';
-            }
-        }
-
+        $declared = (new Modifier())->withFill(Color::fromRgb(1, 2, 3));
         check(
-            'Modifier · withoutBoxVisual() 剥掉全部视觉四维（底 / 渐变 / 边 / 圆角）',
-            $wrong === [],
-            implode('；', $wrong),
-        );
-    }
-
-    /**
-     * 剥的时候**别多剥**：`shadow` 与布局维必须原样留着。
-     *
-     * ★ 反向判据。只有"剥干净"那一条的话，把 `withoutBoxVisual()` 写成
-     *   `return new Modifier()`（全清空）也全绿 —— 而那会静默丢掉用户显式声明的
-     *   `->shadow()` / `->padding()` / `->opacity()`。
-     */
-    public function testWithoutBoxVisualKeepsEverythingElse(): void
-    {
-        $mods = (new Modifier())
-            ->withFill(Color::fromRgb(1, 2, 3))
-            ->withShadows([new BoxShadow(Color::fromRgba(0, 0, 0, 128), 0.0, 2.0, 6.0)])
-            ->withPadding(1.0, 2.0, 3.0, 4.0)
-            ->withOpacity(0.25);
-
-        $stripped = $mods->withoutBoxVisual();
-
-        check(
-            'Modifier · 剥视觉四维后 shadow 仍在（Button 的浮起影子靠它）',
-            $stripped->hasVisual() === true,
-            'hasVisual=' . ($stripped->hasVisual() ? '真' : '假'),
-        );
-        check(
-            'Modifier · 剥视觉四维后布局维 / 合成维原样保留',
-            $stripped->padLeft() === 1.0
-            && $stripped->padTop() === 2.0
-            && $stripped->padRight() === 3.0
-            && $stripped->padBottom() === 4.0
-            && $stripped->composeOpacity() === 0.25,
-            sprintf(
-                'pad=%s/%s/%s/%s opacity=%s',
-                (string) $stripped->padLeft(),
-                (string) $stripped->padTop(),
-                (string) $stripped->padRight(),
-                (string) $stripped->padBottom(),
-                (string) $stripped->composeOpacity(),
-            ),
+            'Modifier · ->background() 只写声明，解析值按"无主题基线"就地算出来',
+            $declared->boxSpec()?->background?->equals(Color::fromRgb(1, 2, 3)) === true
+                && $declared->boxStyle()?->background?->equals(Color::fromRgb(1, 2, 3)) === true,
         );
 
-        $blank = new Modifier();
+        $resolved = (new Modifier())->withBoxStyle(BoxStyle::none()->withRadius(2.0));
         check(
-            'Modifier · 本来就没有视觉四维 ⇒ 返回自身（不白 clone）',
-            $blank->withoutBoxVisual() === $blank,
-        );
-    }
-
-    /**
-     * `withBoxStyleIfBlank()`：**"用户设过没有"用 `isBlank()` 判，不是 `isNone()`**。
-     *
-     * ★ 这是"默认样式该不该填"的唯一判据，而它是**结构性**的：写成
-     *   `boxStyle() === null`（`isNone()` 口径）时，`->radius(4)` 会被当成"没声明"
-     *   ⇒ 默认的底与边**又叠回来**，圆角与 1px 描边打架，且不报错。
-     *   `Card` 的"调了任何一个盒样式 ⇒ 整套默认让位"正是靠这条。
-     */
-    public function testWithBoxStyleIfBlankUsesIsBlankNotIsNone(): void
-    {
-        $default = BoxStyle::none()->withBackground(Color::white())->withBorder(Color::black(), 1.0);
-
-        // 用户只设了圆角 ⇒ 默认**不填**（`isNone()` 会说"什么也没画"）
-        $user = (new Modifier())->withRadius(4.0)->withBoxStyleIfBlank($default);
-        check(
-            'Modifier · 只设了 ->radius(4) ⇒ 默认样式不填（isBlank 口径，不是 isNone）',
-            $user->fillColor() === null && $user->boxStyle()?->radius === 4.0,
-            $user->fillColor() === null ? '圆角 ' . (string) ($user->boxStyle()?->radius ?? -1.0) : '默认底被填进来了',
-        );
-
-        // 一个字段都没设 ⇒ 填
-        $blank = (new Modifier())->withBoxStyleIfBlank($default);
-        check(
-            'Modifier · 一个盒样式字段都没设 ⇒ 填入默认（底与边都到位）',
-            $blank->fillColor() !== null && $blank->boxStyle()?->hasBorder() === true,
-        );
-
-        // 已有的样式不被覆盖（幂等：填过之后再填还是第一份）
-        $twice = $blank->withBoxStyleIfBlank(BoxStyle::none()->withBackground(Color::black()));
-        check(
-            'Modifier · 已有样式 ⇒ 再填一次不覆盖（默认只填一次）',
-            $twice->fillColor()?->equals(Color::white()) === true,
+            'Modifier · withBoxStyle() 只写解析值（声明仍为空，不会被当成"用户设过"）',
+            $resolved->boxSpec() === null && $resolved->boxStyle()?->radius === 2.0,
         );
     }
 

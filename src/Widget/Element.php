@@ -308,18 +308,18 @@ abstract class Element
         if ($this->box !== null) {
             $mods = $this->widget->mods();
 
-            // 主题派生默认盒样式（Card 底/边/圆角）在此合，不在控件里：控件拿不到"设过没有"，
-            // 各写会有人用 boxStyle()===null 当判据 ⇒ 默认又叠回打架；只对不自绘 chrome 的控件生效。
-            if ($this->widget instanceof RenderBoxWidget && !$this->widget->paintsBoxChrome()) {
-                $default = $this->widget->defaultBoxStyle($this->context);
-                if ($default !== null) {
-                    $mods = $mods->withBoxStyleIfBlank($default);
+            // 主题基线 + 用户声明在这里合成一次，落进 `$mods` 的是**已解析值**。
+            // 自绘 chrome 的控件反过来：它们在 `createRenderObject()` 里自己解析并画，
+            // 盒上连**声明**都不要留 —— 留着就会被 `paintBehind()` 再画一遍（描边不幂等）。
+            if ($this->widget instanceof RenderBoxWidget) {
+                if ($this->widget->paintsBoxChrome()) {
+                    $mods = $mods->withoutBoxSpec();
+                } else {
+                    $style = $this->widget->resolveBoxStyle($this->context);
+                    if ($style !== null) {
+                        $mods = $mods->withBoxStyle($style);
+                    }
                 }
-            }
-
-            // 自绘 chrome 把视觉三字段派生进 BoxStyle，这份 mods 要剥掉那三项，否则 paint() 重画；描边不幂等。
-            if ($this->widget instanceof RenderBoxWidget && $this->widget->paintsBoxChrome()) {
-                $mods = $mods->withoutBoxVisual();
             }
 
             // 控件自己画禁用外观 ⇒ 别让框架再乘一层 alpha

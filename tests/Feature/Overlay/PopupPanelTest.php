@@ -13,8 +13,11 @@ use Drift\Layout\RenderBox;
 use Drift\Layout\RenderDivider;
 use Drift\Layout\RenderPopupPanel;
 use Drift\Rendering\Color;
+use Drift\Rendering\ColorToken;
 use Drift\Rendering\DividerStyle;
+use Drift\Rendering\MetricToken;
 use Drift\Input\ScrollEvent;
+use Drift\Theme\ThemeData;
 use Drift\Widget\Menu\Menu;
 use Drift\Widget\Menu\MenuItem;
 
@@ -234,6 +237,81 @@ final class PopupPanelTest extends SmokeTestCase
             '菜单 · 反例：短菜单 maxScroll = 0（内容不溢出 ⇒ 不画滚动条，浏览器同行为）',
             $app->panelScrollView()?->maxScroll(Axis::Vertical) === 0.0,
             sprintf('maxScroll=%.6g', $app->panelScrollView()?->maxScroll(Axis::Vertical) ?? -1),
+        );
+    }
+
+    /**
+     * 面板圆角来自主题，且**真的画出来**。
+     *
+     * ★ 成对两条才算验到形状：① 面板左上角那点既不是底也不是边 ⇒ 角被圆弧挖掉；
+     *   ② 上边中点仍是边、再往下 3px 是底 ⇒ 不是"整块没画"。
+     * ★ 反例 `->radius(0)`：角上回到边框色 —— A177 之后"明确直角"表达得出来，
+     *   这条同时是判据 ① 的变异证据（圆角一旦退回 0，① 必红）。
+     */
+    public function testPanelCornerIsRoundedFromTheme(): void
+    {
+        [$w, $h] = self::TALL;
+        $surface = new SvgSurface();
+        $surface->resize((int) $w, (int) $h, 1.0);
+        $tight = BoxConstraints::tight(new Size($w, $h));
+        $app = new MenuApplication();
+        $app->attach($surface, $tight);
+        $app->showMenu($app->fileMenu()?->panel());
+        $app->frame(16.0, $tight);
+
+        $theme = ThemeData::light();
+        $background = $theme->color(ColorToken::Surface);
+        $border = $theme->color(ColorToken::Border);
+        $radius = $theme->metric(MetricToken::Radius);
+
+        $panel = $app->overlays()->top()?->element?->effectiveBox();
+        $rect = $panel?->panelRect();
+        $canvas = $panel === null ? null : spinCanvas($panel, (int) $w, (int) $h);
+
+        $left = (int) round($rect?->left ?? 0.0);
+        $top = (int) round($rect?->top ?? 0.0);
+        $midX = $left + (int) round(($rect?->size()->width ?? 0.0) / 2.0);
+        $corner = $canvas?->pixelAt($left, $top);
+        $topEdge = $canvas?->pixelAt($midX, $top);
+        $topInner = $canvas?->pixelAt($midX, $top + 3);
+
+        check(
+            '菜单 · 面板圆角取 MetricToken::Radius（左上角那点既不是底也不是边）',
+            $radius > 0.0
+                && $corner !== null
+                && !$corner->equals($background)
+                && !$corner->equals($border),
+            sprintf('radius=%.6g，角上 rgb(%d,%d,%d)', $radius, $corner?->r ?? -1, $corner?->g ?? -1, $corner?->b ?? -1),
+        );
+        check(
+            '菜单 · 面板上边中点是边、其内 3px 是底（圆角没把整个面吃掉）',
+            $topEdge !== null && $topEdge->equals($border)
+                && $topInner !== null && $topInner->equals($background),
+            sprintf(
+                '上边 rgb(%d,%d,%d)，内 3px rgb(%d,%d,%d)',
+                $topEdge?->r ?? -1,
+                $topEdge?->g ?? -1,
+                $topEdge?->b ?? -1,
+                $topInner?->r ?? -1,
+                $topInner?->g ?? -1,
+                $topInner?->b ?? -1,
+            ),
+        );
+
+        // 反例：明确直角 ⇒ 角上就是边框色（同一个采样点，两个结论）
+        $app->showMenu($app->fileMenu()?->panel()->radius(0.0));
+        $app->frame(16.0, $tight);
+        $square = $app->overlays()->top()?->element?->effectiveBox();
+        $squareRect = $square?->panelRect();
+        $squareCanvas = $square === null ? null : spinCanvas($square, (int) $w, (int) $h);
+        $squareCorner = $squareCanvas?->pixelAt(
+            (int) round($squareRect?->left ?? 0.0),
+            (int) round($squareRect?->top ?? 0.0),
+        );
+        check(
+            '菜单 · 反例：`->radius(0)` 是明确直角（角上回到边框色，不回落到主题值）',
+            $squareCorner !== null && $squareCorner->equals($border),
+            sprintf('角上 rgb(%d,%d,%d)', $squareCorner?->r ?? -1, $squareCorner?->g ?? -1, $squareCorner?->b ?? -1),
         );
     }
 }

@@ -168,8 +168,9 @@ final class GradientFillTest extends SmokeTestCase
         );
 
         // Modifier 路径：同一个换算函数（`Gradient::resolvedTo()`），断言它给出同一条线
+        // 声明侧的渐变要经 `resolve()` 才成为可画的样式（A177 之后 `Modifier` 只存声明）
         $modifier = (new \Drift\Rendering\Modifier())->withGradient($gradient);
-        $modGradient = $modifier->gradient()?->resolvedTo(100.0, 100.0);
+        $modGradient = $modifier->boxStyle()?->backgroundGradient?->resolvedTo(100.0, 100.0);
 
         check(
             '渐变 · Modifier 路径与 BoxStyle 路径换算一致（同一份渐变不会画成两个方向）',
@@ -215,7 +216,7 @@ final class GradientFillTest extends SmokeTestCase
      * 判据 6：自绘 chrome 的控件（`Button`）也接受渐变，且它进了 `BoxStyle`。
      *
      * ★ `Button` 的底由 `RenderButton::paintOwnChrome()` 画，而 S1 之后交给盒的
-     *   `$mods` 是被**剥掉视觉三字段**的 —— 所以渐变必须走 `boxStyle()` 那条派生路，
+     *   `$mods` 是被**剥掉盒声明**的 —— 所以渐变必须走 `boxStyle()` 那条派生路，
      *   否则声明了也不画（S1 的"剥"和 A1a 的"接"在这里交汇）。
      */
     public function testButtonCarriesGradientIntoBoxStyle(): void

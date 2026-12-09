@@ -14,6 +14,6 @@ final class BoxStyleStorageStateBad
 
     public function createRenderObjectFromState(): ?object
     {
-        return $this->style->isBlank() ? null : new RenderProbeBox();
+        return $this->style->isNone() ? null : new RenderProbeBox();
     }
 }

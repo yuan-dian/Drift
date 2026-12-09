@@ -84,6 +84,7 @@ use Drift\Routing\RouteTable;
 use Drift\Text\DeterministicFontManager;
 use Drift\Text\DeterministicMetricsProvider;
 use Drift\Text\DeterministicShaper;
+use Drift\Dev\Tests\Support\MiskeyedExtension;
 use Drift\Theme\ThemeData;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Each;
@@ -649,6 +650,13 @@ $cases = [
         $c = new SkiaCanvas(8, 8, Color::white());
         $c->transform(Matrix2D::rotation(30.0));
         $c->assertFrameBalanced();
+    },
+
+    // 主题扩展的 `key()` 必须等于自己的类名（A178）：`ThemeExtensionDefault::of()` 按
+    //   类名查表，键写错了就是"注册了却像没注册" —— 控件拿到 fallback 那份，不报错、
+    //   只是应用的定制突然不生效。宁可注册时当场红。
+    'extension-key' => static function (): void {
+        ThemeData::light()->withExtension(new MiskeyedExtension());
     },
 
     // Page：同一个 State 实例被两个 Element 持有 ⇒ 中止。`Page::host()` 交出的

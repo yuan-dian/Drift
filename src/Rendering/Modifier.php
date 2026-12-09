@@ -52,10 +52,18 @@ final class Modifier
 
     // ── 绘制维（D_PAINT）────────────────────────────────────────────
     /**
-     * 视觉四维（底 / 渐变 / 边 / 圆角）唯一的存储。
-     * 收成一个字段：派生表达会漏剥渐变，使自绘控件把渐变画两遍（半透明偏暗），
-     * 且不报错。剥 = BoxStyle::none()，没有字段列表可漏。
-     * 用非空 BoxStyle（可空性在它内部），避免可空对象属性退化为 php::Var。
+     * 盒样式的**声明**（用户 `->background()` / `->border()` / `->radius()` 说的那几句）。
+     * `null` = 一个轴都没声明 ⇒ 解析整段可跳过（绝大多数盒走这条，零分配）。
+     *
+     * ★ 与 `$style` 分开是必须的：声明每根轴都能"没设"，解析值每根轴都有值。
+     *   合成一个字段时"没设"只能借 `0.0` / `null` 兼职，于是 `->radius(0)` 表达不出
+     *   直角（静默回退主题值），`->radius(12)` 又会把底与边一起顶掉（见 `BoxSpec`）。
+     */
+    private ?BoxSpec $boxSpec = null;
+
+    /**
+     * 盒样式的**已解析值**（主题基线 + 声明），只由 `Element::syncBox()` 经
+     * `withBoxStyle()` 写。绘制 / `diff()` / `lerp()` 只读这一份 ⇒ 都不必碰 null。
      */
     private BoxStyle $style;
 
@@ -155,7 +163,7 @@ final class Modifier
 
     public function __construct()
     {
-        // 视觉四维初值 = "什么都没设"（BoxStyle::none() 是全空值对象）
+        // 已解析值的初值 = "什么也不画"（声明侧初值是 null）
         $this->style = self::blankStyle();
     }
 
@@ -175,7 +183,7 @@ final class Modifier
     private static ?self $sharedEmpty = null;
 
     /**
-     * 共享的"空盒样式"（构造器与 `withoutBoxVisual()` 用它）。
+     * 共享的"空盒样式"（构造器用它当已解析值的初值）。
      *
      * ★ `BoxStyle` 是 readonly ⇒ 共享安全。共享后 `diff()` 能靠身份 O(1) 判"样式没动"：
      *   `BoxStyle::equals()` 要逐字段比，渐变那维还是深比较。
@@ -404,49 +412,62 @@ final class Modifier
     // ── 读：绘制（`RenderBox::paint()` 每帧读）─────────────────────
 
     /**
-     * 底色；`null` = 没设。
-     * 必须返回 ?Color：BoxStyle 用 null 表达"没设"，返回占位色等于把"没设"报成黑色。
+     * 盒样式声明；`null` = 一个轴都没声明。
+     * 控件解析自己的盒样式时读它（`RenderBoxWidget::resolveBoxStyle()`），
+     * 拿 `boxStyle()` 会把"主题基线"当成"用户设过"。
      */
-    public function fillColor(): ?Color
+    public function boxSpec(): ?BoxSpec
     {
-        return $this->style->background;
-    }
-
-    /** 底色渐变；`null` = 没设。坐标是盒内比例，画之前要 `resolvedTo()` */
-    public function gradient(): ?Gradient
-    {
-        return $this->style->backgroundGradient;
-    }
-
-    public function hasGradient(): bool
-    {
-        return $this->style->backgroundGradient !== null;
+        return $this->boxSpec;
     }
 
     /**
-     * 视觉四维打包成 BoxStyle（就是那一个存储）；什么也不画 ⇒ null。
-     * null 判据：isNone()（什么也不画）且无圆角。只设了圆角仍给样式——
-     * Button 的"用户声明了圆角"要靠它，null 会被当成"没声明"。
+     * 已解析的盒样式；什么也不画 ⇒ null（零成本路径）。
+     *
+     * 只给"读最终画成什么样"的地方用（`RenderBox::outlineRadius()`）。判据是
+     * `isNone()` 且无圆角：只设了圆角仍要给样式 —— 焦点环要靠它跟着变方/变圆。
      */
     public function boxStyle(): ?BoxStyle
     {
-        if ($this->style->isNone() && $this->style->radius === 0.0) {
+        $style = $this->resolvedStyle();
+
+        if ($style->isNone() && $style->radius === 0.0) {
             return null;
+        }
+
+        return $style;
+    }
+
+    /**
+     * 画的时候真正用的那份样式。
+     *
+     * 正常路径 = `Element::syncBox()` 经 `withBoxStyle()` 落的已解析值（每盒每重建一次）。
+     * 直接构造的 Modifier（单测 / 探针）没人替它解析 ⇒ 就地按"无主题基线"解析，
+     * 否则 `paintBehind()` 静默什么都不画 —— 那是最难查的一类空白。
+     *
+     * ★ 边界：落了已解析值之后再改声明，本方法返回的仍是那份落值（不重算）；刷新只在
+     *   下一次 `Element::syncBox()`。别在 `withBoxStyle()` 之后又调 `with*()`。
+     */
+    private function resolvedStyle(): BoxStyle
+    {
+        if ($this->boxSpec !== null && $this->style === self::blankStyle()) {
+            return $this->boxSpec->resolve($this->style);
         }
 
         return $this->style;
     }
 
     /**
-     * 用户一个盒样式字段都没设过时，填入主题派生的默认样式；设过就原样返回。
-     * 传进来的 $style 是非空值对象（BoxStyle::none() 也行，等于不填）。
-     * 只填视觉四维，不碰 padding/尺寸/阴影——那些是控件自己的声明。
+     * 落已解析的盒样式（主题基线 + 声明已合成）。**唯一写入口是 `Element::syncBox()`**。
      *
-     * @api
+     * 自绘 chrome 的控件不走这里 —— 它们在 `createRenderObject()` 里自己解析并画，
+     * 盒上再落一份就会画两遍（描边不幂等，同色画两遍不等于一遍）。
+     *
+     * @internal
      */
-    public function withBoxStyleIfBlank(BoxStyle $style): self
+    public function withBoxStyle(BoxStyle $style): self
     {
-        if (!$this->style->isBlank()) {
+        if ($this->style === $style) {
             return $this;
         }
 
@@ -457,23 +478,25 @@ final class Modifier
     }
 
     /**
-     * 派生一份去掉视觉四维（底/渐变/边/圆角）的副本，其余字段原样保留。
-     * 自绘 chrome 的控件把样式交给 Render* 由 paintOwnChrome() 画；同一份原样交盒，
-     * paint() 会再画一遍。
-     * ★ 渐变也必须剥：它同属"底"（hasBackground() 把实色与渐变更算一维）；
-     *   旧实现逐字段剥漏了 gradient ⇒ 声明 gradient() 的 Button 画两遍（偏暗）且不报错。
-     *   剥 = BoxStyle::none()，没有字段列表可漏。
-     * 描边不幂等：Paint::stroke 带抗锯齿，同色画两遍不等于一遍，底色幂等会掩盖它。
-     * shadow 必须留着：Button 的浮起影子走 ShadowPainter::paint()，与 hoverElevation 是两套。
+     * 派生一份去掉盒样式**声明**的副本，其余字段原样保留。
+     *
+     * 自绘 chrome 的控件（`Button` / `AppBar` / `PopupPanel`）在 `createRenderObject()`
+     * 里自己解析并画盒样式；同一份声明再交给盒，`RenderBox::paint()` 会再画一遍
+     * （描边不幂等，半透明底叠加偏暗，且不报错）。
+     *
+     * ★ 剥的是**声明**而不是解析值：解析值本来就没人往这份 mods 上写过。剥声明只有
+     *   一行（`boxSpec = null`），没有字段列表可漏 —— 旧 `withoutBoxVisual()` 逐字段
+     *   剥视觉四维时漏了渐变，正是"列表会漏"的样板。
+     * ★ 阴影不在这里：Button 的浮起影子走 `paintBehind()`，与 `hoverElevation` 是两套。
      */
-    public function withoutBoxVisual(): self
+    public function withoutBoxSpec(): self
     {
-        if ($this->style->isBlank()) {
+        if ($this->boxSpec === null) {
             return $this;
         }
 
         $copy = clone $this;
-        $copy->style = self::blankStyle();
+        $copy->boxSpec = null;
 
         return $copy;
     }
@@ -481,7 +504,7 @@ final class Modifier
     /** 无底 / 渐变 / 边框 / 阴影 ⇒ false（省一次 `paintBehind()` 调用） */
     public function hasVisual(): bool
     {
-        return !$this->style->isNone() || $this->shadows !== [];
+        return !$this->resolvedStyle()->isNone() || $this->shadows !== [];
     }
 
     /**
@@ -502,12 +525,13 @@ final class Modifier
     public function paintBehind(Canvas $canvas, Size $size): void
     {
         $rect = new Rect(0.0, 0.0, $size->width, $size->height);
+        $style = $this->resolvedStyle();
 
         foreach ($this->shadows as $shadow) {
-            ShadowPainter::paint($canvas, $rect, $this->style->radius, $shadow);
+            ShadowPainter::paint($canvas, $rect, $style->radius, $shadow);
         }
 
-        BoxChrome::paint($canvas, $rect, $this->style);
+        BoxChrome::paint($canvas, $rect, $style);
     }
 
     // ── 读：合成（`RenderBox::setMods()` 每次造盒读一次）────────────
@@ -531,7 +555,11 @@ final class Modifier
             && \is_nan($this->width)
             && \is_nan($this->height)
             && \is_nan($this->aspect)
-            && $this->style->isBlank()
+            // 声明侧判"设过没有"：`$style` 是解析值，主题基线也会让它非空 ⇒ 拿它判会把
+            // "什么都没声明的 Card"报成"声明了修饰"。
+            && ($this->boxSpec === null || $this->boxSpec->isBlank())
+            // 解析值也可能是别人落的（`withBoxStyle()`），同样算"有修饰"
+            && $this->style === self::blankStyle()
             && $this->shadows === []
             && $this->opacity === 1.0
             && $this->translateX === 0.0
@@ -601,7 +629,12 @@ final class Modifier
             return self::DIFF_GEOMETRY;
         }
 
-        $sameStyle = $this->style === $other->style || $this->style->equals($other->style);
+        // 比**解析后**的样式：画出来的是它，声明本身不上画布。于是"声明变了但解析结果
+        // 一样"（改了某个被主题覆盖的轴）不会白重绘，而"只写声明、没人解析"的手搭
+        // Modifier 也能正确判出变化（`resolvedStyle()` 会就地按无基线解析）。
+        $styleA = $this->resolvedStyle();
+        $styleB = $other->resolvedStyle();
+        $sameStyle = $styleA === $styleB || $styleA->equals($styleB);
 
         $diff = 0;
 
@@ -698,7 +731,9 @@ final class Modifier
             );
         }
 
-        $m->style = BoxStyle::lerp($from->style, $to->style, $t);
+        // 两端都取"画的时候真正用的那份"：直接构造的 Modifier 只有声明，
+        // 拿裸字段插值会把 0→8 的圆角插成 0（画面不动且不报错）。
+        $m->style = BoxStyle::lerp($from->resolvedStyle(), $to->resolvedStyle(), $t);
         $m->shadows = self::lerpShadows($from->shadows, $to->shadows, $t);
 
         $m->opacity = self::mix($from->opacity, $to->opacity, $t);
@@ -881,11 +916,11 @@ final class Modifier
         return $c;
     }
 
-    /** 底色（写进视觉四维那一个 BoxStyle —— 有没有底由它自己表达） */
+    /** 底色（写进声明；"明确无底"用 `Color::transparent()`） */
     public function withFill(Color $color): self
     {
         $c = clone $this;
-        $c->style = $c->style->withBackground($color);
+        $c->boxSpec = ($c->boxSpec ?? BoxSpec::none())->withBackground($color);
 
         return $c;
     }
@@ -898,7 +933,7 @@ final class Modifier
     public function withGradient(Gradient $gradient): self
     {
         $c = clone $this;
-        $c->style = $c->style->withBackgroundGradient($gradient);
+        $c->boxSpec = ($c->boxSpec ?? BoxSpec::none())->withBackgroundGradient($gradient);
 
         return $c;
     }
@@ -906,12 +941,12 @@ final class Modifier
     /** 清掉渐变（回退到 `withFill()` 设的实色，若有） */
     public function withoutGradient(): self
     {
-        if ($this->style->backgroundGradient === null) {
+        if ($this->boxSpec === null || $this->boxSpec->backgroundGradient === null) {
             return $this;
         }
 
         $c = clone $this;
-        $c->style = $c->style->withoutBackgroundGradient();
+        $c->boxSpec = $c->boxSpec->withoutBackgroundGradient();
 
         return $c;
     }
@@ -919,7 +954,7 @@ final class Modifier
     public function withStroke(Color $color, float $width): self
     {
         $c = clone $this;
-        $c->style = $c->style->withBorder($color, $width);
+        $c->boxSpec = ($c->boxSpec ?? BoxSpec::none())->withBorder($color, $width);
 
         return $c;
     }
@@ -932,7 +967,7 @@ final class Modifier
     public function withBorderGradient(Gradient $gradient, float $width): self
     {
         $c = clone $this;
-        $c->style = $c->style->withBorderGradient($gradient, $width);
+        $c->boxSpec = ($c->boxSpec ?? BoxSpec::none())->withBorderGradient($gradient, $width);
 
         return $c;
     }
@@ -940,12 +975,12 @@ final class Modifier
     /** 清掉边框渐变（回退到 `withStroke()` 设的实色，若有） */
     public function withoutBorderGradient(): self
     {
-        if ($this->style->borderGradient === null) {
+        if ($this->boxSpec === null || $this->boxSpec->borderGradient === null) {
             return $this;
         }
 
         $c = clone $this;
-        $c->style = $c->style->withoutBorderGradient();
+        $c->boxSpec = $c->boxSpec->withoutBorderGradient();
 
         return $c;
     }
@@ -957,7 +992,7 @@ final class Modifier
     public function withBorderDash(?DashPattern $dash): self
     {
         $c = clone $this;
-        $c->style = $c->style->withBorderDash($dash);
+        $c->boxSpec = ($c->boxSpec ?? BoxSpec::none())->withBorderDash($dash);
 
         return $c;
     }
@@ -965,7 +1000,7 @@ final class Modifier
     public function withRadius(float $radius): self
     {
         $c = clone $this;
-        $c->style = $c->style->withRadius($radius);
+        $c->boxSpec = ($c->boxSpec ?? BoxSpec::none())->withRadius($radius);
 
         return $c;
     }

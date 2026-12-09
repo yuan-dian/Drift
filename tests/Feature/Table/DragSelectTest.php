@@ -212,6 +212,6 @@ final class DragSelectTest extends SmokeTestCase
                 && $e->widget()->identity()?->value === $index,
         );
 
-        return $element?->widget()->mods()->fillColor();
+        return $element?->widget()->mods()->boxSpec()?->background;
     }
 }

@@ -41,9 +41,9 @@ Text::make('标题')->title()->style(TextStyle::of(22.0));       // 整份替换
 - `ThemeData::light()` / `dark()` / `forSystem(SystemTheme)` 选基础主题；
 - `withColor(ColorToken, Color)` / `withMetric(MetricToken, float)` 点覆盖，返回新实例、原主题不变，同一 token 后写覆盖先写；
 - `ThemeScope::make(ThemeData, Widget)` 给一整棵子树换表，嵌套时最内层赢；
-- `withHighContrast()` 用框架自带高对比配色，`withExtension(ThemeExtension)` 挂应用自定义 token，取用走 `BuildContext::extension(Foo::class)`（类名作键，编译期常量，拼错不会静默拿到 null）；应用侧包一个 `Foo::of($ctx)` 把转型收在一处，`ShowcaseBrand` 是样板。
+- `withHighContrast()` 用框架自带高对比配色，`withExtension(ThemeExtension)` 挂应用自定义 token，取用走 `BuildContext::extension(Foo::class)`（类名作键，编译期常量，拼错不会静默拿到 null）。**带默认实例的扩展用 `ThemeExtensionDefault`**：`use` 一行 + 实现 `fallback()`，就得到 `Foo::of($ctx)` / `Foo::ofTheme($theme)`（未注册走 `fallback()`），控件里不必写判空与转型。`key()` 必须返回自己的类名 —— 写错在注册时当场失败，不会变成"注册了却像没注册"。
 - 复合控件把**自己的配色决策**做成一个 `ThemeExtension`，而不是散在控件里逐个 `color()`：`TableTheme` 是样板 —— 字段全可空（`null` = 按全局主题推导），于是 `new TableTheme(selectedFill: $c)` 只改选中底、其余仍跟主题走。取用走 `ThemeData::tableTheme()`，它内部兜了"未挂扩展"这一支，控件不必自己判空。
-- `ButtonTheme` 是同一个样板的第二例：四个变体各一个 `?BoxStyle`，没注册的走内置 token 推导。`new ButtonTheme(default: new BoxStyle($green, $border, 1.0, 8.0))` 一次注册就改掉全应用次级按钮的外观，调用点不必再写 `->background()->border()->radius()`。★ 主题表是**整份替换**该变体（要能表达"去掉描边"），字段级合并只发生在显式修饰与主题表之间；高度 / 内距仍走 `->height()` —— 那是布局，不是外观。
+- `ButtonTheme` 是同一个样板的第二例：四个变体各一个 `?BoxStyle`，没注册的走内置 token 推导。`new ButtonTheme(default: new BoxStyle($green, $border, 1.0, 8.0))` 一次注册就改掉全应用次级按钮的外观，调用点不必再写 `->background()->border()->radius()`。★ 主题表是**整份替换**该变体（要能表达"去掉描边"），显式修饰则**逐轴**叠在主题表之上（`BoxSpec::resolve()`）；高度 / 内距仍走 `->height()` —— 那是布局，不是外观。
 
 封闭枚举对**应用**是封闭的：应用不能新增成员，要自定义语义值走扩展缝（框架自己长 token 是另一回事，那要连 `highContrastValue()` 一起给）。换主题的入口是 `Element::applyContext()`：无状态节点立即重建，有状态节点只标脏、帧末刷新——推迟不是丢。
 
@@ -59,6 +59,19 @@ Text::make('标题')->title()->style(TextStyle::of(22.0));       // 整份替换
 | `border(Color, width)` / `borderGradient()` / `borderDash()` | 边 | 渐变同样赢；虚线不改颜色与宽度 |
 | `radius(float)` | 圆角 | 只影响装饰，不改布局 |
 | `shadow(BoxShadow ...$layers)` | 阴影 | 多层；零参 = 清空 |
+
+**声明逐轴叠在主题基线上**（`Card` 的「`Surface` 底 + 主题 `BorderWidth` 边 + 族内 2 圆角」就是基线；圆角 2.0 是 Card 族内默认值，不随通用 `Radius` 变）：
+
+```php
+Card::make($x)->radius(12.0)   // 只改圆角，底与边照旧
+Card::make($x)->radius(0.0)    // 明确的直角（不是"没设"）
+Card::make($x)->border($c, 0.0) // 明确无边框
+```
+
+「没设」与「设成 0」是两件事 —— 这正是它们能各自表达的原因。内部形状：声明住
+`BoxSpec`（每根轴三态：没设 / 某值 / 明确无），解析值住 `BoxStyle`（每根轴都有值，
+没有 null）。**合并只有 `BoxSpec::resolve()` 一处**：控件只声明
+`themeBoxStyle()` 基线，别自己拼（A177）。
 
 **阴影用 `BoxShadow` 声明，不用裸浓度**。常用档位：
 
