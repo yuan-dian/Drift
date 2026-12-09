@@ -20,7 +20,7 @@
 - `ROADMAP.md`：兼容承诺、1.0 门槛、方向优先级、失效条件。
 - `tools/Doctor/Environment.php`：新增 tpc 版本基线判据（git 祖先判定），配 `tests/Unit/Doctor/TpcBaselineCheckTest.php` 三态测试 + 变异自检。
 - `docs/contributing/setup.md`：新增"从 clone 到 hello 的最短路径"，每一步判据仍收在 doctor。
-- `deps-v2` 双平台发布已完成：`deps.yml` 在公开 runner 上分别编 Windows / Linux 包并统一发布，双平台资产与 schema=2 锁已回验。
+- `deps-v3` 三平台发布已完成：`deps.yml` 在公开 runner 上分别编 Windows / Linux / macOS 包并统一发布，三平台资产与 schema=2 锁已回验。
 
 ## 尚待后续轮次（非本轮遗漏，需专门判据/设计）
 

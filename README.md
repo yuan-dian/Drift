@@ -31,7 +31,7 @@ Drift 是一个 **声明式 + 自绘 + 单语言 AOT** 的桌面 GUI 框架：�
 |---|---|---|---|
 | Windows 10/11 x64 | 完整桌面实现 | `.exe` | `windows-build.yml` + `probe-window` |
 | Linux x64（X11） | 已过公开 CI 端到端门，能力子集 | ELF | `linux-build.yml` + `probes/linux_x11/build.sh` |
-| macOS | 未接 | —— | 仅在依赖平台表预留 `macos-arm64` |
+| macOS arm64（AppKit） | 已过编译 + 真窗口探针门，能力子集 | Mach-O | `macos-build.yml` + `probes/macos_apple/build.sh` |
 
 X11 已接 Skia 自绘与真机事件链、xclip UTF-8 剪贴板、zenity/yad 对话框与托盘、外观跟随与 XIM 插入符定位；仍是能力子集：无 Wayland / AT-SPI / 完整 IME 组合输入 / per-monitor DPI / 系统色回读。两平台端口差异见[平台能力端口](docs/guides/platform-ports.md)。
 
@@ -114,7 +114,7 @@ PHPX_HOME=/path/to/phpx bash probes/linux_x11/build.sh
 | 文件 | 含义 | 当前值 |
 |---|---|---|
 | [`VERSION`](VERSION) | 框架版本，也是 git tag 与 CHANGELOG 小节名的来源 | `0.1.0` |
-| [`DEPS_VERSION`](DEPS_VERSION) | 配套二进制依赖包 tag（与代码版本解耦） | `deps-v2` |
+| [`DEPS_VERSION`](DEPS_VERSION) | 配套二进制依赖包 tag（与代码版本解耦） | `deps-v3` |
 | [`SKIA_REVISION`](SKIA_REVISION) | 二进制包对应的 Skia 源码 commit | `13ffba25`（M148） |
 
 运行时代码用 `\Drift\Core\Version::VERSION`（另有 `BASE` / `PREVIEW` / `TAG` / `DEPS_TAG`）。**这个类是生成的，不要手改**：AOT 产物读不到仓库根目录，版本必须在编译期确定，不留第二份靠人同步的真相。用 `php tools/gen-version.php` 生成、`php tools/version.php --check` 检查对齐。当前依赖包校验值（由 `pack-deps.php` 写入、`fetch-deps.php` 校验，按平台名标注）：

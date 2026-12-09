@@ -11,7 +11,7 @@
 | 档 A | 跑闸门、读代码、无头预览 | PHP >= 8.4（`php.exe` 在 `PATH`）；跑单元测试还需 `composer install` 装出 PHPUnit | MSVC / tpc / PHPX |
 | 档 B | 在档 A 之上编出独立可执行程序（Windows `.exe` / Linux ELF） | PHPX、tpc 源码树入口、MSVC、Windows SDK、Skia 预编译包（字体可选） | —— |
 
-★ 表中工具链是 Windows 路径。Linux x64（X11）的 T2 走 `probes/linux_x11/build.sh`（见[平台端口](../guides/platform-ports.md)），依赖 `deps-v2` 的 linux-x64 包与 Xvfb + fluxbox + xclip + yad，能力窄于 Win32。
+★ 表中工具链是 Windows 路径。Linux x64（X11）的 T2 走 `probes/linux_x11/build.sh`（见[平台端口](../guides/platform-ports.md)），依赖 `deps-v3` 的 linux-x64 包与 Xvfb + fluxbox + xclip + yad，能力窄于 Win32。
 
 两个容易混淆的点：
 
