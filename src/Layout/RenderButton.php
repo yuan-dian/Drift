@@ -7,7 +7,7 @@ use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\EdgeInsets;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Size;
-use Drift\Rendering\BoxChrome;
+use Drift\Layout\Traits\PaintsOwnBoxChrome;
 use Drift\Rendering\BoxShadow;
 use Drift\Rendering\BoxStyle;
 use Drift\Rendering\Canvas;
@@ -31,6 +31,8 @@ use Drift\Text\TextStyle;
  */
 final class RenderButton extends RenderProxyBox
 {
+    use PaintsOwnBoxChrome;
+
     /** 图标绘制原点（**盒坐标**，已含 insets：`paintContent()` 里不加二次平移） */
     private float $iconX = 0.0;
 
@@ -109,12 +111,6 @@ final class RenderButton extends RenderProxyBox
     public function centersContent(): bool
     {
         return $this->centerContent;
-    }
-
-    #[\Override]
-    public function outlineRadius(): float
-    {
-        return $this->box->radius;
     }
 
     /**
@@ -224,7 +220,6 @@ final class RenderButton extends RenderProxyBox
             return;
         }
 
-        $rect = new Rect(0.0, 0.0, $size->width, $size->height);
         $radius = $this->box->radius;
 
         // `hoverProgress()` 不建槽：没被悬停过就直接是 0，不会给每个按钮常驻
@@ -234,13 +229,14 @@ final class RenderButton extends RenderProxyBox
         if ($this->hoverElevation > 0.0 && $progress > 0.0) {
             ShadowPainter::paint(
                 $canvas,
-                $rect,
+                new Rect(0.0, 0.0, $size->width, $size->height),
                 $radius,
                 BoxShadow::elevation($this->hoverElevation * $progress),
             );
         }
 
-        BoxChrome::paint($canvas, $rect, $this->box);
+        // 底 / 边与其它自绘盒同一份（`PaintsOwnBoxChrome`），影子只在本盒多一层
+        $this->paintBoxChrome($canvas);
 
         // 两相位叠色由 `RenderBox::paint()` 统一画（①.6），这里只留浮起影子
     }

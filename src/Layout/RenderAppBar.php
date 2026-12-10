@@ -5,11 +5,8 @@ namespace Drift\Layout;
 
 use Drift\Geometry\EdgeInsets;
 use Drift\Geometry\FlexAlign;
-use Drift\Geometry\Rect;
-use Drift\Geometry\Size;
-use Drift\Rendering\BoxChrome;
+use Drift\Layout\Traits\PaintsOwnBoxChrome;
 use Drift\Rendering\BoxStyle;
-use Drift\Rendering\Canvas;
 
 /**
  * 顶条盒：chrome 底 + 一行子项（§12.1 第 3 条的 `top` 槽常驻内容）。
@@ -22,6 +19,8 @@ use Drift\Rendering\Canvas;
  */
 final class RenderAppBar extends RenderFlex
 {
+    use PaintsOwnBoxChrome;
+
     public function __construct(
         private readonly BoxStyle $box,
         float $spacing,
@@ -34,14 +33,9 @@ final class RenderAppBar extends RenderFlex
         parent::__construct(false, $spacing, $padding, FlexAlign::Center, Overflow::Clip);
     }
 
-    /**
-     * chrome 画在裁剪**之外**：本盒声明 `Overflow::Clip`（见构造器），描边跨在盒边界上
-     * ⇒ 画进 `paintContent()` 的话，外半边会被自己的裁剪切掉。
-     */
-    #[\Override]
-    protected function paintOwnChrome(Canvas $canvas): void
+    /** 自持 `BoxStyle`（`mods` 那份已被 `Element` 剥掉，A177）；`PaintsOwnBoxChrome` 读它 */
+    public function boxStyle(): BoxStyle
     {
-        $size = $this->size ?? new Size(0.0, 0.0);
-        BoxChrome::paint($canvas, new Rect(0.0, 0.0, $size->width, $size->height), $this->box);
+        return $this->box;
     }
 }

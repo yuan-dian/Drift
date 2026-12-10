@@ -4,14 +4,12 @@ declare(strict_types=1);
 namespace Drift\Layout;
 
 use Drift\Geometry\BoxConstraints;
-use Drift\Geometry\EdgeInsets;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Scale;
 use Drift\Geometry\Size;
-use Drift\Rendering\BoxChrome;
+use Drift\Layout\Traits\PaintsOwnBoxChrome;
 use Drift\Rendering\BoxStyle;
 use Drift\Rendering\Canvas;
-use Drift\Rendering\Color;
 use Drift\Rendering\Paint;
 use Drift\Text\Paragraph;
 use Drift\Text\TextMetricsProvider;
@@ -21,7 +19,7 @@ use Drift\Text\TextStyle;
 /**
  * 单行输入框的盒。
  *
- * ★ 只吃解析好的值（盒样式 / 文本色 / 内边距 / 插入符全由构造参数给）：
+ * ★ 只吃解析好的值（盒样式 / 文本色 / 内边距 / 插入符全在 `TextInputChrome` 里）：
  *   Layout 不许依赖 Theme，token → 值的解析在 widget 层，合并仍只发生一次。
  * ★ 单行：`style` 已 `maxLines(1)`（widget 层保证）⇒ 插入符 x 用 `advance(前缀)`
  *   直接量得，与排版一致，不必反查段落里的行。
@@ -34,22 +32,22 @@ use Drift\Text\TextStyle;
  */
 final class RenderTextField extends RenderBox implements TextInputBox
 {
+    use PaintsOwnBoxChrome;
+
     /** 遮蔽字符：固定宽度，每个原文码位一个（U+2022，UTF-8 三字节） */
     private const MASK_CHAR = "\xE2\x80\xA2";
 
     private ?Paragraph $paragraph = null;
 
+    /**
+     * @param TextInputChrome $chrome 井与外观点这一份：外观只在换主题 / 换状态时变，
+     *                                与每帧都可能变的内容、插入符、选区分开
+     */
     public function __construct(
         private readonly string $text,
-        private readonly TextStyle $style,
+        private readonly TextInputChrome $chrome,
         private readonly string $placeholder,
-        private readonly Color $placeholderColor,
-        private readonly BoxStyle $box,
-        private readonly EdgeInsets $insets,
         private readonly ?int $caretOffset,
-        private readonly Color $caretColor,
-        private readonly float $caretWidth,
-        private readonly Color $selectionColor,
         private readonly int $selectionStart,
         private readonly int $selectionEnd,
         private readonly TextMetricsProvider $metrics,
@@ -78,13 +76,7 @@ final class RenderTextField extends RenderBox implements TextInputBox
     /** 解析后的盒样式（`@internal` 冒烟 / 调试：断言"明暗换肤改表不改控件"） */
     public function boxStyle(): BoxStyle
     {
-        return $this->box;
-    }
-
-    /** 单行行高：由样式推出，与文本内容无关 ⇒ 空字段也有高度（不会塌成 0） */
-    private function lineHeight(): float
-    {
-        return $this->style->size * $this->style->lineHeight;
+        return $this->chrome->box;
     }
 
     /** 实际显示的文本（空值 ⇒ 显示占位符） */
@@ -149,10 +141,10 @@ final class RenderTextField extends RenderBox implements TextInputBox
 
     protected function performLayout(BoxConstraints $constraints): Size
     {
-        $inner = $constraints->deflate($this->insets);
+        $inner = $constraints->deflate($this->chrome->insets);
         $maxWidth = $inner->hasBoundedWidth() ? $inner->maxWidth : INF;
 
-        $this->paragraph = $this->metrics->layout($this->shownText(), $this->style, $maxWidth, $this->scale);
+        $this->paragraph = $this->metrics->layout($this->shownText(), $this->chrome->style, $maxWidth, $this->scale);
 
         // ★ 宽取"内容宽"而不是"可用宽"：字段在 Row 里要按内容宽参与分配，
         //   想要撑满的调用方用 Expanded 包（与 Button 的形态一致）。
@@ -161,21 +153,21 @@ final class RenderTextField extends RenderBox implements TextInputBox
             $contentWidth = $maxWidth;   // 超了 ⇒ 由 overflow() 的 Clip 裁掉
         }
 
-        return $constraints->constrain($this->insets->inflate(new Size(
+        return $constraints->constrain($this->chrome->insets->inflate(new Size(
             $contentWidth,
-            $this->lineHeight(),
+            $this->chrome->lineHeight(),
         )));
     }
 
     protected function contentIntrinsicWidth(float $height): float
     {
-        return $this->insets->horizontal()
-            + $this->metrics->advance($this->shownText(), $this->style, $this->scale);
+        return $this->chrome->insets->horizontal()
+            + $this->metrics->advance($this->shownText(), $this->chrome->style, $this->scale);
     }
 
     protected function contentIntrinsicHeight(float $width): float
     {
-        return $this->insets->vertical() + $this->lineHeight();
+        return $this->chrome->insets->vertical() + $this->chrome->lineHeight();
     }
 
     public function visitChildren(callable $visitor): void
@@ -193,10 +185,10 @@ final class RenderTextField extends RenderBox implements TextInputBox
         $offset = $this->caretOffset ?? strlen($this->text);
 
         return new Rect(
-            $this->insets->left + $this->advanceAt($offset),
-            $this->insets->top,
-            $this->caretWidth,
-            $this->lineHeight(),
+            $this->chrome->insets->left + $this->advanceAt($offset),
+            $this->chrome->insets->top,
+            $this->chrome->caretWidth,
+            $this->chrome->lineHeight(),
         );
     }
 
@@ -213,10 +205,10 @@ final class RenderTextField extends RenderBox implements TextInputBox
         }
 
         return new Rect(
-            $this->insets->left + $this->advanceAt($this->selectionStart),
-            $this->insets->top,
+            $this->chrome->insets->left + $this->advanceAt($this->selectionStart),
+            $this->chrome->insets->top,
             $this->advanceAt($this->selectionEnd) - $this->advanceAt($this->selectionStart),
-            $this->lineHeight(),
+            $this->chrome->lineHeight(),
         );
     }
 
@@ -234,8 +226,8 @@ final class RenderTextField extends RenderBox implements TextInputBox
         // 拿到的仍是原文的 UTF-8 字节偏移。
         $display = self::offsetAtX(
             $this->displayText(),
-            $this->style,
-            $x - $this->insets->left,
+            $this->chrome->style,
+            $x - $this->chrome->insets->left,
             $this->metrics,
             $this->scale,
         );
@@ -309,7 +301,7 @@ final class RenderTextField extends RenderBox implements TextInputBox
 
         return $this->metrics->advance(
             substr($this->displayText(), 0, $this->toDisplayOffset($offset)),
-            $this->style,
+            $this->chrome->style,
             $this->scale,
         );
     }
@@ -317,13 +309,19 @@ final class RenderTextField extends RenderBox implements TextInputBox
     /** @internal 冒烟 / 调试：解析后的字号（主题 → 这里） */
     public function styleSize(): float
     {
-        return $this->style->size;
+        return $this->chrome->style->size;
     }
 
     /** @internal 冒烟 / 调试：解析后的完整样式（正文色在 `argb` 里，不是第二个参数） */
     public function style(): TextStyle
     {
-        return $this->style;
+        return $this->chrome->style;
+    }
+
+    /** @internal 冒烟 / 调试：解析后的完整外观（井 / 内边距 / 插入符 / 选区） */
+    public function inputChrome(): TextInputChrome
+    {
+        return $this->chrome;
     }
 
     /** @internal 冒烟 / 调试：当前显示的是占位符还是真实文本 */
@@ -332,35 +330,11 @@ final class RenderTextField extends RenderBox implements TextInputBox
         return $this->text === '' && $this->placeholder !== '';
     }
 
-    /** chrome 画在裁剪**之外**：本盒恒裁（`clipsOverflow()`），描边的外半边不能被自己切掉 */
+    /** 反馈落在边框上（描边，不填满整盒）：井底与 `Hover` token 太近，填充叠色看不见 */
     #[\Override]
-    protected function paintOwnChrome(Canvas $canvas): void
+    protected function interactionStrokeWidth(): float
     {
-        $size = $this->size ?? new Size(0.0, 0.0);
-        BoxChrome::paint($canvas, new Rect(0.0, 0.0, $size->width, $size->height), $this->box);
-    }
-
-    /** 自持 `BoxStyle`；`mods` 那份是 0。 */
-    #[\Override]
-    public function outlineRadius(): float
-    {
-        return $this->box->radius;
-    }
-
-    /** 输入井的底与 `Hover` token 太近 ⇒ 反馈落在边框上（描边，不填满整个盒）。 */
-    #[\Override]
-    protected function paintInteraction(Canvas $canvas, ?Size $size): void
-    {
-        if ($size === null) {
-            return;
-        }
-
-        $this->paintStateLayer(
-            $canvas,
-            new Rect(0.0, 0.0, $size->width, $size->height),
-            $this->outlineRadius(),
-            $this->box->borderWidth,
-        );
+        return $this->chrome->box->borderWidth;
     }
 
     protected function paintContent(Canvas $canvas): void
@@ -368,10 +342,10 @@ final class RenderTextField extends RenderBox implements TextInputBox
         // ★ 裁剪由基类 `RenderBox::paint()` 统一兑现（`clipsOverflow()` 恒真）；
         //   chrome 已搬进 `paintOwnChrome()`（在裁剪之外），这里只剩内容。
         $canvas->save();
-        $canvas->translate($this->insets->left, $this->insets->top);
+        $canvas->translate($this->chrome->insets->left, $this->chrome->insets->top);
 
         if ($this->paragraph !== null && $this->paragraph->lineCount() > 0) {
-            $color = $this->text === '' ? $this->placeholderColor : TextPaint::color($this->style);
+            $color = $this->text === '' ? $this->chrome->placeholderColor : TextPaint::color($this->chrome->style);
 
             $canvas->drawParagraph($this->paragraph, Paint::fill($color), 0.0, 0.0);
         }
@@ -382,12 +356,12 @@ final class RenderTextField extends RenderBox implements TextInputBox
         if ($selection !== null) {
             $canvas->drawRect(
                 new Rect(
-                    $selection->left - $this->insets->left,
-                    $selection->top - $this->insets->top,
+                    $selection->left - $this->chrome->insets->left,
+                    $selection->top - $this->chrome->insets->top,
                     $selection->width,
                     $selection->height,
                 ),
-                Paint::fill($this->selectionColor),
+                Paint::fill($this->chrome->selectionColor),
             );
         }
 
@@ -395,12 +369,12 @@ final class RenderTextField extends RenderBox implements TextInputBox
             $caret = $this->caretRect();
             $canvas->drawRect(
                 new Rect(
-                    $caret->left - $this->insets->left,
-                    $caret->top - $this->insets->top,
+                    $caret->left - $this->chrome->insets->left,
+                    $caret->top - $this->chrome->insets->top,
                     $caret->width,
                     $caret->height,
                 ),
-                Paint::fill($this->caretColor),
+                Paint::fill($this->chrome->caretColor),
             );
         }
 

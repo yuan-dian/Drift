@@ -753,8 +753,8 @@ abstract class RenderBox extends RenderObject
     /**
      * 两相位状态层，**默认形状 = 整盒矩形**。
      *
-     * ★ 自绘控件覆写它换几何（开关只给本体一圈光晕、分段只给药丸、滑块只给拇指），
-     *   输入框则换成**描边**（同一种状态的另一种形状，见 `paintStateLayer()`）。
+     * ★ 自绘控件覆写它换几何（开关只给本体一圈光晕、分段只给药丸、滑块只给拇指）；
+     *   输入井只改 `interactionStrokeWidth()` 换成描边，不必整段覆写。
      *   层序由 `final paint()` 钉死：`装饰 → 自己的 chrome → 状态层 → 内容`，
      *   覆写只能换形状、换不了层次 —— 需要层压在别的图元之上时，把那块图元挪进
      *   `paintOwnChrome()`。
@@ -769,7 +769,17 @@ abstract class RenderBox extends RenderObject
             $canvas,
             new Rect(0.0, 0.0, $size->width, $size->height),
             $this->outlineRadius(),
+            $this->interactionStrokeWidth(),
         );
+    }
+
+    /**
+     * 状态层的形状：`0` = 填满整盒（按钮 / 开关 / 段 / 滑块）；
+     * `> 0` = 只沿边描一圈（输入井：底色与 `Hover` token 太近，填充叠色几乎看不见）。
+     */
+    protected function interactionStrokeWidth(): float
+    {
+        return 0.0;
     }
 
     /**

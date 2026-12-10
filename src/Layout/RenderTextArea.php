@@ -5,11 +5,11 @@ namespace Drift\Layout;
 
 use Drift\Geometry\Axis;
 use Drift\Geometry\BoxConstraints;
-use Drift\Geometry\EdgeInsets;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Scale;
 use Drift\Geometry\Size;
-use Drift\Rendering\BoxChrome;
+use Drift\Layout\Traits\PaintsOwnBoxChrome;
+use Drift\Layout\Traits\ScrollBarHostDefaults;
 use Drift\Rendering\BoxStyle;
 use Drift\Rendering\Canvas;
 use Drift\Rendering\Color;
@@ -29,22 +29,23 @@ use Drift\Text\TextStyle;
  */
 final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarHost
 {
+    use PaintsOwnBoxChrome;
+    use ScrollBarHostDefaults;
+
     private ?Paragraph $paragraph = null;
 
     /** 本次布局算出的最大可滚距离（`0` = 内容装得下） */
     private float $maxScroll = 0.0;
 
+    /**
+     * @param TextInputChrome $chrome 井与外观点这一份：外观只在换主题 / 换状态时变，
+     *                                与每帧都可能变的内容、插入符、滚动量分开
+     */
     public function __construct(
         private readonly string $text,
-        private readonly TextStyle $style,
+        private readonly TextInputChrome $chrome,
         private readonly string $placeholder,
-        private readonly Color $placeholderColor,
-        private readonly BoxStyle $box,
-        private readonly EdgeInsets $insets,
         private readonly ?int $caretOffset,
-        private readonly Color $caretColor,
-        private readonly float $caretWidth,
-        private readonly Color $selectionColor,
         private readonly int $selectionStart,
         private readonly int $selectionEnd,
         private readonly TextMetricsProvider $metrics,
@@ -95,59 +96,10 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
         return $this->applied();
     }
 
-    /** @internal `ScrollBarFade` 每帧把值推过来（不重建、不重排；**但必须标重绘**） */
-    public function setBarOpacity(float $value): void
-    {
-        if ($this->barOpacity === $value) {
-            return;
-        }
-
-        $this->barOpacity = $value;
-        $this->markPaintChanged();
-    }
-
     /** @internal 见 `ScrollBarHost` —— 多行输入只有竖向 */
     public function scrollAxes(): array
     {
         return [Axis::Vertical];
-    }
-
-    /**
-     * thumb 矩形（**盒内**坐标）；`null` = 内容不溢出 / 还没布局。
-     * 几何只算一处（`ScrollBarGeometry`）：绘制与拖动命中都从这里出发。
-     */
-    public function thumbRect(Axis $axis): ?Rect
-    {
-        $size = $this->size;
-        if ($size === null || $axis !== Axis::Vertical) {
-            return null;
-        }
-
-        return ScrollBarGeometry::thumbRect($size, $this->maxScroll, $this->applied(), $axis);
-    }
-
-    /** @internal 事件命中用：thumb 在渲染树根坐标里的矩形（见 `ScrollBarHost`） */
-    public function thumbRectInRoot(Axis $axis): ?Rect
-    {
-        $bar = $this->thumbRect($axis);
-        if ($bar === null) {
-            return null;
-        }
-
-        [$originX, $originY] = RenderBox::absoluteOrigin($this);
-
-        return new Rect($originX + $bar->left, $originY + $bar->top, $bar->width, $bar->height);
-    }
-
-    /** thumb 在轨道里可走的距离（拖动映射的分母） */
-    public function thumbTravel(Axis $axis): float
-    {
-        $size = $this->size;
-        if ($size === null || $axis !== Axis::Vertical) {
-            return 0.0;
-        }
-
-        return ScrollBarGeometry::travel(ScrollBarGeometry::extent($size, $axis), $this->maxScroll);
     }
 
     /** 文本框恒裁：内容比视口高是常态（否则会画到相邻控件上） */
@@ -175,19 +127,6 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
         return $axis === Axis::Vertical ? $this->viewportHeight() : 0.0;
     }
 
-    /**
-     * @internal 见 `ScrollBarHost` —— 多行输入只有一根竖轴，横轴由基式自然答 `false`
-     */
-    public function canScrollBy(Axis $axis, float $delta): ?bool
-    {
-        if (!$this->hasSize()) {
-            return null;
-        }
-        $applied = $this->appliedOffset($axis);
-
-        return $delta > 0.0 ? $applied < $this->maxScroll($axis) : $applied > 0.0;
-    }
-
     /** 本轴的实际偏移（内部用：绘制 / 命中不必为一个轴去走接口） */
     private function applied(): float
     {
@@ -197,9 +136,9 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
     /** 内容总高（含内边距，至少 `minHeight`）—— State 用它做插入符跟随 */
     public function contentHeight(): float
     {
-        $paragraph = $this->paragraph?->height ?? $this->lineHeight();
+        $paragraph = $this->paragraph?->height ?? $this->chrome->lineHeight();
 
-        return $this->insets->vertical() + max($paragraph, $this->minHeight);
+        return $this->chrome->insets->vertical() + max($paragraph, $this->minHeight);
     }
 
     /** 该轴的可滚动上限（布局后才有意义；`0` = 不滚） */
@@ -219,25 +158,19 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
             return 0.0;
         }
 
-        return max(0.0, ($this->size?->height ?? 0.0) - $this->insets->vertical());
+        return max(0.0, ($this->size?->height ?? 0.0) - $this->chrome->insets->vertical());
     }
 
     /** 内容区上边缘（= 上内边距）—— 插入符 / 选区矩形的 y 都从这里往下算 */
     public function contentTop(): float
     {
-        return $this->insets->top;
+        return $this->chrome->insets->top;
     }
 
     /** 内容区左边缘（= 左内边距）—— "文本右缘有没有越过条栏"要拿它换算 */
     public function contentLeft(): float
     {
-        return $this->insets->left;
-    }
-
-    /** 单行行高：由样式推出，与文本内容无关 */
-    private function lineHeight(): float
-    {
-        return $this->style->size * $this->style->lineHeight;
+        return $this->chrome->insets->left;
     }
 
     private function shownText(): string
@@ -253,13 +186,13 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
 
     protected function performLayout(BoxConstraints $constraints): Size
     {
-        $inner = $constraints->deflate($this->insets);
+        $inner = $constraints->deflate($this->chrome->insets);
         // 条栏宽常驻预留（见类注释）：折行宽度布局期就要定，不能等"这一帧溢出了"再扣。
         $maxWidth = $inner->hasBoundedWidth()
             ? max(0.0, $inner->maxWidth - ScrollBarGeometry::THICKNESS - ScrollBarGeometry::MARGIN)
             : INF;
 
-        $this->paragraph = $this->metrics->layout($this->shownText(), $this->style, $maxWidth, $this->scale);
+        $this->paragraph = $this->metrics->layout($this->shownText(), $this->chrome->style, $maxWidth, $this->scale);
 
         // 多行是**块级**：有界宽就撑满（与单行"按内容宽参与 Row 分配"相反）；
         //   无界时才退回内容宽，否则空的多行框会在 `Row` 里塌成 0 宽。
@@ -267,14 +200,14 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
 
         // 自然高是**段落高**（内容多长就是多长），不是行高；`minHeight` 只是空文本下限，
         // 两者取大。写反了的现象是"多行框永远只有 minLines 高，多出的部分被裁且滚不动"。
-        $natural = $this->insets->vertical() + max($this->paragraph->height, $this->minHeight);
+        $natural = $this->chrome->insets->vertical() + max($this->paragraph->height, $this->minHeight);
 
         // 固定框高（`lines()`）优先：它是布局决定，不随内容变（见构造参数注释）。
         $target = $this->fixedHeight > 0.0 ? $this->fixedHeight : $natural;
         $height = $constraints->constrain(new Size($width, $target))->height;
 
         // 内容装不下 ⇒ 可滚；视口高扣掉内边距
-        $viewport = max(0.0, $height - $this->insets->vertical());
+        $viewport = max(0.0, $height - $this->chrome->insets->vertical());
         $this->maxScroll = max(0.0, $this->paragraph->height - $viewport);
 
         // 插入符跟随就在这一帧完成：此时段落与 `maxScroll` 都是本帧值，`applied()` 已夹取，
@@ -282,7 +215,7 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
         // 用局部 `$viewport` 而非 `viewportHeight()`：后者读 `$this->size`，在这里是上一帧值。
         if ($this->revealCaret !== null) {
             $caret = $this->caretRectAt($this->revealCaret);
-            $top = $this->insets->top;
+            $top = $this->chrome->insets->top;
             $bottom = $top + $viewport;
 
             if ($caret->top < $top) {
@@ -297,7 +230,7 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
 
     protected function contentIntrinsicWidth(float $height): float
     {
-        return $this->insets->horizontal() + $this->metrics->advance($this->shownText(), $this->style, $this->scale);
+        return $this->chrome->insets->horizontal() + $this->metrics->advance($this->shownText(), $this->chrome->style, $this->scale);
     }
 
     protected function contentIntrinsicHeight(float $width): float
@@ -306,7 +239,7 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
             return $this->fixedHeight;
         }
 
-        return $this->insets->vertical() + max($this->lineHeight(), $this->minHeight);
+        return $this->chrome->insets->vertical() + max($this->chrome->lineHeight(), $this->minHeight);
     }
 
     public function visitChildren(callable $visitor): void
@@ -337,13 +270,13 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
     {
         $x = $this->paragraph?->caretX($offset) ?? 0.0;
         $line = $this->paragraph?->lineIndexAt($offset) ?? 0;
-        $lineRect = $this->paragraph?->lineRect($line) ?? new Rect(0.0, 0.0, 0.0, $this->lineHeight());
+        $lineRect = $this->paragraph?->lineRect($line) ?? new Rect(0.0, 0.0, 0.0, $this->chrome->lineHeight());
 
         return new Rect(
-            $this->insets->left + $x,
-            $this->insets->top + $lineRect->top - $this->applied(),
-            $this->caretWidth,
-            $lineRect->height > 0.0 ? $lineRect->height : $this->lineHeight(),
+            $this->chrome->insets->left + $x,
+            $this->chrome->insets->top + $lineRect->top - $this->applied(),
+            $this->chrome->caretWidth,
+            $lineRect->height > 0.0 ? $lineRect->height : $this->chrome->lineHeight(),
         );
     }
 
@@ -362,10 +295,10 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
         $rects = [];
         foreach ($this->paragraph->selectionRects($this->selectionStart, $this->selectionEnd) as $rect) {
             $rects[] = new Rect(
-                $this->insets->left + $rect->left,
-                $this->insets->top + $rect->top - $this->applied(),
-                max($rect->width, $this->caretWidth),
-                $rect->height > 0.0 ? $rect->height : $this->lineHeight(),
+                $this->chrome->insets->left + $rect->left,
+                $this->chrome->insets->top + $rect->top - $this->applied(),
+                max($rect->width, $this->chrome->caretWidth),
+                $rect->height > 0.0 ? $rect->height : $this->chrome->lineHeight(),
             );
         }
 
@@ -383,8 +316,8 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
         }
 
         return $this->paragraph->indexAt(
-            max(0.0, $x - $this->insets->left),
-            $y - $this->insets->top + $this->applied(),
+            max(0.0, $x - $this->chrome->insets->left),
+            $y - $this->chrome->insets->top + $this->applied(),
         );
     }
 
@@ -398,13 +331,19 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
     /** @internal 冒烟 / 调试：解析后的盒样式 */
     public function boxStyle(): BoxStyle
     {
-        return $this->box;
+        return $this->chrome->box;
     }
 
     /** @internal 冒烟 / 调试：解析后的完整样式（正文色在 `argb` 里，不是第二个参数） */
     public function style(): TextStyle
     {
-        return $this->style;
+        return $this->chrome->style;
+    }
+
+    /** @internal 冒烟 / 调试：解析后的完整外观（井 / 内边距 / 插入符 / 选区） */
+    public function inputChrome(): TextInputChrome
+    {
+        return $this->chrome;
     }
 
     /** @internal 断言用：当前滚动条透明度 */
@@ -413,35 +352,11 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
         return $this->barOpacity;
     }
 
-    /** chrome 画在裁剪**之外**：本盒恒裁，描边的外半边不能被自己切掉 */
+    /** 反馈落在边框上（描边，不填满整盒）：井底与 `Hover` token 太近，填充叠色看不见 */
     #[\Override]
-    protected function paintOwnChrome(Canvas $canvas): void
+    protected function interactionStrokeWidth(): float
     {
-        $size = $this->size ?? new Size(0.0, 0.0);
-        BoxChrome::paint($canvas, new Rect(0.0, 0.0, $size->width, $size->height), $this->box);
-    }
-
-    /** 自持 `BoxStyle`；`mods` 那份是 0（§49）。 */
-    #[\Override]
-    public function outlineRadius(): float
-    {
-        return $this->box->radius;
-    }
-
-    /** 输入井的底与 `Hover` token 太近 ⇒ 反馈落在边框上（描边，不填满整个盒）。 */
-    #[\Override]
-    protected function paintInteraction(Canvas $canvas, ?Size $size): void
-    {
-        if ($size === null) {
-            return;
-        }
-
-        $this->paintStateLayer(
-            $canvas,
-            new Rect(0.0, 0.0, $size->width, $size->height),
-            $this->outlineRadius(),
-            $this->box->borderWidth,
-        );
+        return $this->chrome->box->borderWidth;
     }
 
     protected function paintContent(Canvas $canvas): void
@@ -452,38 +367,27 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
 
         // **选区在文本之前**：高亮是背景，反过来"选中一块却看不出选了什么"（混色不透明盖字形）。
         foreach ($this->selectionRects() as $selection) {
-            $canvas->drawRect($selection, Paint::fill($this->selectionColor));
+            $canvas->drawRect($selection, Paint::fill($this->chrome->selectionColor));
         }
 
         if ($this->paragraph !== null && $this->paragraph->lineCount() > 0) {
-            $color = $this->text === '' ? $this->placeholderColor : TextPaint::color($this->style);
+            $color = $this->text === '' ? $this->chrome->placeholderColor : TextPaint::color($this->chrome->style);
             $canvas->drawParagraph(
                 $this->paragraph,
                 Paint::fill($color),
-                $this->insets->left,
-                $this->insets->top - $this->applied(),
+                $this->chrome->insets->left,
+                $this->chrome->insets->top - $this->applied(),
             );
         }
 
         if ($this->caretOffset !== null) {
-            $canvas->drawRect($this->caretRect(), Paint::fill($this->caretColor));
+            $canvas->drawRect($this->caretRect(), Paint::fill($this->chrome->caretColor));
         }
 
         $canvas->restore();
 
         // 条画在 `restore()` **之后**：它是视口坐标系的东西，跟着内容平移会在
         //   offset=max 时整条飞出盒外被裁干净（与 `RenderScrollView` 同一条）。
-        $this->paintScrollbar($canvas);
-    }
-
-    /** 滚动条（几何与绘制都在 `ScrollBarGeometry`，三个滚动盒同一份） */
-    private function paintScrollbar(Canvas $canvas): void
-    {
-        $bar = $this->thumbRect(Axis::Vertical);
-        if ($bar === null) {
-            return;
-        }
-
-        ScrollBarGeometry::paint($canvas, $bar, $this->thumb, $this->barOpacity);
+        $this->paintScrollbar($canvas, Axis::Vertical);
     }
 }
