@@ -28,6 +28,57 @@
   留宿主。净 −327 行，golden 零漂移。输入井的态层从「整盒填充」改为「沿边描一圈」
   走 `RenderBox::interactionStrokeWidth()` 钩子，不再靠两个盒各覆写 20 行。
 
+- **Io 层三处边界收口（A182 / A183 / A184）**：
+  ① 响应头按 `name → list<string>` 存，折叠只在 `headers()` 一个读口。同名多值不再被
+  `", "` 合并 —— `Set-Cookie` 的 `Expires=Wed, 21 Oct…` 原来会被逗号切成两半且取不回原文；
+  新增 `HttpResponse::headerAll(name): list<string>` 给不可合并的字段（`Set-Cookie` /
+  `WWW-Authenticate`）。`header()` / `headers()` 的折叠视图保留，老读法不改。
+  ② worker 路径的 HTTP 失败恢复成 `HttpException`（带 `status()` / `url()`）：原来被通用
+  边界压成 `Failure`，`instanceof HttpException` 会随 body 跨过 64KB 静默失效。
+  wire 形状收成 `HttpResponse::toWire()/fromWire()` + `HttpException::toWire()/fromWire()`
+  一对声明，job 只搬 `['response'|'failure']`。
+  ③ I/O 完成事件按窗口归属：`IoPoller` 记注册窗、只派发本窗监听（同一事件不再被每个窗口
+  各派发一次），`curl_multi` 的完成项由 `SettleQueue` 交回提交它的那一帧结算
+  （`then()` 里的 `setState` 不再跑在别人窗口的 settle 段里）。
+
+  **Breaking（预览期）**：`AsyncHttp::INLINE_BODY_LIMIT` 删除 → 用
+  `HttpRouting::DEFAULT_INLINE_LIMIT`，或给 `AsyncHttp` 构造器传 `new HttpRouting($limit)`
+  （阈值从此可调，测试不必造 64KB body）；`HeaderCollector::all()` → `lines()`
+  （返回 `array<string, list<string>>`）；worker wire 去掉 `elapsedMs` 兜底（worker 与 UI
+  同一份 exe，不存在旧 worker）。另：`followRedirects > 0` 与 multipart 同时给会当场抛
+  （307/308 需要回卷流，本类没有 `SEEKFUNCTION`，原来会静默失败或重发残体）。
+
+- **完成事件的归属补上「生命周期」与「第二条路」（A185）**：A184 只切分了**派发**，
+  还差三处 ——
+  ① **关窗**：归属窗被销毁后，它的事件永远等不到帧，`inFlight()` 永不归零 ⇒ 存活窗口的
+  帧时钟再也不休息、`setTransport()` 永久抛。`EventLoop` 现在在 `WindowHost::destroy()`
+  之前调 `Application::willDestroy()`，把本窗 `Pipeline` 标成已关闭；`SettleQueue` /
+  `IoPoller` / `CurlMultiTransport` 在下一次 pump / poll 里把死窗的项**丢掉**
+  （不 resolve 不 reject —— 没人接的 reject 会走 Fatal 序列，而窗口已关时应用通常不会再挂
+  `catch`）。这与 Win32 丢弃给已销毁 hwnd 的消息同一条规矩。
+  ② **后台任务的完成事件（此前完全没切）**：`Completion` 带 `owner`（提交时的
+  `Pipeline::active()`），`PumpHost::complete()` 发现归属别的窗就转交；归属队列从
+  `CurlMultiTransport` 提到 `AppScope::settles()`，两条路共用一份 —— 各持一份就是两套
+  归属，其中一条迟早会漏（正是本条的由来）。
+  ③ 队列 `drain()` 的恢复改到 `finally` 并记住"跑到第几条"：链上一旦抛，没跑到的项不能
+  跟着丢。
+
+  顺带：`IoPoller` 里注册在首帧之前（`owner === null`）的监听由**第一个轮询它的窗**认领
+  （原来它会永远被每个窗各派发一次）；`HttpException::fromWire()` 与兄弟同纪律，缺键 /
+  `status` 类型不对当场抛（原来会兜成"一条空消息的传输失败"）；`HttpRouting::inlineLimit()`
+  删除（零生产消费者，测试改判 `needsWorker` 的边界行为）。
+
+- **壳直接销毁的窗口补上同一条收尾，跨窗共享 Future 定性（A186）**：
+  ① `EventLoop` 的 `!isAlive()` 分支（没有关闭守卫的窗口是壳自己 `DestroyWindow`）原来只摘表、
+  不调 `willDestroy()` ⇒ 归属它的完成项永远等不到帧 ⇒ 存活窗口的帧时钟再也回不到无限等。
+  两条关窗路径现在走同一条收尾；`Application::willDestroy()` 收成 `final`（壳销毁时 HWND
+  已经没了，覆写者在这里碰窗口就是 `0×0` 紧约束 Fatal）。
+  ② 丢结果不再静默：`settle/abandoned-owner`（已算完、等结算的；`PumpHost` 与 `SettleQueue`
+  两条路共用一句文案）与 `http/abandoned-inflight`（还在途、整条请求被放弃）各报一条 `[DX]`。
+  ③ A186：**跨窗口不共享 `Future`** —— 所有权是单值，这是帧归属的推论；两窗 `then()` 同一条时
+  B 的回调跑在 A 的帧里、A 关窗时 B 永久 pending、任一窗 `cancel()` 剪掉另一条链。要共享就共享
+  State/Store 或已结算的结果值。
+
 - **文本编辑收成「键位 → `TextIntent` → 动作」（A176）**：`TextKeymap` 不再把 Win/Linux 键位
   当语义键位、靠 macOS 补丁；平台差异只在 `intentOf(KeyChord, OsFamily)` 一处。
   `⌘Backspace` / `⌘Delete` 现在正确删到行首/行尾（此前误当删词）。行级动作由
