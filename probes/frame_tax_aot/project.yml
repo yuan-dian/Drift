@@ -72,8 +72,7 @@ sources:
   - ../../examples/showcase/src/Stores
   - ../../examples/showcase/src/Models
   - ../../tools/Smoke/Frame/SurfaceProbe.php
-  # ★ `SurfaceProbe` 构造时 `new RecordingSurface()` —— **同命名空间**，所以它里面
-  #   没有 `use` 语句，用\"grep use 找依赖\"的方法会漏掉（第一次构建编过了、
-  #   跑到 `main()` 才炸 `class ... is undefined`）。AOT 是静态链接，
-  #   缺的类不会像解释器那样按 PSR-4 现找。
-  - ../../tools/Smoke/Frame/RecordingSurface.php
+  # ★ `SurfaceProbe` 构造时 `new RecordingSurface()`。AOT 是静态链接，缺的类不会
+  #   像解释器那样按 PSR-4 现找 —— 2026-12-08（`6b39b81d`）它从同命名空间挪到
+  #   `Drift\Testing\` 后这里漏改，整条探针编不起来（构建阶段就报源文件不存在）。
+  - ../../testing/RecordingSurface.php

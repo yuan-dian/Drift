@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Feature\Widget;
 
 use Drift\App\Frame;
+use Drift\Core\BlackBox;
 use Drift\Core\Pipeline;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Tests\Support\SmokeTestCase;
@@ -179,6 +180,10 @@ final class LayoutBuilderTest extends SmokeTestCase
         $pipeline = Pipeline::current();
         Errors::reset();
 
+        // 空路径 ⇒ 只记账不落盘；这条判据要的是"黑匣子里能不能回看"，不是文件。
+        $box = new BlackBox(8, '');
+        $pipeline->setBlackBox($box);
+
         $surface = new SurfaceProbe();
         $surface->resize(200, 200, 1.0);
         $frame = new Frame($surface);
@@ -203,6 +208,15 @@ final class LayoutBuilderTest extends SmokeTestCase
                 'LayoutBuilder · 超限报 diagnostic 且带漂移来源',
                 \str_contains($diag, '4 轮') && \str_contains($diag, 'drift-'),
                 $diag === '' ? '没有任何诊断' : $diag,
+            );
+
+            // 黑匣子是帧内唯一可回看的通道：真机上"布局排了好几遍"要能在 `debug` 里看见。
+            $items = $box->snapshot()['recoverables']['items'];
+            $seen = \implode("\n", \array_column($items, 'message'));
+            check(
+                'LayoutBuilder · 不收敛同时落一条黑匣子告警（带轮数与漂移来源）',
+                \str_contains($seen, '4 轮') && \str_contains($seen, 'drift-'),
+                $seen === '' ? '黑匣子里没有告警' : $seen,
             );
         } finally {
             $pipeline->removeConstraintObserver($endless);
@@ -235,5 +249,15 @@ final class LayoutBuilderTest extends SmokeTestCase
 
         $root->unmount();
         $this->flushChecks();
+    }
+
+    /**
+     * 本文件把黑匣子装到了**进程级**管线上（`Pipeline::current()`）：中途抛异常也要摘掉，
+     * 否则后续测试的 `endFrame()` 会继续往这个只记账的盒子里写。
+     */
+    protected function tearDown(): void
+    {
+        Pipeline::current()->setBlackBox(null);
+        parent::tearDown();
     }
 }

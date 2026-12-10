@@ -6,6 +6,7 @@ namespace Drift\Dev\Bench;
 use Drift\Core\Pipeline;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
+use Drift\Layout\RenderBox;
 use Drift\Rendering\SurfaceProfile;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Widget\Column;
@@ -29,8 +30,12 @@ use Drift\Widget\Widget;
  *                不是"总时间 / 帧数"（一帧撞上 GC 就能把整段抬走，实测 7.9→51.3µs）；
  *   · `rebuild` —— 每帧把根 `update()` 成一份等价新树（= 整页 `setState` 的形状），
  *                  分段是**每帧合计**（`SurfaceProfile::$ns`，不是 `perCall()`）；
- *   · `layout`  —— 同一棵树单次全量重排（暖缓存）。**这是 M5 想优化的那一笔**：
- *                  脏矩形能省的**上限**就是它，省不掉 settle 与 paint。
+ *   · `layout`  —— 全量重排：**每个盒都标脏**（= 内容全变 / resize 的上界）。
+ *                  增量布局能省的**上限**就是它；
+ *   · `walk`    —— 走查：只脏一个深处叶子。脏标记上到根，根重排、逐子 `layout()`，
+ *                  干净子树 O(1) 返回 ⇒ 代价是 O(n) 次调用 + O(脏) 次真算。
+ *                  **一次输入 / 一个 setState 的真实形状**，显式 relayout boundary
+ *                  能砍掉的只有这一笔（裁决 A6 判的就是它）。
  *
  * ★★ **`layoutUs` / `rebuild` 是「中位数」，不是「平均」（2026-11-04 夜改）**：
  *   原来 layout 跑 5 次取平均、rebuild 跑 10 帧取平均。但 attach 之后第一次
@@ -54,8 +59,8 @@ final class FrameTaxMeasure
      * ★ 用全量 `Column` 而不是 `LazyColumn`：后者只建可见项，节点数不随数据量变
      *   ⇒ 量不出"树大了每帧固定税怎么长"（那正是它的价值，不是缺陷）。
      *
-     * ★★ **树形状是历史数字的一部分**：`DESIGN.md` §13.5 那张表、`--scale` 的
-     *   归一化比值、AOT 探针的复量，全都建立在"每行 4 个节点"上。改这里等于让
+     * ★★ **树形状是历史数字的一部分**：`frame_tax_aot` 的 S③ 归一化比值与 A6 裁决
+     *   引用的绝对值，全都建立在"每行 4 个节点"上。改这里等于让
      *   所有既有读数不可比 —— 要改就先在文档里把这些数作废。
      */
     public static function syntheticRoot(int $rows): \Closure
@@ -129,44 +134,94 @@ final class FrameTaxMeasure
         $paintRuns = Pipeline::current()->paintRunCount() - $paint0;
         $skips = Pipeline::current()->paintSkipCount() - $skip0;
 
-        // ② 同一棵树单次全量重排（暖缓存）—— M5 的分母。
-        //   ★ 必须排在重建帧**之前**：重建帧每帧造一整棵新树（几百个对象），
-        //     留下的垃圾会把 GC 压力带进后面每一次分配 —— 实测把 500 行的
-        //     `layout(us)` 从 8.0ms 抬到 11.6ms（+45%），量具自己污染了自己的读数。
-        //
-        //   ★★ 2026-11-04 夜：口径从「5 次取平均」改成「2 发预热丢弃 + 7 发取中位」。
-        //     理由不是洁癖，是**偏差**：attach 之后第一次 `layout()` 是首次强制重排，
-        //     缓存最冷 —— 12k 节点树第一发 63.3ms vs 稳态 44.5ms（+42%）。
-        //     5 次平均里它占 1/5，把分母抬高 9–13%，而**所有**以 `layoutUs` 为分母的
-        //     判据（帧预算余量、归一化比值、重建占比）都建在这个被抬高的数上。
-        //   ★ 为什么不靠"多测几次"消掉剩下的抖动：同进程 20 次的中位仍在 43–53ms
-        //     之间跳，噪声源在进程级（CPU 频率 / 地址对齐），只能跨进程重复 ——
-        //     每档 4.5s，`--scale` 又在 gate 里，付不起。这一棒只去掉**可去掉的偏差**，
-        //     剩下的噪声用 min/max 标出来让人自己判断（`Samples::spread()`）。
+        // ② 全量重排：每个盒都标脏 —— "内容全变"的上界（resize / 整页换数据）。
+        //   ★ 标脏这一步不能省：`RenderBox::layout()` 对「未标脏 + 约束相同」O(1) 返回
+        //     （2026-11-21 的快速路径）⇒ 干净树上量到的是**早退**，不是重排。2026-12-10
+        //     之前本段正是那么量的：0.2µs，下游判据（S③/S⑤）因此全部恒绿。
+        //   ★ 必须排在重建帧之前：重建帧每帧造一整棵新树，垃圾会把 GC 压力带进来 ——
+        //     实测把 500 行的 layout 从 8.0ms 抬到 11.6ms（+45%）。
+        //   ★ 采样口径「2 发预热丢弃 + 7 发取中位」：attach 后第一次 `layout()` 缓存最冷
+        //     （12k 树 63.3ms vs 稳态 44.5ms），算进分母会把所有以它为分母的判据抬高 9–13%。
         $rootEl = $app->root();
         $box = $rootEl?->effectiveBox();
         $layout = Samples::of([]);
-        if ($box !== null) {
-            // ★ 计数器叫 `$w` / `$s` 而不是 `$k`：下面 `foreach ($rebuild as $k => $v)`
-            //   用的是**字符串**键，而 tpc 的变量类型是**静态**的 —— 同一个 `$k`
-            //   先当 int 再当 string 会编不过（解释器不介意，AOT 介意）。
+        $walk = Samples::of([]);
+        $layoutRecount = 0;
+        $walkRecount = 0;
+        $nodes = 0;
+        $boxes = [];
+        $leaf = $box;
+        if ($rootEl !== null) {
+            $stack = [$rootEl];
+            while ($stack !== []) {
+                $e = \array_pop($stack);
+                $nodes++;
+                $b = $e->effectiveBox();
+                if ($b instanceof RenderBox) {
+                    $boxes[] = $b;
+                    // 走查要一个**深处**的叶子：只有祖先脏了才会逐层调下去，
+                    // 只脏根的话第一层就 O(1) 返回，量到的还是早退。
+                    if ($b->parent() instanceof RenderBox) {
+                        $leaf = $b;
+                    }
+                }
+                $e->visitChildren(static function (Element $c) use (&$stack): void {
+                    $stack[] = $c;
+                });
+            }
+        }
+        $pipeline = Pipeline::current();
+        if ($box !== null && $leaf !== null) {
+            // ★ 计数器叫 `$w` / `$s`：下面 `foreach ($rebuild as $k => $v)` 用的是
+            //   **字符串**键，tpc 的变量类型是静态的，同一个 `$k` 先 int 后 string 编不过。
             for ($w = 0; $w < 2; $w++) {
+                foreach ($boxes as $b) {
+                    $b->markNeedsLayout();
+                }
                 $box->layout($tight);
             }
             $us = [];
             for ($s = 0; $s < 7; $s++) {
+                foreach ($boxes as $b) {
+                    $b->markNeedsLayout();
+                }
+                $c0 = $pipeline->layoutCount();
                 $lt = \hrtime(true);
                 $box->layout($tight);
                 $us[] = (\hrtime(true) - $lt) / 1000.0;
+                $layoutRecount = $pipeline->layoutCount() - $c0;
             }
             $layout = Samples::of($us);
-        }
 
-        // ③ 重建帧：每帧换一份等价新树（整页 setState 的形状）
+            // ③ 走查：只脏一个叶子。脏标记沿父链上到根，根重排、逐子 `layout()`，
+            //   干净子树 O(1) 返回 ⇒ 代价是 **O(n) 次调用 + O(脏) 次真算**。
+            //   A6 的判据量的是这个 —— relayout boundary 能砍掉的只有这一笔。
+            //   ★ 与视口无关（只跟盒数走）：约 0.29us/盒（解释器）/ 0.79us/盒（AOT）。
+            for ($w = 0; $w < 2; $w++) {
+                $leaf->markNeedsLayout();
+                $box->layout($tight);
+            }
+            $us = [];
+            for ($s = 0; $s < 7; $s++) {
+                $leaf->markNeedsLayout();
+                $c0 = $pipeline->layoutCount();
+                $lt = \hrtime(true);
+                $box->layout($tight);
+                $us[] = (\hrtime(true) - $lt) / 1000.0;
+                $walkRecount = $pipeline->layoutCount() - $c0;
+            }
+            $walk = Samples::of($us);
+        }
+        // ★ 别让盒列表把旧盒钉住进重建段：12k 档每帧换一整棵新树，钉住的都是垃圾。
+        $boxes = [];
+
+        // ④ 重建帧：每帧换一份等价新树（整页 setState 的形状）
         //   ★ 口径同 ②：第 0 帧丢弃（新树首帧最冷），取剩下 9 帧里**总和为中位的那一帧**。
         //     三段必须来自**同一帧** —— 各段各取中位会拼出一个不存在的帧
         //     （settle 来自第 3 帧、layout 来自第 7 帧），而这张表的用途正是
         //     "谁占大头"，拼出来的比例没有意义。
+        //   ★ 等价新树会被盒判等复用 ⇒ 这里 `layout` 段接近零是**对的**，不是门控退化。
+        //     "内容真变了之后的重排"归 ③ 的走查段量。
         $rebuild = ['settle' => 0, 'layout' => 0, 'paint' => 0];
         // 配对次数在本段之外读会混进 attach / 稳态帧；复杂度判据只要重建帧这一份。
         $pairs0 = Pipeline::current()->pairChecks();
@@ -217,19 +272,6 @@ final class FrameTaxMeasure
 
         SurfaceProfile::$on = false;
 
-        // ④ 节点数（页面档要它解释排名：是"页大"还是"页慢"）
-        $nodes = 0;
-        if ($rootEl !== null) {
-            $stack = [$rootEl];
-            while ($stack !== []) {
-                $e = \array_pop($stack);
-                $nodes++;
-                $e->visitChildren(static function (Element $c) use (&$stack): void {
-                    $stack[] = $c;
-                });
-            }
-        }
-
         return [
             'label' => $label,
             'nodes' => $nodes,
@@ -244,6 +286,12 @@ final class FrameTaxMeasure
             'layoutMaxUs' => \round($layout->max, 1),
             'layoutSpread' => \round($layout->spread(), 2),
             'layoutText' => $layout->text(),
+            // 真重排了几个盒。**精确不变量**：全量重排 ≈ 盒数，走查只有"叶子 + 祖先"。
+            // 早退时是 0 —— 判据靠它咬，不靠机器相关的 us 阈值。
+            'layoutRecount' => $layoutRecount,
+            'walkUs' => \round($walk->median, 1),
+            'walkText' => $walk->text(),
+            'walkRecount' => $walkRecount,
             'perNodeUs' => $nodes > 0 ? \round($layout->median / $nodes, 3) : 0.0,
             'coldUs' => \round(\array_sum($cold) / 1000.0, 1),
             'rebuildUs' => \round(\array_sum($rebuild), 1),   // 已经是 us（上面那次 foreach 换算过）

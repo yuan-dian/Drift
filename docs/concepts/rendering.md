@@ -81,7 +81,7 @@ $canvas->assertFrameBalanced();
 - `TextMetricsProvider` / `DeterministicMetricsProvider` 负责度量，`TextShaper` / `DeterministicShaper` 负责字形归属与定位。
 - `FontCollection` / `DeterministicFontCollection` 管字体回退链，`FontManager` / `FontLocator` 定位与加载。
 - `FontFace` 有三种实现：`TtfFace` 解析真 TTF 做步进度量，`BitmapFontFace` 走位图路径，`NotdefFontFace` 是链尾兜底——缺字画占位而不崩。不做 GPOS kerning、bidi 与断行禁则。
-- `TextLayout` 把文本、样式、最大宽与缩放排成 `Paragraph`；字形位图在**回放时**才产生，录制代价与字形数无关。IME 走 `TextInputClient`，候选框锚点靠盒的绝对原点并穿过包装层找真正的文本盒。
+- `TextLayout` 把文本、样式、最大宽与缩放排成 `Paragraph`；字形位图在**回放时**才产生，录制代价与字形数无关。IME 只管候选窗定位：锚点靠盒的绝对原点并穿过包装层找真正的文本盒（`TextEditingBridge::imeCaretRect()`）；组字窗交给系统画（A188）。
 
 ## 确定性来源
 

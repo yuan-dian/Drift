@@ -33,32 +33,39 @@ use Drift\Widget\Widget;
  * | **页面档**（27 个真实页） | `examples/showcase` 的 27 页 | 「真实页面还有多少余量」—— 裁决的另一根柱子 |
  * | **合成档**（12k 节点） | 500 / 3000 行的合成树 | 「大树的全量重排到底多贵」 |
  *
- * ## 为什么它测的是"同一把尺子"
+ * ## 为什么它是唯一那把尺子
  *
- * 编排在 `Drift\Dev\Bench\FrameTaxMeasure`、页面清单在 `Drift\Dev\Bench\ShowcasePages`，
- * `tools/frame-tax-probe.php` 与**本探针**调的是同一份代码。
- * ⇒ 两份数字可以直接对表，不存在"探针测的是另一份实现"这种自欺。
- *
- * ★ 唯一的差异是**运行时**：这边是 tpc 编译后的产物，那边是 PHP 解释器。
+ * 编排在 `Drift\Dev\Bench\FrameTaxMeasure`、页面清单在 `Drift\Dev\Bench\ShowcasePages`。
+ * 解释器侧的同名入口（`frame-tax-probe.php`）在 V1 编排层清理时删了 —— 这是**对的**：
+ * 帧预算判的是生产产物，而 AOT 比解释器慢 1.7–2.7×（DEBT §34），
+ * 拿慢的那一侧判「有没有掉帧」才是保守口径。
  *
  * ★★ 页面档**必须跑在合成段之前**：12k 档内存峰值 >128MB，先跑它会把 PHP 内存池
- *   撑大并打碎，页面段的数字就不再是"进程干净时"的数字。而解释器那边的 `--pages`
- *   本来就是**独立进程**只跑这一档 ⇒ **顺序对齐才算同一件事**。
+ *   撑大并打碎，页面段的数字就不再是"进程干净时"的数字。
  *
- * ## 判据：与解释器的 `--pages --check` / `--scale` 逐条同义
+ * ## 判据
  *
- * | 本探针 | 对应解释器 | 判据 | 能红的真实事故 |
- * |---|---|---|---|
- * | P① | `--pages` ① | 扫到 ≥20 页 | 清单被改小，分母缩水 |
- * | P② | `--pages` ② | 最重页全量重排 ≤ 16.7ms | 真实页面掉出帧预算 |
- * | P③ | `--pages` ③ | 每页暖态全量重排 ≤ 页面打开 | 缓存没生效 |
- * | P④ | `--pages` ④ | 重建 layout ≥ 全量重排 / 2 | layout 已变增量 ⇒「M5 上限 = 全量重排」不成立 |
- * | P⑤ | `--pages` ⑥ | 每页 ≥3 节点、合计 ≥1000 | **页面渲染成空**（②是上界，抓不住） |
- * | S① | `--scale` ① | 大档节点数 ≥ 10000 | 档位没建起来 |
- * | S② | `--scale` ② | 四数齐全且非零 | 计时没接上 |
- * | S③ | `--scale` ③ | 大档/小档 `us/节点` ∈ [0.5, 2.0] | 某档被污染 |
- * | S④ | `--scale` ④ | 稳态帧 ≤ 8000µs | 固定税失控 |
- * | S⑤ | `--scale` ⑤ | `rebuild.layout ≥ layoutUs / 2` | layout 门控退化 |
+ * | 判据 | 内容 | 能红的真实事故 |
+ * |---|---|---|
+ * | P① | 扫到 ≥20 页 | 清单被改小，分母缩水 |
+ * | P② | 最重页全量重排 ≤ 16.7ms | 真实页面掉出帧预算 |
+ * | P③ | 每页暖态全量重排 ≤ 页面打开 | 缓存没生效 |
+ * | ~~P④~~ | ~~重建 layout ≥ 全量重排 / 2~~ —— 2026-12-10 **退役**，见下 | — |
+ * | P⑤ | 每页 ≥3 节点、合计 ≥1000 | **页面渲染成空**（②是上界，抓不住） |
+ * | S① | 大档节点数 ≥ 10000 | 档位没建起来 |
+ * | S② | 五数齐全且非零 | 计时没接上 |
+ * | S③ | 大档/小档 `us/节点` ∈ [0.5, 2.0] | 某档被污染 |
+ * | S④ | 稳态帧 ≤ 8000µs | 固定税失控 |
+ * | S⑤ | `layoutRecount ≥ 节点数/2` 且 `walkRecount ≥ 1` | **量具退化成量早退** |
+ *
+ * ★ **P④ 退役**（2026-12-10）：它守的是「layout 还没变增量」，而 `9abcea88`
+ *   （盒按配置判等复用）之后**已经变了** —— 27 页里 8 页重建不重排、其余照旧，
+ *   两个方向都不成立。问题由裁决 A6 的改写作答，判据不留装饰。
+ *
+ * ★ **S⑤ 用次数不用 us**：`us/节点` 是机器相关的，跨档比值又是自归一化的 ——
+ *   两边一起退化就恒绿，2026-11-21～12-10 那次正是这么漏掉的（`RenderBox::layout()`
+ *   加了「未标脏 + 约束相同 ⇒ O(1)」，`layoutUs` 从 10ms 掉到 0.2µs，S③ 照绿）。
+ *   `Pipeline::layoutCount()` 增量是绝对次数，与机器无关，早退时**就是 0**。
  *
  * ★ **故意缺一条**：解释器的 `--pages` ⑤（清单 == 磁盘）这边**做不了** ——
  *   它要 `ReflectionClass` 造任意类，而 AOT 是静态编译。那一侧有、这一侧没有，
@@ -163,23 +170,18 @@ function pressSection(): void
 }
 
 /**
- * 页面档：27 个真实 showcase 页，逐页量「打开 / 稳态 / 全量重排 / 重建帧」。
- *
- * ★ 参数与解释器 `php tools/frame-tax-probe.php --pages` **逐字相同**
- *   （1200×800 / 50 帧）⇒ 两张表可以逐列对。
+ * 页面档：27 个真实 showcase 页，逐页量「打开 / 稳态 / 全量重排 / 走查 / 重建帧」。
  */
 function pagesSection(): void
 {
     /**
      * 帧预算（60fps）。判据 P② 的唯一阈值 —— 它不是"机器速度"，是**产品要求**。
-     * ★ 与解释器侧同一个数（两处手写是因为 AOT 不能跨进程读配置；
-     *   改一处必须改另一处，两张表的最重页读数就是校验）。
      */
     $budgetUs = 16700.0;
-    /** ★ 50 帧：解释器 `--pages`（不带 `--check`）用的就是 50 ⇒ 对表要求一致 */
+    /** 50 帧：与历史读数同口径，横向对比才对得上 */
     $frames = 50;
 
-    say('=== 页面档：27 个真实 showcase 页（清单 ShowcasePages，与解释器同一份）===');
+    say('=== 页面档：27 个真实 showcase 页（清单 ShowcasePages）===');
 
     $names = ShowcasePages::names();
     $rows = [];
@@ -195,7 +197,7 @@ function pagesSection(): void
         );
     }
 
-    // 按全量重排降序 —— 与解释器的 `usort` 同序，两表才对得上。
+    // 按全量重排降序 —— 最重的排最前，P② 只看第一行。
     // ★ 用插入排序而不是 `usort`：27 个元素，零依赖；闭包作比较器在 AOT 下没先例。
     $n = \count($rows);
     for ($i = 1; $i < $n; $i++) {
@@ -269,25 +271,19 @@ function pagesSection(): void
         bad('P②', '没有可判的页');
     }
 
-    // P③ 暖 ≤ 冷 / P④ 重建 layout ≥ 全量/2 / P⑤ 节点自证 —— 一趟遍历收齐
+    // P③ 暖 ≤ 冷 / P⑤ 节点自证 —— 一趟遍历收齐
     $warmBad = '';
-    $premiseBad = '';
     $empty = '';
     $sumNodes = 0;
     foreach ($rows as $r) {
         $label = (string) $r['label'];
         $layout = (float) $r['layoutUs'];
         $cold = (float) $r['coldUs'];
-        $rebuildLayout = (float) $r['rebuild']['layout'];
         $nodes = (int) $r['nodes'];
         $sumNodes += $nodes;
 
         if ($layout > $cold) {
             $warmBad .= ' ' . $label . '(暖' . \sprintf('%.1f', $layout) . ' > 冷' . \sprintf('%.1f', $cold) . ')';
-        }
-        if ($rebuildLayout < $layout / 2.0) {
-            $premiseBad .= ' ' . $label . '(' . \sprintf('%.0f', $rebuildLayout) . ' < '
-                . \sprintf('%.0f', $layout / 2.0) . ')';
         }
         if ($nodes < 3) {
             $empty .= ' ' . $label . '(' . (string) $nodes . ')';
@@ -300,17 +296,9 @@ function pagesSection(): void
         bad('P③', '暖比冷还贵：' . $warmBad);
     }
 
-    // P④ 「M5 的上限 = 全量重排」这个前提。方向别搞反：要防的是 layout 变**增量**
-    //   （重建帧远小于全量）；反方向"重建比全量还贵"是正常的（新盒、缓存更冷）。
-    if ($premiseBad === '') {
-        ok('P④', '整页重建的 layout 与全量重排同量级（M5 结论的前提成立）');
-    } else {
-        bad('P④', '重建帧 layout 远小于全量重排（layout 可能已变增量）：' . $premiseBad);
-    }
-
-    // P⑤ 页面真的建起来了。★ 解释器原 4 条没有一条管这个：页面渲染成空 ⇒ 节点少
-    //   ⇒ P② 反而**更绿**（上界判据）、P③④ 是比值照绿。下界取「合计 1000」：解释器侧
-    //   当前 2208，留 55% 余量 —— 抓得住"大面积变空"，容得下单页改版。
+    // P⑤ 页面真的建起来了。★ 其余判据没有一条管这个：页面渲染成空 ⇒ 节点少
+    //   ⇒ P② 反而**更绿**（上界判据）、P③ 是比值照绿。下界取「合计 1000」：当前
+    //   2208，留 55% 余量 —— 抓得住"大面积变空"，容得下单页改版。
     if ($empty === '' && $sumNodes >= 1000) {
         ok('P⑤', '每页 ≥3 节点、合计 ' . (string) $sumNodes . ' 节点（≥1000）—— 页面真的建起来了');
     } else {
@@ -322,13 +310,12 @@ function pagesSection(): void
 }
 
 /**
- * 合成档：500 / 3000 行 ≡ 12k 节点，`--scale` 的同档位、同帧数。
+ * 合成档：500 / 3000 行 ≡ 2k / 12k 节点。
  */
 function syntheticSection(): void
 {
-    say('=== 合成档：12k 节点（与 --scale 同档位、同帧数）===');
+    say('=== 合成档：2k / 12k 节点（400×300 视口）===');
 
-    /** 与 `--scale` 同档位、同帧数 —— 两份数字必须能逐列对表 */
     $sizes = [500, 3000];
     $frames = 30;
 
@@ -345,12 +332,13 @@ function syntheticSection(): void
     }
 
     \printf(
-        "%6s %8s %12s %13s %13s %10s %6s %5s\n",
+        "%6s %8s %12s %13s %13s %13s %10s %6s %5s\n",
         'rows',
         'nodes',
         'cold(us)',
         'perFrame(us)',
         'layout(us)',
+        'walk(us)',
         'us/node',
         'paint',
         'skip',
@@ -358,17 +346,19 @@ function syntheticSection(): void
     foreach ($sizes as $rows) {
         $r = $got[$rows];
         \printf(
-            "%6d %8d %12.1f %13.1f %13.1f %10.3f %6d %5d\n",
+            "%6d %8d %12.1f %13.1f %13.1f %13.1f %10.3f %6d %5d\n",
             $rows,
             (int) $r['nodes'],
             (float) $r['coldUs'],
             (float) $r['perFrameUs'],
             (float) $r['layoutUs'],
+            (float) $r['walkUs'],
             (float) $r['perNodeUs'],
             (int) $r['paint'],
             (int) $r['skip'],
         );
-        \printf("       重排: %s\n", (string) ($r['layoutText'] ?? ''));
+        \printf("       全量重排: %s（重算 %d 盒）\n", (string) ($r['layoutText'] ?? ''), (int) $r['layoutRecount']);
+        \printf("       走查: %s（重算 %d 盒）\n", (string) ($r['walkText'] ?? ''), (int) $r['walkRecount']);
         // ★ 稳态帧的分布是**双峰**的（GC 批量发生 ⇒ 连着好几帧都慢），
         //   只印中位会让人以为"每帧就是 20µs"。见 `FrameTaxMeasure` ② 的注。
         \printf("       稳态: %s\n", (string) ($r['perFrameText'] ?? ''));
@@ -401,17 +391,19 @@ function syntheticSection(): void
         bad('S①', '大档只有 ' . (string) $big['nodes'] . ' 节点 —— 档位没建起来');
     }
 
-    // S② 四数齐全且非零
+    // S② 五数齐全且非零
     $cold = (float) $big['coldUs'];
     $steady = (float) $big['perFrameUs'];
     $full = (float) $big['layoutUs'];
+    $walk = (float) $big['walkUs'];
     $rebuildLayout = (float) $big['rebuild']['layout'];
-    if ($cold > 0.0 && $steady > 0.0 && $full > 0.0 && $rebuildLayout > 0.0) {
-        ok('S②', '四数齐全且非零：冷 ' . (string) $cold . ' / 稳态 ' . (string) $steady
-            . ' / 全量 ' . (string) $full . ' / 重建 layout ' . (string) $rebuildLayout . ' us');
+    if ($cold > 0.0 && $steady > 0.0 && $full > 0.0 && $walk > 0.0 && $rebuildLayout > 0.0) {
+        ok('S②', '五数齐全且非零：冷 ' . (string) $cold . ' / 稳态 ' . (string) $steady
+            . ' / 全量 ' . (string) $full . ' / 走查 ' . (string) $walk
+            . ' / 重建 layout ' . (string) $rebuildLayout . ' us');
     } else {
         bad('S②', '有数为零：冷=' . (string) $cold . ' 稳态=' . (string) $steady
-            . ' 全量=' . (string) $full . ' 重建=' . (string) $rebuildLayout);
+            . ' 全量=' . (string) $full . ' 走查=' . (string) $walk . ' 重建=' . (string) $rebuildLayout);
     }
 
     // S③ 归一化自洽
@@ -433,14 +425,19 @@ function syntheticSection(): void
         bad('S④', '稳态帧 ' . \sprintf('%.1f', $steady) . 'us > 8000us —— 固定税失控');
     }
 
-    // S⑤ layout 仍是全量（脏路径没偷偷生效）
-    if ($rebuildLayout >= $full / 2.0) {
-        ok('S⑤', 'layout 仍是全量：重建帧 ' . \sprintf('%.1f', $rebuildLayout)
-            . 'us ≥ 全量重排 ' . \sprintf('%.1f', $full) . 'us 的一半');
+    // S⑤ 量具真的在量重排。**2026-11-21～12-10 那次回归正是这条缺位**：
+    //   `RenderBox::layout()` 加了「未标脏 + 约束相同 ⇒ O(1)」，而 ② 段还在干净树上量，
+    //   `layoutUs` 掉到 0.2µs，S③ 的比值判据两边一起绿，谁都没红。
+    //   次数是精确的、与机器无关：早退时是 0，全量重排应≈盒数（实测 12002/12003）。
+    $fullRecount = (int) $big['layoutRecount'];
+    $walkRecount = (int) $big['walkRecount'];
+    $needRecount = \intdiv((int) $big['nodes'], 2);
+    if ($fullRecount >= $needRecount && $walkRecount >= 1) {
+        ok('S⑤', '重排真的跑了：全量重算 ' . (string) $fullRecount . ' 盒（≥' . (string) $needRecount
+            . '）、走查重算 ' . (string) $walkRecount . ' 盒');
     } else {
-        bad('S⑤', '重建帧 layout 只有全量的 '
-            . \sprintf('%.1f%%', $full > 0.0 ? $rebuildLayout * 100.0 / $full : 0.0)
-            . ' —— layout 门控退化了');
+        bad('S⑤', '量的是早退不是重排：全量重算 ' . (string) $fullRecount . ' 盒（应 ≥'
+            . (string) $needRecount . '）、走查重算 ' . (string) $walkRecount . ' 盒（应 ≥1）');
     }
 
     say('');
