@@ -63,7 +63,7 @@
 
 1. **一页一主题**：新增主题先加导航，再写页面；不写跨主题的大杂烩。
 2. **不写行号锚点**：定位用类名、方法名、小节标题。行号每次改代码都会漂。
-3. **不手抄会漂的清单**：判据清单只在 `php bin/drift verify --list`，公开面清单只在 `php tools/lint.php --api`。
+3. **不手抄会漂的清单**：判据清单只在 `php bin/drift verify --list`，公开面清单只在 `php tools/lint.php --api`。能力按语义分家、不另建矩阵（A180）：ABI 看 `.stub.php`，运行期能力看 `debug capabilities`，平台与调试器现状看[平台端口](guides/platform-ports.md)与[调试器成熟度路线](concepts/debugger-roadmap.md)。
 4. **裁决要写失效条件**：写进[裁决索引](decisions/README.md)时同时回答"什么条件下这条结论需要重评"。
 5. **提交前跑文档检查**：`php tools/doccheck.php`。它守链接可达、页面结构、无行号锚点、无旧文档路径、裁决表完整与导航无孤儿页。
 

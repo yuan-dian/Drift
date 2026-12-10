@@ -20,6 +20,14 @@
 
 ## Unreleased
 
+- **渲染侧收掉三处系统性重复（A181）**：输入盒（单行 / 多行 / 格内编辑）的井外观收成
+  `TextInputChrome` 一份值对象，构造器 14 → 9 个位置参数（4 个 `Color` 混排的位置错位
+  从「静默错像素」变成类型不匹配）；自绘底 / 边收进 `PaintsOwnBoxChrome`（顶条 /
+  两个输入盒 / 按钮，按钮另加悬停影子）；三个滚动宿主的协议实现收进
+  `ScrollBarHostDefaults`，公式仍只在 `ScrollBarGeometry`、`$barOpacity` / `$thumb`
+  留宿主。净 −327 行，golden 零漂移。输入井的态层从「整盒填充」改为「沿边描一圈」
+  走 `RenderBox::interactionStrokeWidth()` 钩子，不再靠两个盒各覆写 20 行。
+
 - **文本编辑收成「键位 → `TextIntent` → 动作」（A176）**：`TextKeymap` 不再把 Win/Linux 键位
   当语义键位、靠 macOS 补丁；平台差异只在 `intentOf(KeyChord, OsFamily)` 一处。
   `⌘Backspace` / `⌘Delete` 现在正确删到行首/行尾（此前误当删词）。行级动作由
