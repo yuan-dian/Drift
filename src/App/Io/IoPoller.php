@@ -12,6 +12,12 @@ use Drift\Core\Pipeline;
  *   不让出阻塞 IO ⇒ IO 先非阻塞 + 每帧 `select(0)`，零线程、零扩展。
  * ★ 分工：`TaskHost` 管"在别处跑"、本类管"就绪没"、`AsyncScope` 管"下一步"。
  * ★ `poll()` 在 UI 线程帧内（`settle()` 之前）跑 ⇒ 回调里可做任何 UI 事。
+ * ★ **归属**：watcher 记注册时那一帧的窗口（`Pipeline::active()`），`poll()` 只派发本窗的
+ *   监听。轮询器是进程一份（`AppScope::io()`），而帧是一窗一份 —— 不按归属切片，
+ *   同一个可读事件会被每个窗口各派发一次，且回调落在**别人的帧**里。
+ *   注册在首帧之前（`active()` 为 null）的监听由**第一个轮询它的窗**认领；
+ *   归属窗关闭时就地摘掉（`Pipeline::onClose()`）—— 它永远等不到那个帧，而"存活窗
+ *   下一次 poll"在最后一窗关掉后不会发生。
  * ★ 只问"IO 就绪没"，不管粘包（那是协议层的事）。
  *
  * @api
@@ -21,7 +27,7 @@ final class IoPoller
     /**
      * 已注册的流。
      *
-     * @var array<int, array{stream: mixed, forRead: bool, callback: \Closure}>
+     * @var array<int, array{stream: mixed, forRead: bool, callback: \Closure, owner: ?Pipeline}>
      */
     private array $watchers = [];
 
@@ -48,17 +54,39 @@ final class IoPoller
         $token = $this->next;
         $this->next = $this->next + 1;
 
+        // 归属 = 注册时那一帧的窗口（没有活跃应用 ⇒ null，任何窗的帧都可以派发它）。
+        $owner = Pipeline::active();
+
         $this->watchers[$token] = [
             'stream' => $stream,
             'forRead' => $forRead,
             'callback' => \Closure::fromCallable($callback),
+            'owner' => $owner,
         ];
+
+        // 归属窗关闭时就地摘掉；已关闭时**当场**跑 —— 这条监听不会有人问。
+        $owner?->onClose($this, [$this, 'releaseOwner']);
 
         // 注册即要帧：`poll()` 只在帧里跑，注册后若应用空闲就没人要帧 ⇒
         // 这个流永远不会被问（死锁）。按帧节奏举手，不立刻。
-        Pipeline::current()->scheduleNextFrame();
+        // ★ 唤醒**归属窗**：`current()` 是进程级的"最后进入的管线"，多窗口下它可能已经是别人。
+        ($owner ?? Pipeline::current())->scheduleNextFrame();
 
         return $token;
+    }
+
+    /**
+     * 摘掉归 `$owner` 的全部监听 —— 它已关闭，永远不会再被轮询。
+     *
+     * @internal 由 `Pipeline::onClose()` 回调，不直接调
+     */
+    public function releaseOwner(Pipeline $owner): void
+    {
+        foreach ($this->watchers as $token => $watcher) {
+            if ($watcher['owner'] === $owner) {
+                unset($this->watchers[$token]);
+            }
+        }
     }
 
     /**
@@ -84,19 +112,32 @@ final class IoPoller
      * 问一轮"谁就绪了"（**不阻塞**）。
      *
      * ★ `stream_select(..., 0)`：超时 0 ⇒ 立即返回，这是与 Swoole 阻塞派发的根本差别。
-     *
+     * ★ 只看本窗的 watcher（见类注释的"归属"）：别的窗的流留给它自己的帧问。
      * ★ 回调抛异常不在这里吞：冒到 `PumpHost::pumpIo()` 的 try/catch
      *   （与 `pumpTasks()` 同一策略）。
      */
     public function poll(): void
     {
-        if ($this->watchers === []) {
-            return;
+        $owner = Pipeline::active();
+        $mine = [];
+        foreach ($this->watchers as $token => $watcher) {
+            // 注册在首帧之前 ⇒ `active()` 还是 null。**第一次被轮询时认领**：
+            //   不认领它就永远是"任何窗都派发"，正是本类要消灭的重复派发。
+            if ($watcher['owner'] === null && $owner !== null) {
+                $this->watchers[$token]['owner'] = $owner;
+                $watcher['owner'] = $owner;
+            }
+            if ($watcher['owner'] === null || $watcher['owner'] === $owner) {
+                $mine[] = $watcher;
+            }
+        }
+        if ($mine === []) {
+            return; // 本窗没有监听：`stream_select` 空集合在 PHP 8 是 ValueError
         }
 
         $read = [];
         $write = [];
-        foreach ($this->watchers as $watcher) {
+        foreach ($mine as $watcher) {
             if ($watcher['forRead']) {
                 $read[] = $watcher['stream'];
             } else {
@@ -108,19 +149,23 @@ final class IoPoller
 
         // `@`：对端关流时 stream_select 会 warning；返回 false 跳过这帧，
         // 真正的错误由回调里的 `fread` / `feof` 决定。
+        // 返回后 `$read` / `$write` 已被就地收窄成"就绪的那些"。
         $ready = @stream_select($read, $write, $except, 0);
         if ($ready === false || $ready === 0) {
             return;
         }
 
-        // 用 `===` 反查（resource 是身份比较），不走 `(int) $stream`：
-        // 后者在 PHP 8 有 deprecated，且 tpc 没验过 resource 转 int。
-        foreach (array_merge($read, $write) as $stream) {
-            foreach ($this->watchers as $watcher) {
+        // 按 watcher 派发（不是按流）：同一个流可以既等读又等写，也可能是两个 token。
+        // 原来的"按流反查 + break"只会给第一个 watcher，另一个永远收不到。
+        foreach ($mine as $watcher) {
+            $readySet = $watcher['forRead'] ? $read : $write;
+            foreach ($readySet as $stream) {
+                // 用 `===` 比较（resource 是身份）：`(int) $stream` 在 PHP 8 有 deprecated，
+                // 且 tpc 没验过 resource 转 int。
                 if ($watcher['stream'] === $stream) {
                     ($watcher['callback'])($stream);
 
-                    break; // 一个流一轮只回调一次
+                    break; // 一个 watcher 一轮只回调一次
                 }
             }
         }

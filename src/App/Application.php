@@ -141,6 +141,19 @@ abstract class Application implements ApplicationHost, FrameDriver
         return $this->onCloseRequested();
     }
 
+    /**
+     * 供 `EventLoop` 在**销毁窗口之前**调：把本窗的"异步完成事件归属"收掉。
+     *
+     * ★ 顺序是契约：销毁后再标就晚了 —— 那一轮可能已经泵到本窗的完成项。
+     * ★ `final`：壳直接销毁的窗口进来时 HWND 已经没了，覆写者在这里碰窗口就是
+     *   `0×0` 紧约束 Fatal（正是本方法要防的事故）。它只做标记，不需要扩展点。
+     * @internal 只有 `EventLoop` 该调
+     */
+    final public function willDestroy(): void
+    {
+        $this->shell->willDestroy();
+    }
+
     /** 焦点链（`null` = 还没 attach）。 */
     public function focus(): ?FocusManager
     {

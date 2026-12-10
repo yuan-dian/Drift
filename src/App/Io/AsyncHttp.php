@@ -18,9 +18,11 @@ use Drift\Async\Future;
  * （校验 / TLS / 头 / 错误分类）零分叉。
  *
  * ## 自动分流（门面内部决定，应用侧一个 API）
- * - 小请求（无 multipart、body ≤ 64KB）→ 帧内 curl_multi：不占 worker、不用配池大小。
- * - 大请求（multipart 或 body > 64KB）→ 进程池的 `HttpRequestJob`：流式上传的 fd
+ * - 小请求（无 multipart、body 不超过阈值）→ 帧内 curl_multi：不占 worker、不用配池大小。
+ * - 大请求（multipart 或超过阈值）→ 进程池的 `HttpRequestJob`：流式上传的 fd
  *   与进度回调留在 worker，不顶 UI 帧。
+ * 阈值（默认 64KB）、判据与墙钟都归 `HttpRouting`（一条策略一个家），这里只问
+ * `needsWorker()`。两条路径的完成事件也走同一个归属队列（见 `SettleQueue`）。
  *
  * ## 心智负担
  * 对开发者仍是"`get()` 返回 Future，then / AsyncScope::await 拿 HttpResponse"，
@@ -30,12 +32,12 @@ use Drift\Async\Future;
  */
 final class AsyncHttp
 {
-    /** 大于这个 body 字节数走进程池（64KB：帧内只放得下小 JSON） */
-    public const int INLINE_BODY_LIMIT = 64 * 1024;
-
     private HttpTransport $transport;
 
     private TaskDispatch $dispatch;
+
+    /** 分流策略（阈值 / 判据 / worker 墙钟）；只读，换它没有消费者 */
+    private HttpRouting $routing;
 
     /** @var list<HttpMiddleware> */
     private array $middleware = [];
@@ -44,11 +46,19 @@ final class AsyncHttp
      * @param TaskDispatch $dispatch 大请求分流的提交策略（同步 / 拒绝 / 后台）
      * @param null|HttpTransport $transport 默认 `CurlMultiTransport`；可注入以便单测
      *        或将来切换后端（Swoole 见 `HttpTransport` 接口的裁决说明）
+     * @param null|HttpRouting $routing 默认 64KB 阈值；测试传 `new HttpRouting(0)` 可强制走进程池
+     * @param null|SettleQueue $settles 进程一份的归属队列（`AppScope::settles()`）；
+     *        默认自建一份 —— 只有"手动泵、没有帧宿主"的测试会走到那条默认
      */
-    public function __construct(TaskDispatch $dispatch, ?HttpTransport $transport = null)
-    {
+    public function __construct(
+        TaskDispatch $dispatch,
+        ?HttpTransport $transport = null,
+        ?HttpRouting $routing = null,
+        ?SettleQueue $settles = null,
+    ) {
         $this->dispatch = $dispatch;
-        $this->transport = $transport ?? new CurlMultiTransport();
+        $this->transport = $transport ?? new CurlMultiTransport($settles);
+        $this->routing = $routing ?? new HttpRouting();
     }
 
     /** GET（最常用） */
@@ -144,7 +154,7 @@ final class AsyncHttp
         // ★ 挂在门面唯一入口而不是 HttpTransport 装饰器：worker 路径（multipart /
         //   body > 64KB）根本不走 transport，装饰器会漏掉最常出问题的一类请求。
         //   两条路径都从这里出去，用 Future 的结算观察钩子一次覆盖。
-        $worker = $this->needsWorker($opts);
+        $worker = $this->routing->needsWorker($opts);
         $requestId = Trace::networkStart($method, $url, $worker ? 'worker' : 'inline');
         // 报文是预算域：默认只记骨架，不读请求 / 响应正文。
         $captureBodies = Trace::subscribes('bodies');
@@ -153,9 +163,19 @@ final class AsyncHttp
         // 请求头只随报文一起采（bodies 预算）；脱敏在 NetworkBodyRecord 里做。
         $requestHeaders = $captureBodies ? self::headersArray($opts['headers'] ?? null) : [];
 
-        $future = $worker
-            ? $this->submitWorker($method, $url, $opts, $requestId)
-            : $this->transport->submit($method, $url, $opts);
+        try {
+            $future = $worker
+                ? $this->submitWorker($method, $url, $opts, $requestId)
+                : $this->transport->submit($method, $url, $opts);
+        } catch (\Throwable $error) {
+            // submit 同步抛（prepare 期校验 / curl 起不来）时不产生 Future，也就没人会
+            //   补 settle；记录已经开了条，这里必须收尾，否则网络面板里那条永远"在途"。
+            if ($requestId > 0) {
+                Trace::networkSettle($requestId, 0, 0, [], false);
+            }
+
+            throw $error;
+        }
 
         if ($requestId > 0) {
             // onSettle 不派生 Future：onProgress 与 Fatal 判据都不受影响。
@@ -318,18 +338,7 @@ final class AsyncHttp
         return $out;
     }
 
-    /** multipart 或 body 超过阈值 ⇒ 走进程池 */
-    private function needsWorker(array $opts): bool
-    {
-        if (isset($opts['fields']) || isset($opts['files'])) {
-            return true;
-        }
-        $body = $opts['body'] ?? '';
-
-        return \is_string($body) && \strlen($body) > self::INLINE_BODY_LIMIT;
-    }
-
-    /** 大请求走进程池，回传数组在 then 里重建 HttpResponse */
+    /** 大请求走进程池，回传 wire 在 then 里重建 HttpResponse / HttpException */
     private function submitWorker(string $method, string $url, array $opts, int $requestId): Future
     {
         // 进度回调的 callable 进不了 args()：job 内部用 JobProgress，UI 侧经
@@ -337,12 +346,7 @@ final class AsyncHttp
         $onProgress = $opts['onProgress'] ?? null;
         unset($opts['onProgress']);
 
-        // worker 的墙钟上限 = HTTP 超时 + 余量：用户设 timeout=60 时不能被默认 30s 误杀。
-        // 余量留 10s 给 worker 启动 / 收尾（与上传类 Job 的 TIMEOUT_MARGIN 同口径）。
-        $httpTimeoutS = (float) ($opts['timeout'] ?? 10.0);
-        $workerTimeoutMs = (int) \ceil($httpTimeoutS * 1000.0) + 10_000;
-
-        $future = $this->dispatch->submit(new HttpRequestJob($method, $url, $opts, $workerTimeoutMs));
+        $future = $this->dispatch->submit(new HttpRequestJob($method, $url, $opts, $this->routing->workerTimeoutMs($opts)));
         if (\is_callable($onProgress)) {
             $future->onProgress($onProgress);
         }
@@ -359,19 +363,16 @@ final class AsyncHttp
             if (!\is_array($wire)) {
                 throw new \RuntimeException('HttpRequestJob 回传的不是数组（无法重建 HttpResponse）');
             }
+            // HTTP 的失败是一条结论，不是"任务炸了"：job 用 failure 键把它带回来，
+            //   这里重建成同一个类，调用方才不会因为 body 跨过阈值就换一种异常。
+            if (\is_array($wire['failure'] ?? null)) {
+                throw HttpException::fromWire($wire['failure']);
+            }
+            if (!\is_array($wire['response'] ?? null)) {
+                throw new \RuntimeException('HttpRequestJob 回传既无 response 也无 failure（wire 形状与 toWire() 漂了）');
+            }
 
-            // 旧 worker 只回 elapsedMs：退化成总时长，不因缺分段而失败。
-            $timing = \is_array($wire['timing'] ?? null)
-                ? HttpTiming::fromArray($wire['timing'])
-                : HttpTiming::totalOnly((float) ($wire['elapsedMs'] ?? 0.0));
-
-            return new HttpResponse(
-                (int) ($wire['status'] ?? 0),
-                \is_array($wire['headers'] ?? null) ? $wire['headers'] : [],
-                (string) ($wire['body'] ?? ''),
-                (string) ($wire['url'] ?? ''),
-                $timing,
-            );
+            return HttpResponse::fromWire($wire['response']);
         });
     }
 }

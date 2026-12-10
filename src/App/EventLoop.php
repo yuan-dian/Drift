@@ -101,6 +101,9 @@ final class EventLoop
                     // 壳直接销毁的窗口（无关闭守卫 ⇒ 用户点 X 就没了）：框架收不到事件，只能显式查询存活。
                     //   不摘掉会对着死句柄跑一帧 ⇒ 客户区 0×0 紧约束 ⇒ 布局硬校验 Fatal（点 X 后闪错误框、时好时坏）。判据必须是显式存活查询，不能用"客户区 0×0"—— 最小化也是 0×0。
                     if (!$window->isAlive($handle)) {
+                        // ★ 与关闭请求同一条收尾：不标归属，本窗的在途完成项就永远等不到帧 ——
+                        //   存活窗口的帧时钟从此睡不下来（A185）。这条分支没有事件可借，只能靠查询。
+                        $app->willDestroy();
                         $done[] = $handle;
 
                         continue;
@@ -119,6 +122,9 @@ final class EventLoop
                         if ($event instanceof CloseRequestedEvent) {
                             // 应用说"可以"⇒ **框架**执行销毁（不是应用自己 close —— 那会再发一条 WM_CLOSE，自己问自己）。
                             if ($app->closeRequested()) {
+                                // 先收归属再销毁：销毁后再标，本轮可能已经泵到本窗的
+                                //   完成项（它会挂在一个再也不会有的帧上）。
+                                $app->willDestroy();
                                 // 销毁之后**这一窗立刻收工**：再跑一帧 = 对着死句柄求客户区 ⇒ 0×0 紧约束 ⇒ 布局硬校验 Fatal（点 X 后闪错误框）。不退出循环，其余窗口继续跑，表空才走。
                                 $window->destroy($handle);
                                 $done[] = $handle;

@@ -8,6 +8,7 @@ use Drift\Debug\Trace;
 use Drift\Async\Failure;
 use Drift\Async\Future;
 use Drift\Core\AsyncState;
+use Drift\Core\Pipeline;
 
 use Drift\Errors;
 
@@ -38,7 +39,7 @@ final class ProcessTaskHost implements TaskHost
      *
      * `limitMs` = 这条任务生效的墙钟上限（`0` ⇒ 用 Host 默认；见 {@see TimedJob}）。
      *
-     * @var array<int, array{future: Future, worker: int, name: string, limitMs: int, startedAt: int}>
+     * @var array<int, array{future: Future, worker: int, name: string, limitMs: int, owner: ?Pipeline, startedAt: int}>
      */
     private array $inflight = [];
 
@@ -47,7 +48,7 @@ final class ProcessTaskHost implements TaskHost
      *
      * `name` 不是为了发送（`line` 里已有），是为了超时 / 诊断时少解一次 JSON。
      *
-     * @var list<array{id: int, name: string, line: string, future: Future, limitMs: int}>
+     * @var list<array{id: int, name: string, line: string, future: Future, limitMs: int, owner: ?Pipeline}>
      */
     private array $queue = [];
 
@@ -186,6 +187,8 @@ final class ProcessTaskHost implements TaskHost
             'line' => $line,
             'future' => $future,
             'limitMs' => $limitMs,
+            // 归属在**提交时**记：队列是进程一份，帧是一窗一份（A185）。
+            'owner' => Pipeline::active(),
         ];
 
         $this->flush();
@@ -258,6 +261,8 @@ final class ProcessTaskHost implements TaskHost
             null,
             new Failure($message, Failure::CODE_JOB_REJECTED),
             $future,
+            // 提交当场失败的项：仍在提交者的帧里，归属就是它。
+            Pipeline::active(),
         ));
     }
 
@@ -320,6 +325,7 @@ final class ProcessTaskHost implements TaskHost
                     Failure::CODE_TIMEOUT,
                 ),
                 $item['future'],
+                $item['owner'],
             ));
 
             $this->dropWorker((int) $item['worker'], true);
@@ -571,6 +577,7 @@ final class ProcessTaskHost implements TaskHost
             'worker' => $index,
             'name' => $item['name'],
             'limitMs' => $item['limitMs'],
+            'owner' => $item['owner'] ?? null,
             // 超时计时从这一刻（派发给 worker）开始：排队等空闲不是"卡住"。
             // 刚 spawn 的 worker 此刻早于它能干活，首条任务预算含启动时间；默认 30s 无感，故不加启动宽限。
             'startedAt' => $startedAt,
@@ -684,7 +691,7 @@ final class ProcessTaskHost implements TaskHost
         unset($this->inflight[$id]);
 
         if (!empty($msg['ok'])) {
-            $onEach(new Completion($msg['value'] ?? null, null, $item['future']));
+            $onEach(new Completion($msg['value'] ?? null, null, $item['future'], $item['owner']));
 
             return;
         }
@@ -696,6 +703,7 @@ final class ProcessTaskHost implements TaskHost
                 (string) ($msg['code'] ?? ''),
             ),
             $item['future'],
+            $item['owner'],
         ));
     }
 
@@ -736,7 +744,7 @@ final class ProcessTaskHost implements TaskHost
                 if ($item['worker'] !== $index) {
                     continue;
                 }
-                $onEach(new Completion(null, new Failure($message, Failure::CODE_WORKER_DIED), $item['future']));
+                $onEach(new Completion(null, new Failure($message, Failure::CODE_WORKER_DIED), $item['future'], $item['owner']));
                 unset($this->inflight[$id]);
             }
 

@@ -203,8 +203,9 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
 
         $this->overlayLayout = new OverlayLayout($this->overlayHost);
 
-        // host = $this，片只经 PumpHostHost 摸时间基准与 taskHost()。
-        $this->pumps = new PumpHost($this);
+        // host = $this，片只经 PumpHostHost 摸时间基准；管线与归属队列显式传
+        //   （判"这条完成事件是不是我的"要用本窗那条，不能读进程级 current）。
+        $this->pumps = new PumpHost($this, $this->pipeline, $this->scope->settles());
 
         // 剪贴板传覆写点的闭包，不直连 scope：编辑命令环也走 app->clipboard()，
         // 门面走同一处才不会在应用覆写后读到一个不同的端口。
@@ -983,6 +984,23 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     public function pipeline(): Pipeline
     {
         return $this->pipeline;
+    }
+
+    /**
+     * 本窗即将被销毁（`EventLoop` 在 `WindowHost::destroy()` 之前调）。
+     *
+     * ★ 壳只标记管线：清场是各持有者**登记在管线上的关闭钩子**，由 `close()` 同栈跑完
+     *   —— 壳不认识 `IoPoller` / `CurlMultiTransport`，也不该认识（A185）。
+     * ★ 不能只标记、等"存活窗下一帧顺带扫"：最后一窗关掉后没有下一帧，条目连同它
+     *   钉住的整棵树留到进程退出，丢弃诊断也不出。
+     * ★ 不标记的后果不是"泄漏一点内存"：归属本窗的完成事件永远等不到帧，
+     *   `inFlight()` 永不为 0 ⇒ 存活窗口的帧时钟再也不休息。
+     *
+     * @internal 框架生命周期，应用不直接调
+     */
+    public function willDestroy(): void
+    {
+        $this->pipeline->close();
     }
 
     /**

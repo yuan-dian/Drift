@@ -8,6 +8,7 @@ use Drift\Debug\Trace;
 use Drift\Async\Failure;
 use Drift\Async\Future;
 use Drift\Core\AsyncState;
+use Drift\Core\Pipeline;
 
 use Drift\Errors;
 
@@ -57,6 +58,9 @@ final class SyncTaskHost implements TaskHost
     public function submit(Job $job): Future
     {
         $future = Future::pending();
+        // 归属在**提交时**记：`run()` 之后 `Pipeline::active()` 已经不是"谁提交的"了
+        //   （同步后端里恰好不变，但两条路共用一个信封，口径必须同源）。
+        $owner = Pipeline::active();
 
         // ★ `run()` 的异常**在这里就被接住**，变成 `Completion` 的 error 通道 ——
         //   不是"吞掉"：它有去处（`Future::catch()`，或结算时的 Fatal 兜底）。
@@ -70,7 +74,7 @@ final class SyncTaskHost implements TaskHost
         } catch (\Throwable $e) {
             $error = $e;
         }
-        $this->queue->push(new Completion($value, $error, $future));
+        $this->queue->push(new Completion($value, $error, $future, $owner));
 
         $costMs = (\hrtime(true) - $startedAt) / 1_000_000;
         $name = $job instanceof NamedJob ? $job->name() : \get_class($job);

@@ -8,6 +8,7 @@ use Drift\Debug\Trace;
 use Drift\Async\Failure;
 use Drift\Async\Future;
 use Drift\Core\AsyncState;
+use Drift\Core\Pipeline;
 
 
 use function drift_io_handled;
@@ -29,8 +30,9 @@ final class ThreadTaskHost implements TaskHost
 {
     /**
      * 已发出、还没回来的任务。
-     * 值直接存 `Future`：C++ 池是共享队列，没有"这条记在哪个 worker 名下"这回事。
-     * @var array<int, Future>
+     * 值存 `future` + `owner`：C++ 池是共享队列，没有"这条记在哪个 worker 名下"这回事，
+     * 但**发起它的窗口**要记（A185：结果队列进程一份、帧一窗一份）。
+     * @var array<int, array{future: Future, owner: ?Pipeline}>
      */
     private array $inflight = [];
 
@@ -75,7 +77,8 @@ final class ThreadTaskHost implements TaskHost
 
         // 钩子只标记（`Future::isCancelled()` 即标记），不从 `$inflight` 摘 —— 见类注释"记账不减"。
         $future = Future::pending();
-        $this->inflight[$id] = $future;
+        // 归属与 Future 同生同灭（A185）：结果队列是进程一份，帧是一窗一份。
+        $this->inflight[$id] = ['future' => $future, 'owner' => Pipeline::active()];
         $trace = Trace::asyncSubmit('thread', $job instanceof NamedJob ? $job->name() : \get_class($job), 0);
         if ($trace > 0) {
             $this->traces[\spl_object_id($future)] = ['id' => $trace, 'startedAt' => \hrtime(true)];
@@ -198,12 +201,13 @@ final class ThreadTaskHost implements TaskHost
     private function completionFor(array $row): ?Completion
     {
         $id = (int) ($row['id'] ?? 0);
-        $future = $this->inflight[$id] ?? null;
+        $item = $this->inflight[$id] ?? null;
 
-        if ($future === null) {
+        if ($item === null) {
             return null;   // 不该发生（号只增不减）；防御，不抛
         }
 
+        $future = $item['future'];
         unset($this->inflight[$id]);
 
         // 取消 = "不交付"，不是"没发生"。清完账再判，顺序不能反。
@@ -214,7 +218,7 @@ final class ThreadTaskHost implements TaskHost
         }
 
         if (!empty($row['ok'])) {
-            return new Completion($row['value'] ?? null, null, $future);
+            return new Completion($row['value'] ?? null, null, $future, $item['owner']);
         }
 
         return new Completion(
@@ -224,6 +228,7 @@ final class ThreadTaskHost implements TaskHost
                 (string) ($row['code'] ?? ''),
             ),
             $future,
+            $item['owner'],
         );
     }
 
@@ -302,8 +307,9 @@ final class ThreadTaskHost implements TaskHost
     private function fail(int $id, Future $future, string $message, string $code): void
     {
         // 从在途表摘掉：它永远不会有结果行回来，`pending()` 不能一直算它。
+        $owner = $this->inflight[$id]['owner'] ?? null;
         unset($this->inflight[$id]);
 
-        $this->failed->push(new Completion(null, new Failure($message, $code), $future));
+        $this->failed->push(new Completion(null, new Failure($message, $code), $future, $owner));
     }
 }
