@@ -6,8 +6,10 @@ namespace Drift\App\Io;
 /**
  * 一次 HTTP 响应的**值**对象：状态码、头、体、耗时一起交出，
  * 成功判定交给 `ok()`，解析交给 `json()`。
- * 头名统一小写：HTTP 头名不区分大小写，构造时归一，同名多值按 `", "` 合并。
- * 不提供 `toArray()` / `fromArray()`：本类只活在 worker 内，跨进程传的是业务数据。
+ * 头名统一小写：HTTP 头名不区分大小写，构造时归一。
+ * ★ 头**按值列表存**（`name → list<string>`），折叠只发生在 `headers()` 这个读口：
+ *   RFC 7230 只允许"字段定义可合并"的头用 `, ` 拼接，`Set-Cookie` / `WWW-Authenticate`
+ *   明确不行 —— 存的时候就合并，等于把一条 `Expires=Wed, 21 Oct…` 切成两半，且取不回来。
  * @api
  */
 final class HttpResponse
@@ -18,12 +20,12 @@ final class HttpResponse
      */
     private const int SNIPPET_CHARS = 200;
 
-    /** @var array<string, string> 头名已小写；同名多值按 `", "` 合并 */
+    /** @var array<string, list<string>> 头名已小写；同名多值按**出现顺序**保留 */
     private readonly array $headers;
 
     /**
      * @param int $status HTTP 状态码（0 = 没拿到响应，只有传输层失败才会出现）
-     * @param array<string, string> $headers 原始头（大小写随便，构造时统一小写）
+     * @param array<string, string|list<string>> $headers 原始头（大小写随便，构造时统一小写）
      * @param string $body 响应体（curl 已解压）
      * @param string $url **最终** URL（跟随重定向后是最后一跳；不跟随则等于入参）
      * @param HttpTiming $timing 耗时分解；只要总时长时用 `HttpTiming::totalOnly()`
@@ -41,8 +43,10 @@ final class HttpResponse
             if ($key === '') {
                 continue;
             }
-            $text = \trim((string) $value);
-            $normalized[$key] = isset($normalized[$key]) ? $normalized[$key] . ', ' . $text : $text;
+            // 值可以是数组：同名头重复出现是合法的（`Set-Cookie` 是常态）。
+            foreach (\is_array($value) ? $value : [$value] as $one) {
+                $normalized[$key][] = \trim((string) $one);
+            }
         }
         $this->headers = $normalized;
     }
@@ -69,21 +73,88 @@ final class HttpResponse
     }
 
     /**
-     * 按名字取头（大小写不敏感）；没有 ⇒ null（**不是**空串 —— 空串是合法值）
+     * 按名字取头（大小写不敏感），多值按 `", "` 折叠；没有 ⇒ null（**不是**空串 —— 空串是合法值）
+     * ★ 不可合并的字段（`Set-Cookie` / `WWW-Authenticate`）用 {@see self::headerAll()}。
      * @api
      */
     public function header(string $name): ?string
     {
-        return $this->headers[\strtolower(\trim($name))] ?? null;
+        $values = $this->headers[\strtolower(\trim($name))] ?? [];
+
+        return $values === [] ? null : \implode(', ', $values);
     }
 
     /**
-     * @return array<string, string> 全部头（小写键）
+     * 同名头的**全部**值（按出现顺序）。
+     *
+     * 折叠视图丢失的是"哪一段属于哪一条"：`Set-Cookie: a=1; Expires=Wed, 21 Oct…` 与
+     * 第二条 `Set-Cookie: b=2` 合并后，逗号既是值内分隔符也是条目分隔符，解析不回来。
+     * @return list<string> 没有该头 ⇒ `[]`
+     * @api
+     */
+    public function headerAll(string $name): array
+    {
+        return $this->headers[\strtolower(\trim($name))] ?? [];
+    }
+
+    /**
+     * 全部头（小写键，多值按 `", "` 折叠）—— 给"看一眼 / 记一条"的场合。
+     * 要原文用 {@see self::headerAll()}。
+     * @return array<string, string>
      * @api
      */
     public function headers(): array
     {
-        return $this->headers;
+        $out = [];
+        foreach ($this->headers as $name => $values) {
+            $out[$name] = \implode(', ', $values);
+        }
+
+        return $out;
+    }
+
+    /**
+     * 跨进程 wire（值只能是标量 / 标量数组）。
+     *
+     * ★ 与 {@see self::fromWire()} 是**一对**：形状只在这里一处声明，worker 与门面不各写一遍。
+     * @return array{status: int, headers: array<string, list<string>>, body: string, url: string, timing: array<string, mixed>}
+     * @internal 框架内用
+     */
+    public function toWire(): array
+    {
+        return [
+            'status' => $this->status,
+            'headers' => $this->headers,
+            'body' => $this->body,
+            'url' => $this->url,
+            'timing' => $this->timing->toArray(),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $wire {@see self::toWire()} 的形状
+     * @throws \RuntimeException 缺字段（worker 与 UI 是同一份构建，缺键只可能是代码漂了）
+     * @internal 框架内用
+     */
+    public static function fromWire(array $wire): self
+    {
+        foreach (['status', 'headers', 'body', 'url', 'timing'] as $key) {
+            if (!\array_key_exists($key, $wire)) {
+                throw new \RuntimeException('HttpResponse::fromWire：wire 缺 ' . $key . '（与 toWire() 的形状不再一致）');
+            }
+        }
+        if (!\is_array($wire['headers']) || !\is_array($wire['timing'])) {
+            // 类型不对也不降级成空头 / 零耗时：那会造出一个"200 空 body"的假响应。
+            throw new \RuntimeException('HttpResponse::fromWire：headers / timing 必须是数组（wire 形状与 toWire() 不一致）');
+        }
+
+        return new self(
+            (int) $wire['status'],
+            $wire['headers'],
+            (string) $wire['body'],
+            (string) $wire['url'],
+            HttpTiming::fromArray($wire['timing']),
+        );
     }
 
     /**
@@ -145,7 +216,7 @@ final class HttpResponse
     public function withHeader(string $name, string $value): self
     {
         $headers = $this->headers;
-        $headers[\strtolower(\trim($name))] = \trim($value);
+        $headers[\strtolower(\trim($name))] = [\trim($value)];
 
         return new self($this->status, $headers, $this->body, $this->url, $this->timing);
     }

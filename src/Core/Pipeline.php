@@ -3,6 +3,9 @@ declare(strict_types=1);
 
 namespace Drift\Core;
 
+use Drift\Diagnostics;
+use Drift\Errors;
+
 /**
  * 一帧管线的可变状态（结构/内容版本号、脏记账、换代序号、量具）。
  * 一个应用一份：进程级"当前管线"指针由帧入口切换，帧外落到默认管线。
@@ -229,6 +232,17 @@ final class Pipeline
     /** 是不是正在跑帧（帧外的 `setState()` 必须自己叫醒帧时钟，帧内的由本帧消费） */
     private bool $inFrame = false;
 
+    /**
+     * 本窗已销毁（见 {@see self::close()}）—— 异步完成事件不再归它。
+     */
+    private bool $closed = false;
+
+    /**
+     * 关闭时要跑的清场钩子（`onClose()` 登记，`close()` 跑完即清）。
+     * @var list<array{source: object, hook: \Closure}>
+     */
+    private array $closeHooks = [];
+
     /** 连续"要了帧却什么都没干"的帧数 —— 见 `noteIdleSpin()` */
     private int $idleSpinFrames = 0;
 
@@ -320,6 +334,78 @@ final class Pipeline
     public function frameRequestCount(): int
     {
         return $this->frameRequests;
+    }
+
+    /**
+     * **本窗已销毁**：不再有帧，于是"归属本窗的异步完成事件"永远不会被派发。
+     *
+     * ★ 为什么需要这个标记：轮询器与 `curl_multi` 是**进程一份**、完成事件按窗归属
+     *   （A184），而关窗只发生在 `EventLoop` 里 —— 没有标记，那些事件会挂在队列里
+     *   等一个再也不存在的帧，`inFlight()` 永不为 0 ⇒ 帧时钟永不休息。
+     * ★ 清场由持有者**登记在 `onClose()` 上**、在这里同栈跑完：不留给
+     *   "存活窗下一次 pump / poll 顺带扫" —— 最后一窗关掉后没有下一帧，条目连同它
+     *   钉住的整棵树留到进程退出，丢弃诊断也永远不出。
+     *
+     * @internal 只有 `EventLoop` → `AppShell` 这条关窗路径会调
+     */
+    public function close(): void
+    {
+        $this->closed = true;
+
+        // 先摘再跑：钩子里再登记的（关窗回调里发起的请求）看到 `$closed` 会当场自己生效。
+        // 表当场清空 ⇒ 再 close 一次不会再跑第二遍。
+        $hooks = $this->closeHooks;
+        $this->closeHooks = [];
+
+        foreach ($hooks as $registered) {
+            try {
+                ($registered['hook'])($this);
+            } catch (\Throwable $e) {
+                // 一条清场失败不挡其余：关窗还在半路，剩下的条目更需要被清。
+                Diagnostics::degraded(
+                    'lifecycle/close-hook-failed',
+                    '关窗清场回调抛了异常（' . Errors::describe($e) . '）：'
+                    . '本窗在共享表里的条目可能没被清掉。',
+                );
+            }
+        }
+    }
+
+    /**
+     * 登记"本窗关闭时"的清场（`$source` 是登记者身份：同一对象在一份管线上只占一位）。
+     *
+     * ★ 登记者是**进程级共享表**：表里属于本窗的条目只有它们自己摘得掉，而它们不知道
+     *   窗什么时候关（关窗不经过表，只经过 `EventLoop`）。
+     * ★ 已关闭 ⇒ **当场跑一次**：登记与关窗可能在同一段代码里（关窗回调里发起的请求），
+     *   那时表已清空，晚到的登记必须自己生效，否则条目照样留着。
+     * ★ 钩子收本管线当参数 —— 不要在闭包里捕 `$this`，那是给管线自己上一圈引用。
+     *
+     * @param callable(self): void $hook
+     * @internal 只给持有"按窗归属的进程级表"的那几处用
+     */
+    public function onClose(object $source, callable $hook): void
+    {
+        // 统一收成闭包：tpc 下只验过闭包调用（数组 callable 直接 `$f()` 未验）。
+        if ($this->closed) {
+            \Closure::fromCallable($hook)($this);
+
+            return;
+        }
+
+        foreach ($this->closeHooks as $registered) {
+            if ($registered['source'] === $source) {
+                // 首次那条继续用：每次 push / submit 都追加一条，会让关闭时跑 N 遍同样的清扫。
+                return;
+            }
+        }
+
+        $this->closeHooks[] = ['source' => $source, 'hook' => \Closure::fromCallable($hook)];
+    }
+
+    /** @internal 见 {@see self::close()} */
+    public function isClosed(): bool
+    {
+        return $this->closed;
     }
 
     public function idleSpinFrames(): int

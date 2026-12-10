@@ -13,7 +13,7 @@ namespace Drift\App\Io;
  */
 final class HeaderCollector
 {
-    /** @var array<string, string> 头名已小写；同名多值按 ", " 合并 */
+    /** @var array<string, list<string>> 头名已小写；同名多值按出现顺序累积 */
     private array $seen = [];
 
     /**
@@ -40,13 +40,14 @@ final class HeaderCollector
         }
         $name = \strtolower(\trim(\substr($line, 0, $colon)));
         $value = \trim(\substr($line, $colon + 1));
-        $this->seen[$name] = isset($this->seen[$name]) ? $this->seen[$name] . ', ' . $value : $value;
+        // 不合并：折叠是 `HttpResponse::headers()` 那个读口的事（见那里的理由）。
+        $this->seen[$name][] = $value;
 
         return \strlen($raw);
     }
 
-    /** @return array<string, string> */
-    public function all(): array
+    /** @return array<string, list<string>> */
+    public function lines(): array
     {
         return $this->seen;
     }

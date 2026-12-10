@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Smoke\App;
 
+use Drift\App\AppScope;
 use Drift\App\Application;
 use Drift\Commands\CommandHandler;
 use Drift\Dev\Smoke\Commands\CommandWidget;
@@ -26,6 +27,16 @@ final class EchoApplication extends Application
      *   （注册表返回 false，树内照样接住）。判据是"这个 handler 的 `seen` 不增长"。
      */
     public ?EchoCommands $overlapHandler = null;
+
+    /**
+     * @param iterable<string, CommandHandler> $handlers 同父类
+     * @param null|AppScope $scope 多窗口判据要两窗同属一个进程（完成事件的归属队列
+     *        挂在 scope 上）—— 传同一个实例即可；单窗照旧不传。
+     */
+    public function __construct(iterable $handlers = [], ?AppScope $scope = null)
+    {
+        parent::__construct($handlers, $scope);
+    }
 
     public function buildRoot(): Widget
     {

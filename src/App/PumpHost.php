@@ -5,7 +5,9 @@ namespace Drift\App;
 
 use Drift\App\Io\AsyncHttp;
 use Drift\App\Io\IoPoller;
+use Drift\App\Io\SettleQueue;
 use Drift\Async\Future;
+use Drift\Core\Pipeline;
 use Drift\Errors;
 
 /**
@@ -51,8 +53,24 @@ final class PumpHost
     /** 异步 HTTP 门面 —— `null` = 未挂载（PUMP_IO 段顺带推进它的 curl_multi） */
     private ?AsyncHttp $http = null;
 
-    public function __construct(private PumpHostHost $host)
-    {
+    /**
+     * 进程一份的归属队列（与帧内 curl 共用）。
+     *
+     * ★ 后台结果队列也是进程一份（`AppScope`），所以"窗口 A 的任务在窗口 B 的帧里
+     *   结算"和 curl 那条路是同一个问题 —— 修一处不修另一处等于没修（A185）。
+     */
+    private SettleQueue $settles;
+
+    /**
+     * @param Pipeline $pipeline 本窗的帧管线 —— 判"这条完成事件是不是我的"
+     * @param null|SettleQueue $settles 默认自建一份：只有"不走 AppScope"的单测会走到那条默认
+     */
+    public function __construct(
+        private PumpHostHost $host,
+        private Pipeline $pipeline,
+        ?SettleQueue $settles = null,
+    ) {
+        $this->settles = $settles ?? new SettleQueue();
     }
 
     /**
@@ -141,6 +159,11 @@ final class PumpHost
     public function hasPolledAsync(): bool
     {
         if ($this->io !== null && $this->io->watchCount() > 0) {
+            return true;
+        }
+        // 归属队列里还有待结算的 ⇒ 必须有帧来 drain：那是**归属别的活窗**的项
+        //   （死窗的项在关窗那一刻就清了，不用帧）。
+        if ($this->settles->count() > 0) {
             return true;
         }
         if ($this->http !== null && $this->http->inFlight() > 0) {
@@ -253,10 +276,17 @@ final class PumpHost
         $io = $this->io;
         $http = $this->http;
         if ($io === null && $http === null) {
+            // 没有 IO 也不能跳过：后台任务的归属队列由这里出队（见 `complete()`）。
+            $this->settles->drain($this->pipeline);
+
             return;
         }
 
         $this->host->assertUiThread('poll');
+
+        // 归属本窗的完成事件先落地：`pumpTasks()` 路由过来的、以及别的窗 pump 到
+        //   别人窗口的那条都属于这里。本轮之后的回调再由本帧的 settle 消费。
+        $this->settles->drain($this->pipeline);
 
         if ($io !== null) {
             $this->guarded('IO 就绪回调未捕获异常', static function () use ($io): void {
@@ -278,6 +308,33 @@ final class PumpHost
      *   静默吞掉就是"界面永远转圈"，那是禁止的半静默。
      */
     private function complete(Completion $completion): void
+    {
+        $owner = $completion->owner;
+
+        // 归属别的窗 ⇒ 先入队、唤醒它，由**它自己的 settle 段**结算（A185）。
+        //   ★ 已销毁的窗不唤醒也不入队：那条 Future 没人再等（与 `SettleQueue` 同规则）。
+        if ($owner !== null && $owner !== $this->pipeline && !$owner->isClosed()) {
+            // `static` 闭包：它在**归属窗**的帧里跑，不该顺手把本窗的宿主拽住（A185）。
+            $this->settles->push($owner, static function () use ($completion): void {
+                self::apply($completion);
+            });
+            $owner->scheduleNextFrame();
+
+            return;
+        }
+        if ($owner !== null && $owner !== $this->pipeline) {
+            // 归属窗已销毁：丢弃（给死窗口 PostMessage 的消息该被丢）。仍要留痕 ——
+            //   否则"任务跑完了、界面永远转圈"没有任何线索（与队列那条同一句）。
+            SettleQueue::reportAbandoned();
+
+            return;
+        }
+
+        self::apply($completion);
+    }
+
+    /** 真正落地一条完成事件（成功 / 失败）—— 不碰本片状态，故 `static`（见 `complete()`） */
+    private static function apply(Completion $completion): void
     {
         $error = $completion->error;
         if ($error !== null) {

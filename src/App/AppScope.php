@@ -67,6 +67,9 @@ final class AppScope
     /** 异步 HTTP 门面（一个进程一份；惰性建，含帧内 curl_multi 后端） */
     private ?\Drift\App\Io\AsyncHttp $asyncHttp = null;
 
+    /** 完成事件归属队列（一个进程一份；帧内 curl 与后台任务共用，A185） */
+    private ?\Drift\App\Io\SettleQueue $settles = null;
+
     /** 业务状态恢复（一个进程一份；未装配 ⇒ 不持久化） */
     private ?RestorationStore $restoration = null;
 
@@ -354,6 +357,20 @@ final class AppScope
         return $this->io ??= new IoPoller();
     }
 
+    /**
+     * 完成事件归属队列 —— 一个进程一份。
+     *
+     * ★ 为什么在 scope 而不在传输后端：**两个消费者**都要它 —— 帧内 curl
+     *   （`CurlMultiTransport`）与后台任务（`PumpHost`）。各持一份就是两条路各一套
+     *   归属，其中一条迟早会漏（A185 就是"只修了 curl 那条"）。
+     *
+     * @internal 框架内部；应用侧不碰
+     */
+    public function settles(): \Drift\App\Io\SettleQueue
+    {
+        return $this->settles ??= new \Drift\App\Io\SettleQueue();
+    }
+
     // ── 异步 HTTP ────────────────────────────────────────────────────────
 
     /**
@@ -368,7 +385,12 @@ final class AppScope
     public function asyncHttp(): \Drift\App\Io\AsyncHttp
     {
         if ($this->asyncHttp === null) {
-            $this->asyncHttp = new \Drift\App\Io\AsyncHttp($this->dispatch());
+            $this->asyncHttp = new \Drift\App\Io\AsyncHttp(
+                $this->dispatch(),
+                null,
+                null,
+                $this->settles(),
+            );
         }
 
         return $this->asyncHttp;
@@ -383,7 +405,7 @@ final class AppScope
     public function setHttpTransport(\Drift\App\Io\HttpTransport $transport): self
     {
         if ($this->asyncHttp === null) {
-            $this->asyncHttp = new \Drift\App\Io\AsyncHttp($this->dispatch(), $transport);
+            $this->asyncHttp = new \Drift\App\Io\AsyncHttp($this->dispatch(), $transport, null, $this->settles());
         } else {
             $this->asyncHttp->setTransport($transport);
         }

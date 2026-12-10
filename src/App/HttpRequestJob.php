@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\App;
 
 use Drift\App\Io\Http;
+use Drift\App\Io\HttpException;
 
 /**
  * 通用 HTTP 请求任务 —— `AsyncHttp` 把大 body / multipart 分流到这里。
@@ -15,7 +16,10 @@ use Drift\App\Io\Http;
  * ★ args 只含标量 / 标量数组（opts 里的 onProgress 不能跨进程）：进度用
  *   `JobProgress::report()`，UI 侧经 `Future::onProgress()` 消费。
  * ★ 返回值是数组不是 HttpResponse：跨进程只过 JSON（见 `ProcessWorker`），
- *   门面 `AsyncHttp` 在 then 里重建值对象。
+ *   形状由 `HttpResponse::toWire()` 一处声明，门面用 `fromWire()` 重建。
+ * ★ HTTP 的失败**不当异常抛**：`HttpException` 带状态码与 URL，是一条结论；跨进程的
+ *   通用错误通道只保留 `Failure(message, code)`，抛出去就丢了类型 —— 于是
+ *   `instanceof HttpException` 会随请求大小静默失效。这里自己编码成 `failure` 键。
  *
  * @internal 由 AsyncHttp 与 CoreJobs 使用，应用不直接 submit
  */
@@ -43,7 +47,7 @@ final class HttpRequestJob implements NamedJob, TimedJob
         return $this->timeoutMs;
     }
 
-    /** @return array<string, mixed> */
+    /** @return array<string, mixed> `['response' => wire]` 或 `['failure' => wire]` */
     public function run(): mixed
     {
         $opts = $this->opts;
@@ -56,16 +60,24 @@ final class HttpRequestJob implements NamedJob, TimedJob
             };
         }
 
-        $response = Http::request($this->method, $this->url, $opts);
+        return self::wireOf(fn(): HttpResponse => Http::request($this->method, $this->url, $opts));
+    }
 
-        return [
-            'status' => $response->status(),
-            'headers' => $response->headers(),
-            'body' => $response->body(),
-            'url' => $response->url(),
-            'elapsedMs' => $response->elapsedMs(),
-            // 分段随骨架过进程边界：主进程不重算，避免两条路径算出不同数字。
-            'timing' => $response->timing()->toArray(),
-        ];
+    /**
+     * 把一次 HTTP 调用编成 wire 信封。
+     *
+     * ★ 单独一个方法是为了能直接判：HTTP 的结论（含 `HttpException`）必须落在
+     *   `failure` 键上，而不是冒出去被通用边界压成 `Failure`；其它异常仍要冒出去。
+     * @param \Closure(): HttpResponse $send
+     * @return array<string, mixed>
+     * @internal 框架内用
+     */
+    public static function wireOf(\Closure $send): array
+    {
+        try {
+            return ['response' => $send()->toWire()];
+        } catch (HttpException $e) {
+            return ['failure' => $e->toWire()];
+        }
     }
 }

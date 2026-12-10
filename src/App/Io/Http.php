@@ -121,7 +121,8 @@ final class Http
         } catch (\RuntimeException $e) {
             // 归一到 HttpException：Http 对外契约只有这一种失败，
             //   多一种异常类型就逼每个调用方多 catch 一个。
-            throw new HttpException($prepared->method . ' ' . $prepared->url . ' → ' . $e->getMessage(), $prepared->url);
+            //   原文挂 previous：AOT 下 `curl_exec` 抛的那层才带真实调用点。
+            throw new HttpException($prepared->method . ' ' . $prepared->url . ' → ' . $e->getMessage(), $prepared->url, null, $e);
         } finally {
             $prepared->closeMultipart();
         }
@@ -251,6 +252,12 @@ final class Http
         $redirects = \max(0, (int) ($opts['followRedirects'] ?? 0));
         $expectOk = (bool) ($opts['expectOk'] ?? true);
 
+        if ($redirects > 0 && $multipart !== null) {
+            // 307/308 要 curl 回卷重发，而流式上传只有 READFUNCTION、没有 SEEKFUNCTION
+            //   ⇒ 客户端会失败或重发残体。宁可当场抛，也不留一个"有时能成"的组合。
+            throw new \InvalidArgumentException('Http：multipart 上传不支持 followRedirects（307/308 需要回卷流，本类没有 SEEKFUNCTION）');
+        }
+
         $ch = \curl_init($url);
         if ($ch === false) {
             // curl 初始化失败通常是部署包缺 extension=curl（安装问题，不是网络问题）。
@@ -371,7 +378,7 @@ final class Http
 
         $response = new HttpResponse(
             $status,
-            $prepared->headers->all(),
+            $prepared->headers->lines(),
             $raw,
             $effective !== '' ? $effective : $url,
             $timing,

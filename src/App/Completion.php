@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\App;
 
 use Drift\Async\Future;
+use Drift\Core\Pipeline;
 
 /**
  * 一个后台任务的完成事件 —— 队列里流动的就是它。
@@ -25,11 +26,15 @@ final class Completion
      * @param mixed $value 成功时的返回值（`Job::run()` 的产物）
      * @param ?\Throwable $error 失败时的异常（`Job::run()` 抛出来的那个）
      * @param Future $future 要结算的 Future（`submit()` 返回的那个）
+     * @param null|Pipeline $owner **发起它的窗口**（A185）：结果队列是进程一份、帧是
+     *        一窗一份 ⇒ 不记归属，窗口 A 的 `then()` / `setState` 会跑在窗口 B 的
+     *        settle 段里。`null` = 提交时没有活跃帧（脚本 / 单测），任何窗都可结算。
      */
     public function __construct(
         public readonly mixed $value,
         public readonly ?\Throwable $error,
         public readonly Future $future,
+        public readonly ?Pipeline $owner = null,
     ) {
     }
 }
