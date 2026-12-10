@@ -7,7 +7,9 @@ use Drift\App\CancelSupport;
 use Drift\App\HttpRequestJob;
 use Drift\App\Io\AsyncHttp;
 use Drift\App\Io\CurlMultiTransport;
+use Drift\App\Io\HttpException;
 use Drift\App\Io\HttpResponse;
+use Drift\App\Io\HttpRouting;
 use Drift\App\Io\HttpTransport;
 use Drift\App\Job;
 use Drift\App\TaskDispatch;
@@ -48,18 +50,18 @@ final class AsyncHttpTest extends SmokeTestCase
 
     public function testLargeBodyIsRoutedToWorkerAndRebuilt(): void
     {
-        $wire = [
+        $wire = ['response' => [
             'status' => 200,
             'headers' => ['content-type' => 'application/json'],
             'body' => '{"ok":true}',
             'url' => 'http://example.test/upload',
-            'elapsedMs' => 12.5,
-        ];
+            'timing' => ['totalMs' => 12.5],
+        ]];
         $host = new RecordingTaskHost([HttpRequestJob::class => $wire]);
         $transport = new SpyTransport();
         $http = new AsyncHttp(TaskDispatch::background($host), $transport);
 
-        $big = \str_repeat('x', AsyncHttp::INLINE_BODY_LIMIT + 1);
+        $big = \str_repeat('x', HttpRouting::DEFAULT_INLINE_LIMIT + 1);
         $got = null;
         $http->post('http://example.test/upload', $big)
             ->then(static function (HttpResponse $r) use (&$got): void { $got = $r; });
@@ -84,8 +86,108 @@ final class AsyncHttpTest extends SmokeTestCase
         $this->flushChecks();
     }
 
-    public function testMultipartIsRoutedToWorker(): void
+    /**
+     * 判据：HTTP 的失败结论**不随请求大小换类型**。
+     *
+     * 旧实现里 worker 侧抛的 `HttpException` 被通用边界压成 `Failure`（只剩 message），
+     * 于是 `instanceof HttpException` 在 body 跨过阈值后静默失效 —— 同一段代码，
+     * 请求大一点就换一种异常，这是按体积改变 API 契约。
+     */
+    public function testWorkerHttpFailureKeepsTypeAndStatus(): void
     {
+        $wire = ['failure' => [
+            'message' => 'POST https://example.test/x → HTTP 404：nope',
+            'url' => 'https://example.test/x',
+            'status' => 404,
+        ]];
+        $host = new RecordingTaskHost([HttpRequestJob::class => $wire]);
+        $http = new AsyncHttp(TaskDispatch::background($host), new SpyTransport());
+
+        $thrown = null;
+        $http->post('https://example.test/x', \str_repeat('x', HttpRouting::DEFAULT_INLINE_LIMIT + 1))
+            ->catch(static function (\Throwable $e) use (&$thrown): void { $thrown = $e; });
+
+        check('worker 路径的 HTTP 失败仍是 HttpException', $thrown instanceof HttpException, \get_debug_type($thrown));
+        check('状态码过进程边界不丢', $thrown instanceof HttpException && $thrown->status() === 404, $thrown instanceof HttpException ? (string) $thrown->status() : 'n/a');
+        check('URL 过进程边界不丢', $thrown instanceof HttpException && $thrown->url() === 'https://example.test/x', $thrown instanceof HttpException ? $thrown->url() : 'n/a');
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 判据：job 必须把 HTTP 结论编成 `failure` 键，**不许让它冒出去**。
+     *
+     * 冒出去就会被通用边界压成 `Failure`（只剩 message），类型与状态码都丢 ——
+     * 而这条判据走的是 `wireOf()` 本身，不依赖 curl 也不依赖 network。
+     */
+    public function testJobEncodesHttpFailureInsteadOfLettingItEscape(): void
+    {
+        $wire = HttpRequestJob::wireOf(static fn(): HttpResponse => throw new HttpException(
+            'GET https://example.test/x → HTTP 404：nope',
+            'https://example.test/x',
+            404,
+        ));
+        check('job · HTTP 结论落在 failure 键上', \is_array($wire['failure'] ?? null), \json_encode($wire));
+        check('job · 状态码随信封走（重建后才拿得到）', ($wire['failure']['status'] ?? null) === 404, \json_encode($wire['failure'] ?? null));
+
+        // 反证：非 HTTP 异常仍要冒出去 —— 那是"任务炸了"，该由通用 Failure 通道处理。
+        $escaped = null;
+        try {
+            HttpRequestJob::wireOf(static fn(): HttpResponse => throw new \RuntimeException('文件读到一半失败'));
+        } catch (\RuntimeException $e) {
+            $escaped = $e;
+        }
+        check('job · 非 HTTP 异常照旧往外冒', $escaped !== null, $escaped === null ? '被吞了' : $escaped->getMessage());
+
+        // 形状漂了要当场响：与 `HttpResponse::fromWire()` 同一纪律（不许把缺键兜成
+        //   "一条空消息的传输失败"）。
+        $missing = null;
+        try {
+            HttpException::fromWire(['message' => 'x', 'url' => 'u']);
+        } catch (\RuntimeException $e) {
+            $missing = $e;
+        }
+        check('wire · 缺 status 键当场抛（不兜成 null = 假的传输失败）', $missing !== null, $missing === null ? '被兜住了' : $missing->getMessage());
+
+        $badType = null;
+        try {
+            HttpException::fromWire(['message' => 'x', 'url' => 'u', 'status' => '404']);
+        } catch (\RuntimeException $e) {
+            $badType = $e;
+        }
+        check('wire · status 非 int/null 当场抛（JSON 解出的字符串也是漂）', $badType !== null, $badType === null ? '被兜住了' : $badType->getMessage());
+
+        $transportFailure = HttpException::fromWire(['message' => 'x', 'url' => 'u', 'status' => null]);
+        check('wire · status=null（传输层失败）是合法取值', $transportFailure->status() === null, var_export($transportFailure->status(), true));
+
+        $this->flushChecks();
+    }
+
+    /** 阈值可调：想验大请求路径不必造 64KB 的 body（`public const` 是拧不动的旋钮） */
+    public function testInlineLimitZeroForcesWorkerForTinyBody(): void
+    {
+        $host = new RecordingTaskHost([HttpRequestJob::class => ['response' => [
+            'status' => 200,
+            'headers' => [],
+            'body' => '',
+            'url' => 'https://example.test/x',
+            'timing' => ['totalMs' => 1.0],
+        ]]]);
+        $transport = new SpyTransport();
+        $http = new AsyncHttp(TaskDispatch::background($host), $transport, new HttpRouting(0));
+
+        $http->post('https://example.test/x', 'a');
+
+        check(
+            '阈值 0 · 一个字节也走进程池',
+            \count($host->ofClass(HttpRequestJob::class)) === 1 && $transport->submitted === [],
+            'job=' . \count($host->ofClass(HttpRequestJob::class)),
+        );
+
+        $this->flushChecks();
+    }
+
+    public function testMultipartIsRoutedToWorker(): void    {
         $host = new RecordingTaskHost([HttpRequestJob::class => []]);
         $transport = new SpyTransport();
         $http = new AsyncHttp(TaskDispatch::background($host), $transport);
@@ -121,7 +223,7 @@ final class AsyncHttpTest extends SmokeTestCase
         $threw = null;
         try {
             // 大 body 非 multipart 也想报进度 —— 门面要当场挡，不能静默吞掉回调。
-            $http->post('http://example.test/x', \str_repeat('x', AsyncHttp::INLINE_BODY_LIMIT + 1), [
+            $http->post('http://example.test/x', \str_repeat('x', HttpRouting::DEFAULT_INLINE_LIMIT + 1), [
                 'onProgress' => static function (float $f): void {},
             ]);
         } catch (\InvalidArgumentException $e) {
@@ -138,7 +240,7 @@ final class AsyncHttpTest extends SmokeTestCase
         $host = new RecordingTaskHost([HttpRequestJob::class => []]);
         $http = new AsyncHttp(TaskDispatch::background($host), new SpyTransport());
 
-        $big = \str_repeat('x', AsyncHttp::INLINE_BODY_LIMIT + 1);
+        $big = \str_repeat('x', HttpRouting::DEFAULT_INLINE_LIMIT + 1);
         $http->post('http://example.test/x', $big, ['timeout' => 60.0]);
         $jobs = $host->ofClass(HttpRequestJob::class);
         $timeoutMs = $jobs === [] ? 0 : (int) ($jobs[0]->args()['timeoutMs'] ?? 0);
@@ -156,7 +258,7 @@ final class AsyncHttpTest extends SmokeTestCase
         $host = new RecordingTaskHost([HttpRequestJob::class => []]);
         $http->setDispatch(TaskDispatch::background($host));
 
-        $big = \str_repeat('x', AsyncHttp::INLINE_BODY_LIMIT + 1);
+        $big = \str_repeat('x', HttpRouting::DEFAULT_INLINE_LIMIT + 1);
         $http->post('http://example.test/x', $big);
 
         check('setDispatch · 同一实例更新后大请求走新 host', \count($host->ofClass(HttpRequestJob::class)) === 1,

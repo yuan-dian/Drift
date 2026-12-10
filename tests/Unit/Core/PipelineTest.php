@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Unit\Core;
 
 use Drift\Core\Pipeline;
+use Drift\Errors;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -67,5 +68,58 @@ final class PipelineTest extends TestCase
         );
 
         $pipeline->endFrame();
+    }
+
+    #[Test]
+    public function testCloseRunsEachHookOnceAndOnlyOnce(): void
+    {
+        $pipeline = new Pipeline();
+        $runs = 0;
+        $source = new \stdClass();
+
+        $pipeline->onClose($source, static function () use (&$runs): void { ++$runs; });
+        // 同一来源重复登记（每次 push / submit 都会来一次）：只留第一条
+        $pipeline->onClose($source, static function () use (&$runs): void { $runs += 10; });
+
+        $pipeline->close();
+        $pipeline->close(); // 幂等：第二条 close 不该再跑一遍
+
+        self::assertSame(1, $runs, '同一来源只占一位，close 也只生效一次');
+    }
+
+    #[Test]
+    public function testHookRegisteredAfterCloseRunsImmediately(): void
+    {
+        $pipeline = new Pipeline();
+        $pipeline->close();
+
+        $seen = null;
+        $pipeline->onClose(new \stdClass(), static function (Pipeline $owner) use (&$seen): void {
+            $seen = $owner;
+        });
+
+        self::assertSame($pipeline, $seen, '关闭后登记必须当场生效，否则条目永远留着');
+    }
+
+    #[Test]
+    public function testOneThrowingHookDoesNotStopTheRest(): void
+    {
+        $pipeline = new Pipeline();
+        $ran = 0;
+
+        $pipeline->onClose(new \stdClass(), static function (): void {
+            throw new \RuntimeException('清场炸了');
+        });
+        $pipeline->onClose(new \stdClass(), static function () use (&$ran): void { ++$ran; });
+
+        $pipeline->close();
+
+        self::assertSame(1, $ran, '一条清场抛了，后面的还得跑');
+        self::assertTrue($pipeline->isClosed(), '抛异常不许让窗口留在"没关"的状态');
+        self::assertStringContainsString(
+            '[DX] lifecycle/close-hook-failed',
+            \implode("\n", Errors::recentDiagnostics()),
+            '一条清场抛了要留痕 —— 静默少清就是"关窗后还有条目钉着"',
+        );
     }
 }

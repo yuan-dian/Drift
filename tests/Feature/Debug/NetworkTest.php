@@ -8,6 +8,7 @@ use Drift\Debug\Trace;
 use Drift\App\HttpRequestJob;
 use Drift\App\Io\AsyncHttp;
 use Drift\App\Io\HttpResponse;
+use Drift\App\Io\HttpRouting;
 use Drift\App\Io\HttpTransport;
 use Drift\App\TaskDispatch;
 use Drift\Async\Future;
@@ -71,24 +72,57 @@ final class NetworkTest extends SmokeTestCase
         $this->flushChecks();
     }
 
+    /**
+     * 判据：`submit` 同步抛（prepare 期校验 / curl 起不来）也要收尾。
+     *
+     * 那条路径不产生 Future ⇒ 没人会补 `networkSettle`；不收尾的话网络面板里
+     * 永远挂着一条"在途"，而真正的错误只写在调用方栈上。
+     */
+    public function testSynchronousSubmitFailureStillSettlesTheRow(): void
+    {
+        $recorder = Recorder::install();
+        $history = new History($recorder);
+        try {
+            $http = new AsyncHttp(TaskDispatch::sync());
+            $recorder->beginFrame(0.0);
+            $threw = null;
+            try {
+                // `timeout=0` 在 `Http::prepare()` 里当场抛（不碰网络，纯校验）
+                $http->get('https://api.example.com/x', ['timeout' => 0.0]);
+            } catch (\InvalidArgumentException $e) {
+                $threw = $e;
+            }
+            $recorder->endFrame([], 0.0);
+
+            check('校验抛错照旧抛给调用方', $threw !== null, $threw === null ? '没抛' : $threw->getMessage());
+            $coverage = $history->networkCoverage();
+            check('记录不留在途（抛错也要 settle）', $coverage['inFlight'] === 0, 'inFlight=' . $coverage['inFlight']);
+            check('那条记录是失败态（status 0，不是空行）', ($history->networkRows()[0] ?? null)?->status === 0, 'rows=' . \count($history->networkRows()));
+        } finally {
+            Recorder::uninstall();
+        }
+
+        $this->flushChecks();
+    }
+
     public function testWorkerPathRecordsToo(): void
     {
         $recorder = Recorder::install();
         $history = new History($recorder);
         try {
-            $wire = [
+            $wire = ['response' => [
                 'status' => 201,
                 'headers' => [],
                 'body' => 'ok',
                 'url' => 'https://api.example.com/upload',
-                'elapsedMs' => 42.0,
-            ];
+                'timing' => HttpTiming::totalOnly(42.0)->toArray(),
+            ]];
             $host = new RecordingTaskHost([HttpRequestJob::class => $wire]);
             $http = new AsyncHttp(TaskDispatch::background($host), new PendingTransport());
 
             $recorder->beginFrame(0.0);
             // 已结算的 Future：onSettle 在门面挂载时补发 —— 这正是同步 dispatch 的常态。
-            $big = \str_repeat('x', AsyncHttp::INLINE_BODY_LIMIT + 1);
+            $big = \str_repeat('x', HttpRouting::DEFAULT_INLINE_LIMIT + 1);
             $http->post('https://api.example.com/upload', $big);
             $recorder->endFrame([], 0.0);
 
