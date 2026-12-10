@@ -3,16 +3,11 @@ declare(strict_types=1);
 
 namespace Drift\Widget;
 
-use Drift\Geometry\EdgeInsets;
 use Drift\Geometry\Scale;
 use Drift\Input\CursorShape;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderTextField;
-use Drift\Rendering\BoxStyle;
-use Drift\Rendering\ColorToken;
-use Drift\Rendering\MetricToken;
-use Drift\Text\TextRole;
-use Drift\Text\TextStyle;
+use Drift\Widget\Traits\ResolvesTextInputChrome;
 
 /**
  * `TextField` 的盒。
@@ -25,6 +20,8 @@ use Drift\Text\TextStyle;
  */
 final class TextFieldBox extends RenderBoxWidget
 {
+    use ResolvesTextInputChrome;
+
     private function __construct(
         private readonly string $text,
         private readonly string $placeholder,
@@ -80,40 +77,14 @@ final class TextFieldBox extends RenderBoxWidget
 
     public function createRenderObject(BuildContext $context): RenderBox
     {
-        // token → 值只在这里合并一次；`maxLines(1)` 由这里保证
-        // （`RenderTextField` 的插入符几何依赖它）。颜色随样式走，不再单传一个 `Color`。
-        $style = TextStyle::of($context->textSize(TextRole::Body))
-            ->withMaxLines(1)
-            ->withArgb($context->textColor(TextRole::Body)->toArgb());
+        // 井外观（样式 / 底边 / 内边距 / 插入符 / 选区）只在这里解析一次
+        $chrome = $this->textInputChrome($context, false, $this->invalid);
 
-        $gap = $context->metric(MetricToken::Gap);
-        $radius = $context->metric(MetricToken::Radius);
-        $border = $context->metric(MetricToken::BorderWidth);
-
-        // 输入"井"：底色用画布色、描边用边框色（与 Button::Default 的 Chrome 底区分开
-        // —— 输入区应当是"凹"的观感，按钮是"凸"的）。出错只换描边色，底与几何不动。
-        $borderColor = $this->invalid
-            ? $context->color(ColorToken::Danger)
-            : $context->color(ColorToken::Border);
-        $box = new BoxStyle(
-            $context->color(ColorToken::Pane),
-            $borderColor,
-            $border,
-            $radius,
-        );
-
-        $textColor = $context->color(ColorToken::Text);
         $render = new RenderTextField(
             $this->text,
-            $style,
+            $chrome,
             $this->placeholder,
-            $context->textColor(TextRole::Caption),   // 占位符 = 弱化色
-            $box,
-            EdgeInsets::symmetric($context->metric(MetricToken::Padding), $gap * 0.5),
             $this->caretOffset,
-            $textColor,
-            $border,
-            TextEditorPalette::selection($context),
             $this->selectionStart,
             $this->selectionEnd,
             $context->metrics(),
@@ -125,8 +96,8 @@ final class TextFieldBox extends RenderBoxWidget
         // 不叠主题 Hover/Pressed：输入井底就是 Pane，那两个 token 与它只差几级，
         // 填充叠色在亮主题下看不见，且 hover 变亮 / press 变暗与按钮的递进相反。
         $render->setInteraction(
-            TextEditorPalette::hoverBorder($borderColor, $textColor),
-            TextEditorPalette::pressedBorder($borderColor, $textColor),
+            TextEditorPalette::hoverBorder($chrome->borderColor, $chrome->caretColor),
+            TextEditorPalette::pressedBorder($chrome->borderColor, $chrome->caretColor),
         );
 
         return $render;

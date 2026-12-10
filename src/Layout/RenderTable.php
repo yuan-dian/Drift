@@ -7,6 +7,7 @@ use Drift\Geometry\Axis;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Size;
+use Drift\Layout\Traits\ScrollBarHostDefaults;
 use Drift\Rendering\Canvas;
 use Drift\Rendering\Color;
 use Drift\Rendering\Paint;
@@ -23,6 +24,8 @@ use Drift\Rendering\Paint;
  */
 final class RenderTable extends RenderBox implements ScrollBarHost
 {
+    use ScrollBarHostDefaults;
+
     /** 光标格描边的厚度（内描边，不入布局） */
     public const float FOCUS_RING_W = 2.0;
 
@@ -193,17 +196,6 @@ final class RenderTable extends RenderBox implements ScrollBarHost
         $box->setRepaintBoundary(true);
     }
 
-    /** @internal 淡出动画每帧推值（不重建、不重排；但必须标重绘） */
-    public function setBarOpacity(float $value): void
-    {
-        if ($this->barOpacity === $value) {
-            return;
-        }
-
-        $this->barOpacity = $value;
-        $this->markPaintChanged();   // 同 `RenderScrollView::setBarOpacity()`（N1）
-    }
-
     /**
      * @internal 光标格（行区内容坐标；null = 不画）。
      *
@@ -252,19 +244,6 @@ final class RenderTable extends RenderBox implements ScrollBarHost
         return $this->size?->width ?? 0.0;
     }
 
-    /**
-     * @internal 见 `ScrollBarHost` —— 双轴各自独立判，没排过 ⇒ `null`
-     */
-    public function canScrollBy(Axis $axis, float $delta): ?bool
-    {
-        if (!$this->hasSize()) {
-            return null;
-        }
-        $applied = $this->appliedOffset($axis);
-
-        return $delta > 0.0 ? $applied < $this->maxScroll($axis) : $applied > 0.0;
-    }
-
     private function appliedOffsetY(): float
     {
         return min(max(0.0, $this->scrollY), $this->maxScroll);
@@ -273,45 +252,6 @@ final class RenderTable extends RenderBox implements ScrollBarHost
     private function appliedOffsetX(): float
     {
         return min(max(0.0, $this->scrollX), $this->maxScrollX);
-    }
-
-    /**
-     * 该轴的滚动条矩形；内容不溢出该轴 ⇒ null（画了就是撒谎）。
-     */
-    public function thumbRect(Axis $axis): ?Rect
-    {
-        $size = $this->size;
-        if ($size === null) {
-            return null;
-        }
-
-        return ScrollBarGeometry::thumbRect($size, $this->maxScroll($axis), $this->appliedOffset($axis), $axis);
-    }
-
-    /** @internal 事件命中用：thumb 在渲染树根坐标里的矩形 */
-    public function thumbRectInRoot(Axis $axis): ?Rect
-    {
-        $bar = $this->thumbRect($axis);
-        if ($bar === null) {
-            return null;
-        }
-
-        [$originX, $originY] = RenderBox::absoluteOrigin($this);
-
-        return new Rect($originX + $bar->left, $originY + $bar->top, $bar->width, $bar->height);
-    }
-
-    public function thumbTravel(Axis $axis): float
-    {
-        $size = $this->size;
-        if ($size === null) {
-            return 0.0;
-        }
-
-        return ScrollBarGeometry::travel(
-            ScrollBarGeometry::extent($size, $axis),
-            $this->maxScroll($axis),
-        );
     }
 
     /**
@@ -599,17 +539,6 @@ final class RenderTable extends RenderBox implements ScrollBarHost
         }
 
         return $this;
-    }
-
-    /** 滚动条（纯视觉；几何与绘制都在 `ScrollBarGeometry`，三个滚动盒同一份） */
-    private function paintScrollbar(Canvas $canvas, Axis $axis): void
-    {
-        $bar = $this->thumbRect($axis);
-        if ($bar === null) {
-            return;
-        }
-
-        ScrollBarGeometry::paint($canvas, $bar, $this->thumb, $this->barOpacity);
     }
 
     protected function contentIntrinsicWidth(float $height): float

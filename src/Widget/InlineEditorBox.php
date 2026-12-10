@@ -3,15 +3,11 @@ declare(strict_types=1);
 
 namespace Drift\Widget;
 
-use Drift\Geometry\EdgeInsets;
 use Drift\Input\CursorShape;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderTextField;
-use Drift\Rendering\BoxStyle;
-use Drift\Rendering\ColorToken;
-use Drift\Rendering\MetricToken;
-use Drift\Text\TextRole;
 use Drift\Text\TextStyle;
+use Drift\Widget\Traits\ResolvesTextInputChrome;
 
 /**
  * **原地编辑**的文本盒：只有文字 + 插入符 + 选区，**没有输入"井"的 chrome**。
@@ -39,6 +35,8 @@ use Drift\Text\TextStyle;
  */
 final class InlineEditorBox extends RenderBoxWidget
 {
+    use ResolvesTextInputChrome;
+
     private function __construct(
         private readonly string $text,
         private readonly int $caretOffset,
@@ -70,9 +68,7 @@ final class InlineEditorBox extends RenderBoxWidget
      */
     public static function editorStyle(BuildContext $context): TextStyle
     {
-        return TextStyle::of($context->textSize(TextRole::Body))
-            ->withMaxLines(1)
-            ->withArgb($context->textColor(TextRole::Body)->toArgb());
+        return TextEditorPalette::textStyle($context, false);
     }
 
     public function text(): string
@@ -89,19 +85,12 @@ final class InlineEditorBox extends RenderBoxWidget
     {
         return new RenderTextField(
             $this->text,
-            self::editorStyle($context),
+            // ★ 无井、零内边距：文字位置与静态格逐像素一致。
+            //   插入符宽仍取 BorderWidth —— 传 0 的后果是"进入编辑后看不见插入符"，
+            //   不报错、不写日志（首版传过 0.0，1920×1017 整图 diff 为 0）。
+            $this->textInputChrome($context, false, false, false, self::editorStyle($context)),
             '',                                   // 无占位符：单元格里没有"空值提示"这回事
-            $context->textColor(TextRole::Caption),
-            BoxStyle::none(),                     // ★ 无 chrome：底色/边框/圆角一律不画
-            EdgeInsets::zero(),                   // ★ 零内边距：文字位置与静态格逐像素一致
             $this->caretOffset,
-            $context->color(ColorToken::Text),
-            // ★★ 插入符宽度**必须 > 0**：`RenderTextField::caretRect()` 的宽度就是它，
-            //   传 0 的后果是"进入编辑后看不见插入符"——**画面里少一个像素级的东西，
-            //   不报错、不写日志**，只有真机看图才发现（首版传了 `0.0`，1920×1017 的
-            //   整图 diff 都是 0）。取值跟输入井同一个 token，换主题一起变。
-            $context->metric(MetricToken::BorderWidth),
-            TextEditorPalette::selection($context),
             $this->selectionStart,
             $this->selectionEnd,
             $context->metrics(),

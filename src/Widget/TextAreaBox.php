@@ -3,15 +3,11 @@ declare(strict_types=1);
 
 namespace Drift\Widget;
 
-use Drift\Geometry\EdgeInsets;
 use Drift\Input\CursorShape;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderTextArea;
-use Drift\Rendering\BoxStyle;
 use Drift\Rendering\ColorToken;
-use Drift\Rendering\MetricToken;
-use Drift\Text\TextRole;
-use Drift\Text\TextStyle;
+use Drift\Widget\Traits\ResolvesTextInputChrome;
 
 /**
  * `TextArea` 的盒（与 `TextFieldBox` 同形，多行的那一份）。
@@ -29,6 +25,8 @@ use Drift\Text\TextStyle;
  */
 final class TextAreaBox extends RenderBoxWidget
 {
+    use ResolvesTextInputChrome;
+
     private function __construct(
         private readonly string $text,
         private readonly string $placeholder,
@@ -117,43 +115,20 @@ final class TextAreaBox extends RenderBoxWidget
 
     public function createRenderObject(BuildContext $context): RenderBox
     {
-        // token → 值只在这里合并一次；`maxLines(0)` = 不限行（按宽度折行 + 按 `\n` 硬断）。
-        // 正文色随样式走（与 `TextFieldBox` 同一条路），不再单传一个 `Color`。
-        $style = TextStyle::of($context->textSize(TextRole::Body))
-            ->withMaxLines(0)
-            ->withArgb($context->textColor(TextRole::Body)->toArgb());
+        // 井外观解析一次（`maxLines(0)` = 不限行：按宽度折行 + 按 `\n` 硬断）
+        $chrome = $this->textInputChrome($context, true);
 
-        $gap = $context->metric(MetricToken::Gap);
-        $radius = $context->metric(MetricToken::Radius);
-        $border = $context->metric(MetricToken::BorderWidth);
-
-        $borderColor = $context->color(ColorToken::Border);
-        $box = new BoxStyle(
-            $context->color(ColorToken::Pane),
-            $borderColor,
-            $border,
-            $radius,
-        );
-
-        $insets = EdgeInsets::symmetric($context->metric(MetricToken::Padding), $gap * 0.5);
-        $lineHeight = $style->size * $style->lineHeight;
+        $lineHeight = $chrome->lineHeight();
         // 固定框高含内边距（`RenderTextArea` 的 size 是整盒）
         $fixedHeight = $this->lines > 0
-            ? $this->lines * $lineHeight + $insets->vertical()
+            ? $this->lines * $lineHeight + $chrome->insets->vertical()
             : 0.0;
 
-        $textColor = $context->color(ColorToken::Text);
         $render = new RenderTextArea(
             $this->text,
-            $style,
+            $chrome,
             $this->placeholder,
-            $context->textColor(TextRole::Caption),
-            $box,
-            $insets,
             $this->caretOffset,
-            $textColor,
-            $border,
-            TextEditorPalette::selection($context),
             $this->selectionStart,
             $this->selectionEnd,
             $context->metrics(),
@@ -167,8 +142,8 @@ final class TextAreaBox extends RenderBoxWidget
         );
 
         $render->setInteraction(
-            TextEditorPalette::hoverBorder($borderColor, $textColor),
-            TextEditorPalette::pressedBorder($borderColor, $textColor),
+            TextEditorPalette::hoverBorder($chrome->borderColor, $chrome->caretColor),
+            TextEditorPalette::pressedBorder($chrome->borderColor, $chrome->caretColor),
         );
 
         return $render;

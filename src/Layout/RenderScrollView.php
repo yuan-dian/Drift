@@ -9,6 +9,7 @@ use Drift\Geometry\Axis;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Size;
+use Drift\Layout\Traits\ScrollBarHostDefaults;
 use Drift\Rendering\AnimatedValue;
 use Drift\Rendering\Canvas;
 use Drift\Rendering\Color;
@@ -26,6 +27,8 @@ use Drift\Rendering\Color;
  */
 final class RenderScrollView extends RenderProxyBox implements ScrollBarHost
 {
+    use ScrollBarHostDefaults;
+
     /** 滚动偏移（逻辑像素，≥ 0）—— setScrollOffset() 就地改 */
     private float $scrollOffset;
     /** 滚动条透明度（0..1）—— ScrollBarFade 每帧把当前值推过来 */
@@ -114,20 +117,6 @@ final class RenderScrollView extends RenderProxyBox implements ScrollBarHost
         }
     }
 
-    /** @internal ScrollBarFade 每帧把值推过来（不重建、不重排；但必须标重绘） */
-    public function setBarOpacity(float $value): void
-    {
-        if ($this->barOpacity === $value) {
-            return;
-        }
-
-        $this->barOpacity = $value;
-
-        // 淡出是"不重建不重排"通道 ⇒ settle/layout 两条判据都拦不住 ⇒ 不标就滚动条该消失却一直挂着（静默）。
-        // 还得让重绘边界重录：thumb 的 alpha 录在命令流里，只标帧会被缓存重放旧值。
-        $this->markPaintChanged();
-    }
-
     /** 本视口的唯一轴（单轴视口 ⇒ scrollAxes() 只有一个元素） */
     private function axis(): Axis
     {
@@ -164,20 +153,6 @@ final class RenderScrollView extends RenderProxyBox implements ScrollBarHost
         }
 
         return ScrollBarGeometry::extent($size, $axis);
-    }
-
-    /**
-     * @internal 见 `ScrollBarHost` —— 没排过 ⇒ `null`：那时 `maxScroll` 恒 0，
-     *   是"还不知道"而不是"装得下"，答 `false` 会让滚轮越过这一层。
-     */
-    public function canScrollBy(Axis $axis, float $delta): ?bool
-    {
-        if (!$this->hasSize()) {
-            return null;
-        }
-        $applied = $this->appliedOffset($axis);
-
-        return $delta > 0.0 ? $applied < $this->maxScroll($axis) : $applied > 0.0;
     }
 
     /** 本轴的实际偏移（内部用：performLayout 不该为了一个轴去走接口） */
@@ -314,70 +289,9 @@ final class RenderScrollView extends RenderProxyBox implements ScrollBarHost
         $canvas->save();
         $canvas->pushClip(new Rect(0.0, 0.0, $size->width, $size->height));
         $this->paintChildAt($canvas, $child);
-        $this->paintScrollbar($canvas);
+        $this->paintScrollbar($canvas, $this->axis());
         $canvas->popClip();
         $canvas->restore();
-    }
-
-    /**
-     * 滚动条：纯视觉层，不碰滚动机制。形体：胶囊形 thumb，贴视口右侧（纵向）/ 底侧（横向）。
-     * 长度 = 视口占比 × 轨道（最短 24，超长夹进轨道）⇒ 内容越长条越短；
-     * 位置 = 偏移 / maxScroll × 可走距离 ⇒ 条即"当前位置"的可视化；
-     * maxScroll == 0（内容不溢出）⇒ 不画（浏览器同行为；画满轨 thumb 是撒谎——暗示"可以滚"）。
-     * 这个早退还是结构必需：appliedOffset()/max 在 max=0 时是 0/0 ⇒ PHP 8 抛 DivisionByZeroError。
-     */
-    private function paintScrollbar(Canvas $canvas): void
-    {
-        $bar = $this->thumbRect($this->axis());
-        if ($bar === null) {
-            return;
-        }
-
-        // 透明度由 ScrollBarFade 推（滚动时 1、停手 ~900ms 后 0.35）
-        ScrollBarGeometry::paint($canvas, $bar, $this->thumb, $this->barOpacity);
-    }
-
-    /**
-     * 滚动条 thumb 的矩形（盒内坐标；null = 内容不溢出 / 还没布局）。
-     * 几何只算一处（ScrollBarGeometry）：paintScrollbar() 用它画，Application 的拖动命中也用它 ——
-     * 两处各算一遍迟早会漂。RenderTable 用同一份。
-     */
-    public function thumbRect(Axis $axis): ?Rect
-    {
-        $size = $this->size;
-        if ($size === null || $axis !== $this->axis()) {
-            return null;
-        }
-
-        return ScrollBarGeometry::thumbRect($size, $this->maxScroll, $this->applied(), $axis);
-    }
-
-    /** @internal 事件命中用：thumb 在渲染树根坐标里的矩形（见 ScrollBarHost） */
-    public function thumbRectInRoot(Axis $axis): ?Rect
-    {
-        $bar = $this->thumbRect($axis);
-        if ($bar === null) {
-            return null;
-        }
-
-        [$originX, $originY] = RenderBox::absoluteOrigin($this);
-
-        return new Rect($originX + $bar->left, $originY + $bar->top, $bar->width, $bar->height);
-    }
-
-    /**
-     * thumb 在轨道里可走的距离（拖动映射用：位移 × maxScroll / travel）。
-     * 与 thumbRect() 分开是因为拖动只要这一个标量，拿整条矩形回来还得再抠一遍长度；
-     * 两处口子都从同一组常量推，不引入第二个"条长"定义。
-     */
-    public function thumbTravel(Axis $axis): float
-    {
-        $size = $this->size;
-        if ($size === null || $axis !== $this->axis()) {
-            return 0.0;
-        }
-
-        return ScrollBarGeometry::travel(ScrollBarGeometry::extent($size, $axis), $this->maxScroll);
     }
 
     /**
