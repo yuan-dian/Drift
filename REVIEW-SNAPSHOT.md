@@ -1,10 +1,11 @@
-# 审查简报 · 2026-12-08
+# 审查简报 · 2026-12-09
 
-> **快照锚点**：`main` @ `2468cca6`，工作区干净，与 `origin/main` **完全同步**（`0 0`）。
-> 上次简报（12-07，锚 `ad33f2a5`）的 15 笔已全部合入并推送，本简报覆盖其后新增的 13 笔。
-> `VERSION = 0.1.0`、tag `v0.1.0` 已打，但 **Unreleased 仍有大量未打 tag 的变更**（含 4 笔 Breaking），
+> **快照锚点**：`main` @ `65712496`，与 `origin/main` 同步。上次简报（12-08，锚 `2468cca6`）
+> 之后的 8 笔已合入；本简报覆盖这批，并追加 A169–A180 共 12 条裁决。
+> **工作树不干净**：`docs/README.md`、`docs/decisions/README.md`、`docs/start/overview.md`
+> 三份文档改动尚未提交（A180 + 概览过期事实修正），下方读数取自 HEAD，不含这 3 份改动的内容影响。
+> `VERSION = 0.1.0`、tag `v0.1.0` 已打，但 **Unreleased 仍有大量未打 tag 的变更**，
 > 本文描述的是**已落地的事实**与**已裁决的待办**，不构成 1.0 承诺。
-> 另有 `stash@{0}`（`inspector-wip`）属于另一条调试器支线，与本简报无关。
 
 ---
 
@@ -15,10 +16,11 @@
 | 组 | 提交 | 裁决 |
 |---|---|---|
 | i18n / 语境值 / lint 判据（10 笔） | `33d33491` … `e84b6c69` | A146–A150，随包表 + 系统语言 + 占位符对账，3 笔 `feat!` |
-| 滚动链（4 笔） | `d516b929` → `ad33f2a5` | A153–A156，见上次简报；其两个「下一轮」本轮已兑现 |
-| **本轮新增（13 笔，12-07 14:32 → 12-08 16:18）** | `906b01b4` → `2468cca6` | **A157–A168**，下方展开 |
+| 滚动链（4 笔） | `d516b929` → `ad33f2a5` | A153–A156，见 12-08 简报；其两个「下一轮」已兑现 |
+| 盒样式 / 主题 / 文本外观（13 笔） | `906b01b4` → `2468cca6` | A157–A168，见 12-08 简报 |
+| **本轮新增（8 笔，12-08 → 12-09）** | `eecc8803` → `65712496` | **A169–A180**：macOS arm64 平台落地、三平台 deps-v3、Skia 消费侧、键位收口、盒样式声明/解析分家，下方展开 |
 
-### 1.2 本轮 12 条裁决（按「症状 → 根因 → 落地」）
+### 1.2 上轮 12 条裁决（A157–A168，按「症状 → 根因 → 落地」）
 
 | # | 用户可见的症状 | 根因（第一性原则） | 关键落地 |
 |---|---|---|---|
@@ -35,20 +37,39 @@
 | **A167** | A160 说「换色只剩一条路」，但多行框的正文色压根不在样式里；四处各写 `argb === -1 ? 黑 : ...` | `RenderTextArea` 另收一个 `Color $textColor`，`TextAreaBox` 造的样式不带 `argb` | `TextAreaBox` 补 `withArgb()`、`RenderTextArea` 删构造参数、四处兜底收进 `Layout\TextPaint::color()`（唯一出口） |
 | **A168** | 全盘 review 把 `Application` 的 40 个单句转发、`TableState` 的 2300 行列为「补丁式实现」 | 复核后判定是**形状对、只是长**：转发的手抄是 AOT 下唯一保类型的方法；`TableState` 剩下的交互/外观两要在**第二形态**才分得开 | **不拆**：`Application` 与 `TableState` 维持原状，等第二形态出现再立，不为「看起来重复」立项 |
 
-### 1.3 验证基线（`2468cca6` 同一棵树）
+### 1.3 本轮 12 条裁决（A169–A180）
+
+| # | 触发点 | 根因 /取舍 | 关键落地 |
+|---|---|---|---|
+| **A169** | macOS 桥合进仓后，ABI 对账看不见 `.mm` 实现 | 收集器写死 `.cc`，Objective-C++ 后缀被漏掉；契约形同虚设 | `abi-check` 按扩展名族取实现（`.cc` + `.mm`），三平台编译门覆盖 |
+| **A170** | deps 版本提升后，旧 tag 仍被当成可发布 | 「有没有构建通道」与「这个 tag 发不了」是两件事，一个 `published: bool` 回答不了 | 平台表记 `sinceTag`，锁住已发版本；deps-v3 三平台发布；bump commit 走 `paths-ignore` 避开旧锁假红 |
+| **A171** | macOS 画面上不来 / 只画一半 | deps 包 `skia_enable_ganesh = false`，只有 CPU 光栅；为渲染另编 Metal 直贴会多一个构建维度 | 离屏 Skia + 整块 RGBA present（`MacosSkiaSurface`），按实例判后端、回退即红；ld64 无 `--start-group`，`.a` 列两遍 |
+| **A172** | macOS 上 ⌘←/→ 不跳行首行尾，⌥ 组合被吞 | 桥把 AppKit 原始键位直送语义层，平台差异漏在半路 | 键位在平台层收口（A172–A176），平台差异只留在键位表 |
+| **A173** | 菜单在 macOS 仍显示 `Ctrl+R` | `KeyChord::label()` 是调试写法，不按 OS 家族选显示 | `OsFamily` 决定显示 ⌘R 还是 Ctrl+R，语义不变 |
+| **A174** | `⌥8`（™）、⌥ + 字母这类标准输入被吞 | 桥里 `if (ctrl || alt) return` 一刀切 | ⌥ 是输入修饰键、⌘←/→ 是行首/行尾；平台层换语义但不吞字符 |
+| **A175** | `⌃A` 行首与 `⌘A` 全选分不开 | `⌃` 与命令位挤在同一个 `$ctrl` | `KeyChord` 加字面控制位 `$control`，Emacs 键走它 |
+| **A176** | `⌘Backspace/Delete` 跨行删光 | 行级 intent 在边界返回 false 后降级到跨行 | 编辑收成「键位 → `TextIntent` → 动作」；行级 intent 被吞到底，行首/行尾后清 `goalX` |
+| **A177** | 应用要逐处复述主题基线；截图又冒出多余边框 | 盒样式只有两态，没有「没设」与「明确无」之分，合并规则散在多处 | `BoxSpec` 三态声明 → `BoxStyle` 解析值，`BoxSpec::resolve()` 唯一合并点；`RenderBoxWidget::resolveBoxStyle()` final；自绘 chrome 由 `Element` 剥声明 |
+| **A178** | 换子树主题要传整份 `ThemeData`；现造 `ThemeData::light()` 丢注册过的扩展 | 扩展读取形状不统一，派生没有从父主题出发 | `ThemeExtensionDefault` trait + `ThemeScope::derive()`，框架与应用写同一套；`withExtension()` 守卫 `key()` 等于类名 |
+| **A179** | 接了通用 Radius 后 106 个无显式 radius 的 Card 从 2px 变 6px | Card 基线不区分「跨族共享」与「族内特征」 | 边框宽度走 `MetricToken::BorderWidth`，圆角 2.0 保留为族内默认值；变异双向咬红 |
+| **A180** | 上一轮方案要建「机器可检能力矩阵」 | 能力语义已分家（判据 / ABI / 运行期能力位 / 现状叙述），压成一张表只多一个同步点，且无消费者 | 否决新表；改为修 `overview.md` 四条过期事实，`docs/README.md` 维护纪律指路 |
+
+### 1.4 验证基线（`65712496` 同一棵树，本轮重跑）
 
 | 门 | 命令 | 结果 |
 |---|---|---|
-| 全仓静态 | `php tools/lint.php` | **1682 文件 / 43 规则 / 0 error / 0 warn** |
+| 全仓静态 | `php tools/lint.php` | **1708 文件 / 43 规则 / 0 error / 0 warn** |
 | T1 日常 | `php bin/drift verify --fast` | **17/17 全过**（含 unit 全量） |
-| Unit | `php tools/phpunit-run.php unit` | **1338 tests / 8326 assertions** |
-| 运行期 | `php tools/phpunit-run.php feature` | **1541 tests / 10013 assertions，全绿** |
-| 文档 | `php tools/doccheck.php` | 33 篇 / **195 条裁决**，通过 |
-| 翻译层 | `php bin/drift codegen` | **663 文件 → 579 cc，0 skip**（新类与「另一 trait 满足 abstract」的新形状都过） |
-| T2 构建 | `php tools/drift-build.php hello` | `hello.exe` **433 文件 / 14.4 MB**，真机探针 **5/5**（640×400，非白 0.2%，退出码 0） |
+| Unit | `php tools/phpunit-run.php unit` | **1352 tests / 8455 assertions** |
+| 运行期 | `php tools/phpunit-run.php feature` | **1547 tests / 10031 assertions，全绿** |
+| 文档 | `php tools/doccheck.php` | 33 篇 / **208 条裁决 / 235 链接**，通过（含未提交的 A180） |
+| music 应用 | 三态样式探针 + 整树帧探针 + `tests/contract.php` | 三态逐位等价、整树帧 `frame ok`、契约 **5/5**；AOT **474 文件 / 15.7 MB**，真机 `--close` 退出码 0 |
+| 翻译层 | `php bin/drift codegen` | 上次读数 **663 文件 → 579 cc，0 skip**；本轮未重跑（macOS 桥与键位改动已由 CI 编译门覆盖） |
+| T2 构建 | `php tools/drift-build.php hello` | 上次读数 `hello.exe` **433 文件 / 14.4 MB**，真机探针 **5/5**；本轮未重跑 |
 
 > 分层口径：**T0** = 示例/文档（未碰 `src/`）；**T1** = 核心迭代（`--fast`）；**T2** = 提交前（`--fast` + 单应用 AOT + 文档对账）。
-> 变异自证：本轮 5 向全红（`maxLines` 回无条件 / 漏解析 tone / 忽略 base / 转交漏 role / 交叉轴 `offsetOn` 返 0）。
+> 变异自证：A177/A179 双向（声明轴漏合并 / radius 接回通用 token 均咬红）；A157–A168 的上轮 5 向见 12-08 简报。
+> 未闭合：任务 #148 三个前台依赖探针（`probe-press` / `probe-motion` / `probe-async`）退出码 2 是 LockApp 前台锁造成的 **SKIP**，不是通过。
 
 ---
 
@@ -93,17 +114,27 @@
 
 `tests/Verify/VerifyPlan.php` 是清单的唯一事实源；静态门不写进 `verify.yml` 独立 step。判三态时用 0/1/2，**2 与 127 同类，不许当红**。
 
+能力**不另建矩阵**（A180），按语义去各自的唯一事实源问：ABI 看 `.stub.php`，运行期能力看
+`debug capabilities` 与能力位，平台 / 调试器现状看 `guides/platform-ports.md` /
+`concepts/debugger-roadmap.md`。探针退出码 2 是 SKIP，不能由它反推「平台有能力」。
+
 ---
 
 ## 3. 下一轮后续（按优先级）
 
-### 3.1 无在途任务；三条老待办可捡
+### 3.1 一条在途；四条老待办可捡
 
-任务清单当前 **101 项全部完成、0 在途**。日志里明确记下但未做的三条：
+任务清单当前 **243 项（242 完成 / 1 在途）**。唯一在途是 **#148 补跑前台依赖真机探针**
+（`probe-press` / `probe-motion` / `probe-async`；退出码 2 是 LockApp 前台锁 SKIP，五探针全绿才算 P1 真机闭环）。
+日志里明确记下但未做的四条：
 
 1. **`Harness::pump()` 的时间戳恒 16.0** —— 连续 `pump()` 不推进帧钟；要做动画 / 超时类测试会踩。
 2. **`Harness` 不透传 `EnvironmentValues`** —— 公开契约测不到 i18n（`BuildContext::text()` 查表）。
 3. **`ThemeData::$styles` 键不含 family 的失效条件补注释** —— 字体族变化时的缓存口径没写下来。
+4. **`EdgeInsets::symmetric/only` 改命名参数** —— 现为裸 float 位置参数，框架 + examples + 应用共 23 处；
+   左右 / 上下顺序踩过一次真实溢出。Flutter / Compose 都有现成方案，属「成熟约定没跟上」（见音乐体验复评 P0）。
+
+本轮另有 3 份文档改动未提交：A180 裁决、`docs/README.md` 能力分家指路、`overview.md` 过期事实修正。
 
 ### 3.2 【已封闭】构建可达与 1.0 门槛之一
 
@@ -114,6 +145,8 @@
 - `ReactiveText` / `LiveText` 合并、`TableState` 按形态拆分：**等第二形态**，别为「看起来重复」立项（A168）。
 - 把本项目当生产依赖前的「稳定承诺」（未过 1.0 门槛）；为对齐某框架而把 API 改得像它；提前加空壳 provider（`ITextProvider` / `WM_POINTER`）——零消费者的口子不预留。
 - 不为 A165 的「每次改样式要填一堆参数」做类型体操：12 个 setter 已经是唯一公开写面。
+- **不建第二张能力矩阵**（A180）：判据 / ABI / 能力位 / 现状叙述各有唯一事实源，再加一张表没人守。
+- **不做 PHP/AOT 进程内二进制热补丁**：`drift-dev.php` 已是跨进程优雅重启 + `RestorationStore` 恢复，重复建设必返工。
 
 ---
 
@@ -132,6 +165,10 @@
 | `RecordingSurface` 兼容壳 | 已退场 | `Drift\Dev\Smoke\Frame\RecordingSurface` 已删，12 处引用改 `Drift\Testing\RecordingSurface` |
 | `fetch-deps.php` 的 `--token=` / `--anonymous` | 已删（Breaking，A159） | 只走匿名直链；写 token 拆到 `depsWriteToken()` |
 | 删掉 7 个未标注访问器 ×3 类 + `ReactiveText::roleInt()` 等 | 未标注 ⇒ 不算破坏性 | 判据改用 `textStyleSpec()`；公开面以 `lint --api` 清单为准 |
+| `BoxSpec`（三态声明）+ `BoxStyle`（解析值） | `@internal` 声明层（A177） | `withBoxStyleIfBlank()` / `withoutBoxVisual()` / `fillColor()` / `gradient()` 已删；自绘 chrome 改 `withoutBoxSpec()` 剥声明 |
+| `RenderBoxWidget::resolveBoxStyle()` | `final` 唯一合并点（A177） | 控件只覆写 `themeBoxStyle()`；应用里"本来无边框"的 Card 必须显式 `border(transparent, 0)` |
+| `ThemeExtensionDefault` + `ThemeScope::derive()` | 公开（A178） | 扩展 `key()` 必须等于类名；子树换肤走派生，别现造 `ThemeData::light()` |
+| `Card` 基线边框宽度走 `MetricToken::BorderWidth` | 行为变化（A179） | 圆角 2.0 不接通用 `Radius`，接了会把 Card 与 Button 绑到一个旋钮 |
 
 `@internal` 成员改签名不算破坏性；preview 阶段破坏性变更只要求「登记进 CHANGELOG 的 Breaking 小节 + 一句迁移提示」，本轮 4 笔 `feat!` 已照办。
 
@@ -142,8 +179,8 @@
 ```bash
 php tools/lint.php                      # 静态：43 条规则
 php bin/drift verify --fast             # T1：17 项判据
-php tools/phpunit-run.php feature       # 运行期：1541 条（约 2.5 分钟，给足超时）
-php tools/doccheck.php                  # 文档：链接 / 结构 / 195 条裁决
+php tools/phpunit-run.php feature       # 运行期：1547 条（约 2.5 分钟，给足超时）
+php tools/doccheck.php                  # 文档：链接 / 结构 / 208 条裁决
 php bin/drift codegen                   # 翻译层：663 文件，0 skip（AOT 前先 unset CODEBUDDY_*/WORKBUDDY_*）
 php tools/drift-build.php hello         # T2：单应用 AOT + 真机 probe（不要一次建两个应用）
 ```
@@ -155,4 +192,7 @@ php vendor/bin/phpunit -c phpunit.xml --testsuite=feature \
   --filter='ScrollHandleTest|ScrollControllerTest|SemanticsScrollTest|TextStyleSpecTest|TextColorTest|Win32LauncherTest|EnvironmentTest'
 ```
 
-裁决原文与失效条件见 `docs/decisions/README.md` 的 A153–A168 行；能力边界见 `docs/start/overview.md`；兼容承诺与 1.0 门槛见 `ROADMAP.md`；破坏性变更逐条见 `CHANGELOG.md` 的 Unreleased 小节。
+裁决原文与失效条件见 `docs/decisions/README.md` 的 A153–A180 行（本轮新增 A169–A180）；
+能力边界见 `docs/start/overview.md`，平台与调试器现状见 `docs/guides/platform-ports.md` /
+`docs/concepts/debugger-roadmap.md`；兼容承诺与 1.0 门槛见 `ROADMAP.md`；
+破坏性变更逐条见 `CHANGELOG.md` 的 Unreleased 小节。
