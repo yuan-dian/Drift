@@ -104,13 +104,13 @@ final class ShowcaseRowsModeTest extends TestCase
     #[Test]
     public function testUploadDemoUsesProcessPoolAndVerifiesReply(): void
     {
-        $wire = [
+        $wire = ['response' => [
             'status' => 200,
             'headers' => ['content-type' => 'application/json'],
             'body' => (string) \json_encode(['ok' => true, 'files' => [['name' => 'file', 'size' => 190, 'ok' => true]]]),
             'url' => 'http://127.0.0.1:8098/api/upload',
-            'elapsedMs' => 300.0,
-        ];
+            'timing' => ['totalMs' => 300.0],
+        ]];
         [$app, $transport, $host] = $this->make(ShowcaseApplication::ROWS_HTTP, $wire, HttpRequestJob::class);
 
         $progress = [];

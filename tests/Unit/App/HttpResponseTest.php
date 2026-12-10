@@ -21,7 +21,7 @@ use Drift\Dev\Tests\Support\SmokeTestCase;
  * |---|---|
  * | `ok()` 只认 200–299（3xx 不算） | 把 302 当成功 ⇒ 解析一段 `<html>Moved</html>` |
  * | 头名大小写不敏感 | `Content-Type` / `content-type` 变成两把钥匙 |
- * | 同名头按 `", "` 合并 | 重定向链上 Set-Cookie 互相覆盖，只剩最后一个 |
+ * | 同名头按值列表存、折叠只在读口 | `Set-Cookie` 的 `Expires=Wed, 21 Oct…` 被逗号切成两半，取不回来 |
  * | 坏 JSON **抛**（不返回 null） | 调用方 `if ($data === null)` 分不清"空"与"坏了" |
  * | 合法的 `null` 不抛 | 把"服务端回了 null"当成事故 |
  * | 摘要压换行 + 按**字符**截断 | 一条异常消息被 200 个换行切成一片，或截出半个汉字 |
@@ -75,19 +75,45 @@ final class HttpResponseTest extends SmokeTestCase
         $this->flushChecks();
     }
 
-    public function testDuplicateHeadersAreMerged(): void
+    public function testRepeatedHeadersStaySeparate(): void
     {
-        // 同一段响应里出现两次同名头（大小写不同 ⇒ 数组里是两个键）——
-        // 重定向链上 Set-Cookie 就是这样，覆盖式写法会只剩最后一个。
+        // 两条 Set-Cookie，第一条的 `Expires` 自带逗号 —— 合并后"哪一段是哪一条"就丢了。
+        $first = 'sid=abc; Expires=Wed, 21 Oct 2015 07:28:00 GMT; Path=/';
+        $second = 'theme=dark; Path=/';
         $res = new HttpResponse(
+            200,
+            ['Set-Cookie' => [$first, $second]],
+            '',
+            'http://example.test/x',
+            HttpTiming::totalOnly(1.0),
+        );
+
+        check(
+            'HttpResponse · headerAll 原样给出两条（顺序不变）',
+            $res->headerAll('Set-Cookie') === [$first, $second],
+            \implode(' | ', $res->headerAll('set-cookie')),
+        );
+        check(
+            'HttpResponse · headerAll 没有该头 ⇒ 空列表（不是 [""]）',
+            $res->headerAll('x-missing') === [],
+            \json_encode($res->headerAll('x-missing')),
+        );
+        // 折叠视图保留（老读法不改），但它是**有损**的 —— 所以才有上面那个口子。
+        check(
+            'HttpResponse · header() 仍给折叠视图',
+            $res->header('set-cookie') === $first . ', ' . $second,
+            (string) $res->header('set-cookie'),
+        );
+
+        // 大小写不同的同名键也要落进同一个列表（两把钥匙合成一把）。
+        $mixed = new HttpResponse(
             200,
             ['Set-Cookie' => 'a=1', 'set-cookie' => 'b=2'],
             '',
             'http://example.test/x',
             HttpTiming::totalOnly(1.0),
         );
-
-        check('HttpResponse · 同名头按 ", " 合并', $res->header('set-cookie') === 'a=1, b=2', (string) $res->header('set-cookie'));
+        check('HttpResponse · 同名不同大小写 ⇒ 同一个列表', $mixed->headerAll('set-cookie') === ['a=1', 'b=2'], \json_encode($mixed->headerAll('set-cookie')));
 
         $this->flushChecks();
     }
@@ -151,6 +177,35 @@ final class HttpResponseTest extends SmokeTestCase
         check('HttpResponse · body', $res->body() === 'nope', $res->body());
         check('HttpResponse · url 是最终地址', $res->url() === 'http://example.test/final', $res->url());
         check('HttpResponse · elapsedMs', $res->elapsedMs() === 33.25, (string) $res->elapsedMs());
+
+        $this->flushChecks();
+    }
+
+    public function testWireRoundTripsAndRefusesIncompleteWire(): void
+    {
+        $res = new HttpResponse(
+            201,
+            ['Set-Cookie' => ['a=1', 'b=2'], 'Content-Type' => 'application/json'],
+            '{"ok":true}',
+            'http://example.test/final',
+            HttpTiming::totalOnly(12.5),
+        );
+
+        $back = HttpResponse::fromWire($res->toWire());
+        check('wire · status / body / url 保真', $back->status() === 201 && $back->body() === '{"ok":true}' && $back->url() === 'http://example.test/final', 'n/a');
+        check('wire · 多值头过边界仍是两条', $back->headerAll('set-cookie') === ['a=1', 'b=2'], \json_encode($back->headerAll('set-cookie')));
+        check('wire · 耗时保真', $back->elapsedMs() === 12.5, (string) $back->elapsedMs());
+
+        // 形状漂了要当场响：静默补 0 会造出一个"200 空 body"的假响应。
+        $wire = $res->toWire();
+        unset($wire['timing']);
+        $threw = null;
+        try {
+            HttpResponse::fromWire($wire);
+        } catch (\RuntimeException $e) {
+            $threw = $e;
+        }
+        check('wire · 缺字段 ⇒ 抛（不静默补默认值）', $threw !== null && \str_contains($threw->getMessage(), 'timing'), $threw === null ? '没抛' : $threw->getMessage());
 
         $this->flushChecks();
     }

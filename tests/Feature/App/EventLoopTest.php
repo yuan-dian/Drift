@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\App;
 
+use Drift\App\AppScope;
 use Drift\App\Application;
 use Drift\App\EventLoop;
 use Drift\Dev\Smoke\App\CloseGuardApplication;
@@ -11,6 +12,7 @@ use Drift\Dev\Smoke\App\EchoApplication;
 use Drift\Dev\Smoke\App\ModalOnClickApplication;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Tests\Support\SmokeTestCase;
+use Drift\Diagnostics;
 use Drift\Errors;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
@@ -534,6 +536,166 @@ final class EventLoopTest extends SmokeTestCase
         );
 
         $this->flushChecks();
+    }
+
+    /**
+     * **壳直接销毁的窗口也要收归属**（2026-12-10，复核 A185 时发现漏的一条分支）。
+     *
+     * ★ 上一条只验"不跑帧"，不验收尾：不标归属 ⇒ 归属本窗的完成项永远等不到帧 ⇒
+     *   `inFlight()` 永不归零 ⇒ 存活窗口的帧时钟再也回不到无限等（空闲也按 60fps 空转）。
+     * ★ 必须双窗 + 共享 `AppScope`：单窗关掉后表空立刻退出，**没有下一次 drain** ——
+     *   在单窗里断言"队列已清"会恒红，那不是接线没生效，是判据没造出结算的机会。
+     */
+    public function testShellDestroyedWindowAlsoReleasesItsSettlements(): void
+    {
+        Errors::reset();
+        Diagnostics::reset();
+        [$platform, $deadHandle, $liveHandle, $dead, $live] = self::pairOnOneScope();
+
+        $ran = 0;
+        $dead->scope()->settles()->push($dead->pipeline(), static function () use (&$ran): void {
+            ++$ran;
+        });
+
+        winDestroyedByShell($deadHandle);
+        // 两轮：第一轮标记、第二轮兜底 —— 不依赖 `$apps` 的遍历顺序。
+        winPumpScript([
+            ['type' => 'key', 'key' => 'A', 'hwnd' => $liveHandle],
+            ['type' => 'key', 'key' => 'B', 'hwnd' => $liveHandle],
+            ['type' => 'quit'],
+        ]);
+
+        $framesBefore = $live->frameStats()->frames;
+        EventLoop::run($platform, [$deadHandle => $dead, $liveHandle => $live]);
+
+        check('壳销毁 · 归属被标记（否则在途项永远等不到帧）', $dead->pipeline()->isClosed(), 'closed=false');
+        check(
+            '壳销毁 · 归属本窗的结算项被丢（不是留着等一个不会再有的帧）',
+            $dead->scope()->settles()->count() === 0,
+            'count=' . $dead->scope()->settles()->count(),
+        );
+        check('壳销毁 · 那条回调没跑在别人的帧里', $ran === 0, 'ran=' . $ran);
+        check(
+            '壳销毁 · 存活窗口照常跑帧（摘掉的是一个，不是整张表）',
+            $live->frameStats()->frames === $framesBefore + 2 && !$live->pipeline()->isClosed(),
+            'frames+' . ($live->frameStats()->frames - $framesBefore),
+        );
+
+        $ring = \implode("\n", Errors::recentDiagnostics());
+        check('壳销毁 · 丢弃留痕（静默丢结果 = 界面永远转圈）', \str_contains($ring, 'settle/abandoned-owner'), $ring);
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 同一件事的另一半：**关闭请求**那条分支（`willDestroy()` 在 `destroy()` 之前）。
+     *
+     * 与上一条分开留：两者只差一个入口，谁少接一条都得当场红。
+     */
+    public function testCloseRequestedWindowAlsoReleasesItsSettlements(): void
+    {
+        Errors::reset();
+        Diagnostics::reset();
+        [$platform, $deadHandle, $liveHandle, $dead, $live] = self::pairOnOneScope();
+
+        $ran = 0;
+        $dead->scope()->settles()->push($dead->pipeline(), static function () use (&$ran): void {
+            ++$ran;
+        });
+
+        winPumpScript([
+            ['type' => 'close-requested', 'hwnd' => $deadHandle],
+            ['type' => 'key', 'key' => 'A', 'hwnd' => $liveHandle],
+            ['type' => 'key', 'key' => 'B', 'hwnd' => $liveHandle],
+            ['type' => 'quit'],
+        ]);
+
+        $framesBefore = $live->frameStats()->frames;
+        EventLoop::run($platform, [$deadHandle => $dead, $liveHandle => $live]);
+
+        check('关窗 · 归属被标记', $dead->pipeline()->isClosed(), 'closed=false');
+        check(
+            '关窗 · 结算项被丢',
+            $dead->scope()->settles()->count() === 0,
+            'count=' . $dead->scope()->settles()->count(),
+        );
+        check('关窗 · 回调没跑在别人的帧里', $ran === 0, 'ran=' . $ran);
+        check(
+            '关窗 · 存活窗口照常跑帧',
+            $live->frameStats()->frames === $framesBefore + 3 && !$live->pipeline()->isClosed(),
+            'frames+' . ($live->frameStats()->frames - $framesBefore),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * **最后一窗关掉时也要清干净**：没有"下一个存活窗的帧"可等。
+     *
+     * ★ 上面两条是双窗 —— 它们只能证明"活窗的下一帧会扫掉"。单窗时表一空循环立刻
+     *   退出，不再跑任何帧：只标记不清场 ⇒ 条目连同它钉住的整棵树留到进程退出，
+     *   `settle/abandoned-owner` 也永远不出。
+     */
+    public function testLastWindowClosePurgesSettlementsWithoutAFrame(): void
+    {
+        Errors::reset();
+        Diagnostics::reset();
+        $scope = AppScope::make();
+        $platform = new Win32Platform();
+        $window = $platform->window();
+        $handle = $window->createWindow('唯一', 320, 200);
+
+        $app = new EchoApplication([], $scope);
+        $app->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(160.0, 120.0)));
+
+        $ran = 0;
+        $scope->settles()->push($app->pipeline(), static function () use (&$ran): void {
+            ++$ran;
+        });
+
+        winPumpScript([['type' => 'close-requested', 'hwnd' => $handle]]);
+        $framesBefore = $app->frameStats()->frames;
+        EventLoop::run($platform, [$handle => $app]);
+
+        check('最后一窗 · 归属被标记', $app->pipeline()->isClosed(), 'closed=false');
+        check(
+            '最后一窗 · 队列在关窗那一刻就空（没有下一帧可等）',
+            $scope->settles()->count() === 0,
+            'count=' . $scope->settles()->count(),
+        );
+        check('最后一窗 · 那条回调没跑', $ran === 0, 'ran=' . $ran);
+        check(
+            '最后一窗 · 关窗之后不再跑帧（表空即退出）',
+            $app->frameStats()->frames === $framesBefore,
+            'frames+' . ($app->frameStats()->frames - $framesBefore),
+        );
+
+        $ring = \implode("\n", Errors::recentDiagnostics());
+        check('最后一窗 · 丢弃留痕', \str_contains($ring, 'settle/abandoned-owner'), $ring);
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 两个窗口同属一个进程：共享 `AppScope` ⇒ 共享完成事件归属队列。
+     *
+     * @return array{0: Win32Platform, 1: int, 2: int, 3: EchoApplication, 4: EchoApplication}
+     *         平台、要销毁的句柄、活着的句柄、对应应用
+     */
+    private static function pairOnOneScope(): array
+    {
+        $scope = AppScope::make();
+        $platform = new Win32Platform();
+        $window = $platform->window();
+        $deadHandle = $window->createWindow('要销毁', 320, 200);
+        $liveHandle = $window->createWindow('活着', 640, 480);
+
+        $dead = new EchoApplication([], $scope);
+        $live = new EchoApplication([], $scope);
+        $dead->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(160.0, 120.0)));
+        $live->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(320.0, 240.0)));
+
+        return [$platform, $deadHandle, $liveHandle, $dead, $live];
     }
 
     /**
