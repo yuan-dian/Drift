@@ -216,6 +216,14 @@ $http->request('POST', $url, [
 
 **两条支路都有 showcase 真机消费者**：`DRIFT_SHOWCASE_HTTP=1` 时「异步表格」页取数走小 JSON（帧内 curl_multi）、「上传示例」按钮走 multipart（进程池 + 进度回贴），由 `probe-async.py` 在 AOT 产物上各验一遍。零消费者的分支会退化成潜伏假实现——P12 的 `curl_close()` 崩溃正是只有真消费者才暴露得出来。
 
+### 多窗口：一条请求的回调归发起它的那一帧
+
+轮询器、`curl_multi` 句柄、后台任务队列都是**进程一份**，而帧是**一窗一份**。所以结算不就地发生：`CurlMultiTransport` 泵到别人窗口的完成项先算完，进 `SettleQueue`；`PumpHost` 收到归属别的窗的 `Completion` 也转交。只有归属窗自己的帧才 `resolve()`（`setState` 同帧生效靠的就是这个）。裁决 A184 / A185。
+
+窗口没了，归属它的项就**丢**（不 `resolve` 不 `reject` —— 没人接的失败会走 Fatal，而窗口已关时应用通常不再挂 `catch`）：`EventLoop` 在 `destroy()` 之前调 `Application::willDestroy()`，管线在关闭那一刻把三个持有者（结算队列 / 在途 handle / socket 监听）里属于本窗的项清掉 —— **不等下一帧**，最后一窗关掉后没有下一帧（壳直接销毁的窗口走显式存活查询，同一条收尾）。丢弃会留一条 `[DX]`：`settle/abandoned-owner`（已算完的）或 `http/abandoned-inflight`（还在途的）。
+
+⇒ **跨窗口不共享 Future**：一条 Future 的所有权是单值。两个窗口 `then()` 同一条时，B 的回调跑在 A 的帧里、A 关窗时 B 永久 pending、任一窗 `cancel()` 会剪掉另一条链。要在多窗之间共享数据，共享 **State/Store**（`WindowSet` 的窗口本就共用一个 `AppScope`），或共享**已经结算的结果值**。
+
 ### 中间件：请求 / 响应拦截
 
 `AsyncHttp::useMiddleware()`（或组合根 `AppScope::setHttpMiddleware()`）装配洋葱模型，请求侧可加头 / 改 URL，响应侧可解包 / 重试：
