@@ -14,8 +14,8 @@ namespace Drift\Platform;
  *   markdown-editor `win_editor_action('copy'/'cut'/'paste')`）—— 只收纯文本
  *   （`CF_UNICODETEXT`）。富文本 / 图片**不进本端口**：那要格式协商，是另一层的事。
  *
- * ⏳ **M1 不实现**：`Win32Platform::clipboard()` 返回 `null`。第一个消费者是
- *   `TextInputClient` 的 `Ctrl+C/V/X`（§9.1 第 ⓪ 环，M3）。
+ * ★ 三个平台都已实现。消费点在 `App\TextEditingBridge::dispatchEditCommand()`
+ *   （`Ctrl+C/V/X`，路由链第 ⓪ 环）与 `AppEnvironment::clipboardText()`。
  *
  * @api platform
  */

@@ -20,6 +20,42 @@
 
 ## Unreleased
 
+- **帧税量具重新量得动重排（A6）**：`FrameTaxMeasure` 的 `layoutUs` 自 2026-11-21
+  （`9abcea88` 给 `RenderBox::layout()` 加了「未标脏 + 约束相同 ⇒ O(1)」的快速路径）
+  起量的是**干净树的早退** —— 2000 与 12000 节点都是 0.2µs，连带 `frame_tax_aot` 的
+  S③/S⑤ 恒绿（S③ 判的是跨档比值，两边一起退化 ⇒ 自归一化照绿）。现在 ② 段先逐盒标脏，
+  `layoutUs` 回到「全量重排」语义；新增 `walkUs`（单叶子脏的整树走查）= 一次输入的真实
+  成本，A6 的判据改用它。**AOT 实测**：2000 盒 1293us / 12000 盒 9439us
+  （0.79us/盒线性、与视口无关；解释器同口径 536 / 3587us）。
+  判据改用 `Pipeline::layoutCount()` 增量这个**精确不变量**（全量 12002 盒 / 走查 4 盒，
+  早退时是 0），不再靠机器相关的 us 阈值。**退役 P④**（`rebuild.layout ≥ 全量/2`）：
+  盒复用之后 27 页里 8 页重建不重排，前提已反、两个方向都不成立。
+  顺带修好 `probes/frame_tax_aot/project.yml`：12-08（`6b39b81d`）`RecordingSurface`
+  挪进 `testing/` 后这里没跟上，探针已编不起来两周。
+
+- **`Pipeline` 收口：删零消费者访问器，约束不收敛落黑匣子（A189）**：`lastConstraintDrift()`
+  有写无读，而且它在**收敛的正常路径**上也写（稳态 2 轮是设计值）⇒ 读出来必是过期值，
+  连同 `noteConstraintDrift()` 与字段一起删；`inFrame()` / `pendingAnimationCount()` 零调用，
+  也删。约束反馈不收敛以前只进 `Errors` 与日志，现在同时落一条黑匣子告警
+  （`noteRecoverable`，不用 `noteFailure` —— 那是崩溃根因槽且「只留第一条」）。
+  三条「帧外举手必须叫醒帧时钟」的通道（标脏 / 树外合成 / 像素变更）以前各抄一份
+  `if (!$inFrame) scheduleFrame()`，收进 `wakeOutsideFrame()`，新通道默认就是对的。
+  **否决「从 `Pipeline` 抽 `FrameMetrics`」**：零依赖变化、且量具要给黑匣子的
+  「整段跳过」判据供快照，抽走后每帧多跨两次边界（理由见裁决表）。
+
+- **删掉 IME 的假扩展点（A188）**：`Drift\Text\TextInputClient`（`@api extension`，5 个方法）
+  全仓零实现零调用，是「框架自绘组字」这条已否决路线留下的残留 —— Win32 壳只读
+  `GCS_RESULTSTR`、`GCS_COMPSTR` 明写不读，`TextDraft` 也没有组合区间。真实的 IME 能力只有
+  候选窗定位一条：`TextEditingBridge::imeCaretRect()` → `Application::imeCaretRect()` →
+  `Platform::imeCaret()`，`CoordinateChainTest` 守着。三处文档（`concepts/rendering`、
+  `start/overview`、`guides/text-and-theme`）已改成描述这条真路径，并写明预编辑串与
+  macOS / X11 的组字是**未做**而不是留了口子。顺带修 `Clipboard` docblock 两条过期陈述
+  （「M1 不实现，Win32 返回 `null`」与「第一个消费者是 `TextInputClient` 的 Ctrl+C/V/X」）。
+
+  **Breaking（预览期）**：`Drift\Text\TextInputClient` 删除。没有实现者，迁移动作是
+  「不再需要实现这个接口」；候选窗定位走 `Application::imeCaretRect()`，框架内部已接，
+  应用侧通常不需要自己调。
+
 - **渲染侧收掉三处系统性重复（A181）**：输入盒（单行 / 多行 / 格内编辑）的井外观收成
   `TextInputChrome` 一份值对象，构造器 14 → 9 个位置参数（4 个 `Color` 混排的位置错位
   从「静默错像素」变成类型不匹配）；自绘底 / 边收进 `PaintsOwnBoxChrome`（顶条 /

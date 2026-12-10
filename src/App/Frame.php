@@ -196,7 +196,6 @@ final class Frame
                 $reported = $observer->pollConstraintDrift();
                 if ($reported !== null && $reported !== '') {
                     $drift = $reported;
-                    $this->pipeline->noteConstraintDrift($reported);
                 }
             }
 
@@ -207,14 +206,22 @@ final class Frame
             // 有界 + 震荡检测：A→B→A 会让同一句描述重复出现，那比"轮数用光"更能说明问题。
             $repeated = \in_array($drift, $seenDrifts, true);
             if ($round >= self::MAX_CONSTRAINT_ROUNDS || $repeated) {
-                Errors::report(sprintf(
-                    '一帧内布局约束反馈跑了 %d 轮仍未收敛%s：%s。'
-                        . "\n" . '修法：检查 LayoutBuilder 的 builder 是否返回了"尺寸又反过来依赖约束"的子树'
-                        . '（A→B→A 震荡），或把分支条件改成只依赖约束本身的稳定判据。',
+                $detail = sprintf(
+                    '一帧内布局约束反馈跑了 %d 轮仍未收敛%s：%s。',
                     $round,
                     $repeated ? '（检测到震荡：同一句漂移重复出现）' : '（轮数上限）',
                     $drift,
-                ), Errors::DIAGNOSTIC);
+                );
+                // 黑匣子是帧内唯一可回看的通道：这条以前只进日志与 stderr，
+                // 真机上"布局排了好几遍"在 `debug` 里看不见。
+                $this->pipeline->blackBox()->noteRecoverable($detail);
+
+                Errors::report(
+                    $detail
+                        . "\n" . '修法：检查 LayoutBuilder 的 builder 是否返回了"尺寸又反过来依赖约束"的子树'
+                        . '（A→B→A 震荡），或把分支条件改成只依赖约束本身的稳定判据。',
+                    Errors::DIAGNOSTIC,
+                );
 
                 break;
             }

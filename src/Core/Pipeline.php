@@ -168,10 +168,7 @@ final class Pipeline
     {
         ++$this->pendingDirty;
         $this->pendingBuild = true;
-
-        if (!$this->inFrame) {
-            $this->scheduleFrame();
-        }
+        $this->wakeOutsideFrame();
     }
 
     public function consumeDirty(): void
@@ -268,6 +265,22 @@ final class Pipeline
         ++$this->frameRequests;
     }
 
+    /**
+     * 帧外举手的通道必须自己叫醒帧时钟 —— **置位与叫醒是一件事，不是两件**。
+     *
+     * 三条通道（标脏 / 树外合成 / 像素变更）以前各抄一份 `if (!$inFrame) scheduleFrame()`；
+     * 抄第 4 份时漏掉不报错，只会"改了状态、画面不动"。收在这里，新通道默认就是对的。
+     *
+     * ★ `markNeedsPaint()` 刻意不接：它是绘制失败后的补位，那时本帧正在跑，
+     *   再叫醒一次只会白多一帧。
+     */
+    private function wakeOutsideFrame(): void
+    {
+        if (!$this->inFrame) {
+            $this->scheduleFrame();
+        }
+    }
+
     public function beginFrame(): void
     {
         $this->frameConsumed = $this->frameRequests - $this->frameServed;
@@ -302,11 +315,6 @@ final class Pipeline
                     && $this->paintSkipCount === $this->paintSkipAtStart,
             );
         }
-    }
-
-    public function inFrame(): bool
-    {
-        return $this->inFrame;
     }
 
     /** @internal 本帧消费了几笔请求（`>0` 却没干活 ⇒ 有人空喊） */
@@ -501,12 +509,6 @@ final class Pipeline
         return $scan;
     }
 
-    /** @internal 夹具用：待入表的节点必须被消费干净 */
-    public function pendingAnimationCount(): int
-    {
-        return \count($this->activeAnimations);
-    }
-
     // ─────────────────────────────────────────────────────────────────
     // ②c 约束反馈登记表（"布局后还要再问一句"的节点）
     // ─────────────────────────────────────────────────────────────────
@@ -655,10 +657,7 @@ final class Pipeline
     public function markNeedsComposite(): void
     {
         $this->pendingComposite = true;
-
-        if (!$this->inFrame) {
-            $this->scheduleFrame();
-        }
+        $this->wakeOutsideFrame();
     }
 
     public function pendingComposite(): bool
@@ -685,10 +684,7 @@ final class Pipeline
     {
         ++$this->paintEpoch;
         $this->pendingPaint = true;
-
-        if (!$this->inFrame) {
-            $this->scheduleFrame();
-        }
+        $this->wakeOutsideFrame();
     }
     public function paintEpoch(): int
     {
@@ -876,12 +872,10 @@ final class Pipeline
     }
 
     // ─────────────────────────────────────────────────────────────────
-    // ⑤ 约束收敛量具（"帧内跑了几轮"与"谁在漂"）
+    // ⑤ 约束收敛量具（帧内跑了几轮）
     // ─────────────────────────────────────────────────────────────────
 
     private int $constraintRounds = 0;
-
-    private string $lastConstraintDrift = '';
 
     /**
      * @internal 本帧 `settle → layout` 跑了几轮（稳态 1，约束真变 2）。
@@ -895,19 +889,5 @@ final class Pipeline
     public function constraintRounds(): int
     {
         return $this->constraintRounds;
-    }
-
-    /**
-     * @internal 最近一次约束反馈的漂移描述（`谁: 旧 → 新`；没漂 ⇒ 空串）。
-     * ★ 诊断必须带"谁在漂"：只说"没收敛"，等于把定位工作全丢给读代码的人。
-     */
-    public function noteConstraintDrift(string $drift): void
-    {
-        $this->lastConstraintDrift = $drift;
-    }
-
-    public function lastConstraintDrift(): string
-    {
-        return $this->lastConstraintDrift;
     }
 }

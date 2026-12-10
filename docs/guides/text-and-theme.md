@@ -151,14 +151,14 @@ php tools/font-scan-chars.php && python tools/font-gen-glyphs.py
 
 ## IME 接入点
 
-IME 协议是 `TextInputClient`（`src/Text/`），编辑器实现、平台侧桥接：
+**组字交给系统画，框架只管两件事：候选窗放哪、接住提交串。** 这是有意的取舍 —— 自绘组字（框架自己画预编辑串与下划线）要接管 `WM_IME_COMPOSITION` / `NSTextInputClient` 全套回调，而系统绘制的组字窗在第三方输入法（搜狗 / QQ 拼音）下更稳。所以没有"编辑器实现一个 IME 接口"这层：`Drift\Text` 里曾有的 `TextInputClient` 是旧设计的残留，零实现零调用，已删（A188）。
 
-- `setEditingState(string $text, int $selectionStart, int $selectionEnd, int $composingStart, int $composingEnd)`：上报文本、选区与组合区间，组合区间为空表示不在组字中；
-- `caretRect(): Rect`：插入符矩形，**窗口坐标**，平台 IME 靠它定位候选窗；
-- `commit(string $text)` / `cancelComposition()`：确认输入与取消组合；
-- `restore(string $text, int $selectionStart, int $selectionEnd)`：撤销回写。
+两条真实路径：
 
-第三方输入法靠取插入符矩形定位候选窗，自绘窗口不登记候选框就永远不出现，所以 `caretRect()` 不是可选项。锚点用光标行几何，焦点判据用 `focusedElementId`，不要用过期副本。取矩形时用 `RenderBox::absoluteOrigin()` 拿绝对原点、用 `Element::findBox()` 穿过包装层拿 `RenderTextField` 本身；只看 `effectiveBox()` 会在字段带 label 时把候选框贴到左上角。
+- **候选窗定位**：`TextEditingBridge::imeCaretRect()` 算逻辑像素的 `[x, y, h]`，经 `Application::imeCaretRect()` 交给 `EventLoop`，再由 `Platform::imeCaret($windowHandle, $rect)` 按各平台设备像素比落进壳里。第三方输入法靠取插入符矩形定位候选窗，自绘窗口不登记候选框就永远不出现，所以这条不是可选项。焦点判据是"焦点 state 是 `EditableText` 且 `isEditing()`"，只在 `TextEditingBridge::editingText()` 一处；取矩形时用 `RenderBox::absoluteOrigin()` 拿绝对原点、`contentOriginX()/Y()` 补内边距、`findBox()` 穿过包装层拿 `TextInputBox` 本身 —— 只看 `effectiveBox()` 会在字段带 label 时把候选框贴到左上角（`CoordinateChainTest` 钉着这三条）。
+- **提交串**：壳只读 `GCS_RESULTSTR`，把提交结果当普通字符事件（`kEvChar`）投递，`TextField` 走既有输入路径、零改动。
+
+**未接**：预编辑串的框架侧渲染（组字过程中带下划线那段），以及 macOS / X11 的组字路径（Win32 已通）。要做得按当时的平台回调形状重新设计，不要照旧接口的形状加回来。
 
 ## 多语言：语境值与消息表
 

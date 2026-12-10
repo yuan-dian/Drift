@@ -10,7 +10,7 @@
 |---|---|---|---|
 | Win32 x64 | 完整桌面实现 | `drift-build`（增量）+ `probe-window`；发版用 `--full` | 触控 / 笔未做；`tray()` 恒 `null`（与 X11 相反：X11 只要有托盘宿主就能用，Win32 是**这个服务没做**） |
 | Linux x64（X11） | 已过公开 CI 端到端门，桌面窗口能力齐全 | `bash probes/linux_x11/build.sh`（Xvfb + fluxbox + xclip + yad + Linux Skia `.a`） | 无 Wayland / AT-SPI / 完整 IME 组合输入 / per-monitor DPI（每屏一值）；系统色靠 HC 兜底配色；材质空实现；剪贴板仅 UTF-8 纯文本，对话框/托盘/打开地址分别依赖 zenity 或 yad、托盘宿主、xdg-open |
-| macOS arm64（AppKit） | 已接 M1 + Skia 渲染（**未在真机验证**） | `bash probes/macos_apple/build.sh`（clang + Objective-C++ + macOS Skia `.a`）+ `probes/macos_apple/app-gate.sh`（hello 编译可达性）；CI 见 `macos-build.yml` | 键位已收口 ⌘/⌃ 分离、方向键名（A172）、`⌘←/→` 行首行尾与 `⌥` 特殊字符（A174）、`⌃` Emacs 键（A175）、编辑动作走 `TextIntent`（A176，`⌘Backspace/Delete` 行级）；`⌃Y` 未接（kill ring）；菜单快捷键按平台显示（A173）；渲染已接 Skia CPU 光栅（`MacosSkiaSurface` 整块 RGBA 过桥；不做 Metal 直贴，deps 包未开 Ganesh）；`dialog()` / `tray()` 恒 `null`（M1 不做原生模态，它要跑嵌套 runloop，与"泵消息由 PHP 驱动"冲突）；完整 IME 未接（要 `NSTextInputClient` 全套）；`NSAccessibility` 未接；材质空实现；`Wait` 光标回落箭头（macOS 无公开的 busy 光标 API） |
+| macOS arm64（AppKit） | 已接 M1 + Skia 渲染（**未在真机验证**） | `bash probes/macos_apple/build.sh`（clang + Objective-C++ + macOS Skia `.a`）+ `probes/macos_apple/app-gate.sh`（hello 编译可达性）；CI 见 `macos-build.yml` | 键位已收口 ⌘/⌃ 分离、方向键名（A172）、`⌘←/→` 行首行尾与 `⌥` 特殊字符（A174）、`⌃` Emacs 键（A175）、编辑动作走 `TextIntent`（A176，`⌘Backspace/Delete` 行级）；`⌃Y` 未接（kill ring）；菜单快捷键按平台显示（A173）；渲染已接 Skia CPU 光栅（`MacosSkiaSurface` 整块 RGBA 过桥；不做 Metal 直贴，deps 包未开 Ganesh）；`dialog()` / `tray()` 恒 `null`（M1 不做原生模态，它要跑嵌套 runloop，与"泵消息由 PHP 驱动"冲突）；完整 IME 未接（`imeCaret()` 是显式空实现 —— 候选窗定位与组字都要 `NSTextInputClient` 全套）；`NSAccessibility` 未接；材质空实现；`Wait` 光标回落箭头（macOS 无公开的 busy 光标 API） |
 
 ## 端口集合与"没有"的三种写法
 
@@ -82,7 +82,7 @@ Win32 启动阶段的 DPI 感知级别必须是 `PER_MONITOR_AWARE_V2`：旧式�
 
 三个壳服务按平台不同：Win32 的剪贴板与对话框懒建具体实现、托盘返回 `null`；X11 的剪贴板由 `xclip` 子进程实现 UTF-8 纯文本（`hasText()` 先问 `TARGETS`），对话框走 zenity / yad，托盘走 yad `--notification`。X11 助手或托盘宿主不在时对应端口返回 `null`——"没有剪贴板/对话框"不是"空串/空操作"，静默吞掉只会让用户以为操作成功了。
 
-两个平台的原生对话框都阻塞调用线程，`consumeModalBlockedMs()` 负责把这段时间从卡顿统计里剔除；X11 由外部助手进程跑内层循环，不占宿主 X connection。IME 只做到光标定位：Win32 走 `IMM`、X11 走 XIM `spotLocation`；组合文字 / 预编辑事件需要框架层 `ImeEvent`，当前两平台都还没有，不能因为候选窗会跟随就宣称 IME 完整。
+两个平台的原生对话框都阻塞调用线程，`consumeModalBlockedMs()` 负责把这段时间从卡顿统计里剔除；X11 由外部助手进程跑内层循环，不占宿主 X connection。IME 只做到光标定位：Win32 走 `IMM`、X11 走 XIM `spotLocation`；组合文字 / 预编辑串要框架层先长出对应的事件类与 `TextDraft` 组合区间（当前都没有），不能因为候选窗会跟随就宣称 IME 完整。
 
 窗口位置持久化用客户区左上角屏幕坐标，窗口销毁后 `position()` 返回**最后已知几何**（非 `null`），否则退出路径上写不回"记住窗口位置"；`place()` 一次原子还原几何与最大化态。
 
