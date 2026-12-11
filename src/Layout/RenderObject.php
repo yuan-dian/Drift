@@ -322,6 +322,26 @@ abstract class RenderObject
      */
     abstract public function visitChildren(callable $visitor): void;
 
+    /**
+     * 子节点数（**索引访问**，命中测试用）。默认 `0` = 叶子。
+     *
+     * ★ 有子节点的盒**必须**覆写本方法与 `childAt()`，且索引序 = `visitChildren()` 的绘制序：
+     *   `hitTest()` 逆序问子，漏覆写 ⇒ 子节点收不到指针事件（画面正常、点不中）。
+     * ★ 不沿用 `visitChildren(callable)`：命中测试每个节点都要逆序问一遍，闭包 + 数组 +
+     *   `array_reverse` 是三次分配。`Element` 早已用同一对方法（`SemanticsBuilder` 明写
+     *   "能用索引循环就别递函数"）。
+     */
+    public function childCount(): int
+    {
+        return 0;
+    }
+
+    /** 第 `$index` 个子节点（`0` 起，绘制序）；越界 / 叶子 ⇒ `null` */
+    public function childAt(int $index): ?RenderObject
+    {
+        return null;
+    }
+
     /** 两阶段之二：父级已 translate 到本盒原点 */
     abstract public function paint(Canvas $canvas): void;
 }

@@ -218,4 +218,61 @@ final class SemanticsPushTest extends SmokeTestCase
             'roles=' . \implode(',', $roles) . ' names=' . \implode(',', $names),
         );
     }
+
+    /**
+     * 空闲帧不重建：结构 / 内容 / 布局 / 焦点四个事实都没变 ⇒ 不建树、不推送。
+     *
+     * ★ 这条守的是文档承诺（`SemanticsBuilder`：「不进每帧」）。旧实现只在结构或焦点
+     *   变化时立即推，其余每帧都推 —— 实测 12k 元素每帧 6.5ms，语义节点只有 1 个。
+     */
+    public function testIdleFramesDoNotPush(): void
+    {
+        $app = new EchoApplication();
+        $pushes = 0;
+        $app->setSemanticsSink(function (array $nodes) use (&$pushes): void {
+            ++$pushes;
+        });
+        $tight = BoxConstraints::tight(new Size(120.0, 120.0));
+        $app->attach(new SurfaceProbe(), $tight);
+        check('语义推送 · 首帧推一次（四事实从 -1 起算）', $pushes === 1, 'pushes=' . $pushes);
+
+        for ($i = 1; $i <= 8; $i++) {
+            $app->frame($i * 16.0, $tight);
+        }
+        check(
+            '语义推送 · 8 个空闲帧不重建、不推送',
+            $pushes === 1 && $app->semanticsMode() === 'none',
+            'pushes=' . $pushes . ' mode=' . $app->semanticsMode(),
+        );
+
+        // 内容版本变（文本 / disabled / 标签）⇒ 下一帧推一次；再空闲又停。
+        Pipeline::current()->bumpContent();
+        $app->frame(9 * 16.0, $tight);
+        check('语义推送 · 内容版本变了 ⇒ 推一次', $pushes === 2, 'pushes=' . $pushes);
+
+        $app->frame(10 * 16.0, $tight);
+        check('语义推送 · 推过之后回到空闲 ⇒ 不再推', $pushes === 2, 'pushes=' . $pushes);
+    }
+
+    // 几何变（resize 真重排）⇒ `layoutCount` 变 ⇒ 推一次
+    public function testLayoutChangePushes(): void
+    {
+        $app = new EchoApplication();
+        $pushes = 0;
+        $app->setSemanticsSink(function (array $nodes) use (&$pushes): void {
+            ++$pushes;
+        });
+        $app->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(120.0, 120.0)));
+        $pushes = 0;
+
+        $app->frame(16.0, BoxConstraints::tight(new Size(160.0, 120.0)));
+        check(
+            '语义推送 · resize 真重排 ⇒ 推一次',
+            $pushes === 1,
+            'pushes=' . $pushes . ' layout=' . Pipeline::current()->layoutCount(),
+        );
+
+        $app->frame(32.0, BoxConstraints::tight(new Size(160.0, 120.0)));
+        check('语义推送 · 同约束再跑一帧 ⇒ 不推', $pushes === 1, 'pushes=' . $pushes);
+    }
 }

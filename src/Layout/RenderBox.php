@@ -371,7 +371,7 @@ abstract class RenderBox extends RenderObject
         }
 
         // ③ 对齐 ⇒ 松掉下界，否则 `Stretch` 的 Flex 里子会被拉满、对齐失效。
-        // ★ 不用 `?->`：AOT 下 `?->` 会走跨实例查表、对本类字段也失效 ⇒ 拆成显式 null 判断。
+        // ★ 显式判空不是因为 `?->` 有 AOT 问题（A197 已实测可用），而是 `$align` 后面要复用。
         $align = null;
         if ($m !== null) {
             $align = $m->alignment();
@@ -451,11 +451,13 @@ abstract class RenderBox extends RenderObject
             $dx = $align->resolveX($freeW);
             $dy = $align->resolveY($freeH);
 
-            $this->visitChildren(function (RenderObject $child) use ($dx, $dy): void {
+            $count = $this->childCount();
+            for ($i = 0; $i < $count; $i++) {
+                $child = $this->childAt($i);
                 if ($child instanceof RenderBox) {
                     $child->setOffset($child->offsetX() + $dx, $child->offsetY() + $dy);
                 }
-            });
+            }
         }
 
         // 当前约束下的定稿：记下判据，让下一次同约束调用走快速路径。
@@ -1230,18 +1232,14 @@ abstract class RenderBox extends RenderObject
             return $this;
         }
 
-        /** @var list<RenderObject> $children */
-        $children = [];
-        $this->visitChildren(function (RenderObject $child) use (&$children): void {
-            $children[] = $child;
-        });
-
         // ★ 子盒 offset 住内容盒坐标 ⇒ 先减掉自己的内容原点，漏了 ⇒ 有 padding 的控件
         //   整体偏一个 padding 命中，而画面是对的。
         $padX = $this->contentOriginX();
         $padY = $this->contentOriginY();
 
-        foreach (array_reverse($children) as $child) {
+        // 逆序 = 后画的先问（压在上面的先命中）；索引循环零分配。
+        for ($i = $this->childCount() - 1; $i >= 0; $i--) {
+            $child = $this->childAt($i);
             if (!$child instanceof RenderBox) {
                 continue;
             }
