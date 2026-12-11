@@ -48,9 +48,30 @@ composer 侧没有单独的 API 脚本，直接用 `php tools/lint.php --api`。
 
 - 清单随 `src/` 的标注变化，手抄会立刻过期；
 - 按关键字数出来的字面数量包含大量描述性提及，口径本就是错的；
-- 现行的验证计划已经不设 API 文档闸门，清单只作为给人看的产物存在，没有"拿文档和代码对账"这一层——所以手抄错了也没人报红，只会误导读者。
+- 清单是**渲染**不是**基线**：机器比对用的是 `api-surface.json`（符号 => 签名），那份由命令生成、不手改。手抄 markdown 只会误导读者，而且它不会随代码更新。
 
 需要知道当前公开面时，重新跑一次 `php tools/lint.php --api`，以那次输出为准。
+
+## 基线：机器判定公开面变了没有
+
+`docs/reference/api-surface.json` 是 `@api` 面的基线，记的是**符号 => 签名**。签名已归一化——一行写完与"跨行 + trailing comma"产出同一份文本，所以纯格式化不会误报。
+
+```bash
+php tools/lint.php --api-snapshot   # 重新生成基线
+php tools/lint.php --api-check      # 与基线比对，有差异即退出 1
+```
+
+`--api-check` 是 `bin/drift verify` 的 `apiface` step，本地 `--fast` 与 CI 跑同一条命令。差异分三类：
+
+| 类别 | 含义 | 处置 |
+|---|---|---|
+| `removed` | 符号消失 | 破坏性变更 |
+| `changed` | 签名变了（参数名 / 类型 / 默认值 / 返回类型） | 破坏性变更——**改参数名也算**，PHP 8 的 named argument 会断 |
+| `added` | 新增承诺 | 不破坏，但仍要更新基线 |
+
+**任何差异都退出 1，包括 `added`。** 加一条 `@api` 该是有意识的决定，不是顺手加的；而且放行 `added` 会让基线悄悄过期，下一次真实改动时 `removed` / `changed` 的比较基准就是错的。
+
+确认改动符合预期后跑 `--api-snapshot` 更新基线；破坏性的还要在 `CHANGELOG` 写 Breaking。
 
 ## 公开面变化怎么审查
 
@@ -58,7 +79,7 @@ composer 侧没有单独的 API 脚本，直接用 `php tools/lint.php --api`。
 
 1. **确认是不是真的要公开。** 新成员默认 internal；确实要给应用用，才加 `@api` 独立标注行。能用现有 `@api` 表达的就别新增。
 2. **确认标注写对形式。** 独立标注行或单行 docblock；写在句子里的字样不算，别以为标了其实没标。
-3. **跑生成器看差异。** `php tools/lint.php --api`，对比改动前后 `@api` 面有没有多出或消失的条目，`unmatched` 必须为 0。
+3. **跑机器比对。** `php tools/lint.php --api-check`——有差异会列出 `removed` / `changed` / `added` 并退出 1。
 4. **跑 lint 看内部面有没有泄漏。** `php bin/drift lint`，重点看 `internal-leak` 有没有新报。
 5. **按分层验证。** 公开面变化通常改的是 `src/`，按[决策表](../guides/testing.md#改什么--跑什么)选层：常规改动由 CI 的 T2 门覆盖，触发 AOT 敏感条件时本地重编译，不能只靠 dev 壳。
 

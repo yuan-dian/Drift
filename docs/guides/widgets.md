@@ -8,6 +8,106 @@
 - 造元素只走 `Widget::createElement()`，造渲染盒只走 `Element::syncBox()`。不要在自己的控件里另开一条路。
 - 一个控件该不该有状态、该不该接命令，不是风格问题，是由"这个值要不要跨 build 活、谁才是值的权威"决定的。下面按这个顺序拆。
 
+## 要做什么 → 用哪个
+
+控件是齐的，难的是**先知道有它**。这张表按"你想干的事"查，第三列写的是**别用它**的场合 ——
+手拼的界面几乎都源于选了语义相近但边界不同的那一个。
+
+### 文字、图标、图片
+
+| 要做什么 | 用 | 别用它 |
+|---|---|---|
+| 一段同一样式的文字 | `Text` | 一行里要多种样式 ⇒ `RichText` + `Span` |
+| 一行里混排样式 / 链接 / 下划线 | `RichText` + `Span` | 整段同一样式 ⇒ `Text`（更省一层） |
+| 图标 | `Icon` + `IconName` | 位图 ⇒ `Image` |
+| 本地或网络图片 | `Image` | 要裁剪策略时补 `fit(ImageFit::…)`，别自己算尺寸 |
+| 会随时间变的文字 | `LiveText` | 普通 `Text` + `Bind` 就够时别用它 |
+
+### 点一下
+
+| 要做什么 | 用 | 别用它 |
+|---|---|---|
+| 主 / 次按钮 | `Button` + `ButtonVariant` | 只有图标 ⇒ `IconButton` |
+| 只有图标 | `IconButton` | 有文字标签就该用 `Button` |
+| 开关（拨一下就生效） | `Toggle` | 表单里"提交后才生效" ⇒ `Checkbox` |
+| 多选 | `Checkbox` | 立即生效的开关 ⇒ `Toggle` |
+| 单选（选中态由"值 == 组值"推出） | `Radio` | 两三项平级切换 ⇒ `SegmentedControl` |
+| 分段切换（iOS / WinUI 那种） | `SegmentedControl` + `Segment` | 超过五项 ⇒ `Select` |
+| 导航项 | `NavButton` | 普通按钮 ⇒ `Button` |
+| 可点的任意区域 | `->pointer(回调, true)` 修饰 | 有语义的控件优先，别把按钮做成 `Row` + `pointer` |
+
+### 输入
+
+| 要做什么 | 用 | 别用它 |
+|---|---|---|
+| 单行文本 | `TextField` | 多行 ⇒ `TextArea` |
+| 多行文本 | `TextArea` | 单行 ⇒ `TextField`（多行会白占高） |
+| 下拉选择 | `Select` | 要能打字过滤 ⇒ `ComboBox` |
+| 可输入的下拉 | `ComboBox` | 候选少且不需过滤 ⇒ `Select` |
+| 日期 / 日期时间 | `DatePicker` / `DateTimePicker` | 只要月视图 ⇒ `CalendarView` |
+| 月历 | `CalendarView` + `YearMonth` | 选一天 ⇒ `DatePicker` |
+| 数值滑杆 | `Slider` | 精确输入 ⇒ `TextField` |
+| 表格内编辑 | `Table` 的 `editable()` | 别在格子里塞 `TextField`（滚动与焦点都会打架） |
+
+### 列表与表格
+
+| 要做什么 | 用 | 别用它 |
+|---|---|---|
+| 少量项、全部构建 | `Each`（或 `Column::children`） | 上百项 ⇒ 下面两个 |
+| 大量行、只建可见 | `LazyColumn` / `LazyRow` | 塞进 `ScrollView` ⇒ 拿不到视口，窗口算不出来 |
+| 等分列网格 | `Grid` | 大量格 ⇒ `LazyGrid` |
+| 大量格 | `LazyGrid` | 少量 ⇒ `Grid` |
+| 树 | `TreeView` + `TreeNode` | 两层且不需要折叠 ⇒ `LazyColumn` |
+| 数据表格 | `Table` + `TableColumn` + `TableColumnWidth` | 纯排版表格 ⇒ `Grid` |
+| 排序 / 选择 / 列宽拖动 | `TableSort` / `TableSelection` / `TableColumnWidth` | 别自己在表头拼按钮做排序 |
+
+### 布局
+
+| 要做什么 | 用 | 别用它 |
+|---|---|---|
+| 纵向 / 横向排列 | `Column` / `Row` | 要换行 ⇒ `Wrap` |
+| 占满剩余空间 | `Expanded` | 固定比例留白 ⇒ `Spacer` |
+| 层叠 / 任意定位 | `Stack` + `positioned()` | 全是定位子节点时 `Stack` 自身没有尺寸来源，要给它一个 `SizedBox` |
+| 流式换行 | `Wrap` | 定行定列 ⇒ `Grid` |
+| 定尺寸 | `SizedBox` | 只要留白 ⇒ `Padding` |
+| 居中 / 对齐 | `Center` / `Align` | 容器内对齐用 `Column::cross()` 这类参数 |
+| 宽高比 | `AspectRatio` | 已有确定尺寸 ⇒ `SizedBox` |
+| 滚动 | `ScrollView` | 大量行 ⇒ `LazyColumn`（它自己就是滚动容器） |
+| 按约束分支布局 | `LayoutBuilder` | 按窗口档位 ⇒ `WindowSize` |
+| 响应式档位 | `WindowSize` | 连续宽度判断会每像素重建整树 |
+| 不占位地藏起来 | `Offstage` | 只想透明 ⇒ `Opacity` |
+
+### 容器、装饰、浮层
+
+| 要做什么 | 用 | 别用它 |
+|---|---|---|
+| 卡片 | `Card` | 无边框卡片显式 `border(transparent, 0)` |
+| 发丝线 | `Divider` | 用 `SizedBox` 画线拿不到主题色 |
+| 半透明 | `Opacity` | 逐帧改透明度 ⇒ `AnimatedOpacity` |
+| 毛玻璃 | `BackdropFilter` | 后端能力位不足时会响亮失败 |
+| 自绘 | `CustomPaint` + `CustomPainter` | 能用现成控件就别自绘（命中测试要自己写） |
+| 加载指示 | `Spinner` / `Progress` | 异步四态 ⇒ `AsyncView` |
+| 错误兜底 | `ErrorBoundary` + `ErrorPlaceholder` | 局部失败不要整页白屏 |
+| 模态对话框 | `Modal` | 非模态浮层 ⇒ `PopupPanel` |
+| 菜单 | `Menu` / `MenuBar` / `ContextMenu` + `MenuItem` | 下拉选择 ⇒ `Select` |
+| 悬停提示 | `TooltipPanel` | 长文案 ⇒ 直接显示 |
+| 通知条 | `Snackbar` | 需要用户决策 ⇒ `Modal` |
+| 页面外壳 | `PageShell` + `AppBar` + `Dock` / `TabView` | 自己拼顶栏会漏掉滚动与安全区 |
+
+### 状态、数据、异步
+
+| 要做什么 | 用 | 别用它 |
+|---|---|---|
+| 一个可变值 | `Cell` | 派生值 ⇒ `Computed` |
+| 派生值（带缓存） | `Computed` | 每次读都重算 ⇒ 会拖慢 build |
+| 视图读一个源 | `Bind::of`（`Readable`）/ `Bind::on`（读方法） | 需要 `BuildContext` 才用 `Bind::make` |
+| 视图读一个列表 | `Each::of` / `Each::on` | 大量行 ⇒ `LazyColumn` |
+| 异步动作（四态 / 去重 / 取消） | `AsyncCommand` | 手写 `bool + error` 三个字段就是第二套簿记 |
+| 协程式异步 | `AsyncScope` + `Future` | 别用 `Future::timeout()` |
+| 异步四态视图 | `AsyncView` | 只要一个 loading 态 ⇒ `Spinner` |
+| 跨进程后台任务 | `NamedJob` + `JobProgress` | 会阻塞 UI 的重活不要留在帧内 |
+| 动画值 | `AnimationController` + `Curve` | 隐式动画 ⇒ `AnimatedBox` / `AnimatedOpacity` |
+
 ## 无状态与有状态
 
 输出只由入参决定的组合用 `StatelessWidget`，它只有 `build(BuildContext)` 一个方法，必须纯：同样的入参与 `$ctx` 必须给出同样的子树。业务数据从构造器注入，不从 `$ctx` 取。

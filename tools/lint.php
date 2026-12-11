@@ -45,6 +45,51 @@ if (in_array('--api', $args, true)) {
     exit(0);
 }
 
+// @api 是**承诺**，承诺要可验证 —— 否则清单只是装饰。基线是符号 => 签名，
+// 任何差异（含新增）都要求显式更新：加一条 @api 该是有意识的决定，不是顺手。
+if (in_array('--api-snapshot', $args, true)) {
+    $snapshot = ApiSurface::snapshot(ApiSurface::scan($root));
+    $path = $root . '/docs/reference/api-surface.json';
+    file_put_contents($path, json_encode(
+        ['version' => 1, 'api' => $snapshot],
+        JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
+    ) . "\n");
+    printf("  已写 docs/reference/api-surface.json（%d 条 @api）\n", \count($snapshot));
+    exit(0);
+}
+
+if (in_array('--api-check', $args, true)) {
+    $path = $root . '/docs/reference/api-surface.json';
+    $raw = is_file($path) ? json_decode((string) file_get_contents($path), true) : null;
+    if (!\is_array($raw) || !\is_array($raw['api'] ?? null)) {
+        fwrite(STDERR, "  FAIL  api-check：缺基线 docs/reference/api-surface.json —— 先跑 php tools/lint.php --api-snapshot\n");
+        exit(1);
+    }
+
+    $diff = ApiSurface::diff($raw['api'], ApiSurface::snapshot(ApiSurface::scan($root)));
+    $lines = [];
+    foreach ($diff['removed'] as $symbol) {
+        $lines[] = '  removed  ' . $symbol;
+    }
+    foreach ($diff['changed'] as $symbol => [$was, $now]) {
+        $lines[] = '  changed  ' . $symbol . "\n            旧: " . $was . "\n            新: " . $now;
+    }
+    foreach ($diff['added'] as $symbol => $signature) {
+        $lines[] = '  added    ' . $symbol . '  ' . $signature;
+    }
+
+    if ($lines === []) {
+        echo "  ok    api-check：@api 面与基线一致\n";
+        exit(0);
+    }
+
+    echo implode("\n", $lines), "\n";
+    echo "\n  @api 面变了（" . \count($diff['removed']) . ' 删除 / ' . \count($diff['changed']) . ' 改签名 / '
+        . \count($diff['added']) . " 新增）。\n";
+    echo "  删除与改签名是破坏性变更：确认后跑 php tools/lint.php --api-snapshot 更新基线，并在 CHANGELOG 写 Breaking。\n";
+    exit(1);
+}
+
 if (in_array('--selftest', $args, true)) {
     require __DIR__ . '/selftest.php';
     $ok = drift_lint_selftest($root, $linter);

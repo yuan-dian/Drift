@@ -338,7 +338,13 @@ final class SourceFile
                 continue;
             }
 
-            if ($id === T_USE && !$this->isClosureUse($tokens, $i)) {
+            // ★ 类体里的 `use JobArgs;` 是 **trait use**，不是 import。以前不区分，
+            //   于是它把文件级 `use Drift\App\JobArgs;` 覆盖成短名 `JobArgs`
+            //   ⇒ `resolveName()` 返回短名，所有按 FQN 判的规则静默判否
+            //   （`job-fields` 靠这个扫不到任何 Job，红不出来）。
+            //   判据用"已见过类型声明"：本仓 PSR-4 一文件一类型，import 必在首个类型之前。
+            //   边界：`class A {} use X; class B {}` 这种中间 import 会被漏掉 —— 本仓无此写法。
+            if ($id === T_USE && !$this->isClosureUse($tokens, $i) && $this->types === []) {
                 $i = $this->readUse($tokens, $i, $line);
                 $pendingDoc = null;
                 continue;

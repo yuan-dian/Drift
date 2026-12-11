@@ -20,6 +20,24 @@
 
 ## Unreleased
 
+- **`@api` 面机器基线（A208）**：`@api` 是承诺，从前只有一份 1394 行清单写着"当前无自动闸门，靠人工审查"。新增 `api-surface.json`（符号 => 归一化签名）与 `--api-snapshot` / `--api-check`，后者挂进 `verify` 的 `apiface` step，本地与 CI 跑同一条命令。三类差异（`removed` / `changed` / `added`）都退出 1——加一条 `@api` 该是有意识的决定，且放行 `added` 会让基线悄悄过期。**改参数名也算破坏**（PHP 8 的 named argument 会断）。签名归一化让"一行写完"与"跨行 + trailing comma"产出同一份文本，纯格式化不误报。
+
+- **`JobArgs::FIELDS` 一致性 lint（A207）**：`FIELDS` 是构造器参数表的手抄镜像，`fromArgs()` 按位置填，抄错一位即"参数错位但类型都对"的静默错值。新增 `job-fields` 规则，报错直接给出该抄的正确字面量。写规则时发现一个既有缺陷：`SourceFile` 把类体的 `use JobArgs;` 当成文件级 import，覆盖了真正的 `use Drift\App\JobArgs;`，导致所有按 FQN 判的规则静默判否（探针第一次跑出"扫到 0 个 Job"，0 error 是假绿）——已修为"见过类型声明之后的 `use` 不是 import"。
+
+- **`AsyncCommand::scoped()` / `scopedArg()`**：用协程体造命令从四层嵌套收成一行——从前每个命令都要手写 `make(fn () => AsyncScope::task(fn ($co) => …))`，调用点得同时知道"本类收 `Future`"与"`AsyncScope::task()` 产 `Future`"两件事。两个入口是**纯加法**，旧写法照常可用；命名遵守 [AOT 约束](docs/reference/aot-constraints.md#五闭包-arity)的 arity 族规则（基础名不收那个参数，后缀标明多收什么）——反射在 AOT 下不可用，"按 arity 自动判断"这条路不存在。
+
+- **控件选型表（A206）**：控件是齐的（`src/Widget` 下 148 个文件），缺的是"要做 X 该用哪个"——
+  一次真实站点复刻里模型选择用 `Button` 轮播、登录页签手拼，都是"没用上"而不是"没有"。
+  `docs/guides/widgets.md` 补六张「要做什么 → 用哪个」表（文字 / 点一下 / 输入 / 列表与表格 /
+  布局 / 容器装饰浮层 / 状态异步），第三列写**别用它**的边界。表会烂，所以 `doccheck.php`
+  加了哨兵：每行第二列点名的类型必须解析到 `src/` 下真实存在（把名字改成 `TreeViewX` 当场红），
+  另加下限哨兵（点名数 ≥ 40，现状 84）—— 表被删空时逐项检查会全部通过。
+
+- **脚手架不进框架仓（A205）**：新工程要手抄六个文件，其中 `project.yml` 的 `sources` 是十一项、
+  抄错就是翻译期 `Duplicate class`。试过 `drift new` 字符串模板（生成物端到端跑通），但字符串
+  模板永远进不了仓的判据——实测生成的 `use` 漏了子命名空间，是"生成完在工程里跑 lint"才抓到的。
+  方向改为独立 skeleton 仓 + `composer create-project`（远端已是公开仓库，不必等 packagist）。
+
 - **回退链缓存按值查表（A203）**：`DeterministicFontCollection::resolve()` 原来把四个轴
   拼成 `名字|L|400|normal` 当缓存键，命中路径 423ns —— 其中拼键本身 307ns，真正的查表
   只有 116ns。而它每次排版要被问两遍（塑形一遍、行高与基线一遍），中文更惨：链首（拉丁面）

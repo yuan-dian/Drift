@@ -149,18 +149,9 @@ final class WatermarkStore
             ? null
             : static fn (int $ms, \Closure $callback): int => $env->after($ms, $callback);
 
-        // ★ 闭包声明一个参数（`AsyncCommand::run()` 永远传一个）：混合签名在解释器
-        //   下写错不报、只在 AOT 崩 —— 本仓已经炸过一次。
-        $this->flow = AsyncCommand::make(function (mixed $entry) use ($scheduler): Future {
-            return AsyncScope::task(
-                function (AsyncScope $co) use ($entry): void {
-                    $this->runFlow($entry, $co);
-                },
-                // ★ 延时函数就是门面的 `delay`：`sleep()` 与"排定时器"从此是同一件事，
-                //   应用手里再没有第二个能排定时器的地方。
-                $scheduler,
-            );
-        });
+        // ★ 延时函数就是门面的 `delay`：`sleep()` 与"排定时器"从此是同一件事，
+        //   应用手里再没有第二个能排定时器的地方。
+        $this->flow = AsyncCommand::scopedArg($this->runFlow(...), $scheduler);
     }
 
     // ══════════════ 读（在 `Bind` 的 builder 里读 = 订阅那一格） ══════════════

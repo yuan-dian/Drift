@@ -513,6 +513,9 @@ final class SourceQuery
         // 提升参数与显式属性是同一件事（都是类属性），合成一张表给规则用 ——
         // 否则每条规则都要记两处来源，迟早漏一处（dead-subscription 就是这么漏的）。
         $info['properties'] = $body['properties'] + $body['promoted'];
+        $info['promoted'] = $body['promoted'];
+        $info['ctorParams'] = $body['ctorParams'];
+        $info['traits'] = $body['traits'];
         $info['methods'] = $body['methods'];
         $info['constants'] = $body['constants'];
 
@@ -568,20 +571,48 @@ final class SourceQuery
      * ★ 构造器提升参数不在此列：它们在**参数表**里，由 `readPromoted()` 单独读进 `promoted`。
      *   跳过方法体是有意契约，不为了让提升参数可见而放宽它。
      *
-     * @return array{properties: array<string, string>, promoted: array<string, string>, methods: array<string, array{start: int, end: int, line: int}>, constants: list<string>}
-     *         `constants`：类常量声明名（原文大小写；一条多常量声明只记首名）
+     * @return array{properties: array<string, string>, promoted: array<string, string>, ctorParams: list<string>, traits: list<string>, methods: array<string, array{start: int, end: int, line: int}>, constants: list<string>}
+     *         `constants`：类常量声明名（原文大小写；一条多常量声明只记首名）；
+     *         `ctorParams`：构造器**全部**参数名（保序、原大小写 —— 提升与否都在，`FIELDS` 要对的是这一份）；
+     *         `traits`：类体内 `use` 的 trait FQN
      */
     private static function readBody(SourceFile $file, int $open, int $close): array
     {
         $tokens = $file->tokens();
         $properties = [];
         $promoted = [];
+        $ctorParams = [];
+        $traits = [];
         $methods = [];
         $constants = [];
 
         for ($j = $open + 1; $j < $close; $j++) {
             $tok = $tokens[$j];
             if (!is_array($tok)) {
+                continue;
+            }
+
+            // 类体内的 `use`：方法体已被下面的 T_FUNCTION 分支整块跳过，
+            // 所以这里命中的一定是 trait use（闭包 `use (...)` 到不了）。
+            if ($tok[0] === T_USE) {
+                $nameI = self::nextIndex($tokens, $j + 1);
+                while ($nameI !== null && is_array($tokens[$nameI])) {
+                    $id = $tokens[$nameI][0];
+                    if ($id === T_STRING || $id === T_NAME_QUALIFIED || $id === T_NAME_FULLY_QUALIFIED || $id === T_NS_SEPARATOR) {
+                        $name = '';
+                        while ($nameI !== null && is_array($tokens[$nameI])) {
+                            $name .= $tokens[$nameI][1];
+                            $nameI = self::nextIndex($tokens, $nameI + 1);
+                        }
+                        $traits[] = self::fqnOf($file, trim($name, '\\'));
+                        continue;
+                    }
+                    if ($tokens[$nameI] === ',') {
+                        $nameI = self::nextIndex($tokens, $nameI + 1);
+                        continue;
+                    }
+                    break;
+                }
                 continue;
             }
 
@@ -636,6 +667,7 @@ final class SourceQuery
                 }
                 if ($name === '__construct' && $parenI !== null && $afterParen !== null) {
                     $promoted += self::readPromoted($file, $parenI, $afterParen);
+                    $ctorParams = self::readParamNames($tokens, $parenI, $afterParen);
                 }
                 continue;
             }
@@ -672,7 +704,48 @@ final class SourceQuery
             }
         }
 
-        return ['properties' => $properties, 'promoted' => $promoted, 'methods' => $methods, 'constants' => $constants];
+        return ['properties' => $properties, 'promoted' => $promoted, 'ctorParams' => $ctorParams, 'traits' => $traits, 'methods' => $methods, 'constants' => $constants];
+    }
+
+    /**
+     * 把名字解析成 FQN。
+     *
+     * `SourceFile::resolveName()` 在 `use X;`（**同命名空间**导入）时返回短名 `X` ——
+     * `uses` 表记的是"别名 => 原始写法"，不是 FQN。这里补上当前命名空间，
+     * 否则调用方拿到的 `JobArgs` 与 `Drift\App\JobArgs` 对不上（静默判否）。
+     */
+    private static function fqnOf(SourceFile $file, string $name): string
+    {
+        $resolved = $file->resolveName($name);
+
+        return str_contains($resolved, '\\')
+            ? $resolved
+            : ltrim($file->namespace() . '\\' . $resolved, '\\');
+    }
+
+    /**
+     * 构造器的**全部**参数名（保序、原大小写）。
+     *
+     * 与 {@see self::readPromoted()} 的分工：那个答"哪些参数是属性"（小写键、带类型），
+     * 这个答"参数表长什么样"（有序名单）—— `JobArgs::FIELDS` 要对的是后者。
+     *
+     * @param int $open 参数表 `(` 的下标
+     * @param int $close 参数表 `)` 的下标
+     * @return list<string>
+     */
+    private static function readParamNames(array $tokens, int $open, int $close): array
+    {
+        $out = [];
+        foreach (self::paramSegments($tokens, $open, $close) as $seg) {
+            foreach ($seg as $i) {
+                if (is_array($tokens[$i]) && $tokens[$i][0] === T_VARIABLE) {
+                    $out[] = ltrim($tokens[$i][1], '$');
+                    break;
+                }
+            }
+        }
+
+        return $out;
     }
 
     /**
