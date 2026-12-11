@@ -20,6 +20,43 @@
 
 ## Unreleased
 
+- **回退链缓存按值查表（A203）**：`DeterministicFontCollection::resolve()` 原来把四个轴
+  拼成 `名字|L|400|normal` 当缓存键，命中路径 423ns —— 其中拼键本身 307ns，真正的查表
+  只有 116ns。而它每次排版要被问两遍（塑形一遍、行高与基线一遍），中文更惨：链首（拉丁面）
+  不覆盖 CJK ⇒ 每个字都走 `faceFor()` ⇒ 每字一次 `resolve()`。改成四层嵌套数组按值查表、
+  零分配 ⇒ **140ns（3×）**。中文塑形 1200 → 1014ns/字符，20 字符段落 19.25 → 18.08µs。
+
+- **断行摊平成平行数组 + 单行快路（A201）**：`TextLayout::layoutRuns()` 原来把字形摊成
+  `['g'=>Glyph, 'r'=>GlyphRun]` 的数组，而断行、量宽、切 run、trim 要逐字走四趟 ——
+  每趟一次哈希查找加一次对象跳转。实测 20 字符段落 **40.2µs**，其中「断行 + 成行」
+  占 1.12µs/字符（塑形才 0.6µs/字符）。现在摊成四个平行数组（含前缀和，行宽 = 两次减法）、
+  放得下且无硬换行就不进断行循环、单 run 全覆盖且无字距时直接复用塑形出的 run。
+  20 字符 **40.2 → 19.3µs**（2.1×），3600 字符 6160 → 4916µs，断行段 1121 → 768ns/字符。
+
+- **排版缓存两代有界，键不再做摘要（A202）**：`DeterministicMetricsProvider` 的缓存
+  原来只增不减，而键里有文本（每次按键一个新键、日志页每行都不同）⇒ 长会话里只涨不落
+  且没有症状。改成两代各 512 条，满了降代重开、命中上一代就提回（不整批清空 —— 那会让
+  下一帧把所有文本重排一遍）。`Paragraph::keyFor()` 不再 `hash('sha256', …)`：3.6KB 文本上
+  摘要本身就要 2.08µs，而缓存命中的唯一成本就是算键；PHP 数组键本来就按键逐字节比较，
+  摘要只是让键变短。`keyFor()` 3600 字符 **3.39 → 1.05µs**。
+
+- **cmap 摊平成数组 + 按码位记忆（A199）**：`TtfFace::glyphId()` 此前每次调用都在 10.1MB 的
+  字体字符串上二分 1065 组（format 12），每步比较两次 `ord()`；而 `DeterministicShaper::shape()`
+  每个字符要问两遍（`faceFor()` 判覆盖 + `glyphAdvance()` 取步进），实测 4.5µs/次。
+  现在 `decodeCmap()` 在解析期把段表摊平成 PHP 数组（一次性 0.53ms），`glyphId()` 命中即记忆、
+  `glyphAdvance()` 按 gid 记忆，塑形器改成一次 `resolve()`、链首覆盖就直接用链首。
+  实测 1000 字符 **8.79 → 1.70ms**、3000 字符 **27.14 → 4.27ms**（约 6×），单次查表
+  4527 → 40ns。`Paragraph` 有 cache，受害的是首次布局、每次按键、每次换数据。
+  新增 `TtfFaceCmapTest` 覆盖 format 4 的 `idDelta` 与 `idRangeOffset` 两条分支
+  （仓里只有 format 12 的真字体，这条分支没有真实样本能走到），
+  量具 `tools/text-throughput.php` 判每字符上限与线性度。
+
+- **字体资源进程级缓存（A200）**：`AppScope::metrics()` 每次 `new AppScope()` 都重造
+  `latinFace()` / `cjkFace()` 与两份 `TtfFace`，约 9ms + 11MB。字体面本身只读，唯一可变状态
+  是光栅缓存（产物 `GlyphBitmap` 是 `readonly`），共享反而提高命中率 ⇒ 改成静态单例，
+  `TtfFace::fromFile()` 按「路径 + mtime + 大小 + 家族 + 字形源家族名」记忆（失败记 `false`）。
+  实测第二个 scope 的 `metrics()` **6.40 → 0.16ms**，峰值内存 **44 → 18MB**。
+
 - **语义树不再每帧重建（A196）**：`SemanticsRuntime::pump()` 此前只有「结构或焦点变了」走
   `full`，其余分支**每帧都整棵重建**——与 `SemanticsBuilder` 类注释和
   [语义指南](docs/guides/semantics.md) 里写的"不进每帧"相反，且所有示例都接了

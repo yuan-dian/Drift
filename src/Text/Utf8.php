@@ -428,12 +428,40 @@ final class Utf8
     }
 
     /**
+     * 码位 → 是否全角（`isWide()` 的记忆）。
+     *
+     * ★ 必须加：`isWide()` 要跨二十多段区间比较，而断行循环**每个字符问两次**
+     *   （当前对 + 下一对）—— 实测断行判定占排版成本的三分之一。
+     *   它是纯函数，记下来即可；A106 的区间表改了也不用清（同一次构建内码位不变）。
+     * ★ 超限整体清空：纯性能缓存，清了只是回到慢。
+     *
+     * @var array<int, bool>
+     */
+    private static array $wide = [];
+
+    private const int WIDE_CACHE_MAX = 8192;
+
+    /**
      * 全角（占两个半角宽）的码位。
      *
      * ★ 判据是**东亚宽度属性 = Wide / Fullwidth**，不只是"是不是汉字" ——
      *   全角标点、假名、emoji 都是全角，漏掉它们会让回退步进算窄一半。
      */
     public static function isWide(int $codepoint): bool
+    {
+        $cached = self::$wide[$codepoint] ?? null;
+        if ($cached !== null) {
+            return $cached;
+        }
+
+        if (\count(self::$wide) >= self::WIDE_CACHE_MAX) {
+            self::$wide = [];
+        }
+
+        return self::$wide[$codepoint] = self::computeWide($codepoint);
+    }
+
+    private static function computeWide(int $codepoint): bool
     {
         // 0x1100（谚文字母）是表里最小的 Wide 码位；拉丁 / ASCII 一次比较就出
         if ($codepoint < 0x1100) {

@@ -21,6 +21,18 @@ final class DeterministicFontManager implements FontManager
     private ?FontCollection $collection = null;
 
     /**
+     * 两个内置面的单例。
+     *
+     * ★ 必须缓存：字模是从静态表**逐行解码**出来的（拉丁 4.3ms / CJK 4.4ms），
+     *   而它是纯函数 —— 每个 `AppScope` 重算一遍，等于每开一个窗口白付 9ms。
+     * ★ 共享是安全的：面本身只读，唯一的可变状态是 `rasterCache`（纯性能缓存，
+     *   产物 `GlyphBitmap` 是 `readonly`），共享反而提高命中率。
+     */
+    private static ?BitmapFontFace $latin = null;
+
+    private static ?BitmapFontFace $cjk = null;
+
+    /**
      * 内置测试字体：拉丁 5×8 + CJK 16×16 子集，同属 `sans` 回退链。
      */
     public static function standard(): self
@@ -41,7 +53,7 @@ final class DeterministicFontManager implements FontManager
      */
     public static function latinFace(): BitmapFontFace
     {
-        return BitmapFontFace::fromGlyphs(
+        return self::$latin ??= BitmapFontFace::fromGlyphs(
             'sans',
             FontWeight::Regular,
             FontSlant::Normal,
@@ -56,7 +68,7 @@ final class DeterministicFontManager implements FontManager
     /** CJK 面：unitsPerEm = 16，ascent 14 / descent 2 ⇒ 度量与拉丁面**逐字段相同** */
     public static function cjkFace(): BitmapFontFace
     {
-        return BitmapFontFace::fromGlyphs(
+        return self::$cjk ??= BitmapFontFace::fromGlyphs(
             'sans',
             FontWeight::Regular,
             FontSlant::Normal,
