@@ -9,9 +9,9 @@
 | 档 | 能做什么 | 必备 | 不需要 |
 |---|---|---|---|
 | 档 A | 跑闸门、读代码、无头预览 | PHP >= 8.4（`php.exe` 在 `PATH`）；跑单元测试还需 `composer install` 装出 PHPUnit | MSVC / tpc / PHPX |
-| 档 B | 在档 A 之上编出独立可执行程序（Windows `.exe` / Linux ELF） | PHPX、tpc 源码树入口、MSVC、Windows SDK、Skia 预编译包（字体可选） | —— |
+| 档 B | 在档 A 之上编出独立可执行程序（Windows `.exe` / Linux ELF / macOS Mach-O） | PHPX、tpc 源码树入口、MSVC、Windows SDK、Skia 预编译包（字体可选） | —— |
 
-★ 表中工具链是 Windows 路径。Linux x64（X11）的 T2 走 `probes/linux_x11/build.sh`（见[平台端口](../guides/platform-ports.md)），依赖 `deps-v3` 的 linux-x64 包与 Xvfb + fluxbox + xclip + yad，能力窄于 Win32。
+★ 表中工具链是 Windows 路径。Linux x64（X11）的 T2 走 `probes/linux_x11/build.sh`，macOS arm64（AppKit）走 `probes/macos_apple/build.sh`（均见[平台端口](../guides/platform-ports.md)）；Linux 依赖 `deps-v3` 的 linux-x64 包与 Xvfb + fluxbox + xclip + yad，macOS 依赖 macOS Skia `.a`，两者能力都窄于 Win32，macOS 未做人工真机验收。
 
 两个容易混淆的点：
 
@@ -102,6 +102,114 @@ python tools/probe-window.py hello    # 等价：php bin/drift probe -- hello
 `probe-window.py` 在真窗口上量尺寸、像素、DPI 与关窗退出码，并**自己关窗**；加 `--dev` 则量 dev 壳形态。它也有无头预览的近亲 `drift-preview.php`，输出 SVG 或 PNG，用于确认「排开了、画出来了」，但不是真窗口。
 
 Linux x64（X11）的 T2 入口不同：设好 `PHPX_HOME` / `TPC` 后跑 `bash probes/linux_x11/build.sh`，并备好 Xvfb + fluxbox + xclip + yad 与 Linux Skia `.a`。它覆盖真窗口、事件、IO、解码、剪贴板、外观、壳服务助手接线与干净退出，但只覆盖 Skia + X11 桥的最小应用，能力差见[平台端口](../guides/platform-ports.md)。
+
+## 从自己的 Composer 项目出 exe
+
+5 分钟项目的 `entry.php` 只给 dev 壳用；AOT 还要补一个全局 `main.php` 和按平台分家的组合根。放在 `src/` 下的应用本体 `HelloApplication.php` 不用动。
+
+```text
+my-drift-app/
+├── composer.json              # require + autoload 覆盖 src/ 与 bin/win32/
+├── main.php                   # AOT 入口：全局 main()
+├── project.yml
+├── entry.php                  # dev 壳入口，AOT 不收
+├── src/
+│   ├── Bootstrap.php          # dev 壳组合根（My\App\Bootstrap）
+│   └── HelloApplication.php
+└── bin/win32/Bootstrap.php    # AOT 组合根（My\App\RuntimeBootstrap）
+```
+
+`main.php` 只有一行转调，符号必须在全局命名空间：
+
+```php
+<?php
+namespace {
+    function main(): void
+    {
+        (new \My\App\RuntimeBootstrap())->run();
+    }
+}
+```
+
+`bin/win32/Bootstrap.php` 是全应用唯一提到具体平台的地方。类名另起 `RuntimeBootstrap`，避免和 dev 壳的 `My\App\Bootstrap` 撞名：
+
+```php
+<?php
+namespace My\App;
+
+use Drift\App\AppEntry;
+use Drift\App\WindowSet;
+use Drift\Platform\Win32\Win32Platform;
+
+final class RuntimeBootstrap extends AppEntry
+{
+    protected function start(): void
+    {
+        $set = new WindowSet(new Win32Platform(), 'hello');
+        $set->open('main', 640, 400, static fn (): HelloApplication => new HelloApplication());
+        $set->run();
+    }
+}
+```
+
+`composer.json` 的 autoload 加上 `bin/win32/`，然后 `composer dump-autoload`：
+
+```json
+{
+    "autoload": {
+        "psr-4": { "My\\App\\": ["src/", "bin/win32/"] }
+    }
+}
+```
+
+`project.yml` 放项目根，**整份抄**下面的 `sources`——tpc 的 list 型项是整体替换，少一项就编译不过：
+
+```yaml
+name: hello
+version: 0.1.0
+
+resource:
+  version-info:
+    internal-name: hello
+    original-filename: hello.exe
+    file-version: 0.1.0
+    product-version: 0.1.0
+    file-description: Hello Drift
+
+info:
+  Author: me
+  Description: My first Drift app
+
+include: vendor/yuan-dian/drift/build/base.yml
+
+sources:
+  - main.php
+  - src
+  - path: bin/win32
+    if: PHP_OS_FAMILY == 'Windows'
+  - path: bin/x11
+    if: PHP_OS_FAMILY == 'Linux'
+  - path: bin/macos
+    if: PHP_OS_FAMILY == 'Darwin'
+  - vendor/yuan-dian/drift/src
+  - vendor/yuan-dian/drift/cpp-src/core
+  - vendor/yuan-dian/drift/cpp-src/skia
+  - path: vendor/yuan-dian/drift/cpp-src/win32
+    if: PHP_OS_FAMILY == 'Windows'
+  - path: vendor/yuan-dian/drift/cpp-src/x11
+    if: PHP_OS_FAMILY == 'Linux'
+  - path: vendor/yuan-dian/drift/cpp-src/macos
+    if: PHP_OS_FAMILY == 'Darwin'
+```
+
+在项目根出包（无参数时 `build` 会认当前目录的 `project.yml`）：
+
+```bash
+php vendor/bin/drift build
+python vendor/yuan-dian/drift/tools/probe-window.py hello   # 可选：真窗口探针
+```
+
+Linux / macOS 把 `bin/win32/Bootstrap.php` 换成对应平台的组合根，T2 入口见[平台端口](../guides/platform-ports.md)。文件名与职责的约定见[应用解剖](./app-anatomy.md)。
 
 ## dev 绿不等于 AOT 绿
 

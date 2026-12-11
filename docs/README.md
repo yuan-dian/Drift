@@ -1,39 +1,77 @@
 # Drift 文档
 
-> 按任务组织的现行知识入口。这里只回答"去哪看"；所有页面只描述现在是什么、怎么做，不记录开发过程。
+> 按"你要做什么"组织，不按目录分区。这里只回答"去哪看"；每页只描述现在是什么、怎么做。开发过程与失效判断进[变更日志](../CHANGELOG.md)和[裁决索引](decisions/README.md)。
 
-文档分六区：**开始**建立预期并跑通，**指南**按任务解决具体问题，**概念**解释机制，**参考**供查阅，**裁决**登记现行结论与失效条件，**贡献**说明协作纪律。每个主题一页，一页只做一件事。
+## 六条主线：从这里选一条
 
-## 第一次接触
+文档按六个问题组织。第一次来按左列顺序走一遍，之后按问题直接跳。
 
-| 你想做的事 | 去哪 |
-|---|---|
-| 了解 Drift 是什么、能做什么、边界在哪 | [框架概览](start/overview.md) |
-| 装环境、跑起第一个窗口、知道各条命令的用途 | [快速开始](start/quickstart.md) |
-| 理解一个应用的五个文件与它们各自的职责 | [应用解剖](start/app-anatomy.md) |
+| 你的问题 | 入口 | 页面 |
+|---|---|---|
+| **5 分钟体验**：让代码变成窗口 | 动手 | [5 分钟上手](start/first-5-minutes.md) |
+| **如何安装**：装什么、怎么跑 | 动手 | [快速开始](start/quickstart.md) · [环境搭建](contributing/setup.md) |
+| **能力**：能做什么、边界在哪 | 建立预期 | [框架概览](start/overview.md) · [平台端口](guides/platform-ports.md) |
+| **架构**：为什么这样设计 | 理解 | [心智模型](concepts/model.md) → [渲染模型](concepts/rendering.md) |
+| **流程**：一帧怎么跑、应用怎么装 | 理解 | [帧管线](concepts/frame-pipeline.md) · [应用解剖](start/app-anatomy.md) · [协作流程](contributing/workflow.md) |
+| **如何使用**：按任务写代码 | 查用 | [写业务](#写业务按任务查) · [出问题](#出问题按症状查) |
 
-## 用 Drift 开发
+## 第一次来：15 分钟建立预期
 
-| 你想做的事 | 去哪 |
+按顺序读这三页，就能跑起第一个窗口并知道 Drift 的边界在哪。
+
+| 顺序 | 页面 | 你会得到什么 |
+|---|---|---|
+| 1 | [框架概览](start/overview.md) | 定位、三条设计公理、能力面、当前边界 |
+| 2 | [5 分钟上手](start/first-5-minutes.md) | 拿壳、跑 hello、改文字、加一个能点的按钮 |
+| 3 | [应用解剖](start/app-anatomy.md) | 一个应用的五个文件各自负责什么 |
+
+要装全套工具链或编独立 exe，再读[快速开始](start/quickstart.md)与[环境搭建](contributing/setup.md)。
+
+## 写业务：按任务查
+
+### 界面
+
+| 你要做的事 | 去哪 |
 |---|---|
 | 组合界面、写有状态控件、理解受控语义 | [Widget 与状态](guides/widgets.md) |
 | 排布元素、处理溢出与滚动、写自己的 RenderBox | [布局](guides/layout.md) |
 | 写文本、用主题 token、处理字体与中文字符 | [文本与主题](guides/text-and-theme.md) |
 | 接键盘、指针、手势、焦点与浮层 | [交互](guides/interaction.md) |
-| 用 Subject 做切片订阅、管好页面状态 | [状态与数据](guides/state-and-data.md) |
+| 扩展控件：组合还是自绘、怎么接线 | [自定义控件](guides/custom-widgets.md) |
+| 建语义树、接 Windows UIA 无障碍 | [语义与无障碍](guides/semantics.md) |
+
+### 数据与异步
+
+| 你要做的事 | 去哪 |
+|---|---|
+| 用 `Bind::of/on` 与 `Each::of/on` 收窄重建粒度、管好页面状态 | [状态与数据](guides/state-and-data.md) |
 | 注册命令、让控件事件走冒泡链 | [命令](guides/commands.md) |
 | 写后台任务、处理取消、失败与进度 | [异步开发](guides/async.md) |
 | 给图片喂本地或网络地址、理解缓存与降级 | [异步资源](guides/async-assets.md) |
-| 扩展控件：组合还是自绘、怎么接线 | [自定义控件](guides/custom-widgets.md) |
-| 建语义树、接 Windows UIA 无障碍 | [语义与无障碍](guides/semantics.md) |
-| 用平台端口、处理多窗口、DPI、IME 与 ABI | [平台与窗口](guides/platform-ports.md) |
-| 第一次用调试器，5 分钟从简报定位到节点 | [调试器上手](guides/debug-walkthrough.md) |
-| 诊断静默失败、看懂错误码与退化日志 | [调试](guides/debugging.md) |
-| 跑 T0/T1/T2、理解 CI 与什么时候必须上真机 | [测试与验证](guides/testing.md) |
-| 构建卡住了先看这里：真卡 / 假卡 / 孤儿进程 | [构建卡住怎么办](guides/build-troubleshooting.md) |
-| 获取 Skia/字体包、管版本、发版 | [依赖与发布](guides/dependencies-and-release.md) |
 
-## 理解机制
+### 平台与工程
+
+| 你要做的事 | 去哪 |
+|---|---|
+| 用平台端口、处理多窗口、DPI、IME 与 ABI | [平台与窗口](guides/platform-ports.md) |
+| 获取 Skia/字体包、管版本、发版 | [依赖与发布](guides/dependencies-and-release.md) |
+| 装环境、配工具链 | [环境搭建](contributing/setup.md) |
+
+## 出问题：按症状查
+
+| 症状 | 去哪 |
+|---|---|
+| 画面不对，想知道哪一帧、哪个节点导致的 | [调试器上手](guides/debug-walkthrough.md)——5 分钟从简报定位到节点 |
+| 静默失败、错误码看不懂、日志退化 | [调试](guides/debugging.md) |
+| 构建卡住：真卡 / 假卡 / 孤儿进程 | [构建卡住怎么办](guides/build-troubleshooting.md) |
+| 改完不知道该跑哪层验证 | [测试与验证](guides/testing.md) |
+| 命令参数、退出码、调试出口清单 | [命令速查](reference/cli.md) |
+| AOT 编译期报错、编码纪律 | [AOT 约束](reference/aot-constraints.md) |
+| 错误分级、`[DX]` 退化、异步 Failure 码 | [诊断](reference/diagnostics.md) |
+
+## 深入机制：理解为什么这样设计
+
+这四页解释机制，不是使用说明。先看前两页，遇到具体问题再回到上面按任务查。
 
 | 你想搞懂 | 去哪 |
 |---|---|
@@ -41,30 +79,24 @@
 | 一帧的阶段、时钟、事件回贴、跳帧与多窗口 | [帧管线](concepts/frame-pipeline.md) |
 | 约束布局、Canvas op 流、三后端、确定性与文本栈 | [渲染模型](concepts/rendering.md) |
 | 一帧为什么变成这样、因果怎么记、调试器边界在哪 | [调试模型](concepts/debug-model.md) |
-| 记录怎么变成可追问、可复算、可携带的证据；投影与消费者怎么分工；检查器与网络怎么接入 | [证据模型](concepts/evidence-model.md) |
-| 调试器还差什么、按什么顺序补、怎么算完成 | [调试器成熟度路线](concepts/debugger-roadmap.md) |
+| 记录怎么变成可追问、可复算、可携带的证据 | [证据模型](concepts/evidence-model.md) |
 
-## 查阅
+## 查阅与项目治理
 
 | 主题 | 去哪 |
 |---|---|
-| AOT 编译器事实、编码纪律与错误码 | [AOT 约束](reference/aot-constraints.md) |
-| 日常命令、唯一入口与不要抄的清单 | [命令速查](reference/cli.md) |
-| 错误分级、`[DX]` 退化、异步 Failure 码 | [诊断](reference/diagnostics.md) |
 | `@api` / `@internal` 口径与公开面审查 | [API 面](reference/api-surface.md) |
-
-## 裁决、协作与示例
-
-- [裁决索引](decisions/README.md)——现行结论、失效条件；新裁决必须登记，失效条件必须写清。
-- [环境搭建](contributing/setup.md)与[协作流程](contributing/workflow.md)——工具链、验证纪律、提交与发布。
-- [`examples/` 示例总览](../examples/README.md)——示例、教程、控件图鉴与完整业务的定位；量具与开发壳见 [`dev/`](../dev/README.md)。
+| 现行裁决与失效条件；新结论必须登记在这里 | [裁决索引](decisions/README.md) |
+| 调试器还差什么、按什么顺序补 | [调试器成熟度路线](concepts/debugger-roadmap.md) |
+| 提交、验证与发布纪律 | [协作流程](contributing/workflow.md) |
+| 示例、教程、控件图鉴与完整业务的定位 | [`examples/` 示例总览](../examples/README.md) |
+| 量具与开发壳 | [`dev/`](../dev/README.md) |
 
 ## 维护纪律
 
 1. **一页一主题**：新增主题先加导航，再写页面；不写跨主题的大杂烩。
 2. **不写行号锚点**：定位用类名、方法名、小节标题。行号每次改代码都会漂。
-3. **不手抄会漂的清单**：判据清单只在 `php bin/drift verify --list`，公开面清单只在 `php tools/lint.php --api`。能力按语义分家、不另建矩阵（A180）：ABI 看 `.stub.php`，运行期能力看 `debug capabilities`，平台与调试器现状看[平台端口](guides/platform-ports.md)与[调试器成熟度路线](concepts/debugger-roadmap.md)。
-4. **裁决要写失效条件**：写进[裁决索引](decisions/README.md)时同时回答"什么条件下这条结论需要重评"。
-5. **提交前跑文档检查**：`php tools/doccheck.php`。它守链接可达、页面结构、无行号锚点、无旧文档路径、裁决表完整与导航无孤儿页。
-
-历史战报、过程稿与旧版方案不在这套文档里；需要考古时用 git 历史。
+3. **正文不写开发史**：日期更新段、分期表、完成记录不进指南与概念页，统一进 CHANGELOG 与裁决索引；裁决号只在解释"为什么"时作溯源引用，不拿来记功。
+4. **不手抄会漂的清单**：判据清单只在 `php bin/drift verify --list`，公开面清单只在 `php tools/lint.php --api`。能力按语义分家、不另建矩阵（A180）：ABI 看 `.stub.php`，运行期能力看 `debug capabilities`，平台现状看[平台端口](guides/platform-ports.md)。
+5. **裁决要写失效条件**：写进[裁决索引](decisions/README.md)时同时回答"什么条件下这条结论需要重评"。
+6. **提交前跑文档检查**：`php tools/doccheck.php`。它守链接可达、页面结构、无行号锚点、无旧路径、裁决表完整、导航无孤儿，并阻止开发史回流正文。

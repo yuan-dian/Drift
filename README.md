@@ -32,7 +32,7 @@ Drift 是一个 **声明式 + 自绘 + 单语言 AOT** 的桌面 GUI 框架：�
 |---|---|---|---|
 | Windows 10/11 x64 | 完整桌面实现 | `.exe` | `windows-build.yml` + `probe-window` |
 | Linux x64（X11） | 已过公开 CI 端到端门，能力子集 | ELF | `linux-build.yml` + `probes/linux_x11/build.sh` |
-| macOS arm64（AppKit） | 已过编译 + 真窗口探针门，能力子集 | Mach-O | `macos-build.yml` + `probes/macos_apple/build.sh` |
+| macOS arm64（AppKit） | 已过编译 + 真窗口探针门，能力子集（未做人工真机验收，不作稳定承诺） | Mach-O | `macos-build.yml` + `probes/macos_apple/build.sh` |
 
 X11 已接 Skia 自绘与真机事件链、xclip UTF-8 剪贴板、zenity/yad 对话框与托盘、外观跟随与 XIM 插入符定位；仍是能力子集：无 Wayland / AT-SPI / 完整 IME 组合输入 / per-monitor DPI / 系统色回读。两平台端口差异见[平台能力端口](docs/guides/platform-ports.md)。
 
@@ -59,14 +59,14 @@ final class HelloApplication extends Application
 
 ## 快速开始
 
-### 获取框架源码
+### 获取框架
 
-dev 壳自带运行时与扩展，跑业务只需框架源码 + 任意 PHP 8.4 CLI；`cpp/`、Skia 与构建工具链只在 AOT 发布时需要（见路 B）。两种方式都能拿到源码：
+dev 壳自带运行时与扩展，跑业务只需 PHP 8.4 CLI + 框架代码；`cpp/`、Skia 与构建工具链只在 AOT 发布时需要（见路 B）。
 
-- **完整仓库**（含 `examples/` 示例与工具脚本）：`git clone https://github.com/yuan-dian/Drift.git`
-- **作为库装进自己的项目**：`composer require yuan-dian/drift`，包页见 [Packagist](https://packagist.org/packages/yuan-dian/drift)（`v0.1.0` / PHP >= 8.4）
+- **推荐：作为库装进自己的项目**——`composer require yuan-dian/drift`（[Packagist](https://packagist.org/packages/yuan-dian/drift)，`v0.1.0` / PHP >= 8.4）。你拥有自己的项目，升级只改 `composer.json`。五分钟走完全程见[5 分钟上手](docs/start/first-5-minutes.md)。
+- **要读源码或跑内置示例**——`git clone https://github.com/yuan-dian/Drift.git`。
 
-用现成壳前 checkout 与壳同 tag（当前 `v0.1.0`），或按路 A 加 `--prebuilt`。作为库引入时项目根不是 Drift 包目录，接壳要给 `--project` + `--entry`，写法见[快速开始](docs/start/quickstart.md#路-a-dev-壳改-php-不重编译)。
+作为库引入时项目根不是 Drift 包目录，接壳要给 `--project` + `--entry`，写法见[快速开始](docs/start/quickstart.md#路-a-dev-壳改-php-不重编译)。用现成壳前源码与壳同 tag（当前 `v0.1.0`），版本错位时加 `--prebuilt` 显式接受。
 
 ### 路 A：开发态（改 PHP 自动重启，免本地构建链）
 
@@ -149,20 +149,22 @@ f65e3073629bd5b41e45dffabdae31723c254c65a5c113bc9b00a0ffc89c147c
 
 ## 文档地图
 
-| 你想做的事 | 去哪 |
+[文档总览](docs/README.md)按六个问题组织：**5 分钟体验 · 如何安装 · 能力 · 架构 · 流程 · 如何使用**。
+
+| 你现在要做的 | 从这里开始 |
 |---|---|
+| 五分钟内看到窗口、改一行就生效 | [5 分钟上手](docs/start/first-5-minutes.md) |
+| 装环境、跑命令、理解 dev 与 AOT 两条路 | [快速开始](docs/start/quickstart.md) · [环境搭建](docs/contributing/setup.md) |
 | 建立预期、知道边界在哪 | [框架概览](docs/start/overview.md) |
-| 装环境、跑命令、理解 dev 与 AOT 两条路 | [快速开始](docs/start/quickstart.md) |
-| 按任务写控件 / 布局 / 文本 / 交互 / 异步 | [文档总览](docs/README.md) |
+| 按任务写控件 / 布局 / 文本 / 交互 / 异步 / 状态 | [文档总览](docs/README.md) |
+| 理解三棵树与一帧管线 | [心智模型](docs/concepts/model.md) · [帧管线](docs/concepts/frame-pipeline.md) |
 | 第一次用调试器，从简报定位到节点 | [调试器上手](docs/guides/debug-walkthrough.md) |
-| 理解平台端口、多窗口、DPI、ABI | [平台能力端口](docs/guides/platform-ports.md) |
-| 知道什么必须上真机、改什么跑什么、CI 怎么分层 | [验证体系](docs/guides/testing.md) |
 | 查现行裁决与失效条件 | [裁决索引](docs/decisions/README.md) |
 | 提 issue / 提 PR / 看协作纪律 | [CONTRIBUTING.md](CONTRIBUTING.md) · [协作流程](docs/contributing/workflow.md) |
 
 ## 当前边界
 
-技术预览，Windows x64 完整桌面 + Linux x64/X11、macOS arm64/AppKit 能力子集，API 可能变；能力面已经够写真实业务应用（见 `examples/watermark`）。尚无触控 / 笔、i18n / RTL、统一 `create` 脚手架、第三方组件生态与包管理、安装器 / 签名 / 自动更新；Linux 侧缺口见[平台支持](#平台支持)。缺失项与「有意不为」以[框架概览](docs/start/overview.md)和[裁决索引](docs/decisions/README.md)为准。
+技术预览，Windows x64 完整桌面 + Linux x64/X11、macOS arm64/AppKit 能力子集，API 可能变；能力面已经够写真实业务应用（见 `examples/watermark`）。i18n 已闭环（见[文本与主题](docs/guides/text-and-theme.md)）；尚无触控 / 笔、RTL、统一 `create` 脚手架、第三方组件生态与包管理、安装器 / 签名 / 自动更新；Linux 侧缺口见[平台支持](#平台支持)。缺失项与「有意不为」以[框架概览](docs/start/overview.md)和[裁决索引](docs/decisions/README.md)为准。
 
 ## 参与贡献
 
