@@ -56,38 +56,49 @@ final class SignupPage extends StatelessWidget
         return Column::make()->spacing(12)->padding(EdgeInsets::all(24.0))->children([
             Text::make('注册新用户')->title(),
 
-            // 值 + 该字段错误一起读（都在这一个 builder 里 ⇒ 一条依赖集合）
-            Bind::make(fn (BuildContext $ctx): Widget => TextField::make()
-                ->value($this->form->name())
-                ->label('姓名')
-                ->error($this->form->errorOf('name'))
-                ->maxLength(32)
-                ->autoFocus()
-                ->onSubmitted(fn(string $_) => $this->submitted())
-                ->onChanged($this->form->setName(...))),
-
-            Bind::make(fn (BuildContext $ctx): Widget => TextField::make()
-                ->value($this->form->email())
-                ->label('邮箱')
-                ->error($this->form->errorOf('email'))
-                ->maxLength(128)
-                ->inputFormatters(new FilteringTextInputFormatter('/\s+/u'))
-                ->onSubmitted(fn(string $_) => $this->submitted())
-                ->onChanged($this->form->setEmail(...))),
+            Bind::on($this->form->name(...), $this->nameField(...)),
+            Bind::on($this->form->email(...), $this->emailField(...)),
 
             // 提交错误也是业务状态 ⇒ 订阅回 UI（§11.4.3）
-            Bind::make(fn (BuildContext $ctx): Widget => $this->form->submitError() === ''
-                ? Row::make()
-                : Text::make($this->form->submitError())->error()),
+            Bind::on($this->form->submitError(...), $this->submitNote(...)),
 
             Row::make()->spacing(8)->children([
                 Button::primary('提交')->command('form.submit'),
 
                 Spacer::make(),
 
-                // ★ 纯 UI 回调 ⇒ 闭包合法（不碰业务状态）
-                Button::make('清空')->onPressed(fn() => $this->form->reset()),
+                Button::make('清空')->onPressed($this->form->reset(...)),
             ]),
         ]);
+    }
+
+    /** 值 + 该字段错误在同一段里读 ⇒ 一条依赖集合，改姓名不会重建邮箱框。 */
+    private function nameField(string $name): Widget
+    {
+        return TextField::make()
+            ->value($name)
+            ->label('姓名')
+            ->error($this->form->errorOf('name'))
+            ->maxLength(32)
+            ->autoFocus()
+            ->onSubmitted(fn (string $_) => $this->submitted())
+            ->onChanged($this->form->setName(...));
+    }
+
+    private function emailField(string $email): Widget
+    {
+        return TextField::make()
+            ->value($email)
+            ->label('邮箱')
+            ->error($this->form->errorOf('email'))
+            ->maxLength(128)
+            ->inputFormatters(new FilteringTextInputFormatter('/\s+/u'))
+            ->onSubmitted(fn (string $_) => $this->submitted())
+            ->onChanged($this->form->setEmail(...));
+    }
+
+    private function submitNote(string $error): Widget
+    {
+        return $error === '' ? Row::make() : Text::make($error)->error();
     }
 }

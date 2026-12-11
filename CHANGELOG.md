@@ -20,6 +20,11 @@
 
 ## Unreleased
 
+- **示例与实验项目统一读点写法（A195）**：`examples/users` 的列表页 / 注册页 / 状态栏改用
+  `Bind::on` + 具名方法引用，列表改用 `Each::on`；组合根的纯 UI 回调用箭头函数与方法引用。
+  `music` 的两个 Store 清掉 `$store = $this` 别名与 `static function use ($store)`，业务语义不变。
+  指南补上读点 API 选择表，示例本身作为开发者可直接照抄的样板。
+
 - **`Bind` 的 builder 释放落在 Element 私有副本（A192）**：A16 的 `releaseBuilder()`
   在卸载时直接改 `Bind` 的 builder，破坏了 `Widget` 可复用的契约；同一个 `Bind` 挂两处，
   卸一处会让另一处渲染成 `SizedBox::zero()`。新增 `Widget::copyForElement()`（默认零拷贝），
