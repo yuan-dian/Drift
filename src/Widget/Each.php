@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Widget;
 
+use Drift\Core\Readable;
 use Drift\Errors;
 use Drift\Layout\RenderFlex;
 
@@ -34,6 +35,33 @@ final class Each extends Flex
     public static function make(callable $keyFn): self
     {
         return new self($keyFn);
+    }
+
+    /**
+     * 从 `Readable` 生成列表：源变只重建这一段（内部是 `Bind`）。
+     *
+     * ★ key 仍必填、且在 `$item` 之前：包一层不等于可以免掉身份。
+     * ★ 返回 `Bind` 而不是 `Each`：订阅要挂在重建单元上。
+     *
+     * @param \Closure(mixed): (string|int) $key
+     * @param \Closure(mixed): Widget $item
+     */
+    public static function of(Readable $source, \Closure $key, \Closure $item): Bind
+    {
+        return Bind::of($source, static fn (array $items): Widget => Each::make($key)->items($items, $item));
+    }
+
+    /**
+     * 从 Store 的**读方法**生成列表：与 {@see self::of()} 同一条订阅路径，
+     * 不必为了订阅把返回值 API 改成 `Cell`。
+     *
+     * @param callable(): array $read
+     * @param \Closure(mixed): (string|int) $key
+     * @param \Closure(mixed): Widget $item
+     */
+    public static function on(callable $read, \Closure $key, \Closure $item): Bind
+    {
+        return Bind::on($read, static fn (array $items): Widget => Each::make($key)->items($items, $item));
     }
 
     /**

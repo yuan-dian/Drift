@@ -124,7 +124,7 @@ abstract class Element
 
     public function __construct(Widget $widget)
     {
-        $this->widget = $widget;
+        $this->widget = $widget->copyForElement();
     }
 
     public function widget(): Widget
@@ -534,6 +534,7 @@ abstract class Element
      */
     public function update(Widget $newWidget): void
     {
+        $newWidget = $newWidget->copyForElement();
         $this->widget = $newWidget;
         $this->widget->seal();
         $this->markDirtyUp(); // 本节点要进 settle：StatefulElement 的 adoptBoxes 只在那里跑

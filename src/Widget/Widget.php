@@ -132,6 +132,17 @@ abstract class Widget
     }
 
     /**
+     * 交给 Element 的描述副本。默认零拷贝；`Bind` 覆盖它 —— 卸载释放 builder
+     * 只能改元素私有副本，不能改用户可能复用的模板。
+     *
+     * @internal
+     */
+    public function copyForElement(): Widget
+    {
+        return $this;
+    }
+
+    /**
      * diff 用的身份：`null` = 由位置决定。
      * @internal Element 调和时读它，用户不需要（给了 Key 就已经生效）。
      */
