@@ -54,13 +54,13 @@
 
 **编译器事实。** `?Obj` 形参、`?Obj` 返回值，以及链式调用的接收者，现在都生成 `php::Object` 并保留静态类：`bin` 口径下 `Box::make()->add(1)->add(2)->value()` 全静态直调，没有缓存调用。但对象字段存进的是 PHP 属性表——可空字段与非空字段的写入生成同形，读点也只是"多一次空检查"对"多一次布尔检查"，没有量级差。非空对象字段的属性访问是内联缓存读，不是静态偏移读。
 
-**代码纪律。** 形参、返回值、链式都可以按可空或链式写，热路径不必再为了静态分派把链式拆语句。字段层继续用"非空对象 + `bool`"或带内哨兵。要避开的是 `$this->可空字段?->m()` 这一族写法：空安全调用按运行时类名查表读属性，跨实例读 `private` 或在该形状上读到 `null` 是静默的，与静态类型是否退化无关。先取局部变量再判空再调用。
+**代码纪律。** 形参、返回值、链式都可以按可空或链式写，热路径不必再为了静态分派把链式拆语句。字段层继续用"非空对象 + `bool`"或带内哨兵（理由是人因，不是性能）。`$this->可空字段?->m()` **已解禁**：2026-12-11 用 `probes/aot_nullsafe`（tpc `-m bin`）实测同实例私有、跨实例 private、继承 protected 三种形状，`?->` 与显式判空逐值一致（未设值读 null、设值读非空）。回归由该探针在 T2 手动跑。
 
-**否则怎样。** 链式在 `lib` 口径下去虚化不生效，第二跳起仍是动态分派，所以"已解禁"只在 `bin` 口径成立。`?->` 的静默读空在解释器、smoke、真机都可能发生且不报错，只能靠写法规避。
+**否则怎样。** 链式在 `lib` 口径下去虚化不生效，第二跳起仍是动态分派，所以"已解禁"只在 `bin` 口径成立。`?->` 的旧"静默读空"断言已作废（见上）；探针红才恢复"先取局部变量再判空"，别把探针没覆盖的形状当成没问题。
 
 **变参（2026-12-03 实测）。** `T ...$xs` 与 `?T ...$xs` 生成**同一个**形参类型 `php::Array`：`Preprocessor` 对变参写死 `Type::ARRAY`，与声明的元素类型无关；元素类型只进 `typeCheck`，由 `genUnionVariadicParamCheck()` 遍历容器逐元素校验（可空类型多一条 `isNull`）。所以「元素可空」是容器里的 `null`，不是形参的可空性；调用侧按 `appendValue()` 打包，对象不额外装箱。实测坐标：`hello` 生成头 `php::Object …_shadow(php::Object &this_, php::Array layers = …)`，`showcase` 的 `LayoutPage.cc` 里 `tmp_var_12.appendValue(tmp_var_14)`。⇒ 变参可以放心用，元素类型（含可空）不影响签名形状。
 
-**★ 别把生成头里的 `php::Object` 当成"可空性丢了"。** 这正是本节第一段说的已解禁形态 —— `?T` 的返回值/形参生成 `php::Object` 是**正常且正确**的，不是退化。判断"能不能用"要看本节的边界（`lib` 口径链式、`?->` 字段读），不要看类型名长得像不像 `php::Var`。
+**★ 别把生成头里的 `php::Object` 当成"可空性丢了"。** 这正是本节第一段说的已解禁形态 —— `?T` 的返回值/形参生成 `php::Object` 是**正常且正确**的，不是退化。判断"能不能用"要看本节的边界（`lib` 口径链式），不要看类型名长得像不像 `php::Var`。
 
 ## 七、readonly 标量属性的现行生成形状
 
@@ -102,7 +102,7 @@
 
 - **T0**，纯 PHP：跑 lint 与静态判据，覆盖 `callback-arity`、`attribute-unqualified`、`str-concat-loop`、`int-literal-division` 等可静态判定的纪律。
 - **T1**，dev 壳：`php bin/drift dev <app>`，改 `examples/<app>/src/` 的 PHP 即时生效，能验解释器和壳层逻辑，但验不了 AOT 生成物。真窗口的五条判据（标题 / 客户区尺寸 / 有内容 / DPI 感知 / shutdown 退出码）在这一层就能跑：`verify --device` 的 `window` 档，无 dev.exe 或无桌面会话时如实报"没测到"。
-- **T2**，真机 AOT：`php tools/drift-build.php <app>`（增量；`--full` 仅发版 / 产物可疑）加真机探针。属性读 arity、`#[Native]` 做节点、继承字段 `private`、`?->` 静默读空、**变量之间的**整数除法截断这些只有 T2 能拦住（常量形态已由 T0 的 `int-literal-division` 拦）。
+- **T2**，真机 AOT：`php tools/drift-build.php <app>`（增量；`--full` 仅发版 / 产物可疑）加真机探针。属性读 arity、`#[Native]` 做节点、继承字段 `private`、**变量之间的**整数除法截断这些只有 T2 能拦住（常量形态已由 T0 的 `int-literal-division` 拦）；可空调用回归由 `probes/aot_nullsafe` 单独跑。
 
 改 `cpp-src/` 或触发上面这些约束时才本地跑 T2；常规 PHP 改动由 CI 的 T2 门覆盖。按[决策表](../guides/testing.md#改什么--跑什么)选层，命令入口见[命令速查](./cli.md)，CI 见[协作流程](../contributing/workflow.md)。
 

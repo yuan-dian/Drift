@@ -44,6 +44,12 @@ final class SemanticsRuntime
 
     private int $lastStructureVersion = -1;
 
+    /** 上次推送时的内容版本（文本 / disabled / 标签变了，几何可能没变） */
+    private int $lastContentVersion = -1;
+
+    /** 上次推送时的布局计数：几何只可能在真重排后变（`RenderBox::layout()` 的 `bumpLayout()` 是唯一入口） */
+    private int $lastLayoutCount = -1;
+
     public function __construct(private readonly SemanticsHost $host)
     {
     }
@@ -80,15 +86,32 @@ final class SemanticsRuntime
             return;
         }
 
+        $pipeline = $this->host->pipeline();
         $focused = $this->host->focus()?->focused();
-        $version = $this->host->pipeline()->structureVersion();
+        $structure = $pipeline->structureVersion();
+        $content = $pipeline->contentVersion();
+        $layout = $pipeline->layoutCount();
 
-        if ($version !== $this->lastStructureVersion || $focused !== $this->focused) {
-            $this->lastStructureVersion = $version;
-            $this->focused = $focused;
+        $structural = $structure !== $this->lastStructureVersion || $focused !== $this->focused;
+
+        // 四个事实合起来才完整：结构（增删 / 换序）、内容（文本 / disabled / 标签）、
+        // 几何（真重排过）、焦点。少一个都会静默漏推。
+        $dirty = $structural
+            || $content !== $this->lastContentVersion
+            || $layout !== $this->lastLayoutCount;
+
+        if ($structural) {
+            $this->commit($structure, $content, $layout, $focused);
             $this->coalesced = 0;
             $this->frameSkip = $this->host->isOverBudget() ? 3 : 0;
             $this->push($sink, $focused, 'full');
+
+            return;
+        }
+
+        // 什么都没变：不建树、不推送。动画期仍走 coalesce —— 它可能在无版本变化时改语义值。
+        if (!$dirty && !$this->host->isAnimating()) {
+            $this->mode = 'none';
 
             return;
         }
@@ -106,9 +129,19 @@ final class SemanticsRuntime
             return;
         }
 
+        $this->commit($structure, $content, $layout, $focused);
         $this->frameSkip = $this->host->isOverBudget() ? 3 : 0;
         $this->coalesced = 0;
         $this->push($sink, $focused, $this->host->isAnimating() ? 'coalesce' : 'full');
+    }
+
+    /** 记下这次推送对应的四个事实；下次 `pump()` 拿它们判「有没有变」。 */
+    private function commit(int $structure, int $content, int $layout, ?Element $focused): void
+    {
+        $this->lastStructureVersion = $structure;
+        $this->lastContentVersion = $content;
+        $this->lastLayoutCount = $layout;
+        $this->focused = $focused;
     }
 
     /**

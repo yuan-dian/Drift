@@ -59,6 +59,11 @@
 !/probes/frame_tax_aot/
 !/probes/aot_micro/
 /probes/aot_micro/build/
+#   · `probes/aot_nullsafe/` —— **A197 的回归守卫**（2026-12-11 补）：`aot-constraints.md`
+#     §六 里"可空调用在 AOT 下静默读成 null"的旧断言已被本探针实测推翻，全仓 83 处
+#     `$this->可空字段?->m()` 的解禁全靠它守着。工程不入库则"结论可复现"是空话。
+#     ★ 不进 `gate`（要 MSVC，约 40s）：`bash probes/aot_nullsafe/build.sh` 后跑产物。
+!/probes/aot_nullsafe/
 !/probes/linux_x11/
 #   · `probes/macos_apple/` —— macOS 端到端门（探针 + hello 编译可达性），被
 #     `macos-build.yml` 直接调用：工程不入库则任何 clone 的 CI 该步必红。

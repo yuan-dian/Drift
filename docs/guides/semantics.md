@@ -6,7 +6,7 @@
 
 ## 语义树怎么建
 
-`SemanticsBuilder::build($root, $focused, $focusable)` 是唯一构建入口，且**没人调就不建**：只在 UIA 请求 / 语义操作时按需构建，不进每帧。它有三个关键点：
+`SemanticsBuilder::build($root, $focused, $focusable)` 是唯一构建入口。它每帧只被问一句"要不要重建"——结构 / 内容 / 布局 / 焦点四者都没变就直接返回，**没有变化就不建树**（A196；详见下方推送三档）。没人接 sink 时连这一句都不问。它有三个关键点：
 
 - **走 Element 树，不走渲染树**：一个控件可能产出多个盒（装饰 / 手势包装），走渲染树会重复命中同一个控件；走 Element 树则"声明了角色的控件恰好贡献一个节点"。
 - **几何向渲染树要**：用 `Element::effectiveBox()`（自己的盒，没有就往下找第一个有盒的子孙），再用 `RenderBox::absoluteOrigin()` 取绝对原点。`renderObject()` 对 `TextField` / `ScrollView` 这类组合控件是 `null`，几何会恒为 0、UIA 侧 `BoundingRectangle` 变 `Rect.Empty`（读屏无法高亮）。
@@ -58,7 +58,20 @@
 
 动作统一在 `Application::semanticsTarget($index)` 寻址：`index` 是推给平台那份快照的前序下标，越界 / 零面积 / 未命中返回 `null`，壳据此回 `UIA_E_ELEMENTNOTAVAILABLE`，不假装成功。Invoke 最终是在节点中心派发一次**合成 tap**，把"点哪个控件"交回既有输入路由——读屏点与鼠标点走同一条路。`setSemanticsScroll()` 沿命中链找实现 `ScrollMetrics` 的容器 State，对容器声明的**每根轴**各自把百分比换算成偏移后 `scrollTo($offset, $axis)`；请求的轴一根都没滚（没声明 / 装得下 / 百分比是 `-1`）⇒ 返回 `false`，壳回 `UIA_E_NOTSUPPORTED`。
 
-语义推送分两档：结构或焦点变了走 `full`、立即推（增量表达不了"多了一个节点"，焦点延迟会让人以为键盘失灵）；动画中走 `coalesce`、攒够上限才推一次。快照下标在两次推送之间可能指到别的节点（与任何 UI 自动化一样的竞态），结构变化会立刻整棵重推，窗口很短。
+语义推送分三档，档位由**四个事实**决定，缺一个都会静默漏推（A196）：
+
+| 事实 | 来源 | 变了意味着 |
+|---|---|---|
+| 结构版本 | `Pipeline::structureVersion()` | 增删 / 换序了节点 |
+| 内容版本 | `Pipeline::contentVersion()`（`Element::update()` 里 bump） | 文本 / 标签 / disabled 变了，几何可能没动 |
+| 布局计数 | `Pipeline::layoutCount()`（`RenderBox::layout()` 里 bump，唯一入口） | 真重排过，几何变了 |
+| 焦点元素 | `FocusManager::focused()` | 读屏的高亮与 Tab 位置变了 |
+
+四者都没变 ⇒ `none`：不建树、不推送。**这是常态档**，空闲帧的成本只剩四次整数比较。结构变了 ⇒ `full`、立即推（增量表达不了"多了一个节点"，焦点延迟会让人以为键盘失灵）；内容 / 布局变了 ⇒ 同样整棵重推，快照永远是完整的；动画中 ⇒ `coalesce`、攒够上限才推一次（动画可以在没有任何版本变化时改语义值，例如进度条，所以这条不能省）。
+
+只比结构版本是不够的：改一个 `Text` 的字、或把按钮 `disabled()`，`structureVersion` 不动而语义值已变；只比内容版本也不够，重排后几何变了但字符串没变。这也是 `none` 档能成立的前提——判据不全就只能每帧重推。
+
+快照下标在两次推送之间可能指到别的节点（与任何 UI 自动化一样的竞态），结构变化会立刻整棵重推，窗口很短。
 
 ## 测试与诊断
 

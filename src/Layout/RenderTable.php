@@ -339,6 +339,27 @@ final class RenderTable extends RenderBox implements ScrollBarHost
         }
     }
 
+    public function childCount(): int
+    {
+        return ($this->header === null ? 0 : 1) + ($this->body === null ? 0 : 1);
+    }
+
+    public function childAt(int $index): ?RenderObject
+    {
+        $at = 0;
+        foreach ([$this->header, $this->body] as $box) {
+            if ($box === null) {
+                continue;
+            }
+            if ($at === $index) {
+                return $box;
+            }
+            ++$at;
+        }
+
+        return null;
+    }
+
     protected function performLayout(BoxConstraints $constraints): Size
     {
         $header = $this->header;

@@ -65,7 +65,7 @@ final class SemanticsSpec
      */
     public function fill(SemanticsNode $node, bool $suppressed): void
     {
-        // `role` 的 null 分支是防御：AOT 下 `?->` 静默给 null（红线），拆开判更稳。
+        // `role` 的 null 分支是防御：`SemanticsBuilder` 只递非空实例，手搭节点时仍可能为 null。
         $node->role = $this->role === null ? '' : $this->role->value;
         $node->name = $this->name;
         $node->value = $this->value;

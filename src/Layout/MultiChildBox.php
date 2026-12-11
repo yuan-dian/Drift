@@ -40,6 +40,16 @@ trait MultiChildBox
         }
     }
 
+    public function childCount(): int
+    {
+        return \count($this->kids);
+    }
+
+    public function childAt(int $index): ?RenderObject
+    {
+        return $this->kids[$index] ?? null;
+    }
+
     protected function paintContent(Canvas $canvas): void
     {
         // 绘制序 = children 顺序：后加的压在上面

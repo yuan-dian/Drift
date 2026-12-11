@@ -75,6 +75,7 @@ final class BudgetTest extends SmokeTestCase
     }
 
     // ⑰ D1：超预算时语义推送降到每 4 帧一次
+    // ⑰b `none` 档优先于 D1：不脏的帧一次都不推
     // ⑱ D1：焦点变化永不节流（skip=3 也照样立刻推）
     public function testD1ThrottlesSemanticsAndUnblocksFocus(): void
     {
@@ -83,26 +84,44 @@ final class BudgetTest extends SmokeTestCase
         for ($i = 0; $i < Application::OVER_BUDGET_FRAMES; $i++) {
             $app->app->noteFrameCost(20.0);
         }
+
+        // ★ 必须让每帧都真的脏（bump 内容版本），否则 A196 的 `none` 档先一步拦住。
+        //   D1 约束的是"有东西要推时推多密"，不是"空闲帧也得推"。
         for ($i = 0; $i < 8; $i++) {
+            $app->app->pipeline()->bumpContent();
             $app->tick(16.0);
         }
         check(
-            '帧预算 · D1：超预算时语义推送每 4 帧一次（8 帧 ⇒ 2 次，不是 8 次）',
+            '帧预算 · D1：超预算时语义推送每 4 帧一次（8 个脏帧 ⇒ 2 次，不是 8 次）',
             $app->pushCount() === 2 && $app->app->frameStats()->overBudget,
             'pushes=' . $app->pushCount(),
         );
 
-        // ⑱ 第 9 帧（无 Tab）按周期推一次；Tab 之后的帧强制推
+        // ⑰b 被跳过的脏帧不丢标记：下一帧补推；补推之后连续空闲帧一次都不推
         $app->resetPushes();
         $app->tick(16.0);
-        $afterNinth = $app->pushCount();
-        $app->tick(16.0, 320.0, 200.0);
+        $settled = $app->pushCount();
+        $app->resetPushes();
+        for ($i = 0; $i < 4; $i++) {
+            $app->tick(16.0);
+        }
+        check(
+            '帧预算 · D1：空闲帧不推、也不占节流周期（4 帧 ⇒ 0 次，mode=none）',
+            $settled === 1 && $app->pushCount() === 0 && $app->app->semanticsMode() === 'none',
+            '补推=' . $settled . ' 空闲=' . $app->pushCount() . ' mode=' . $app->app->semanticsMode(),
+        );
+
+        // ⑱ 节流窗口内 Tab：常态脏帧被跳，焦点变化照样立刻推
+        $app->resetPushes();
+        $app->app->pipeline()->bumpContent();
+        $app->tick(16.0);
+        $throttled = $app->pushCount();
         $app->app->dispatchInput(KeyEvent::down(KeyChord::tab()));
         $app->tick(16.0, 320.0, 200.0);
         check(
             '帧预算 · D1：焦点变化永不节流（skip=3 也照样立刻推）',
-            $afterNinth === 1 && $app->pushCount() === 2,
-            '第9帧=' . $afterNinth . ' Tab后=' . $app->pushCount(),
+            $throttled === 0 && $app->pushCount() === 1,
+            '节流帧=' . $throttled . ' Tab后=' . $app->pushCount(),
         );
         $this->flushChecks();
     }

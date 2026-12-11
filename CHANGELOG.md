@@ -20,6 +20,31 @@
 
 ## Unreleased
 
+- **语义树不再每帧重建（A196）**：`SemanticsRuntime::pump()` 此前只有「结构或焦点变了」走
+  `full`，其余分支**每帧都整棵重建**——与 `SemanticsBuilder` 类注释和
+  [语义指南](docs/guides/semantics.md) 里写的"不进每帧"相反，且所有示例都接了
+  `setSemanticsSink()`，属生产路径。现在按**四个事实**门控：结构版本、内容版本
+  （`Element::update()` 里 bump）、布局计数（`RenderBox::layout()` 里 bump）、焦点元素；
+  四者都没变且不在动画 ⇒ 新增 `none` 档，不建树、不推送。实测 12000 盒的页面
+  从每帧 6543µs（帧预算 39.2%）降到四次整数比较。判据 `SemanticsPushTest`
+  新增两条：8 个空闲帧只推首帧、`bumpContent()` 后推一次且随即回到空闲。
+
+- **`$this->可空字段?->m()` 的 AOT 禁令作废（A197）**：`aot-constraints.md` §六与多处源码
+  注释断言该形状在 AOT 下"按运行时类名查表读属性、静默读成 `null`"。建最小探针实测
+  （同实例 / 跨实例 `private` / 继承 `protected` 三种形状）**全部正确**，断言对当前 tpc
+  不成立。全仓该形态 83 处，此前每处都被迫写成显式判空。新增常驻探针
+  `probes/aot_nullsafe`（6 个翻译单元、`build.sh` 与 `aot_micro` 同约定）守回归，
+  文档与注释改口径。
+
+- **命中测试零分配（A198）**：`RenderBox::hitTest()` 每个节点都 `visitChildren(闭包)` +
+  建 `$children` 数组 + `array_reverse()`，三次分配；`layout()` 的对齐平移同样。把
+  `Element` 早就有的 `childCount()` / `childAt()` 上移到 `RenderObject`（默认 `0` / `null`
+  = 叶子），`MultiChildBox` / `RenderProxyBox` / `RenderDock` / `RenderTable` 四个有子节点的
+  盒覆写，**索引序 = `visitChildren()` 的绘制序**（`RenderDock` 抽 `PAINT_ORDER` 常量，
+  `visitChildren()` 与 `childAt()` 共用一份）。实测 12000 盒的页面命中测试 811.7µs。
+  覆写漏一处 ⇒ 子节点收不到指针事件（画面正常、点不中），判据在 `HitPartitionTest`
+  与 `FocusRoutingTest`。
+
 - **文档口径对齐与起点路径补全**：根 README 不再把 i18n 列为缺失，平台状态统一为"已过真窗口探针门、未做人工真机验收"；5 分钟上手改用固定文件名并说明 composer.json 只补 autoload；快速开始补上从自己的 Composer 项目出 exe 的完整 project.yml 模板。文档检查新增口径哨兵，修过的结论回潮时当场报红。
 
 - **示例与实验项目统一读点写法（A195）**：`examples/users` 的列表页 / 注册页 / 状态栏改用

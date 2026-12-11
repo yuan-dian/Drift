@@ -25,6 +25,9 @@ final class RenderDock extends RenderBox
 {
     private const array SLOTS = ['top', 'left', 'center', 'right', 'bottom'];
 
+    /** 绘制序（= 索引序）：center 先画、条轨后画；命中逆序 ⇒ 条轨优先 */
+    private const array PAINT_ORDER = ['center', 'top', 'bottom', 'left', 'right'];
+
     /** @var array<string, RenderBox|null> */
     private array $slots = ['top' => null, 'left' => null, 'center' => null, 'right' => null, 'bottom' => null];
 
@@ -59,13 +62,40 @@ final class RenderDock extends RenderBox
 
     public function visitChildren(callable $visitor): void
     {
-        // 绘制序 = 访问序：center 先画、条轨后画（chrome 压内容）；
-        // 命中测试反向 ⇒ 条轨优先（重叠时点条轨不点内容）
-        foreach (['center', 'top', 'bottom', 'left', 'right'] as $name) {
+        foreach (self::PAINT_ORDER as $name) {
             if ($this->slots[$name] !== null) {
                 $visitor($this->slots[$name]);
             }
         }
+    }
+
+    public function childCount(): int
+    {
+        $n = 0;
+        foreach (self::PAINT_ORDER as $name) {
+            if ($this->slots[$name] !== null) {
+                ++$n;
+            }
+        }
+
+        return $n;
+    }
+
+    public function childAt(int $index): ?RenderObject
+    {
+        $at = 0;
+        foreach (self::PAINT_ORDER as $name) {
+            $box = $this->slots[$name];
+            if ($box === null) {
+                continue;
+            }
+            if ($at === $index) {
+                return $box;
+            }
+            ++$at;
+        }
+
+        return null;
     }
 
     protected function performLayout(BoxConstraints $constraints): Size

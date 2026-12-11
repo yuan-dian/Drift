@@ -47,6 +47,16 @@ abstract class RenderProxyBox extends RenderBox
         }
     }
 
+    public function childCount(): int
+    {
+        return $this->child === null ? 0 : 1;
+    }
+
+    public function childAt(int $index): ?RenderObject
+    {
+        return $index === 0 ? $this->child : null;
+    }
+
     protected function contentIntrinsicWidth(float $height): float
     {
         return $this->child?->intrinsicWidth($height) ?? 0.0;
