@@ -88,9 +88,7 @@ final class UsersRoot extends StatelessWidget
                     MenuItem::make('退出')->command('app.quit'),
                 ])->onOpen(
                     // 菜单对象自己会造面板，锚点是命中它的那个元素
-                    static function (Menu $menu, ?Element $anchor) use ($env): void {
-                        $env->showMenu($menu->panel(), $anchor);
-                    },
+                    fn (Menu $menu, ?Element $anchor) => $env->showMenu($menu->panel(), $anchor),
                 ),
             ]),
         ]);
@@ -98,9 +96,7 @@ final class UsersRoot extends StatelessWidget
         // ★ 无边框窗：顶条当标题栏（可拖 + 三个窗口按钮）。两件事同源 ——
         //   "无边框"这个事实的两个后果，分成两个开关会写出"可拖但关不掉"。
         if ($env->supportsWindowDrag()) {
-            $bar->windowDrag(static function () use ($env): void {
-                $env->startWindowDrag();
-            })->windowButtons(true);
+            $bar->windowDrag($env->startWindowDrag(...))->windowButtons(true);
         }
 
         return ThemeScope::make($theme, Dock::make()

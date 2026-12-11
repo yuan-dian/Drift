@@ -66,33 +66,12 @@ final class UsersPage extends StatelessWidget
                     Text::make('用户目录')->title(),
 
                     Row::make()->spacing(8)->children([
-                        // ── 搜索框：读 `query` 格 ⇒ 只这一段跟着输入重建 ──
-                        Bind::make(static fn (BuildContext $ctx): Widget => TextField::make()
-                            ->value($store->query())
-                            ->label('搜索')
-                            ->placeholder('输入姓名')
-                            ->onChanged(static fn(string $x) => $store->setQuery($x))),
+                        // ── 搜索框：读方法当源，只这一段跟着输入重建 ──
+                        Bind::on($store->query(...), $this->searchField(...)),
 
                         // ★★ 「刷新」的可用态必须在订阅里读（2026-10-31 真机抓到的 bug）。
-                        //   读的是命令：`isRunning()` 变化总是伴随一次 `emit()` ⇒
-                        //   版本一定跟着动，不会漏帧。
-                        Bind::make(static function (BuildContext $ctx) use ($store): Widget {
-                            $running = $store->page()->isRunning();
-
-                            $items = [
-                                Button::primary('刷新')->enabled(!$running)->command('users.refresh'),
-                            ];
-
-                            // ★ 刷新时**列表不消失**（旧值还在，见 `AsyncValue` 的
-                            //   两维模型）⇒ "正在刷新"必须有人说一句，否则看起来
-                            //   像"点了没反应"。
-                            if ($running) {
-                                $items[] = Spinner::make()->diameter(12.0);
-                                $items[] = Text::make('刷新中…')->caption();
-                            }
-
-                            return Row::make()->spacing(8)->children($items);
-                        }),
+                        //   读的是命令派生的 isRefreshing()：它变化总伴随一次 emit()。
+                        Bind::on($store->isRefreshing(...), $this->refreshRow(...)),
 
                         Spacer::make(),
 
@@ -104,18 +83,7 @@ final class UsersPage extends StatelessWidget
                 ScrollView::make(
                     Column::make()->spacing(8)->padding(EdgeInsets::only(24.0, 0.0, 24.0, 24.0))->children([
                         // ── 四态：源是可读命令，读点落在 AsyncView 内部 ──
-                        AsyncView::of(
-                            $store->page(),
-                            // 行只在这一段里读：搜索词变 ⇒ 只重画列表，搜索框不动。
-                            static fn(AsyncValue $v): Widget => Bind::make(
-                                static fn (BuildContext $ctx): Widget => Each::make(
-                                    static fn(User $u): int => $u->id, // ★ key 必填（R4）
-                                )->items(
-                                    $store->visible(),
-                                    static fn(User $u): Widget => UserRow::make($u),
-                                ),
-                            ),
-                        )
+                        AsyncView::of($store->page(), $this->userList(...))
                             ->loading(static fn(AsyncValue $v): Widget => Spinner::make())
                             ->error(static fn(AsyncValue $v): Widget => Row::make()->spacing(8)->children([
                                 Text::make('加载失败')->error(),
@@ -125,5 +93,37 @@ final class UsersPage extends StatelessWidget
                     ])
                 )
             );
+    }
+
+    private function searchField(string $query): Widget
+    {
+        return TextField::make()
+            ->value($query)
+            ->label('搜索')
+            ->placeholder('输入姓名')
+            ->onChanged($this->store->setQuery(...));
+    }
+
+    private function refreshRow(bool $running): Widget
+    {
+        $items = [Button::primary('刷新')->enabled(!$running)->command('users.refresh')];
+
+        // ★ 刷新时列表不消失（旧值还在）⇒ 必须明说"正在刷新"，否则像点了没反应。
+        if ($running) {
+            $items[] = Spinner::make()->diameter(12.0);
+            $items[] = Text::make('刷新中…')->caption();
+        }
+
+        return Row::make()->spacing(8)->children($items);
+    }
+
+    private function userList(AsyncValue $value): Widget
+    {
+        // ★ key 必填（R4）；Each::on 把列表读点收成一行，搜索词变只重画这一段。
+        return Each::on(
+            $this->store->visible(...),
+            static fn(User $u): int => $u->id,
+            static fn(User $u): Widget => UserRow::make($u),
+        );
     }
 }

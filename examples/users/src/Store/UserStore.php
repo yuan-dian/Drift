@@ -111,6 +111,12 @@ final class UserStore
         return $this->page;
     }
 
+    /** 刷新中的只读判据：给 `Bind::on` 一个零参读点，页面不必认识 AsyncCommand。 */
+    public function isRefreshing(): bool
+    {
+        return $this->page->isRunning();
+    }
+
     /** @return list<User> */
     public function rows(): array
     {
