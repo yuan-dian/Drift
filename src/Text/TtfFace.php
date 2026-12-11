@@ -58,6 +58,53 @@ final class TtfFace implements FontFace
 
     private int $numHMetrics = 0;
 
+    // ── cmap 摊平后的查表列（`decodeCmap()` 填）─────────────────────────
+    // ★ 旧实现每次比较都在 10MB 字符串上 `ord()`：实测 4.5µs/字符，而塑形每字符
+    //   查两次（`hasGlyph` + `glyphAdvance`）⇒ 塑形 8.3µs/字符。摊平成数组后
+    //   一次查表 0.66µs。这是 FreeType 的 charmap 预载、HarfBuzz 的 face accelerator
+    //   做的同一件事：cmap 是**常驻字典**，不是每次现查的搜索树。
+
+    /** @var list<int> format 12：每组的首码位 / 末码位 / 首字 gid */
+    private array $g12Start = [];
+
+    /** @var list<int> */
+    private array $g12End = [];
+
+    /** @var list<int> */
+    private array $g12Glyph = [];
+
+    /** @var list<int> format 4：每段的末码位 / 首码位 / delta / idRangeOffset */
+    private array $s4End = [];
+
+    /** @var list<int> */
+    private array $s4Start = [];
+
+    /** @var list<int> */
+    private array $s4Delta = [];
+
+    /** @var list<int> */
+    private array $s4Range = [];
+
+    /** format 4 的 glyphIdArray 起点（`idRangeOffset` 非零时按它间接取） */
+    private int $s4RangeBase = 0;
+
+    /**
+     * 码位 → gid 的记忆（只记命中）。cmap 不可变 ⇒ 结果稳定。
+     * 超限整体清空：纯性能缓存，清了只是回到 0.66µs，不会算错。
+     *
+     * @var array<int, int>
+     */
+    private array $gidCache = [];
+
+    /**
+     * gid → 步进（em 的倍数）。hmtx 只读、按 gid 索引 ⇒ 天然的上界是字形数。
+     *
+     * @var array<int, float>
+     */
+    private array $advanceCache = [];
+
+    private const int GID_CACHE_MAX = 8192;
+
     /**
      * ★ **不是 `readonly`**：字重 / 倾斜来自 `OS/2` 与 `head`，只能在 `parse()`
      *   里读出来 —— 而 `readonly` 只允许在构造器里写一次。字重错标的代价是
@@ -97,12 +144,36 @@ final class TtfFace implements FontFace
      *
      * @api
      */
+    /**
+     * 解析结果按「文件 + 字形源」记忆（`false` = 上次就失败了，别重复报诊断）。
+     *
+     * ★ 必须缓存：整份 10MB 读进内存 + 解析约 3–4ms，而字体文件在进程生命周期内不变。
+     *   每个 `AppScope` 重来一遍 = 每开一个窗口付一次，还多占 11MB。
+     * ★ 键带 mtime / size：文件被重新生成时自然失效，不需要手工清。
+     * ★ 键带字形源：`rasterize()` 委托给它，两个调用方给不同字形源就不能共用实例。
+     *
+     * @var array<string, self|false>
+     */
+    private static array $parsed = [];
+
     public static function fromFile(string $path, array $glyphs = [], string $family = 'sans'): ?self
     {
         if (!is_file($path)) {
             Errors::report('TtfFace：字体文件不存在 —— ' . $path, Errors::DIAGNOSTIC);
 
             return null;
+        }
+
+        $mtime = filemtime($path);
+        $parts = [$path, (string) ($mtime === false ? 0 : $mtime), (string) filesize($path), $family];
+        foreach ($glyphs as $glyphFace) {
+            $parts[] = $glyphFace->familyName();
+        }
+        $key = implode('|', $parts);
+
+        $cached = self::$parsed[$key] ?? null;
+        if ($cached !== null) {
+            return $cached === false ? null : $cached;
         }
 
         $data = file_get_contents($path);
@@ -127,7 +198,7 @@ final class TtfFace implements FontFace
 
         $face = new self($path, $family, $glyphs, $data);
 
-        return $face->parse() ? $face : null;
+        return self::$parsed[$key] = $face->parse() ? $face : false;
     }
 
     /** 字体文件路径（诊断 / golden 绑定用） */
@@ -180,7 +251,18 @@ final class TtfFace implements FontFace
             return 0.0;
         }
 
-        return $this->advanceUnits($gid) / (float) $this->upem;
+        // hmtx 只读且按 gid 索引 ⇒ 按 gid 记忆（不是按码位：多个码位可映到同一 gid）
+        $cached = $this->advanceCache[$gid] ?? 0.0;
+        if ($cached > 0.0) {
+            return $cached;
+        }
+
+        $advance = $this->advanceUnits($gid) / (float) $this->upem;
+        if ($advance > 0.0) {
+            $this->advanceCache[$gid] = $advance;
+        }
+
+        return $advance;
     }
 
     public function rasterize(int $codepoint, float $pixelSize): ?GlyphBitmap
@@ -263,7 +345,11 @@ final class TtfFace implements FontFace
             $this->slant = FontSlant::Italic;
         }
 
-        return $this->selectCmap();
+        if (!$this->selectCmap()) {
+            return false;
+        }
+
+        return $this->decodeCmap();
     }
 
     /**
@@ -314,6 +400,45 @@ final class TtfFace implements FontFace
         return false;
     }
 
+    /**
+     * 把选中的 cmap 子表摊平成 PHP 数组。
+     *
+     * 只读一次文件字节，之后每次查表都只碰数组 —— 见字段区的注释。
+     * 一次性成本：format 12 的 1065 组约 0.5ms。
+     */
+    private function decodeCmap(): bool
+    {
+        $offset = $this->cmapOffset;
+
+        if ($this->cmapFormat === 12) {
+            $groups = $this->u32($offset + 12);
+            for ($i = 0; $i < $groups; $i++) {
+                $at = $offset + 16 + $i * 12;
+                $this->g12Start[] = $this->u32($at);
+                $this->g12End[] = $this->u32($at + 4);
+                $this->g12Glyph[] = $this->u32($at + 8);
+            }
+
+            return true;
+        }
+
+        $segX2 = $this->u16($offset + 6);
+        $segments = intdiv($segX2, 2);
+        $endBase = $offset + 14;
+        $startBase = $endBase + $segX2 + 2; // 跳过 endCode 后的 reservedPad
+        $deltaBase = $startBase + $segX2;
+        $this->s4RangeBase = $deltaBase + $segX2;
+
+        for ($i = 0; $i < $segments; $i++) {
+            $this->s4End[] = $this->u16($endBase + $i * 2);
+            $this->s4Start[] = $this->u16($startBase + $i * 2);
+            $this->s4Delta[] = $this->u16($deltaBase + $i * 2);
+            $this->s4Range[] = $this->u16($this->s4RangeBase + $i * 2);
+        }
+
+        return true;
+    }
+
     // ─────────────────────────────── 查表 ───────────────────────────────
 
     private function glyphId(int $codepoint): int
@@ -322,36 +447,53 @@ final class TtfFace implements FontFace
             return 0;
         }
 
-        return $this->cmapFormat === 12
+        $cached = $this->gidCache[$codepoint] ?? 0;
+        if ($cached !== 0) {
+            return $cached;
+        }
+
+        $gid = $this->cmapFormat === 12
             ? $this->glyphIdFormat12($codepoint)
             : $this->glyphIdFormat4($codepoint);
+
+        // 只记命中：miss 一次 0.66µs，为它多存一个哨兵不值得
+        if ($gid > 0) {
+            if (\count($this->gidCache) >= self::GID_CACHE_MAX) {
+                $this->gidCache = [];
+            }
+            $this->gidCache[$codepoint] = $gid;
+        }
+
+        return $gid;
     }
 
-    /** format 12：nGroups 个 (startChar, endChar, startGlyph) 区间，二分 */
+    /**
+     * format 12：nGroups 个 (startChar, endChar, startGlyph) 区间，升序且不重叠。
+     *
+     * 二分找**最后一个 start ≤ cp** 的组，再判上界 —— 比"同时比 start 与 end"
+     * 少一半比较，且 `$found` 一旦落在组内就是答案。
+     */
     private function glyphIdFormat12(int $codepoint): int
     {
-        $offset = $this->cmapOffset;
-        $groups = $this->u32($offset + 12);
-
         $lo = 0;
-        $hi = $groups - 1;
+        $hi = \count($this->g12Start) - 1;
+        $found = -1;
 
         while ($lo <= $hi) {
-            $mid = intdiv($lo + $hi, 2);
-            $group = $offset + 16 + $mid * 12;
-            $start = $this->u32($group);
-            $end = $this->u32($group + 4);
-
-            if ($codepoint < $start) {
-                $hi = $mid - 1;
-            } elseif ($codepoint > $end) {
+            $mid = ($lo + $hi) >> 1;
+            if ($this->g12Start[$mid] <= $codepoint) {
+                $found = $mid;
                 $lo = $mid + 1;
             } else {
-                return $this->u32($group + 8) + ($codepoint - $start);
+                $hi = $mid - 1;
             }
         }
 
-        return 0;
+        if ($found < 0 || $codepoint > $this->g12End[$found]) {
+            return 0;
+        }
+
+        return $this->g12Glyph[$found] + ($codepoint - $this->g12Start[$found]);
     }
 
     /**
@@ -364,41 +506,31 @@ final class TtfFace implements FontFace
             return 0;
         }
 
-        $offset = $this->cmapOffset;
-        $segX2 = $this->u16($offset + 6);
-        $segments = intdiv($segX2, 2);
-
-        $endBase = $offset + 14;
-        $startBase = $endBase + $segX2 + 2; // 跳过 endCode 后的 reservedPad
-        $deltaBase = $startBase + $segX2;
-        $rangeBase = $deltaBase + $segX2;
-
+        $segments = \count($this->s4End);
         $lo = 0;
         $hi = $segments - 1;
         while ($lo <= $hi) {
-            $mid = intdiv($lo + $hi, 2);
-            if ($codepoint > $this->u16($endBase + $mid * 2)) {
+            $mid = ($lo + $hi) >> 1;
+            if ($codepoint > $this->s4End[$mid]) {
                 $lo = $mid + 1;
             } else {
                 $hi = $mid - 1;
             }
         }
 
-        if ($lo >= $segments) {
-            return 0;
-        }
-        if ($codepoint < $this->u16($startBase + $lo * 2)) {
+        if ($lo >= $segments || $codepoint < $this->s4Start[$lo]) {
             return 0;
         }
 
-        $delta = $this->u16($deltaBase + $lo * 2);
-        $rangeOffset = $this->u16($rangeBase + $lo * 2);
+        $delta = $this->s4Delta[$lo];
+        $rangeOffset = $this->s4Range[$lo];
 
         if ($rangeOffset === 0) {
             return ($codepoint + $delta) & 0xFFFF;
         }
 
-        $address = $rangeBase + $lo * 2 + $rangeOffset + ($codepoint - $this->u16($startBase + $lo * 2)) * 2;
+        $address = $this->s4RangeBase + $lo * 2 + $rangeOffset
+            + ($codepoint - $this->s4Start[$lo]) * 2;
         if ($address + 1 >= strlen($this->data)) {
             return 0;
         }

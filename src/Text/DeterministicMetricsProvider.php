@@ -19,10 +19,24 @@ use Drift\Geometry\Scale;
  */
 final class DeterministicMetricsProvider implements TextMetricsProvider
 {
+    /**
+     * 缓存条目上限：**两代**，满了就把当前代降为上一代、重开一代。
+     *
+     * ★ 必须有上限：键里有文本，而文本是会变的（每次按键一个新键、日志页每行不同）。
+     *   原来无界 ⇒ 输入框里打一万个字就留一万个 `Paragraph`，进程活多久涨多久。
+     * ★ 用两代而不是"清空"：整批清掉之后下一帧要把所有文本重排一遍（一次可感的卡顿）。
+     *   两代只丢更旧的那一半，常用的长文本还能被提回当前代。
+     * ★ 命中上一代就提回当前代 —— 否则"每帧都用的那条"会因为后来的短文本被挤出去。
+     */
+    private const int CACHE_LIMIT = 512;
+
     private readonly TextLayout $layout;
 
     /** @var array<string, Paragraph> */
     private array $cache = [];
+
+    /** @var array<string, Paragraph> */
+    private array $previous = [];
 
     public function __construct(
         private readonly FontCollection $collection,
@@ -33,14 +47,41 @@ final class DeterministicMetricsProvider implements TextMetricsProvider
 
     public function layout(string $text, TextStyle $style, float $maxWidth, Scale $scale): Paragraph
     {
-        $key = Paragraph::keyFor($text, $style, $maxWidth, $scale);
-        return $this->cache[$key] ??= $this->layout->layout($text, $style, $maxWidth, $scale, $this->collection);
+        return $this->remember(
+            Paragraph::keyFor($text, $style, $maxWidth, $scale),
+            fn(): Paragraph => $this->layout->layout($text, $style, $maxWidth, $scale, $this->collection),
+        );
     }
 
     public function layoutSpans(array $spans, TextStyle $style, float $maxWidth, Scale $scale): Paragraph
     {
-        $key = Paragraph::keyForSpans($spans, $style, $maxWidth, $scale);
-        return $this->cache[$key] ??= $this->layout->layoutSpans($spans, $style, $maxWidth, $scale, $this->collection);
+        return $this->remember(
+            Paragraph::keyForSpans($spans, $style, $maxWidth, $scale),
+            fn(): Paragraph => $this->layout->layoutSpans($spans, $style, $maxWidth, $scale, $this->collection),
+        );
+    }
+
+    /** @param \Closure(): Paragraph $make */
+    private function remember(string $key, \Closure $make): Paragraph
+    {
+        $hit = $this->cache[$key] ?? null;
+        if ($hit !== null) {
+            return $hit;
+        }
+
+        $stale = $this->previous[$key] ?? null;
+        if ($stale !== null) {
+            $this->cache[$key] = $stale;
+
+            return $stale;
+        }
+
+        if (\count($this->cache) >= self::CACHE_LIMIT) {
+            $this->previous = $this->cache;
+            $this->cache = [];
+        }
+
+        return $this->cache[$key] = $make();
     }
 
     public function advance(string $text, TextStyle $style, Scale $scale): float
@@ -56,11 +97,12 @@ final class DeterministicMetricsProvider implements TextMetricsProvider
     /** 当前缓存条目数（诊断用，不属于接口契约） */
     public function cachedCount(): int
     {
-        return count($this->cache);
+        return \count($this->cache) + \count($this->previous);
     }
 
     public function clearCache(): void
     {
         $this->cache = [];
+        $this->previous = [];
     }
 }

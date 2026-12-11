@@ -209,4 +209,40 @@ final class ParagraphGeometryTest extends TestCase
         self::assertSame(0.0, $p->lineRect(0)->width);
         self::assertSame([], $p->selectionRects(0, 0));
     }
+
+    /**
+     * 单行快路的边界两侧各判一次：正好放得下仍是一行，差一点必须折。
+     *
+     * ★ `>=` 与 `>` 在这里**观测不到**（两条路的结论本来就相同），所以本判据守的不是
+     *   那个符号，而是"快路不许带容差"：`$cum <= $maxWidth + 1` 之类会让窄的那侧
+     *   少折一行，直接红。
+     */
+    public function testExactlyFittingWidthStaysOneLine(): void
+    {
+        $text = str_repeat('中文', 6);
+        $exact = $this->para($text)->width;
+
+        self::assertSame(1, $this->para($text, $exact)->lineCount(), '正好放得下 ⇒ 一行');
+        self::assertGreaterThan(1, $this->para($text, $exact - 0.5)->lineCount(), '差一点就必须折');
+    }
+
+    /**
+     * 硬换行**永远**不走单行快路（快路的条件是"没有 `\n`"）。
+     *
+     * ★ 只判 `总宽 <= maxWidth` 不看 `\n` 的话，`"ab\ncd"` 在宽约束下会被压成一行 ——
+     *   画面上的症状是"多行输入框回车之后光标还在同一行"。
+     */
+    public function testHardNewlineBreaksEvenWhenWidthIsUnbounded(): void
+    {
+        self::assertSame(2, $this->para("ab\ncd")->lineCount());
+    }
+
+    /** 单行也要吃掉行尾空白（trim 与断行无关，快路不能跳过它） */
+    public function testSingleLineTrimsTrailingWhitespace(): void
+    {
+        $p = $this->para('ab   ');
+
+        self::assertSame(1, $p->lineCount());
+        self::assertSame(2, $p->lines[0]->textLength, '行尾空白不进行宽也不进行长');
+    }
 }

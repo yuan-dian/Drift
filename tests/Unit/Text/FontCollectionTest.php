@@ -3,10 +3,14 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Unit\Text;
 
+use Drift\Text\BitmapFontFace;
+use Drift\Text\DeterministicFontCollection;
+use Drift\Text\DeterministicFontData;
 use Drift\Text\DeterministicFontManager;
 use Drift\Text\FontFamily;
 use Drift\Text\FontSlant;
 use Drift\Text\FontWeight;
+use Drift\Text\NotdefFontFace;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -61,5 +65,30 @@ final class FontCollectionTest extends TestCase
             $collection->notdef(),
             $collection->faceFor(0x4E2D, FontFamily::named('not-registered'), FontWeight::Regular, FontSlant::Normal),
         );
+    }
+
+    /**
+     * 缓存键的四个轴缺一不可：家族名、逻辑/显式、字重、倾斜。
+     *
+     * ★ 内置字体栈每个家族只有一个字重/倾斜 ⇒ `standard()` 上这**两条轴根本走不到**
+     *   （问 Bold 和 Regular 拿到同一条链，键里漏掉字重也不会有症状）。所以这里
+     *   自己拼一个同家族三种字形的集合 —— 只有它能证明缓存没把轴吞掉。
+     * ★ 断言取 `[0]`（链首）：排序键是「倾斜匹配 → 字重距离 → 注册序」，三种字形
+     *   各自精确匹配时链首唯一。
+     */
+    public function testWeightAndSlantArePartOfTheResolveCacheKey(): void
+    {
+        $glyphs = DeterministicFontData::latin();
+        $regular = BitmapFontFace::fromGlyphs('sans', FontWeight::Regular, FontSlant::Normal, 32, 28, 4, 0, $glyphs);
+        $bold = BitmapFontFace::fromGlyphs('sans', FontWeight::Bold, FontSlant::Normal, 32, 28, 4, 0, $glyphs);
+        $italic = BitmapFontFace::fromGlyphs('sans', FontWeight::Regular, FontSlant::Italic, 32, 28, 4, 0, $glyphs);
+
+        $collection = new DeterministicFontCollection(['sans' => [$regular, $bold, $italic]], new NotdefFontFace());
+        $family = FontFamily::sans();
+
+        self::assertSame($regular, $collection->resolve($family, FontWeight::Regular, FontSlant::Normal)[0]);
+        self::assertSame($bold, $collection->resolve($family, FontWeight::Bold, FontSlant::Normal)[0], '字重是键的一部分');
+        self::assertSame($italic, $collection->resolve($family, FontWeight::Regular, FontSlant::Italic)[0], '倾斜是键的一部分');
+        self::assertSame($regular, $collection->resolve($family, FontWeight::Regular, FontSlant::Normal)[0], '回到第一次问的那条仍是它');
     }
 }
