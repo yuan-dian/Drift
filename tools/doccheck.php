@@ -2,11 +2,14 @@
 declare(strict_types=1);
 
 /**
- * 文档体系自检：链接可达、页面结构、无行号锚点、无旧路径、裁决表完整、导航无孤儿。
- * 用法：php tools/doccheck.php
+ * 文档体系自检：链接可达、页面结构、无行号锚点、无旧路径、裁决表完整、导航无孤儿、
+ * 以及修过又回潮的口径哨兵。用法：php tools/doccheck.php
  */
 
 const DOC_SECTIONS = ['start', 'guides', 'concepts', 'reference', 'decisions', 'contributing'];
+
+/** 开发者分区不写过程史："YYYY-MM-DD 更新/起" 一类叙述归 CHANGELOG。实测日期不算。 */
+const DEV_SECTIONS = ['start', 'guides', 'contributing'];
 
 const OLD_DOC_PATHS = [
     'docs/00-README.md', 'docs/architecture/', 'docs/arch-v2/', 'docs/_archive/',
@@ -15,6 +18,23 @@ const OLD_DOC_PATHS = [
     'REVIEW-', 'DESIGN-', 'ANALYSIS-', 'EVAL-', 'SUMMARY-UI-DATA', 'GAP-ANALYSIS',
     'ARCH-REVIEW', 'UI-THREAD-MODEL', 'EVENT-LOOP', 'MULTI-WINDOW',
     'S4-DELETE-LIST', 'TEST-STRATEGY', 'COMMENT-STYLE', 'RELEASE-READINESS',
+];
+
+/** 语义哨兵：修过又回潮的口径，按文件钉住。 */
+const STALE_CLAIMS = [
+    'README.md' => [
+        'yuan-dian/drift:@dev' => '安装口径保持 v0.1.0，不引入开发分支约束',
+        '尚无触控 / 笔、i18n / RTL' => 'i18n 已闭环，边界只写 RTL 未做',
+    ],
+    'docs/start/quickstart.md' => [
+        'yuan-dian/drift:@dev' => '安装口径保持 v0.1.0，不引入开发分支约束',
+    ],
+    'docs/start/first-5-minutes.md' => [
+        'yuan-dian/drift:@dev' => '安装口径保持 v0.1.0，不引入开发分支约束',
+    ],
+    'docs/decisions/README.md' => [
+        '| P5 | i18n 与 RTL | 不做。' => 'i18n 已落地，P5 不能再写不做',
+    ],
 ];
 
 /** @return list<string> */
@@ -131,12 +151,26 @@ foreach ($files as $file) {
     if (str_contains($relative, '/') && !in_array($first, DOC_SECTIONS, true)) {
         $errors[] = $rel . ': 文档不在允许的分区下';
     }
+    if (in_array($first, DEV_SECTIONS, true)
+        && preg_match('/\b20\d\d-\d\d-\d\d\s*(更新|起|之后|之前)/u', $src, $history)) {
+        $errors[] = $rel . ': 开发者分区出现过程史 ' . $history[0];
+    }
 
     foreach (linkTargets($src) as $target) {
         $linkCount++;
         $full = dirname($file) . '/' . $target;
         if (!is_file($full)) {
             $errors[] = $rel . ': 死链 ' . $target;
+        }
+    }
+}
+
+foreach (STALE_CLAIMS as $rel => $claims) {
+    $path = $root . '/' . $rel;
+    $body = is_file($path) ? (string) file_get_contents($path) : '';
+    foreach ($claims as $claim => $why) {
+        if (str_contains($body, $claim)) {
+            $errors[] = $rel . ': 口径回潮 ' . $claim . '（' . $why . '）';
         }
     }
 }
@@ -166,6 +200,9 @@ foreach (explode("\n", $decisions) as $line) {
     if ($expiry === '' || $expiry === '-') {
         $errors[] = 'docs/decisions/README.md: 裁决缺少失效条件 ' . trim($cells[1] ?? '');
     }
+    if (preg_match('/^\|\s*A162\s*\|/u', $line) === 1 && !str_contains($line, 'ofCtx')) {
+        $errors[] = 'docs/decisions/README.md: A162 必须写清 of / ofCtx 的 arity 分工';
+    }
 }
 
 foreach (\Drift\DevTools\Cli\Doc::problems((string) file_get_contents($docs . '/reference/cli.md')) as $problem) {
@@ -180,4 +217,4 @@ if ($errors !== []) {
     fwrite(STDERR, sprintf("文档检查失败：%d 个问题\n", count($errors)));
     exit(1);
 }
-fwrite(STDOUT, "文档检查通过：链接、结构、裁决表与导航均完整\n");
+fwrite(STDOUT, "文档检查通过：链接、结构、裁决表、导航与口径哨兵均完整\n");

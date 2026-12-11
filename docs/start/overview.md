@@ -8,7 +8,7 @@ Drift 是一个**声明式 + 自绘 + 单语言 AOT** 的桌面 GUI 框架：用
 
 「单语言」是定位的关键：业务代码与框架代码都是 PHP，编译产物是一体的原生程序，不存在额外脚本层或运行时绑定。开发态另有一条路——dev 壳动态加载业务 PHP，改代码不重编译——但发布态始终是完整的 AOT 产物。
 
-当前是 **Windows 10/11 x64 与 Linux x64（X11，能力子集）的技术预览**；macOS arm64（AppKit）已过编译与真窗口探针门，但未真机验证，不作为可用平台承诺。整体不是稳定版本：API 不保证向后兼容，第三方不应把它当作稳定依赖。定位由能力与边界决定，而不是由控件数量决定。
+当前是 **Windows 10/11 x64 与 Linux x64（X11，能力子集）的技术预览**；macOS arm64（AppKit）已过编译与真窗口探针门，但未做人工真机验收，不作为稳定平台承诺。整体不是稳定版本：API 不保证向后兼容，第三方不应把它当作稳定依赖。定位由能力与边界决定，而不是由控件数量决定。
 
 ## 三条设计公理
 
@@ -61,7 +61,7 @@ X11 目前由 `probes/linux_x11/app/main.php` 直接装配（尚无面向应用�
 
 边界是现状陈述，不是承诺清单：
 
-- **平台**：Win32 为完整桌面实现；Linux x64（X11）已过 T2 端到端门，但仍是能力子集（无 Wayland / AT-SPI / 完整 IME 组合输入 / per-monitor DPI；剪贴板为 xclip UTF-8 纯文本，对话框/托盘依赖 zenity/yad，暗色与高对比度走 XSettings/环境兜底）；macOS arm64（AppKit）已接 Skia CPU 光栅并过编译 + 真窗口探针门，但未真机验证，仍是能力子集。T2 入口与差异见[平台端口](../guides/platform-ports.md)。
+- **平台**：Win32 为完整桌面实现；Linux x64（X11）已过 T2 端到端门，但仍是能力子集（无 Wayland / AT-SPI / 完整 IME 组合输入 / per-monitor DPI；剪贴板为 xclip UTF-8 纯文本，对话框/托盘依赖 zenity/yad，暗色与高对比度走 XSettings/环境兜底）；macOS arm64（AppKit）已接 Skia CPU 光栅并过编译 + 真窗口探针门，但未做人工真机验收，仍是能力子集。T2 入口与差异见[平台端口](../guides/platform-ports.md)。
 - **交互**：无触控、无笔；i18n 已闭环（随包消息表 + 系统语言协商 + 占位符对账），见[文本与主题](../guides/text-and-theme.md)。
 - **架构**：`Application` 仍是门面式的上帝类；无增量布局与 damage rect。环境值由 `EnvironmentScope` 沿树下行，控件从 `BuildContext` 取 `env()` / `locale()` / `messages()`，不再逐层手传。
 - **调试**：已有帧因果、重放、结构树与真机检查器叠加（`composer debug` 系列），但还不是成熟 DevTools：逐帧完整结构快照、layer / GPU、属性回写仍缺，现状与缺口见[调试器成熟度路线](../concepts/debugger-roadmap.md)。
@@ -76,17 +76,9 @@ X11 目前由 `probes/linux_x11/app/main.php` 直接装配（尚无面向应用�
 
 不借读写拦截，是因为它要求可变对象 + 代理，与"不可变声明 + 显式写入"冲突；**读**这一侧已经是自动登记（`Cell` / `Computed` 的读点，见 A2），只是**写**必须显式。不借双向绑定，是因为控件是受控的，点击只回调新值，值由应用改。这些是架构裁决，不是尚未实现的功能。
 
-## 文档导航
+## 下一步
 
-- 想跑起来：先看[快速开始](./quickstart.md)，再对照[应用解剖](./app-anatomy.md)认识五个文件。
-- 想建立心智模型：从[心智模型](../concepts/model.md)进入，再读[帧管线](../concepts/frame-pipeline.md)与[渲染](../concepts/rendering.md)。
-- 想写具体东西：控件见[控件](../guides/widgets.md)，布局见[布局](../guides/layout.md)，文本与外观见[文本与主题](../guides/text-and-theme.md)。
-- 想处理交互与异步：见[交互](../guides/interaction.md)与[异步](../guides/async.md)；验证见[测试](../guides/testing.md)。
-- 遇到构建期报错：查 [AOT 约束](../reference/aot-constraints.md)；命令参数查 [CLI 参考](../reference/cli.md)。
-
-## 相关
-
-- [快速开始](./quickstart.md)
-- [心智模型](../concepts/model.md)
-- [AOT 约束](../reference/aot-constraints.md)
-- [环境搭建](../contributing/setup.md)
+- **先动手**：[5 分钟上手](./first-5-minutes.md)让代码变成窗口；[应用解剖](./app-anatomy.md)解释五个文件。
+- **建心智模型**：[心智模型](../concepts/model.md) → [帧管线](../concepts/frame-pipeline.md) → [渲染模型](../concepts/rendering.md)。
+- **开始写业务**：控件见[控件](../guides/widgets.md)，布局见[布局](../guides/layout.md)，状态见[状态与数据](../guides/state-and-data.md)。
+- **按问题查**：完整导航见[文档总览](../README.md)，六条主线（体验 / 安装 / 能力 / 架构 / 流程 / 使用）都在那里。

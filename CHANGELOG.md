@@ -20,6 +20,8 @@
 
 ## Unreleased
 
+- **文档口径对齐与起点路径补全**：根 README 不再把 i18n 列为缺失，平台状态统一为"已过真窗口探针门、未做人工真机验收"；5 分钟上手改用固定文件名并说明 composer.json 只补 autoload；快速开始补上从自己的 Composer 项目出 exe 的完整 project.yml 模板。文档检查新增口径哨兵，修过的结论回潮时当场报红。
+
 - **示例与实验项目统一读点写法（A195）**：`examples/users` 的列表页 / 注册页 / 状态栏改用
   `Bind::on` + 具名方法引用，列表改用 `Each::on`；组合根的纯 UI 回调用箭头函数与方法引用。
   `music` 的两个 Store 清掉 `$store = $this` 别名与 `static function use ($store)`，业务语义不变。

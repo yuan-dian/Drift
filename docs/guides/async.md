@@ -99,14 +99,14 @@ $this->flow = $this->asyncCommand(fn (array $paths): Future => AsyncScope::task(
 `AsyncCommand` 实现 `Readable`：`value()` / `isRunning()` 在 `build()` 期间读就订阅它——和 `Cell::get()` 走同一条采集栈。
 
 ```php
-// 页面直接读命令，不需要 Store 先转发一次广播
-Bind::make(fn (BuildContext $ctx): Widget => $this->list($this->store->page()->value()))
+// 命令本身是 Readable，直接交给 Bind::of；映射提成方法，值带类型
+Bind::of($this->store->page(), $this->list(...));
 ```
 
 - 事件处理器里读**不**订阅（帧外没有采集帧）：`run()` 前"看一眼当前值"是正常需求。
 - 变化频率 = 四态变化次数：发起时一次 `loading`、结算时一次 `data`/`error`，加上进度通知。
 - 一个命令被多处读 ⇒ 多处各自重建；只该变一段就把那段包进自己的 `Bind`。
-- 以前靠 `Store::notifyChanged()` 把命令的变化"转发"给页面，那是每个 Store 都要手写一遍、漏写就静默陈旧的活（2026-11-22 起不需要了）。
+- 命令的变化不需要 Store 转发：它是 `Readable`，读点即订阅，Store 不必再手写一遍广播。
 
 ## AsyncValue 四态与 fold
 
