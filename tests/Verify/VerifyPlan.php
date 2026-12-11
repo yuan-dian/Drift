@@ -78,6 +78,17 @@ final class VerifyPlan
                 'label'   => 'lint 规则集自测：每条规则都有「该响」夹具（注册表 / 期望表 / 产出三向对账）',
                 'command' => [$php, $root . '/tools/lint.php', '--selftest'],
             ],
+            // @api 是**承诺**，承诺得可验证。基线记的是符号 => 签名，任何差异
+            // （含新增）都要显式跑 `--api-snapshot` 更新 —— 从前只有一份 markdown
+            // 靠人读，"改了什么会破坏别人"没有机器回答（A208）。
+            'apiface' => [
+                'id'      => 'apiface',
+                'layer'   => 'static',
+                'tier'    => 'fast',
+                'class'   => 'static',
+                'label'   => '@api 面与基线一致（符号 => 签名；破坏性变更须更新基线并记 CHANGELOG Breaking）',
+                'command' => [$php, $root . '/tools/lint.php', '--api-check'],
+            ],
             'workflows' => [
                 'id'      => 'workflows',
                 'layer'   => 'static',

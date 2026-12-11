@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\State;
 
+use Drift\Async\AsyncScope;
 use Drift\Async\AsyncValue;
 use Drift\Async\Failure;
 use Drift\Async\Future;
@@ -92,6 +93,62 @@ final class AsyncCommand extends Subject implements Readable
     public static function make(\Closure $task, ?\Closure $combine = null): self
     {
         return new self($task, $combine);
+    }
+
+    /**
+     * 用**协程体**造命令：`$body` 收 `AsyncScope`，命令参数被忽略。
+     *
+     * ```php
+     * $this->command = AsyncCommand::scoped($this->runFlow(...), $this->delay);
+     * ```
+     *
+     * ★ 手写 `make(fn () => AsyncScope::task(fn ($co) => …))` 也对，但它要求调用点同时
+     *   知道两件事：本类收 `Future`、`AsyncScope::task()` 产 `Future`。这段适配是
+     *   **两者组合的固定开销**，该由框架收，不该每个命令写一遍。
+     * ★ 收 `callable` 而非 `\Closure`：`$this->runFlow(...)` 本身就是闭包，
+     *   再包一层 `fn` 只是噪音。
+     *
+     * @param callable(AsyncScope): void $body
+     * @param null|callable $delay 排延时用的实现，语义见 {@see AsyncScope::task()}
+     *
+     * @api
+     */
+    public static function scoped(callable $body, ?callable $delay = null): self
+    {
+        return new self(
+            static fn (mixed $arg): Future => AsyncScope::task($body, $delay),
+            null,
+        );
+    }
+
+    /**
+     * 同 {@see self::scoped()}，但协程体多收一个**命令参数**（`run($arg)` 传进来的那个）。
+     *
+     * ```php
+     * // runFlow(mixed $entry, AsyncScope $co)
+     * AsyncCommand::scopedArg($this->runFlow(...), $this->delay);
+     * ```
+     *
+     * ★ `$body` 的形参个数**必须是 2**（先参数、后 scope）。AOT 按声明校验实参，
+     *   多一个少一个在真机上都是 Fatal（{@see \Drift\Dev\Lint\Rules\CallbackArity}）。
+     * ★ 与 `scoped()` 分成两个入口而不是"按 arity 自动判断"：反射在 AOT 下不可用。
+     *
+     * @param callable(mixed, AsyncScope): void $body
+     * @param null|callable $delay 排延时用的实现，语义见 {@see AsyncScope::task()}
+     *
+     * @api
+     */
+    public static function scopedArg(callable $body, ?callable $delay = null): self
+    {
+        return new self(
+            static fn (mixed $arg): Future => AsyncScope::task(
+                static function (AsyncScope $co) use ($body, $arg): void {
+                    $body($arg, $co);
+                },
+                $delay,
+            ),
+            null,
+        );
     }
 
     /**

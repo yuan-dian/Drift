@@ -189,6 +189,97 @@ final class ApiSurface
         return $out;
     }
 
+    /**
+     * 声明的完整签名（跨行累加，空白归一）。
+     *
+     * 只对方法 / 属性取值：类级 `@api` 的"签名"是空的，删掉它靠 `removed` 抓，
+     * 不需要额外文本。常量不取 —— 值进签名会让改文案也红。
+     *
+     * ★ 截断靠首个 `{` 或 `;`：签名里不会出现裸的这两个字符（默认值是字面量 /
+     *   `new` / 箭头函数），唯一的例外是默认值字符串里含 `{` —— 本仓无此写法。
+     * ★ 归一化必须让"一行写完"与"跨行 + trailing comma"产出**同一份文本**，
+     *   否则纯格式化就会误报 changed。步骤：折叠空白 → 括号逗号贴紧 → 去 trailing
+     *   comma → 逗号后补空格 → 返回类型的 `:` 后补空格（`::` 除外）。
+     *   已知代价：默认值字符串里含 `,` 会被插空格（罕见，且只会误报不会漏报）。
+     */
+    private static function signatureOf(array $lines, int $start, string $kind): string
+    {
+        if ($kind !== 'method' && $kind !== 'property') {
+            return '';
+        }
+
+        $sig = '';
+        for ($k = $start, $n = \count($lines); $k < $n; ++$k) {
+            $sig .= trim($lines[$k]);
+            if (strpbrk($lines[$k], '{;') !== false) {
+                break;
+            }
+        }
+
+        $sig = substr($sig, 0, strcspn($sig, '{;'));
+        $sig = (string) preg_replace('/\s+/', ' ', $sig);
+        $sig = (string) preg_replace('/\s*([(),])\s*/', '$1', $sig);
+        $sig = str_replace(',)', ')', $sig);
+        $sig = str_replace(',', ', ', $sig);
+        $sig = (string) preg_replace('/(?<!:)\s*:\s*(?!:)/', ': ', $sig);
+
+        return trim($sig);
+    }
+
+    /**
+     * `@api` 面的**可比对**快照：符号 => 签名，按符号排序。
+     *
+     * 与 {@see self::render()} 的分工：那个给人读（按层分组、带文件），这个给机器比。
+     * 只收 `@api` —— `@internal` 不是承诺，它变了不算破坏。
+     *
+     * @param array<string, mixed> $r `scan()` 的返回
+     * @return array<string, string>
+     */
+    public static function snapshot(array $r): array
+    {
+        $out = [];
+        foreach ($r['api'] as $e) {
+            $out[(string) $e['symbol']] = (string) ($e['signature'] ?? '');
+        }
+        ksort($out);
+
+        return $out;
+    }
+
+    /**
+     * 两个快照的差异。
+     *
+     * 三类分开报，因为它们的处置不同：`removed` / `changed` 是破坏性变更
+     * （要写 CHANGELOG 的 Breaking 小节），`added` 只是新增承诺。
+     *
+     * @param array<string, string> $old
+     * @param array<string, string> $new
+     * @return array{added: array<string, string>, removed: list<string>, changed: array<string, array{0: string, 1: string}>}
+     */
+    public static function diff(array $old, array $new): array
+    {
+        $added = [];
+        $removed = [];
+        $changed = [];
+
+        foreach ($new as $symbol => $signature) {
+            if (!\array_key_exists($symbol, $old)) {
+                $added[$symbol] = $signature;
+                continue;
+            }
+            if ($old[$symbol] !== $signature) {
+                $changed[$symbol] = [$old[$symbol], $signature];
+            }
+        }
+        foreach ($old as $symbol => $_) {
+            if (!\array_key_exists($symbol, $new)) {
+                $removed[] = $symbol;
+            }
+        }
+
+        return ['added' => $added, 'removed' => $removed, 'changed' => $changed];
+    }
+
     public static function selftest(): void
     {
         // 正例：类级 @api（多行 docblock）
@@ -206,6 +297,7 @@ final class ApiSurface
         self::assert($r['entries'] === [[
             'file' => 'src/App/C.php', 'line' => 3, 'layer' => 'App',
             'symbol' => 'C::$cache', 'kind' => 'property', 'visibility' => 'internal',
+            'signature' => 'private array $cache = []',
         ]], '单行 docblock property 解析不对: ' . json_encode($r['entries']));
 
         // 正例：方法带 owner（类名先于方法出现）
@@ -254,6 +346,46 @@ final class ApiSurface
         self::assert($r['unmatched'] === 0, '新形态样本误报 unmatched');
         self::assert($syms === ['I::layout()', 'I::paint()', 'I::$cb', 'I::seal()'], '新形态解析不对: ' . implode(',', $syms));
         self::assert($r['entries'][3]['visibility'] === 'api' && $r['entries'][1]['visibility'] === 'internal', '新形态 visibility 不对');
+
+        // 签名：跨行与一行写完必须归一成同一份（否则纯格式化就误报 changed）
+        $one = self::parseSource(
+            "/** @api */\nclass J\n{\n    /** @api */\n    public static function of(int \$a, string \$b = ''): self {}\n}\n",
+            'src/Widget/J.php'
+        );
+        $multi = self::parseSource(
+            "/** @api */\nclass J\n{\n    /** @api */\n    public static function of(\n        int \$a,\n        string \$b = '',\n    ): self {}\n}\n",
+            'src/Widget/J.php'
+        );
+        $sigOf = static function (array $r): array {
+            $out = [];
+            foreach ($r['entries'] as $e) {
+                $out[$e['symbol']] = $e['signature'];
+            }
+            return $out;
+        };
+        $a = $sigOf($one);
+        $b = $sigOf($multi);
+        self::assert($a['J::of()'] === 'public static function of(int $a, string $b = \'\'): self', '单行签名不对: ' . $a['J::of()']);
+        self::assert($a['J::of()'] === $b['J::of()'], "跨行签名未归一：{$a['J::of()']} vs {$b['J::of()']}");
+        self::assert($a['J'] === '', '类级签名应为空');
+
+        // 反例：常量不取签名（值进签名会让改文案也红）
+        $r = self::parseSource(
+            "/** @api */\nclass K\n{\n    /** @api */\n    public const string NAME = 'x';\n}\n",
+            'src/Widget/K.php'
+        );
+        self::assert($sigOf($r)['K::NAME'] === '', '常量不该取签名');
+
+        // snapshot / diff：三类差异都要分得开
+        $snap = self::snapshot(['api' => [
+            ['symbol' => 'B::x()', 'signature' => 'x'],
+            ['symbol' => 'A::y()', 'signature' => 'y'],
+        ]]);
+        self::assert(array_keys($snap) === ['A::y()', 'B::x()'], 'snapshot 未按符号排序: ' . json_encode(array_keys($snap)));
+        $d = self::diff(['A::y()' => 'y', 'B::x()' => 'x'], ['A::y()' => 'y2', 'C::z()' => 'z']);
+        self::assert($d['removed'] === ['B::x()'], 'removed 判定不对');
+        self::assert($d['changed'] === ['A::y()' => ['y', 'y2']], 'changed 判定不对');
+        self::assert($d['added'] === ['C::z()' => 'z'], 'added 判定不对');
 
         // 全仓护栏：解析器不许漏形态（unmatched 必须为 0）
         $root = dirname(__DIR__, 2);
@@ -311,6 +443,7 @@ final class ApiSurface
                     'symbol' => self::symbolOf($decl, $currentClass),
                     'kind' => $decl['kind'],
                     'visibility' => $vis,
+                    'signature' => self::signatureOf($lines, $j, $decl['kind']),
                 ];
             }
             break;
@@ -377,8 +510,10 @@ final class ApiSurface
         if (preg_match('/^function\s+(\w+)/', $trim, $m) === 1) {
             return ['kind' => 'function', 'symbol' => $m[1] . '()'];
         }
-        if (preg_match('/^(?:public\s+|protected\s+|private\s+)?(?:static\s+)?(?:readonly\s+)?const\s+(\w+)/', $trim, $m) === 1) {
-            return ['kind' => 'const', 'symbol' => $m[1]];
+        // const：PHP 8.3 起可带类型（`const array FIELDS = [...]`，本仓已在用）⇒
+        //   第一个词后面还有词时，第一个是类型、第二个是名字。
+        if (preg_match('/^(?:public\s+|protected\s+|private\s+)?(?:static\s+)?(?:readonly\s+)?const\s+([^\s=;]+)(?:\s+([^\s=;]+))?/', $trim, $m) === 1) {
+            return ['kind' => 'const', 'symbol' => ($m[2] ?? '') !== '' ? $m[2] : $m[1]];
         }
         // property：类型含 `?` / `\Ns\Type` / 联合类型，一律按"非空白非 = 非 ;"吞
         if (preg_match('/^(?:public|protected|private)\s+(?:static\s+)?(?:readonly\s+)?[^\s=;]+\s+\$(\w+)/', $trim, $m) === 1) {

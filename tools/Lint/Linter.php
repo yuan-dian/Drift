@@ -27,6 +27,7 @@ use Drift\Dev\Lint\Rules\DeadWidgetProperty;
 use Drift\Dev\Lint\Rules\DependencyDirection;
 use Drift\Dev\Lint\Rules\InternalLeak;
 use Drift\Dev\Lint\Rules\IntLiteralDivision;
+use Drift\Dev\Lint\Rules\JobFields;
 use Drift\Dev\Lint\Rules\NamespaceMismatch;
 use Drift\Dev\Lint\Rules\NestedSubscribe;
 use Drift\Dev\Lint\Rules\NanoHygiene;
@@ -76,6 +77,9 @@ final class Linter
             new DeadField(),
             new StaleDerived(),
             new AliasMutate(),
+            // JobArgs 的 FIELDS 是构造器参数表的手抄镜像（A207）：fromArgs 按位置填，
+            //   抄错即静默错值。反射在 AOT 下不可用 ⇒ 手写名单保留，校验交给这里。
+            new JobFields(),
             // §16.6.3 第三批（2026-10-15 按优先级补）
             new StrConcatLoop(),
             new NestedSubscribe(),

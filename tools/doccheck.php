@@ -94,6 +94,29 @@ function normalizeRelative(string $path): string
     return implode('/', $parts);
 }
 
+/**
+ * `src/` 下全部类型名（文件名去扩展名）—— 选型表的哨兵用。
+ *
+ * @return array<string, true>
+ */
+function classNames(string $dir): array
+{
+    $found = [];
+    foreach (scandir($dir) ?: [] as $entry) {
+        if ($entry === '.' || $entry === '..') {
+            continue;
+        }
+        $path = $dir . '/' . $entry;
+        if (is_dir($path)) {
+            $found += classNames($path);
+        } elseif (str_ends_with($entry, '.php')) {
+            $found[substr($entry, 0, -4)] = true;
+        }
+    }
+
+    return $found;
+}
+
 /** @return list<string> */
 function lineAnchors(string $src): array
 {
@@ -172,6 +195,44 @@ foreach (STALE_CLAIMS as $rel => $claims) {
         if (str_contains($body, $claim)) {
             $errors[] = $rel . ': 口径回潮 ' . $claim . '（' . $why . '）';
         }
+    }
+}
+
+/**
+ * 选型表哨兵：`docs/guides/widgets.md` 的「用」列点名的每个类型都必须真实存在。
+ *
+ * ★ 为什么要它：那张表是"先知道有它"的唯一入口，而控件改名/删除不会有任何症状 ——
+ *   文档继续指着一个不存在的名字，读者只会以为自己写错了。
+ * ★ 只查**第二列**（「用」）：第三列「别用它」里混着 `ImageFit::…` 这类非控件符号，
+ *   一起查会把正常的说明判成死链。
+ * ★ 下限哨兵：表被删空时逐个检查会**全部通过**（零个待查项），所以还要判条数。
+ */
+const WIDGET_TABLE_MIN = 40;
+
+$guidePath = $docs . '/guides/widgets.md';
+if (is_file($guidePath)) {
+    $classes = classNames($root . '/src');
+    $guide = (string) file_get_contents($guidePath);
+    $named = 0;
+    foreach (explode("\n", $guide) as $line) {
+        if (!str_starts_with($line, '|')) {
+            continue;
+        }
+        $cells = explode('|', $line);
+        preg_match_all('/`([A-Z][A-Za-z0-9]*)`/u', $cells[2] ?? '', $found);
+        foreach ($found[1] as $name) {
+            $named++;
+            if (!isset($classes[$name])) {
+                $errors[] = 'docs/guides/widgets.md: 选型表点名的 ' . $name . ' 在 src/ 下不存在（改名了？）';
+            }
+        }
+    }
+    if ($named < WIDGET_TABLE_MIN) {
+        $errors[] = sprintf(
+            'docs/guides/widgets.md: 选型表只剩 %d 个类型名（下限 %d）—— 表被删空时逐项检查会全部通过',
+            $named,
+            WIDGET_TABLE_MIN,
+        );
     }
 }
 

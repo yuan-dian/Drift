@@ -351,6 +351,11 @@ function drift_lint_selftest(string $root, Linter $linter): bool
         'page-self-widget' => [
             'src/Widget/PageSelfWidgetBad.php:' . Diagnostic::ERROR,
         ],
+        // FIELDS 是构造器参数表的手抄镜像（A207），fromArgs 按位置填 ⇒ 错位即静默错值。
+        //   Good 侧钉两件"看着像但绿"：带默认值的参数、typed const（`const array FIELDS`）。
+        'job-fields' => [
+            'src/App/JobFieldsBad.php:' . Diagnostic::ERROR,
+        ],
     ];
 
     // 三向对账：注册表 / 期望表 / 实际产出必须一一对应。
