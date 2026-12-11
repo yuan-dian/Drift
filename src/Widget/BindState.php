@@ -26,6 +26,18 @@ final class BindState extends State
             return SizedBox::make();
         }
 
-        return ($widget->builderClosure())($ctx);
+        $builder = $widget->builderClosure();
+
+        return $widget->wantsContext() ? $builder($ctx) : $builder();
+    }
+
+    public function dispose(): void
+    {
+        $widget = $this->widget();
+        if ($widget instanceof Bind) {
+            $widget->releaseBuilder();
+        }
+
+        parent::dispose();
     }
 }

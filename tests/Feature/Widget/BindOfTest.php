@@ -16,11 +16,11 @@ use Drift\Widget\Text;
 use Drift\Widget\Widget;
 
 /**
- * `Bind::of(Readable, $map)`：值的映射版本。
+ * `Bind::ofCtx(Readable, $map)`：值的映射版本，`$map` 收 `(值, BuildContext)`。
  *
  * 判据三条：
  *   ① 值真的到了 `$map` 手上（不是"闭包里自己再 get 一次"）；
- *   ② `BuildContext` 是**第二个**参数 —— 只用值时写 `fn ($v)` 就够；
+ *   ② `BuildContext` 是**第二个**参数（只要值时用 `Bind::of` 的 1 参形态）；
  *   ③ 读仍在 build 期发生 ⇒ 依赖由基座采集，值变只重跑这一段。
  *
  * ★ ③ 是这条原语唯一容易写错的地方：在 `of()` 里提前 `get()` 会把读挪到**构造期**，
@@ -61,7 +61,7 @@ final class BindOfPageS extends State
 
         return Column::make()->children([
             Text::make('静态标题'),
-            Bind::of($probe->name, function (string $value, BuildContext $ctx) use ($probe): Widget {
+            Bind::ofCtx($probe->name, function (string $value, BuildContext $ctx) use ($probe): Widget {
                 $probe->bindBuilds++;
 
                 // 第二个参数真的是 ctx：字号从主题取，写死的话这条会红
@@ -104,6 +104,40 @@ final class BindOfTest extends SmokeTestCase
 
         $root->settle();
         check('Bind::of · 没有新变化 ⇒ 不重复重建（收敛）', $probe->bindBuilds === 1, 'bind=' . $probe->bindBuilds);
+
+        $this->flushChecks();
+    }
+
+    public function testUnmountReleasesBuilder(): void
+    {
+        $probe = new BindOfProbe();
+        $root = self::mount(new BindOfPageW($probe));
+        $bind = findElement($root, static fn($e): bool => $e->widget() instanceof Bind)?->widget();
+
+        check('Bind · 卸载前持有 builder', $bind instanceof Bind && $bind->wantsContext());
+
+        $root->unmount();
+
+        // 不释放的话，绑 $this 的闭包会把页面对象图拖到 shutdown（探针判据 ⑤ 非 0 退出）
+        check('Bind · 卸载后释放 builder', $bind instanceof Bind && !$bind->wantsContext());
+
+        $this->flushChecks();
+    }
+
+    public function testSameWidgetCanMountTwice(): void
+    {
+        $name = Cell::of('A');
+        $bind = Bind::of($name, static fn (string $value): Widget => Text::make($value));
+        $one = self::mount($bind);
+        $two = self::mount($bind);
+
+        check('Bind · 同一模板挂两处都上屏', self::boundText($one) === 'A' && self::boundText($two) === 'A');
+
+        $one->unmount();
+        $name->set('B');
+        $two->settle();
+
+        check('Bind · 卸一处不影响另一处', self::boundText($two) === 'B', self::boundText($two));
 
         $this->flushChecks();
     }

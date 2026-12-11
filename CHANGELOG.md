@@ -20,6 +20,23 @@
 
 ## Unreleased
 
+- **`Bind` 的 builder 释放落在 Element 私有副本（A192）**：A16 的 `releaseBuilder()`
+  在卸载时直接改 `Bind` 的 builder，破坏了 `Widget` 可复用的契约；同一个 `Bind` 挂两处，
+  卸一处会让另一处渲染成 `SizedBox::zero()`。新增 `Widget::copyForElement()`（默认零拷贝），
+  `Bind` 覆盖为「封存模板 + clone」，`Element` 构造 / `update()` 取副本；释放只改副本，
+  A16 的页面对象图回收与退出码探针不变。判据：`BindOfTest::testSameWidgetCanMountTwice`。
+
+- **`Each::on` 补齐读方法列表入口（A193）**：与 `Bind::on` 对称，Store 只导出
+  `visible(): array` 时不必手写 `Bind::make` + `Each::make`；key 仍必填。
+
+- **读点收成「源或读方法 + 方法引用」（A191）**：`Bind` 加 `on(callable $read, \Closure $map)`，
+  与 `of` 对称 —— Store 只导出返回值（`authLabel(): string`）时也能一行订阅，不必为了订阅
+  改 Store 的公开面。`of` 收源、`on` 收读方法；编辑回调用方法引用（`$this->resetFlow(...)`）
+  或箭头函数，`static function ... use (...)` 与 `$x = $this->x` 别名在应用层归零。
+  分组值对象的下游统一收参数，不再二次订阅同一源；高频的 `progress` 从 `flow` 里拆出独立订阅
+  （此前能刷新只因 `runFlow` 恰好同时写了 `message`）。music 试点：闭包 21→0、别名 19→0、
+  `Bind::make` 9→0，AOT 探针 5/5、退出码 0。
+
 - **帧税量具重新量得动重排（A6）**：`FrameTaxMeasure` 的 `layoutUs` 自 2026-11-21
   （`9abcea88` 给 `RenderBox::layout()` 加了「未标脏 + 约束相同 ⇒ O(1)」的快速路径）
   起量的是**干净树的早退** —— 2000 与 12000 节点都是 0.2µs，连带 `frame_tax_aot` 的
