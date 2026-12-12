@@ -20,6 +20,48 @@
 
 ## Unreleased
 
+- **表面生命周期收口（A221）**：六个 surface 类里 `resize` / 底色 / `beginFrame` / `endFrame` 逐字重复，真正差异只有"造哪种画布"与"怎么贴屏"。收成 `CanvasSurface`（一份生命周期）+ `RenderBackend`（造画布）+ `SurfacePresenter`（贴屏）：Win32 Skia 直贴仍是独立 `Win32Presenter`，X11 / macOS / Win32 软光栅共用 `RgbaPresenter`。新增平台只写一个 presenter，新增后端只加 enum case + 一处 match；`RenderSurface` 公开接口未动。
+
+- **软阴影遮罩缓存（A219）**：`drift_skia_draw_shadow()` 原来每次调用都
+  `SkMaskFilter::MakeBlur` + `drawPath` —— 对同一张卡片**每帧重做一次完整高斯模糊**。
+  真机量到 `op:shadow` 是 paint 段的单项最大项（8 次/帧 1.49ms = 33%）。现在模糊结果
+  按 `(w,h,radius,sigma,argb)` 的位模式做键，烘成一张 premul 图像缓存，命中就
+  `drawImage` 一次 blit；超预算按最近使用淘汰，blit 用线性采样（默认 nearest 会在
+  滚动 / 动画时让阴影边缘跳像素）。
+  只缓存 `blur > 0`（硬边走 `drawRRect`，比查缓存还便宜）；缓存上限按字节（16MB / 32 条）；
+  离屏表面建不出来时按老路画，不丢阴影。
+  实测（同一份二进制，`DRIFT_NO_SHADOW_CACHE=1` 做对照）：端到端 **5.21 → 3.86ms**，
+  `op:shadow` **1.49 → 0.32ms**。像素：showcase 全窗 `ink_all_pct` 与改动前逐位相同
+  （38.7），逐像素最大通道差 **1/255**（全落在模糊尾巴的取整上）。
+- **`M4` 新增 `op:*` 拆分**：`SkiaCanvas` 给每个绘制原语加分类计时（`op:shape` /
+  `op:glyph` / `op:glyph-pack` / `op:shadow` / `op:path` / `op:image` / `op:clip` /
+  `op:layer` / `op:backdrop`），`M4` 报告按每帧毫秒降序输出并给出「残差 = PHP 侧盒树
+  遍历/取整/打包」。`op:*` 的口径统一是「跨界 + C++ 光栅」，唯一例外 `op:glyph-pack`
+  是纯 PHP。顺带修掉 `M4` 的一个分母错位：端到端样本从 `WARMUP` 之后取，段计时却含预热帧
+  ⇒ 现在同一帧起算。
+  **op 账单独一个桶（`SurfaceProfile::$ops`）**：op 的时间落在 `paint` 段**内部**，
+  混进段账 `$ns` 会让 `FrameRecord::unattributedMs()` 把 paint 内部耗时再算一遍
+  ⇒ 段外恒归零、"段外"这一行从调试报告里消失（账目看起来合理但错）。
+  `SurfaceProfile::selfTest()` 加了「两桶互不串门」判据，变异成混桶立刻红。
+- **字形绘制批量化（A218）**：`SkiaCanvas::drawParagraph()` 原来每个字形一次跨界调
+  `drift_skia_draw_glyph`，C++ 侧每次重建 `SkFont` / `SkPaint` 并重查 cmap。现在整段 run
+  打包成一条 12 字节/字形的交错缓冲，一次 `drift_skia_draw_glyphs()` 画完：跨界次数从
+  「字形数」降到「run 数」，`SkFont` / `SkPaint` 每段只造一次。面选择逐字保持原判据
+  （拉丁面缺字才回退 CJK），只在变化时 `setTypeface` ⇒ 像素不变。
+  **PHP 侧必须「数组攒 + implode」**：AOT 下 `$data .= pack(...)` 会写坏二进制串
+  （真机字全没、解释器全过，同 `packPath()` 那条坑）。
+  判据：smoke P2/P3 数 `draw_glyphs` 批次数（5 字形 1 次、两行 2 次），变异回逐字立刻红。
+
+- **渲染后端选择收口（A217）**：三平台各写了一份"选哪个光栅后端"，而且各缺一半 ——
+  `Win32Platform` 有显式偏好 `?string $renderer` 却没有桥探测兜底（纯 PHP 下默认 skia 直接
+  `Fatal error`），`X11Platform` / `MacosPlatform` 有 `function_exists()` 探测却没有显式参数
+  （强制不了软光栅，golden / conformance 拿不到确定性后端）。合并成 `RenderBackend::resolve()`
+  一处：偏好 `Skia` / `Soft`（`null` = 默认）× 桥可用性（可注入，不必真删桥），
+  六种组合直接钉住。三个 Platform 的构造器统一接 `?RenderBackend`（`new X11Platform(RenderBackend::Soft)`
+  现在能用了）。**行为变化**：纯 PHP 下 `new Win32Platform()` 不再 Fatal，自动降到软光栅；
+  显式 Soft 在 X11 / macOS 上从此真的生效。形状由 `assert-workflows` 的反向锚点守
+  （provider 不许再内联探测）。
+
 - **可拖动分栏 `SplitView`（A213）**：桌面壳最硬的结构缺口 —— `Dock` 五槽固定、`Flex` 只按
   `grow` 分，做不出「拖中间那条改两侧比例」。`SplitView::make($first, $second)` 按 `fraction`
   分两栏、`minFirst` / `minSecond` 给像素下限、拖动经 `onChanged(float)` 回报，与 `Slider`
@@ -292,7 +334,7 @@
   - 坐标口径统一为「**ABI 边界一律物理像素**」：AppKit 的点↔像素换算只在桥内按
     `backingScaleFactor` 做一次；`place()` 与 `position()` 都按客户区左上角，往返自洽。
   - 渲染已接 Skia（A171）：`MacosSurfaceProvider` 按 `function_exists('drift_skia_canvas_create')`
-    运行期探测，有桥走 `MacosSkiaSurface`（每帧新建 + 显式 `dispose()`），否则退回软光栅；
+    运行期探测，有桥走 `MacosPresenter` + `CanvasSurface`（每帧新建 + 显式 `dispose()`），否则退回软光栅；
     两个工程文件链 `cpp/skia-macos`（10 个 `.a` 整组列两遍 + system framework；ld64 无
     `--start-group`，`-all_load` 会撞 freetype 重复符号），`macos-build.yml`
     从 deps-v3 取包，探针新增 `[BACKEND] skia` 判据 —— 回退软光栅即红。
@@ -672,6 +714,8 @@
 - **盒样式唯一存储判据归 lint（A143）**：删掉 `smoke.php` 里反射遍历 `[Button, PopupPanel, AppBar]` 的窄判据，换成 lint 规则 `box-style-storage` —— 覆盖**全部 41 个产盒 Widget**（两条工厂路径都算），类型走 FQN 比对，可空 / 限定名不再漏。判据从 `pr` 档提到 `fast`，档位前移；射程严格限 `src/Widget/**`，不误伤 `src/Layout/Render*::$box` 与 `Modifier::$style`。
 
 ### Breaking
+
+- **后端选择改为 `RenderBackend` enum**：`Win32Platform` / `X11Platform` / `MacosPlatform` 与三个 `SurfaceProvider` 的 `?string $renderer` 改为 `?RenderBackend`；`new Win32Platform('soft')` 要写成 `new Win32Platform(RenderBackend::Soft)`。`RenderBackend` 从 `Drift\Platform` 移到 `Drift\Rendering` 并成为公开面；未知字符串由 `RenderBackend::from()` 抛 `ValueError`，不再静默降级。
 
 - **观测面重做（A134）**：`Application::setDebugRecorder()` / `debugRecorder()` 改为
   `setTraceSink()` / `traceSink()`，参数是 `Drift\Debug\TraceSink` 而非 `Recorder`。

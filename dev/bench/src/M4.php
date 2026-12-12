@@ -54,6 +54,14 @@ final class BenchApplication extends Application
  *   DC 就有效。跑完直接 `exit` —— 基准不是交互程序。
  *
  * ★ 前 `WARMUP` 帧丢弃：首帧要 build 整棵树，且 DWM 的第一帧要建合成表面。
+ *   段计时与端到端样本**同一起点**（`$i === WARMUP` 时 `SurfaceProfile::reset()`）。
+ *
+ * ★ `build/m4.repaint` 存在 ⇒ 每帧 `requestPaint()`：稳态空闲帧根本不重绘
+ *   （A107 登记制），不举手量到的是"没画"。
+ *
+ * ★ paint 段还有一层 `op:*` 拆分（`SkiaCanvas` 的分类计时）：`op:*` 是「跨界 +
+ *   C++ 光栅」，残差是 PHP 侧的盒树遍历 / 取整 / 打包。改原语成本时用
+ *   `DRIFT_NO_SHADOW_CACHE=1` 之类**同一份二进制**的开关做前后对照。
  */
 final class M4
 {
@@ -104,8 +112,25 @@ final class M4
         SurfaceProfile::$on = true;
         SurfaceProfile::reset();
 
+        // ★★ 稳态帧**根本不重绘**：`Frame` 的 paint 门控是「本帧 layout 跑过 或 有人举手」
+        //   （A107 登记制），空闲帧两条都不成立 ⇒ 整段跳过，paint 段恒 0。
+        //   量字形 / 光栅成本必须让每帧都举手，否则量到的是"没画"。
+        $forceRepaint = \is_file('build/m4.repaint');
+        if ($forceRepaint) {
+            $lines[] = '   ★ 强制每帧重绘（build/m4.repaint 存在）—— 量重绘帧，不是空闲帧';
+            $lines[] = '';
+        }
+
         $samples = [];
         for ($i = 0; $i < self::FRAMES; $i++) {
+            // 预热帧（建整棵树 + DWM 建合成表面）不计入：端到端样本本来就从 WARMUP
+            //   之后取，段计时也必须从同一帧起算，否则两张表的分子分母不是同一批帧。
+            if ($i === self::WARMUP) {
+                SurfaceProfile::reset();
+            }
+            if ($forceRepaint) {
+                $app->requestPaint();
+            }
             $t0 = \hrtime(true);
             $app->frame((float) $i * 16.6667, $constraints);
             $t1 = \hrtime(true);
@@ -176,6 +201,10 @@ final class M4
             Stats::ms($surfaceSum),
             (float) $surfaceSum * 100.0 / (float) \max(1, $total));
         $lines[] = '';
+        foreach (self::opLines($paintOwn, \count($samples)) as $line) {
+            $lines[] = $line;
+        }
+        $lines[] = '';
         $lines[] = '   ★ 旧路径这里还有一段 `toRgba`（Skia → PHP 字符串 4MB）+ 一次反向 swizzle，';
         $lines[] = '     直贴后**都不存在了**。改动前后的对比见 `26` §5。';
         $lines[] = '';
@@ -183,6 +212,74 @@ final class M4
         $lines[] = '                    < 50% ⇒ 才轮到 measure/place 拆分。';
         $lines[] = '';
         $lines[] = '   结论：' . self::verdict($surfaceSum, $total, $paintOwn, $layout, $settle, $pumpSum);
+
+        return $lines;
+    }
+
+    /**
+     * paint 段内部拆分：`op:*` 是「跨界 + C++ 光栅」，残差是 PHP 侧的盒树遍历、
+     * 取整与命令构造。
+     *
+     * ★ 两列必须一起看：只看到 op 合计小就把 paint 归给"PHP 太慢"、只看到 op 合计大
+     *   就归给"光栅慢"，都是猜。残差大 ⇒ 少走盒树（脏矩形/裁剪跳过）；某个 op 大 ⇒
+     *   那一类原语本身贵（阴影/模糊）或次数太多（纯色矩形当背景刷）。
+     *
+     * @return list<string>
+     */
+    private static function opLines(int $paintOwn, int $frames): array
+    {
+        $lines = [];
+        $lines[] = '   paint 段内部（每帧次数 / 每帧毫秒 / 占 paint 段）';
+        $lines[] = '   ' . \str_repeat('-', 56);
+
+        // 已经是一个独立的桶（`SurfaceProfile::$ops`），不必再按前缀筛 ——
+        // 筛一次反而是"看着像在防御、其实在替混桶打掩护"。
+        $ns = SurfaceProfile::$ops;
+        $calls = SurfaceProfile::$opCalls;
+        $rows = [];
+        foreach ($ns as $k => $v) {
+            $per = $frames > 0 ? (int) \round((float) $v / (float) $frames) : 0;
+            $rows[] = [$k, $per];
+        }
+        if ($rows === []) {
+            $lines[] = '   （没有 op 采样 —— 这一档没重绘，或 SurfaceProfile 没开）';
+            $lines[] = '';
+
+            return $lines;
+        }
+
+        // 每帧毫秒降序（量具要"最大的先读"）；同值时按键名定序，输出稳定可 diff。
+        \usort($rows, static function (array $a, array $b): int {
+            if ($a[1] !== $b[1]) {
+                return $b[1] <=> $a[1];
+            }
+
+            return \strcmp((string) $a[0], (string) $b[0]);
+        });
+
+        $sum = 0;
+        foreach ($rows as $row) {
+            $v = (int) $row[1];
+            $sum += $v;
+            $lines[] = \sprintf(
+                '   %-16s %8s 次/帧 %9s ms/帧 %6s%%',
+                (string) $row[0],
+                \number_format((float) ($calls[(string) $row[0]] ?? 0) / (float) \max(1, $frames), 1, '.', ''),
+                Stats::ms($v),
+                self::pct($v, $paintOwn),
+            );
+        }
+
+        $lines[] = '   ' . \str_repeat('-', 56);
+        $residual = \max(0, $paintOwn - $sum);
+        $lines[] = \sprintf(
+            '   %-16s %8s        %9s ms/帧 %6s%%',
+            '残差(PHP 遍历)',
+            '',
+            Stats::ms($residual),
+            self::pct($residual, $paintOwn),
+        );
+        $lines[] = '';
 
         return $lines;
     }

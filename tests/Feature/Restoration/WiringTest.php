@@ -14,6 +14,7 @@ use Drift\App\WindowSet;
 use Drift\Dev\Smoke\App\EchoApplication;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Platform\Win32\Win32Platform;
+use Drift\Rendering\RenderBackend;
 
 /** 真消费者：users 应用冷启动复原，以及组合根退出时确实写回一次。 */
 final class WiringTest extends SmokeTestCase
@@ -94,7 +95,7 @@ final class WiringTest extends SmokeTestCase
     public function testWindowSetRunPersistsRestoration(): void
     {
         winLoopReset();
-        $platform = new Win32Platform('soft');
+        $platform = new Win32Platform(RenderBackend::Soft);
         $scope = AppScope::make()->setRestoration(new RestorationStore($this->path));
         $set = WindowSet::at($platform, sys_get_temp_dir(), $this->appName);
 

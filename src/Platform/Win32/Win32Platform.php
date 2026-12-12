@@ -27,6 +27,7 @@ use Drift\Platform\SurfaceProvider;
 use Drift\Platform\Tray;
 use Drift\Platform\WakeReason;
 use Drift\Platform\WindowHost;
+use Drift\Rendering\RenderBackend;
 
 use function drift_win_config_dir;
 use function drift_win_ime_caret;
@@ -75,11 +76,11 @@ final class Win32Platform implements Platform
     private float $modalBlockedMs = 0.0;
 
     /**
-     * @param string|null $renderer 光栅后端（'skia'；null = 软光栅）。
+     * @param RenderBackend|null $renderer `null` = 默认（Skia，无桥时降级 Soft）。
      *   归组合根：换后端是部署形态，不是运行期配置。
      */
     public function __construct(
-        private readonly ?string $renderer = null,
+        private readonly ?RenderBackend $renderer = null,
     ) {
     }
 

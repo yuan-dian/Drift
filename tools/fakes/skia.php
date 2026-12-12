@@ -97,20 +97,38 @@ if (!function_exists('drift_skia_canvas_create')) {
         $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['draw_rect', $x, $y, $w, $h, $radius, $rgba, $stroke, $strokeWidth];
     }
 
-    function drift_skia_draw_glyph(
+    function drift_skia_draw_glyphs(
         int $canvas,
         string $family,
         bool $bold,
         float $fontSize,
-        float $penX,
-        float $baselineY,
-        int $codepoint,
         int $rgba,
+        string $data,
+        int $count,
     ): void {
-        if (!empty($GLOBALS['DRIFT_SMOKE_SKIA_SABOTAGE'])) {
-            $penX += 1.0; // 已知违规件：只服务量具反例自检（判据恒真 = 夹具空转）
+        // 记一条批次（判"跨界次数 = run 数"用），再展开成逐字条目 ——
+        // 既有读 `draw_glyph` 的判据不必跟着改。
+        $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['draw_glyphs', $family, $bold, $fontSize, $rgba, $count];
+
+        $sabotage = !empty($GLOBALS['DRIFT_SMOKE_SKIA_SABOTAGE']);
+
+        for ($i = 0; $i < $count; $i++) {
+            $rec = \unpack('lcp/fpen/fbase', \substr($data, $i * 12, 12));
+            $penX = (float) ($rec['pen'] ?? 0.0);
+            if ($sabotage) {
+                $penX += 1.0; // 已知违规件：只服务量具反例自检（判据恒真 = 夹具空转）
+            }
+            $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = [
+                'draw_glyph',
+                $family,
+                $bold,
+                $fontSize,
+                $penX,
+                (float) ($rec['base'] ?? 0.0),
+                (int) ($rec['cp'] ?? 0),
+                $rgba,
+            ];
         }
-        $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['draw_glyph', $family, $bold, $fontSize, $penX, $baselineY, $codepoint, $rgba];
     }
 
     function drift_skia_draw_ellipse(
@@ -282,6 +300,18 @@ function skiaGlyphCalls(): array
     $out = [];
     foreach ($GLOBALS['DRIFT_SMOKE_SKIA_CALLS'] ?? [] as $call) {
         if ($call[0] === 'draw_glyph') {
+            $out[] = $call;
+        }
+    }
+    return $out;
+}
+
+/** @return list<array> draw_glyphs 批次记录：[op, family, bold, fontSize, rgba, count]（跨界次数 = run 数） */
+function skiaGlyphBatches(): array
+{
+    $out = [];
+    foreach ($GLOBALS['DRIFT_SMOKE_SKIA_CALLS'] ?? [] as $call) {
+        if ($call[0] === 'draw_glyphs') {
             $out[] = $call;
         }
     }

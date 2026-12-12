@@ -4,58 +4,86 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Unit\Platform;
 
 use Drift\Dev\Tests\Support\SmokeTestCase;
-use Drift\Platform\Win32\Win32SurfaceProvider;
+use Drift\Rendering\RenderBackend;
 
 /**
- * 后端解析（§7.2 裁决 4：2026-10-17 默认从 `soft` 翻成 `skia`）。
+ * 后端解析：偏好（应用要什么）× 可用性（环境有什么）。
  *
- * ## 为什么值得单独立项
- *
- * 两条失败都是**静默**的，且症状离原因很远：
- * ① 默认没翻 ⇒ 界面继续锯齿（看着像"字模糙"，其实是走了软光栅）；
- * ② 显式 `'soft'` 被默认值吞掉 ⇒ 用户以为指定了确定性后端，实际跑的是 skia
- *    （golden 对比在某些机器上开始漂，但没有任何一处报错）。
- *
- * ## 表驱动
- *
- * 口径是**枚举性**的（`null` / `'skia'` / `'soft'` / 未知），将来加后端只加一行。
- *
- * ★ 表里必须配一条"默认值不是 `soft`"的前置判据：若哪天默认翻回 `soft`，
- *   第 3 行（显式 soft ⇒ soft）就变成"正解与兜底取值相同" ⇒ 对该值**恒真**，
- *   假绿且不会有人发现。
+ * 两条静默失败都值得单独立项：只认偏好 ⇒ 纯 PHP 下默认 Skia 调不存在的桥；
+ * 只认可用性 ⇒ 显式 Soft 被吞掉，golden 拿到不确定性后端。后端身份用 enum，
+ * 写错名字在类型层面不存在；探测用可注入的闭包，测试不必真删桥。
  */
 final class BackendResolveTest extends SmokeTestCase
 {
-    /**
-     * @return array<string, array{0: ?string, 1: string}>
-     */
+    /** @return array<string, array{0: ?RenderBackend, 1: bool, 2: RenderBackend}> */
     private static function table(): array
     {
         return [
-            'null ⇒ 默认' => [null, 'skia'],
-            '显式 skia' => ['skia', 'skia'],
-            '显式 soft' => ['soft', 'soft'],
-            '未知值退回默认' => ['vulkan', 'skia'],
+            '默认 + 有桥' => [null, true, RenderBackend::Skia],
+            '默认 + 无桥' => [null, false, RenderBackend::Soft],
+            '显式 skia + 有桥' => [RenderBackend::Skia, true, RenderBackend::Skia],
+            '显式 skia + 无桥' => [RenderBackend::Skia, false, RenderBackend::Soft],
+            '显式 soft + 有桥' => [RenderBackend::Soft, true, RenderBackend::Soft],
+            '显式 soft + 无桥' => [RenderBackend::Soft, false, RenderBackend::Soft],
         ];
     }
 
-    public function testResolveBackendTable(): void
+    public function testResolveTable(): void
     {
-        $default = Win32SurfaceProvider::resolveBackend(null);
-
         check(
-            'Platform · 前置：默认后端不是 soft（否则下面"显式 soft"那行对该值恒真）',
-            $default !== 'soft',
-            '默认实际 ' . $default,
+            'Platform · 前置：默认后端不是 Soft（否则"显式 Soft"两行对该值恒真）',
+            RenderBackend::DEFAULT !== RenderBackend::Soft,
+            '默认实际 ' . RenderBackend::DEFAULT->value,
         );
 
-        foreach (self::table() as $label => [$input, $expected]) {
-            $actual = Win32SurfaceProvider::resolveBackend($input);
+        foreach (self::table() as $label => [$preference, $available, $expected]) {
+            $probe = static fn (): bool => $available;
+            $actual = RenderBackend::resolve($preference, $probe);
             check(
-                'Platform · ' . $label . ' ⇒ ' . $expected,
+                'Platform · ' . $label . ' ⇒ ' . $expected->value,
                 $actual === $expected,
-                '入参 ' . ($input === null ? 'null' : "'" . $input . "'") . '，实际 ' . $actual,
+                '入参 ' . ($preference === null ? 'null' : $preference->value)
+                    . ' + 桥' . ($available ? '在' : '不在')
+                    . '，实际 ' . $actual->value,
             );
         }
+    }
+
+    public function testProbeIsCalledOnlyWhenSkiaIsWanted(): void
+    {
+        $calls = 0;
+        $probe = static function () use (&$calls): bool {
+            ++$calls;
+
+            return false;
+        };
+
+        RenderBackend::resolve(RenderBackend::Skia, $probe);
+        check('Platform · 显式 Skia 会问一次桥', $calls === 1, 'calls=' . $calls);
+
+        $calls = 0;
+        RenderBackend::resolve(RenderBackend::Soft, $probe);
+        check('Platform · 显式 Soft 不问桥', $calls === 0, 'calls=' . $calls);
+    }
+
+    public function testUnknownValueIsRejected(): void
+    {
+        $error = '';
+        try {
+            RenderBackend::from('vulkan');
+        } catch (\ValueError $e) {
+            $error = $e->getMessage();
+        }
+
+        check('Platform · 未知后端名由 ValueError 拒绝，不静默降级', $error !== '', '没有抛 ValueError');
+    }
+
+    public function testDefaultIsSkia(): void
+    {
+        check(
+            'Platform · 默认后端是 Skia',
+            RenderBackend::DEFAULT === RenderBackend::Skia,
+            '实际 ' . RenderBackend::DEFAULT->value,
+        );
     }
 }

@@ -144,7 +144,7 @@ rm build/m4.on              # 关掉，恢复无头三基准
 而修它只要 2–3 个文件、拆布局要 23 个 ⇒ 结论明确：**先修表面链**（`26` §5）。
 
 ★ 计时开关是 `Drift\Rendering\SurfaceProfile::$on`（默认关，关时每段只多一次静态读）。
-它在 `Win32SkiaSurface` 里采样，不在 `App` 层 —— 那三段本来就属于 `RenderSurface`。
+它在 `CanvasSurface` / 平台 presenter 里采样，不在 `App` 层 —— 那三段本来就属于 `RenderSurface`。
 
 ---
 

@@ -1596,6 +1596,13 @@ check(
     count($glyphsP2) === 5 && $p2Pens === $p2ExpectPens,
     '桥 penX=[' . implode(',', $p2Pens) . '] 期望=[' . implode(',', $p2ExpectPens) . ']'
 );
+// ★ 批处理的核心判据：跨界次数只跟 **run 数**走，与字形数无关。
+//   改回逐字版（或打包时漏了一条）这里立刻红 —— 而像素判据看不出来（画得一样）。
+check(
+    'Skia conformance · P2 整段一次过桥：5 字形只 1 次 draw_glyphs（跨界次数 = run 数）',
+    count(skiaGlyphBatches()) === 1 && (skiaGlyphBatches()[0][5] ?? 0) === 5,
+    '批次=' . count(skiaGlyphBatches()) . ' count=' . (skiaGlyphBatches()[0][5] ?? '无')
+);
 // ★ 判据从 "==" 放宽成 ">="（§24.2 #21）：拉丁字模改成 32 网格、位图宽取自真字体
 //   advance 之后，`H` 的字形在**位图内**左边留了 1 列空白（真字体的 side bearing）。
 //   `bearingX` 仍是 0（位图左沿 == pen），所以墨迹左沿 = penX + 空列 ⇒ 只会 ≥ penX。
@@ -1645,6 +1652,15 @@ check(
     'Skia conformance · P3 软光栅并集墨迹 bbox == 独立算式（两行都在内）',
     $inkP3 === skiaExpectedInkBounds($p3Paragraph, 0.0, 0.0, $pUnit),
     'ink=' . fmtInk($inkP3) . ' 期望=' . fmtInk(skiaExpectedInkBounds($p3Paragraph, 0.0, 0.0, $pUnit))
+);
+// 两行 = 两个 run ⇒ 两次跨界（不是 10 次）：批处理的单位是 run，不是段落
+check(
+    'Skia conformance · P3 每行一次过桥：2 行 = 2 次 draw_glyphs（不是 10 次逐字）',
+    count(skiaGlyphBatches()) === 2
+        && (skiaGlyphBatches()[0][5] ?? 0) === 5
+        && (skiaGlyphBatches()[1][5] ?? 0) === 5,
+    '批次=' . count(skiaGlyphBatches())
+        . ' counts=[' . (skiaGlyphBatches()[0][5] ?? '无') . ',' . (skiaGlyphBatches()[1][5] ?? '无') . ']'
 );
 // dpr=2：同一份命令流回放到 2× 画布 —— 位置 ×2、字号 ×2、墨迹随之（⑫ 同款口径）
 skiaBridgeReset();

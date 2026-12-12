@@ -142,7 +142,7 @@ f65e3073629bd5b41e45dffabdae31723c254c65a5c113bc9b00a0ffc89c147c
 
 - **三棵树**：不可变 Widget 描述意图，Element 管身份与生命周期，RenderObject 管布局与绘制；单向下行，显式 `setState()`。
 - **平台端口**：`Platform` 是能力端口集合，不是上帝接口；平台名只出现在组合根，壳在 C++ 侧暴露稳定 ABI，`.stub.php` 是唯一事实源，构建期做三向签名对账，运行期不握手。
-- **渲染**：`Canvas` 的扁平 op 流有 `RasterCanvas` / `SkiaCanvas` / `RecordingCanvas` 三实现；X11 走 `X11SkiaSurface`，不退回软光栅冒充通过。
+- **渲染**：`Canvas` 的扁平 op 流有 `RasterCanvas` / `SkiaCanvas` / `RecordingCanvas` 三实现；X11 走 `CanvasSurface` + `X11Presenter`，不退回软光栅冒充通过。
 - **验证**：`php bin/drift verify` 是唯一入口；T0 纯 PHP、T1 dev 壳 + 调试器、T2 AOT 真机。按[决策表](docs/guides/testing.md#改什么--跑什么)选层：常规改动由 CI 的 T2 门覆盖，AOT 敏感改动才本地重编译。
 
 心智模型从[心智模型](docs/concepts/model.md)进，再看[帧管线](docs/concepts/frame-pipeline.md)与[渲染模型](docs/concepts/rendering.md)。

@@ -171,6 +171,14 @@ function drift_skia_draw_image(
  * P4 · 阴影（投影形状几何 + 偏移 + 模糊 + 浓度）。`$x,$y,$w,$h` 被投影矩形（设备像素）；
  * `$argb` 阴影色（alpha = 浓度）；`$radius` 被投影形状圆角；`$dx,$dy` 偏移；
  * `$blur` 模糊半径（0 ⇒ 硬边）。
+ *
+ * ★ `$blur > 0` 走**遮罩缓存**：模糊结果只是 `(w,h,radius,blur,argb)` 的函数，
+ *   每帧重算一次完整高斯模糊纯属重复劳动（真机量到 8 次/帧 1.5ms，占 paint 段 33%）。
+ *   缓存的是**已着色的 premul 图像**，绘制时就是一次 blit ⇒ 视觉等价：实测全窗
+ *   最大通道差 1/255，只落在模糊尾巴上。
+ * ★ 探针开关 `DRIFT_NO_SHADOW_CACHE=1` 退回不缓存的画法 —— 量前后对照要用
+ *   **同一份二进制**，否则机器状态漂移会冒充优化收益。
+ * ★ 离屏表面建不出来（尺寸/内存极端）时按老路画，不丢阴影。
  */
 function drift_skia_draw_shadow(
     int $canvas,
@@ -207,29 +215,29 @@ function drift_skia_push_clip_path(
 ): void {}
 
 /**
- * 画**一个字形**，位置由 PHP 侧的排版给出（`penX` 是笔位、`baselineY` 是基线）。
+ * 画**一段 run 的全部字形**：`$data` 是 `$count` 条 12 字节记录（交错布局）。
  *
- * ★ 为什么是"一个字形一次调用"而不是"整段一次"：**几何必须来自 PHP**。
- *   §7.2 写着"段的几何（baseline / offsetX）是排版给的，画布只负责施加，不重算" ——
- *   若让 Skia 自己塑形，步进就换了一套（Skia 的 HarfBuzz 度量 ≠ Drift 的度量）
- *   ⇒ 断行位置、光标、命中全部对不上。代价是每帧 N 次跨边界（N = 字形数），
- *   这是 M1 的**已知代价**，批量化（一次传打包缓冲）留到有实测需求时再做。
+ * 几何仍全部来自 PHP（笔位、基线都是排版给的）—— 本函数只施加，不塑形。
+ * 批量化换的是跨边界次数（N → 1）与 `SkFont`/`SkPaint` 的构造次数，不是分工。
  *
- * ★ `$family` / `$bold`：`family` 当前**未使用**（Drift 的确定性字体没有真实对应物，
- *   一律用目录字体），留着是为了 M4 的 `SkiaTextMetricsProvider` 落地时不用改 ABI。
+ * ★ 记录布局与 `pack('lff', 码位, 笔位, 基线)` 逐字节对应（int32 + 两个 float32，
+ *   两端同机 ⇒ 机器字节序直接互通）。`$data` 短于 `$count × 12` 时整段不画并写
+ *   stderr（画半个 run 比不画更难查，静默不画同样难查）。
+ *
+ * ★ `$family` 当前**未使用**（Drift 的确定性字体没有真实对应物，一律用目录字体），
+ *   留着是为了 M4 的 `SkiaTextMetricsProvider` 落地时不用改 ABI。
  *   `$bold` 现在就用（选 Regular / Bold 字面）。
  *
  * ★ 字号是**物理像素**（= 逻辑字号 × dpr）—— 字形光栅在设备分辨率上做（§8.2 坑 2）。
  */
-function drift_skia_draw_glyph(
+function drift_skia_draw_glyphs(
     int $canvas,
     string $family,
     bool $bold,
     float $fontSize,
-    float $penX,
-    float $baselineY,
-    int $codepoint,
     int $rgba,
+    string $data,
+    int $count,
 ): void {}
 
 /**

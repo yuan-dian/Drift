@@ -583,7 +583,11 @@ function main(): void
         echo "[FAIL] surface provider\n";
         exit(1);
     }
-    echo '[BACKEND] ' . (\function_exists('drift_skia_canvas_create') ? 'skia' : 'raster') . "\n";
+    $surface = $provider->surface();
+    $backend = $surface instanceof \Drift\Rendering\CanvasSurface
+        ? $surface->backend()->value
+        : 'unknown';
+    echo '[BACKEND] ' . $backend . "\n";
     if (\function_exists('drift_skia_font_ready')) {
         echo '[FONT] ready=' . (\drift_skia_font_ready() ? '1' : '0') . "\n";
     }
