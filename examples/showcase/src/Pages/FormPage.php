@@ -14,11 +14,13 @@ use Drift\Widget\ButtonVariant;
 use Drift\Widget\Checkbox;
 use Drift\Widget\Column;
 use Drift\Widget\Expanded;
+use Drift\Widget\Field;
 use Drift\Geometry\FlexAlign;
 use Drift\Widget\Offstage;
 use Drift\Widget\Padding;
 use Drift\Widget\Radio;
 use Drift\Widget\Row;
+use Drift\Widget\Select;
 use Drift\Widget\Spacer;
 use Drift\Widget\Text;
 use Drift\Widget\TextArea;
@@ -170,6 +172,16 @@ final class FormPage extends ShowcasePage
             Text::make($this->submittedQuery === '' ? '回车之后这里显示提交的词' : '已提交：' . $this->submittedQuery)
                 ->caption(),
 
+            // ── H3.5「非文本输入也能有标签」──
+            //   `Select` / `DatePicker` 没有内建 label（`TextField` 有）—— 差异的根不是
+            //   漏了 setter，是排版散在 `TextFieldState` 里。`Field` 把它收成一处。
+            $this->sectionBar('非文本输入的标签（Field 包一层）'),
+            Text::make('`Select` 没有内建 label（`TextField` 有）。`Field` 与它共用**同一份排版**，只是入口不同：`Field::make($控件)->label(...)` 对任何控件都成立。')
+                ->caption(),
+            Field::make(Select::make(['北京' => '北京', '上海' => '上海'])->triggerWidth(140.0))
+                ->label('城市')
+                ->note('选项表由应用给，标签由 Field 给'),
+
             // ── H3「字段校验 + 长度约束」──
             //   错误态是表现（红边 + 红字）；校验规则仍住应用（下面那个「校验」按钮）。
             $this->sectionBar('字段校验与长度约束'),
@@ -252,7 +264,7 @@ final class FormPage extends ShowcasePage
                 ->caption(),
             Text::make('② 固定宽右对齐标签：定尺寸原语（SizedBox）到位，LayUI 的 90px 右对齐标签做得出。')
                 ->caption(),
-            Text::make('③ 仍缺：TextField 的 label 只有"字段上方"一种位置，右侧标签要自己拼 Row。')
+            Text::make('③ 标签位置：纵向（标签在上）用 `Field`，与 `TextField` 的 `label()` 是同一份排版；横向（标签在左、右对齐固定宽）仍要自己拼 Row —— 本页 `field()` 就是横向写法。')
                 ->caption(),
         ]);
     }

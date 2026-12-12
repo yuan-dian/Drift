@@ -110,35 +110,11 @@ final class TextFieldState extends EditableTextState
             $field->obscureValue(),
         );
 
-        $kids = [];
-        $label = $field->labelText();
-        if ($label !== null) {
-            // 标签在字段上方：`Column` 负责间距，`Text` 负责排版 —— 字段盒不必
-            // 知道"标签"这件事（它只管"一个输入井"）。
-            $kids[] = Text::make($label)->caption();
-        }
-        $kids[] = $box;
-
-        // 提示行：错误抢占辅助文本的位置（同一块地只放一句话）；计数恒在右端。
-        $note = $invalid ? $error : $field->helperText();
+        // 标签 / 提示行 / 计数的排版唯一来源是 `Field::layout()` —— 这里只备料。
         $max = $field->maxLengthValue();
         $counter = $max === null ? null : Utf8::length($this->text()) . '/' . $max;
 
-        if ($note !== '' || $counter !== null) {
-            $line = [];
-            if ($note !== '') {
-                $text = Text::make($note)->maxLines(1)->ellipsize();
-                $line[] = Expanded::make($invalid ? $text->error() : $text->caption());
-            } else {
-                $line[] = Spacer::make();
-            }
-            if ($counter !== null) {
-                $line[] = Text::make($counter)->caption();
-            }
-            $kids[] = Row::make()->spacing(8.0)->children($line);
-        }
-
-        return \count($kids) === 1 ? $box : Column::make()->spacing(4.0)->children($kids);
+        return Field::layout($box, $field->labelText(), $field->helperText(), $error, $counter);
     }
 
     #[\Override]

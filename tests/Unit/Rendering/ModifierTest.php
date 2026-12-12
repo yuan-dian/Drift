@@ -73,6 +73,8 @@ final class ModifierTest extends SmokeTestCase
             'withWidth' => [static fn(): Modifier => (new Modifier())->withWidth(10.0), false, Modifier::DIFF_GEOMETRY],
             'withHeight' => [static fn(): Modifier => (new Modifier())->withHeight(10.0), false, Modifier::DIFF_GEOMETRY],
             'withAspect' => [static fn(): Modifier => (new Modifier())->withAspect(2.0), false, Modifier::DIFF_GEOMETRY],
+            'withWidthIn' => [static fn(): Modifier => (new Modifier())->withWidthIn(10.0, 20.0), false, Modifier::DIFF_GEOMETRY],
+            'withHeightIn' => [static fn(): Modifier => (new Modifier())->withHeightIn(10.0, 20.0), false, Modifier::DIFF_GEOMETRY],
             'withFill' => [static fn(): Modifier => (new Modifier())->withFill(Color::fromRgb(1, 2, 3)), false, Modifier::DIFF_VISUAL],
             'withGradient' => [
                 static fn(): Modifier => (new Modifier())->withGradient(

@@ -5,6 +5,7 @@ namespace Drift\Widget;
 
 use Drift\Geometry\EdgeInsets;
 use Drift\Geometry\FlexAlign;
+use Drift\Geometry\MainAlign;
 use Drift\Layout\Overflow;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderFlex;
@@ -28,6 +29,13 @@ abstract class Flex extends MultiChildRenderObjectWidget
     protected float $spacing = 0.0;
     protected EdgeInsets $padding;
     protected FlexAlign $cross = FlexAlign::Start;
+
+    /**
+     * 主轴剩余空间的落位。默认 `Start` —— 与没有这个字段时的排布逐像素一致。
+     * ★ 不是 `grow` 的替代：`grow` 是"占剩余"，`main` 是"剩余没人要时放哪里"。
+     *   有 `grow` 子时剩余已被分光，`main` 自然退化为什么都不做。
+     */
+    protected MainAlign $main = MainAlign::Start;
 
     /**
      * C5：会超的容器必须**显式声明**。默认 Report 而不是 Clip —— 溢出在这种容器上
@@ -85,6 +93,25 @@ abstract class Flex extends MultiChildRenderObjectWidget
         return $this;
     }
 
+    /**
+     * 主轴对齐（剩余空间放哪里）。
+     *
+     * ```php
+     * Row::make()->main(MainAlign::SpaceBetween)   // 左右贴边、间隙均分
+     * Column::make()->main(MainAlign::Center)      // 内容竖向居中
+     * ```
+     *
+     * ★ 与 `cross()` 分家是因为两轴的合法值不同（`Stretch` 只在交叉轴、`Space*` 只在
+     *   主轴）；合成一个枚举会让每个消费点各写一遍"这个 case 在这里不合法"。
+     */
+    public function main(MainAlign $value): static
+    {
+        $this->mutate();
+        $this->main = $value;
+
+        return $this;
+    }
+
     public function overflow(Overflow $value): static
     {
         $this->mutate();
@@ -101,11 +128,12 @@ abstract class Flex extends MultiChildRenderObjectWidget
             $this->padding,
             $this->cross,
             $this->overflow,
+            $this->main,
         );
     }
 
     /**
-     * 五元配置全同 ⇒ 复用盒；任一项不同交回框架造新盒（配置真变本来就要全排一遍）。
+     * 六元配置全同 ⇒ 复用盒；任一项不同交回框架造新盒（配置真变本来就要全排一遍）。
      *
      * 子列表不在这里比：`syncBox()` 时子 Element 还没重建，拿不到新子盒 ——
      * 结构变化由 `MultiChildElement::adoptBoxes()` 发现并标脏。
@@ -126,6 +154,7 @@ abstract class Flex extends MultiChildRenderObjectWidget
             $this->padding,
             $this->cross,
             $this->overflow,
+            $this->main,
         );
     }
 

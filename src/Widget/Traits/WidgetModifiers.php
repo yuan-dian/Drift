@@ -150,6 +150,34 @@ trait WidgetModifiers
     }
 
     /**
+     * 宽度区间：`null` = 该端不设。子仍可在区间内按内容取尺寸（与 `width()` 定值不同）。
+     *
+     * ```php
+     * ->widthIn(180.0, 320.0)   // 弹层宽度随内容，但落在 180..320
+     * ->widthIn(null, 480.0)    // 只封顶
+     * ```
+     *
+     * ★ 两端都 `null` = 清掉区间。父约束更紧时听父的（与 `width()` 同一条规则）。
+     * @api
+     */
+    public function widthIn(?float $min, ?float $max): static
+    {
+        $this->mutate();
+        $this->mods = $this->mods->withWidthIn($min ?? \NAN, $max ?? \NAN);
+
+        return $this;
+    }
+
+    /** 高度区间；`null` = 该端不设 */
+    public function heightIn(?float $min, ?float $max): static
+    {
+        $this->mutate();
+        $this->mods = $this->mods->withHeightIn($min ?? \NAN, $max ?? \NAN);
+
+        return $this;
+    }
+
+    /**
      * 底色。
      * @api
      */

@@ -94,6 +94,14 @@ $this->flow = $this->asyncCommand(fn (array $paths): Future => AsyncScope::task(
 - 取消是往协程投 `AsyncCancelled` 异常，所以 body 里的 `catch (\Throwable)` 会连它一起接住。业务侧写 `catch (AsyncCancelled $e) { throw $e; }` 放在前面；即使忘了，`await()` / `sleep()` 入口也会把取消重新抛出来。
 - `src/Async` 不许依赖 `Drift\Platform`：定时器靠注入。`Environment::delay()` 是组合根递下来的能力（`AsyncScope::task()` 的第二参就是它），控件与命令不自己去拿平台。
 
+用协程体**造命令**时不必再手写 `make()` 包 `task()`：`AsyncCommand::scoped($body, $delay)` 收 `AsyncScope`，忽略命令参数；`scopedArg($body, $delay)` 的 body 多收一个**命令参数**（先参数、后 scope，形如 `fn ($entry, AsyncScope $co)`）。两者都是 `make()` 的加法快捷入口，旧写法照常可用。
+
+```php
+$this->flow = AsyncCommand::scoped($this->runFlow(...), $this->delay);
+```
+
+两个入口不能合成"按 `func_num_args()` 自动判断"：AOT 下反射不可用，回调按声明的 arity 开入口是硬约束（见[AOT 约束](../reference/aot-constraints.md#五闭包-arity)）。所以 body 的形参个数写错在解释器里也许能跑，AOT 编译期就报 —— `scoped()` 收 1 参、`scopedArg()` 收 2 参，别混。
+
 ## 命令本身是可观察值
 
 `AsyncCommand` 实现 `Readable`：`value()` / `isRunning()` 在 `build()` 期间读就订阅它——和 `Cell::get()` 走同一条采集栈。

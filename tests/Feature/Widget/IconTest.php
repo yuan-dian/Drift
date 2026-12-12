@@ -9,6 +9,7 @@ use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
 use Drift\Layout\RenderIcon;
 use Drift\Rendering\Color;
+use Drift\Rendering\Path;
 use Drift\Widget\Column;
 use Drift\Widget\Icon;
 use Drift\Widget\IconName;
@@ -94,6 +95,52 @@ final class IconTest extends SmokeTestCase
             ),
         );
         check('Sem · Icon 不进语义树（装饰性叶子）', $icTree->count() === 0, 'count=' . $icTree->count());
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 自绘图标：归一化 0..1 路径必须被乘到 `$size` 才画得出来。
+     *
+     * ★ 判据用**墨量下限**而不是"有墨"：不缩放时三条横线全挤在左上角一个像素里，
+     *   `ink > 0` 照样绿 —— 那是最容易漏过的假绿。
+     */
+    public function testCustomPathIconScalesToSizeAndDrawsInk(): void
+    {
+        $glyph = Path::create();
+        foreach ([0.28, 0.5, 0.72] as $yy) {
+            $glyph->moveTo(0.2, $yy)->lineTo(0.8, $yy);
+        }
+
+        $root = Icon::path($glyph, 16.0)->createElement();
+        $root->mount(null, smokeContext());
+        $box = $root->effectiveBox();
+        check('Icon · 自绘路径挂载即建出 RenderIcon', $box instanceof RenderIcon);
+        $box?->layout(BoxConstraints::loose(new Size(80.0, 80.0)));
+        check(
+            'Icon · 自绘路径同样固定 16×16',
+            $box?->size()?->width === 16.0 && $box?->size()?->height === 16.0,
+        );
+
+        $canvas = spinCanvas($box, 16, 16);
+        $ink = 0;
+        for ($yy = 0; $yy < 16; $yy++) {
+            for ($xx = 0; $xx < 16; $xx++) {
+                if (!$canvas->pixelAt($xx, $yy)->equals(Color::white())) {
+                    $ink++;
+                }
+            }
+        }
+        check(
+            'Icon · 自绘路径按 size 缩放（未缩放会只剩左上角一个像素）',
+            $ink >= 20,
+            'ink=' . $ink,
+        );
+
+        check(
+            'Icon · 自绘路径没有内置图标名（iconName 为 null）',
+            Icon::path($glyph, 16.0)->iconName() === null,
+        );
 
         $this->flushChecks();
     }

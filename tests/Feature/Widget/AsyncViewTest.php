@@ -121,6 +121,33 @@ final class AsyncViewTest extends SmokeTestCase
         $this->flushChecks();
     }
 
+    /**
+     * `AsyncView` 本身是 Widget ⇒ 直接挂，不需要 `->widget()` 收尾。
+     *
+     * ★ 与上面四个用例走**两条**路：那边经 `widget()` 别名，这边不经 —— 别名若被
+     *   误改成返回包装节点，只有这一条会红。
+     */
+    public function testMountsWithoutTheWidgetAlias(): void
+    {
+        $cell = Cell::of(AsyncValue::data('直接挂'));
+        $view = AsyncView::of(
+            $cell,
+            static fn (AsyncValue $v): Widget => Text::make('data:' . (string) $v->dataOr('')),
+        );
+
+        check('AsyncView · 自己就是 Widget（不必再收尾）', $view instanceof Widget);
+
+        $element = $view->createElement();
+        $element->mount(null, smokeContext());
+        check('AsyncView · 直接挂载即画出 data 支', self::hasText($element, 'data:直接挂'));
+
+        $this->advance($element, $cell, AsyncValue::error('挂了'));
+        check('AsyncView · 直接挂载时源变化照常重建', self::hasText($element, '挂了'));
+
+        $element->unmount();
+        $this->flushChecks();
+    }
+
     private function advance(Element $element, Cell $cell, AsyncValue $value): void
     {
         $cell->set($value);

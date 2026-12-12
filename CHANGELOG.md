@@ -20,6 +20,52 @@
 
 ## Unreleased
 
+- **可拖动分栏 `SplitView`（A213）**：桌面壳最硬的结构缺口 —— `Dock` 五槽固定、`Flex` 只按
+  `grow` 分，做不出「拖中间那条改两侧比例」。`SplitView::make($first, $second)` 按 `fraction`
+  分两栏、`minFirst` / `minSecond` 给像素下限、拖动经 `onChanged(float)` 回报，与 `Slider`
+  同一条受控纪律。只做两栏，多栏由**嵌套**表达（VS Code / IntelliJ 的面板树本来就是嵌套的）。
+  三处关键分家：`fraction` 不进 `matchesConfiguration()`（判了它 ⇒ 拖动期每帧重建整棵子树、
+  掉 State/焦点；**不是**为保指针捕获 —— 捕获钉在 `Element`，造新盒不断捕获，那条假设已被
+  变异证伪）、拖动期临时比例住渲染盒（受控值要等应用写回）、分隔条是子控件 `SplitHandle`
+  而不是盒内坐标判据（光标与悬停按控件解析，`hover()` 只给进/出没有坐标）。没给 `onChanged`
+  时分隔条整条交互链都不挂 —— 光标是"这里能拖"的承诺，不许空许；固定分栏用 `Dock` / `Flex`。
+  受控写回链路（`onChanged → Cell → Bind → setFraction → endDrag`）另有 feature 判据真帧走一遍。
+- **字段排版 `Field`（A214）**：`TextField` / `TextArea` 有 `label()`，`Select` / `ComboBox` /
+  `DatePicker` 没有 —— 表单里一半字段有标签一半没有。根因不是漏了 setter，是排版散在
+  `TextFieldState::build()` 里。`Field::make($control)->label(...)->note(...)->error(...)`
+  包任意控件，`Field::layout()` 是唯一排版实现（`TextFieldState` 直接调它，**零额外层**：
+  没标签没提示时返回控件本身）。不持值不校验 —— 不做拥有值的 `Form` 那条边界不变。
+- **控件面「不做」清单（A215）**：`ListTile` / `EmptyState` / `Badge` / `StatusBar` /
+  `Table` 分页五项按四条判据核过，全部不做，理由逐项写进裁决（重复度不够 / 一句组合能表达 /
+  两份应用侧形态不同 / 合并规则是业务知识）。省下的是 API 面，不是工作量。
+- **主轴对齐（A209）**：`Column` / `Row` 从前只有交叉轴对齐（`FlexAlign`），主轴靠固定间距凑
+  （实验工程里 `Row::make()->spacing(198)` 就是在手算两端对齐，窗口一变就错位）。新增
+  `MainAlign`（`Start` / `Center` / `End` / `SpaceBetween` / `SpaceAround` / `SpaceEvenly`）
+  与 `->main()`；两轴不合成一个枚举 —— `Stretch` 在主轴无意义、`SpaceBetween` 一系在交叉轴
+  无意义，合成后每个消费点都要写一遍"这个 case 在这里不合法"。语义边界：**只在有界主轴且
+  子项没吃满时起作用**（有 `grow` 子时剩余已被分光，对齐自然退化），溢出时也不参与 ——
+  对齐是分配之后的落位，不是第二种分配。`spacing` 先扣在剩余之前。第六构造参数追加在
+  `$overflow` 之后（必填项在前），现有位置实参一处都不用改。
+
+- **尺寸区间修饰（A210）**：`->widthIn($min, $max)` / `->heightIn($min, $max)`（`null` = 该端不设），
+  落在 `Modifier` 而不是新增 `ConstrainedBox` 控件 —— `width` / `height` / `boxSize` / `aspect`
+  已经是修饰字段，约束区间是同一件事的区间形态；做成包装控件会引入 `Expanded(ConstrainedBox(x))`
+  与 `ConstrainedBox(Expanded(x))` 的顺序陷阱。区间在 `tighten()` 里**先于**定值施加 ⇒ 区间是
+  本地窗口、定值是窗口里的一个点（`width(500)` 配 `widthIn(_, 400)` 得 400），父更紧时听父的。
+  **不加 `constraints(BoxConstraints)`**：它与 `width()` 的优先级无公认答案，而两次 `widthIn` /
+  `heightIn` 已覆盖全四边。
+
+- **自绘图标（A211）**：`Icon::path(Path, size)` / `IconButton::path(Path, label)` / `Button::iconPath(Path)`，
+  坐标口径是 **0..1 归一化**（与 `IconSet` 一致），由新增的 `Path::scaled()` 在构造期乘到目标尺寸 ——
+  `Button` 的图标尺寸随字号推（`$fontSize + 4`），调用方无从预知，所以不能用"逻辑像素"口径。
+  `Icon::iconName()` 放宽为 `?IconName`（`null` = 自绘），既有 `=== IconName::X` 断言不受影响。
+
+- **`AsyncView` 变成真 Widget（A212）**：从前 `AsyncView::of()` 返回 `self` 但不是 Widget，
+  必须写 `->widget()` 收尾，内部再包一层 `Bind` + 闭包。现在它自己就是 `StatefulWidget`，
+  可直接当子控件传、进 `Each`、出现在 `kidList` 里。`widget()` 保留为 `return $this` 的兼容别名
+  （`@deprecated`，调用点清零后删）。★ 必须是 `StatefulWidget`：`StatelessWidget` 的 `build()`
+  里读格子**不订阅**（`Tracker` 只在 `State::build()` 开帧），值变了永远不重建。
+
 - **`@api` 面机器基线（A208）**：`@api` 是承诺，从前只有一份 1394 行清单写着"当前无自动闸门，靠人工审查"。新增 `api-surface.json`（符号 => 归一化签名）与 `--api-snapshot` / `--api-check`，后者挂进 `verify` 的 `apiface` step，本地与 CI 跑同一条命令。三类差异（`removed` / `changed` / `added`）都退出 1——加一条 `@api` 该是有意识的决定，且放行 `added` 会让基线悄悄过期。**改参数名也算破坏**（PHP 8 的 named argument 会断）。签名归一化让"一行写完"与"跨行 + trailing comma"产出同一份文本，纯格式化不误报。
 
 - **`JobArgs::FIELDS` 一致性 lint（A207）**：`FIELDS` 是构造器参数表的手抄镜像，`fromArgs()` 按位置填，抄错一位即"参数错位但类型都对"的静默错值。新增 `job-fields` 规则，报错直接给出该抄的正确字面量。写规则时发现一个既有缺陷：`SourceFile` 把类体的 `use JobArgs;` 当成文件级 import，覆盖了真正的 `use Drift\App\JobArgs;`，导致所有按 FQN 判的规则静默判否（探针第一次跑出"扫到 0 个 Job"，0 error 是假绿）——已修为"见过类型声明之后的 `use` 不是 import"。

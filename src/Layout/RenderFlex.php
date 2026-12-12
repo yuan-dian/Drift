@@ -7,6 +7,7 @@ use Drift\Errors;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\EdgeInsets;
 use Drift\Geometry\FlexAlign;
+use Drift\Geometry\MainAlign;
 use Drift\Geometry\Size;
 use Drift\Rendering\Canvas;
 
@@ -14,7 +15,7 @@ use Drift\Rendering\Canvas;
  * 弹性盒（`Column` / `Row` 的渲染侧）。
  *
  * 两遍：按子自己的声明定起点（`basis` / 0 / 自然尺寸）→ 有界主轴分配（加正剩余
- *   或压负溢出）→ 按 `FlexAlign` 定位。
+ *   或压负溢出）→ 按 `MainAlign` 放主轴、`FlexAlign` 放交叉轴。
  *
  * 起点只看子自己，不看兄弟：纯 grow 子起点恒 0（`Expanded` 语义），`shrink` 子用
  *   自然尺寸做压缩基准。`0` 是合法主轴尺寸，不能用"0 表示无界"。不是 `final`。
@@ -33,6 +34,8 @@ class RenderFlex extends RenderBox implements ChildContainer
      * @param float $spacing 主轴相邻子的间距（不含 padding）
      * @param FlexAlign $crossAlign 交叉轴对齐
      * @param Overflow $overflow 必填、无默认值：会超的容器必须显式声明溢出策略
+     * @param MainAlign $mainAlign 主轴剩余空间的落位；追加在 `$overflow` 之后是
+     *   **为了不改动已有位置实参**（`overflow` 是必填项，可选参数只能排在它后面）
      */
     public function __construct(
         // ★ **AOT：会被继承的类字段不能是 `private`** —— tpc 按运行时类型查属性表，
@@ -42,13 +45,14 @@ class RenderFlex extends RenderBox implements ChildContainer
         protected readonly EdgeInsets $padding = new EdgeInsets(),
         protected readonly FlexAlign $crossAlign = FlexAlign::Start,
         protected readonly Overflow $overflow = Overflow::Report,
+        protected readonly MainAlign $mainAlign = MainAlign::Start,
     ) {
     }
 
     /**
-     * 新配置与本盒**完全等价**吗（方向 / 间距 / padding / 交叉对齐 / 溢出策略）？
+     * 新配置与本盒**完全等价**吗（方向 / 间距 / padding / 交叉对齐 / 溢出策略 / 主轴对齐）？
      *
-     * 只比这五个构造参数，不比子层 —— 子列表增删由
+     * 只比这六个构造参数，不比子层 —— 子列表增删由
      * `MultiChildElement::adoptBoxes()` 发现并 `markNeedsLayout()`。
      * 任一项不同必须返回 `false`（父类契约：几何变了交回框架造新盒）。
      */
@@ -58,12 +62,14 @@ class RenderFlex extends RenderBox implements ChildContainer
         EdgeInsets $padding,
         FlexAlign $crossAlign,
         Overflow $overflow,
+        MainAlign $mainAlign = MainAlign::Start,
     ): bool {
         return $this->vertical === $vertical
             && $this->spacing === $spacing
             && $this->padding->equals($padding)
             && $this->crossAlign === $crossAlign
-            && $this->overflow === $overflow;
+            && $this->overflow === $overflow
+            && $this->mainAlign === $mainAlign;
     }
 
     /**
@@ -164,7 +170,12 @@ class RenderFlex extends RenderBox implements ChildContainer
         $crossInner = $vertical
             ? $clamped->width - $this->padding->horizontal()
             : $clamped->height - $this->padding->vertical();
-        $this->placeChildren($mains, max(0.0, $crossInner));
+        // 主轴余量按**盒自身**的夹后尺寸算，不按约束上限：上限宽松时拿上限分配会把
+        //   子项推出盒外（与交叉轴"按盒居中不按上限居中"同一条账）。
+        $mainInner = $vertical
+            ? $clamped->height - $this->padding->vertical()
+            : $clamped->width - $this->padding->horizontal();
+        $this->placeChildren($mains, max(0.0, $crossInner), max(0.0, $mainInner));
 
         return $size;
     }
@@ -363,13 +374,33 @@ class RenderFlex extends RenderBox implements ChildContainer
         );
     }
 
-    /** @param list<float> $mains */
-    private function placeChildren(array $mains, float $crossMax): void
+    /**
+     * @param list<float> $mains
+     * @param float $crossMax 交叉轴可用量
+     * @param float $mainMax 主轴可用量（盒自身夹后尺寸减 padding）
+     */
+    private function placeChildren(array $mains, float $crossMax, float $mainMax): void
     {
+        $count = \count($this->kids);
+        $lead = 0.0;
+        $gapExtra = 0.0;
+
+        if ($count > 0) {
+            $used = $this->spacing * ($count - 1);
+            foreach ($mains as $value) {
+                $used += $value;
+            }
+            // 负剩余 = 溢出 ⇒ 对齐不参与，仍从起点排（落位由 Overflow 策略兜）
+            $free = $mainMax - $used;
+            if ($free > 0.0) {
+                [$lead, $gapExtra] = $this->distribute($free, $count);
+            }
+        }
+
         // padding **在这里施加**（不是 paint 期的 translate）：子盒的 `offset` 必须
         //   包含它，否则 `hitTest()` 与 `absoluteOrigin()` 拿到的坐标比画出的差一个
         //   padding ⇒ 命中区与绘制区错位（IME 候选框 / 菜单锚点同受影响）。
-        $pen = $this->vertical ? $this->padding->top : $this->padding->left;
+        $pen = ($this->vertical ? $this->padding->top : $this->padding->left) + $lead;
 
         foreach ($this->kids as $index => $kid) {
             $cross = $this->vertical ? $kid->size()->width : $kid->size()->height;
@@ -388,8 +419,30 @@ class RenderFlex extends RenderBox implements ChildContainer
                 $kid->setOffset($pen, $offset + $this->padding->top);
             }
 
-            $pen += $mains[$index] + $this->spacing;
+            // `$gapExtra` 在最后一个子之后也加一次，但 `$pen` 此后不再被读 ⇒ 无观察者
+            $pen += $mains[$index] + $this->spacing + $gapExtra;
         }
+    }
+
+    /**
+     * 剩余空间 → [起点偏移, 每个间隙的额外偏移]。
+     *
+     * 返回一对而不是在循环里按 case 现算：`SpaceBetween` 的份数是 `n - 1`、
+     *   `SpaceAround` 是 `2n`、`SpaceEvenly` 是 `n + 1`，逐子算等于每帧多一次除法。
+     *
+     * @return array{float, float}
+     */
+    private function distribute(float $free, int $count): array
+    {
+        return match ($this->mainAlign) {
+            MainAlign::Start => [0.0, 0.0],
+            MainAlign::Center => [$free / 2.0, 0.0],
+            MainAlign::End => [$free, 0.0],
+            // 单个子没有"之间"可填 ⇒ 退化为 Start（与 Flutter 同）
+            MainAlign::SpaceBetween => $count > 1 ? [0.0, $free / ($count - 1)] : [0.0, 0.0],
+            MainAlign::SpaceAround => [$free / (2.0 * $count), $free / $count],
+            MainAlign::SpaceEvenly => [$free / ($count + 1), $free / ($count + 1)],
+        };
     }
 
     /**

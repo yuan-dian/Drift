@@ -40,10 +40,12 @@ DIP → 设备像素有三类量，口径不同，别混：
 
 组合优先，别先写盒：
 
-- `Row` / `Column` / `Each` 继承 `Flex`，用 `children(array)` 给子，`spacing(float)` 给间距，`paddingAll(float)` 给内边距，`cross(FlexAlign)` 定交叉轴对齐（`FlexAlign` 有 `Start` / `Center` / `End` / `Stretch`），`overflow()` 定策略。
+- `Row` / `Column` / `Each` 继承 `Flex`，用 `children(array)` 给子，`spacing(float)` 给间距，`paddingAll(float)` 给内边距，`cross(FlexAlign)` 定交叉轴对齐（`FlexAlign` 有 `Start` / `Center` / `End` / `Stretch`），`main(MainAlign)` 定**主轴剩余空间**放哪里（`MainAlign` 有 `Start` / `Center` / `End` / `SpaceBetween` / `SpaceAround` / `SpaceEvenly`），`overflow()` 定策略。
+- **`main()` 不是 `Expanded` 的替代**：`grow` 是"占剩余"，`main()` 是"剩余没人要时放哪里"。有 `grow` 子时剩余已被分光，`main()` 自然什么都不做；溢出时也不参与（仍从起点排）。
 - `Padding::make($kid)->all()` / `symmetric()` / `only()`：只加内边距，尺寸由子决定。
 - `Center::make($kid, $alignment?)`：居中或按 `Alignment` 放。
 - **定尺寸直接设在控件上**：`$kid->width($w)` / `->height($h)` / `->boxSize($w, $h)`。它们写进 `Modifier`，任何产盒的控件都能用。**不要**再包一层 `SizedBox::make($kid)->width(…)` —— 多一层 Element，布局结果一样。
+- **要区间而不是定值**：`->widthIn($min, $max)` / `->heightIn($min, $max)`（`null` = 该端不设）。子仍可在区间内按内容取尺寸；父约束更紧时听父的，与 `width()` 同一条规则。**没有 `ConstrainedBox`**：约束是修饰字段，不是包装控件（做成包装器会引入 `Expanded(ConstrainedBox(x))` 与 `ConstrainedBox(Expanded(x))` 的顺序陷阱）。
 - `Expanded::make($kid)->flex($share)`：在主轴上吃弹性份额，`RenderFlex` 读 `flex()`。
 - `Offstage`：跳过 layout，尺寸为 null，命中测试自然为 null——切页保活就是靠它，不靠销毁。
 
@@ -60,11 +62,31 @@ DIP → 设备像素有三类量，口径不同，别混：
 | 写法 | 管什么 | 用在哪 |
 |---|---|---|
 | `Column::cross(FlexAlign)` | 交叉轴上的子排列 | `Flex` 容器 |
+| `Column::main(MainAlign)` | 主轴**剩余空间**的落位（居中 / 贴尾 / 两端 / 均分） | `Flex` 容器 |
 | `->alignSelf(FlexAlign)` | 单个子覆盖父的交叉轴对齐 | `Flex` 的子 |
 | `Stack::alignment(Alignment)` | 非定位子相对**盒**的位置 | `Stack` |
 | `->alignContent(Alignment)` | 单个内容在**盒内**的位置 | 单子控件（`Align` / `Center` 是它的类形态） |
 
 `alignContent` 用在 `Stack` 上不报错，但语义是"整块内容在盒里怎么放"——盒不比内容大时看不出变化。写错会留一条 `stack-align-content` 诊断。
+
+## 可拖动分栏
+
+`SplitView` 是**唯一**能拖的两栏容器 —— `Dock` 五槽固定、`Flex` 只按 `grow` 分，都改不了比例。
+
+```php
+SplitView::make($this->sidebar(), $this->content())
+    ->minFirst(180.0)     // 第一块最少 180px（窗口太小时比例让位于它）
+    ->minSecond(320.0)
+    ->fraction($this->store->sidebar())                    // 受控：值住应用
+    ->onChanged(fn (float $f) => $this->store->setSidebar($f))
+```
+
+- `fraction` 是**比例**不是像素 —— 窗口缩放时两侧按比例跟随，不必在 resize 时重算。
+- 拖动只调 `onChanged(新值)`，与 `Slider` 同一条受控纪律：**必须写回** `fraction()`，否则拖得动、松手回弹。
+- 不给 `onChanged` 时分隔条不可拖（不亮光标、不接指针）—— 固定分栏用 `Dock` / `Flex`。
+- 只做两栏。三栏以上用**嵌套**：`SplitView::make($nav, SplitView::make($list, $detail))`。
+- 主轴无界（放进 `ScrollView`）时比例没有分母，两块按自然尺寸排。
+- `padding()` 有效，但它会把分隔条一起内缩 —— 要线贯通整个高度，两侧留白在各自内部声明。
 
 ## 无界用 INF，不用 0 哨兵
 
