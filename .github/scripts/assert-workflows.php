@@ -909,6 +909,10 @@ foreach (['shown', 'viewport', 'surface ready', 'attached', '[BACKEND]', '[FONT]
         fail("probe 缺少 {$stage} 阶段标记 —— 初始化卡住时无法定位到具体调用");
     }
 }
+// `[BACKEND]` 必须问**已取到的表面**，不能只凭 function_exists 猜桥。
+if (!str_contains($linuxMainPhp, '$surface = $provider->surface();')) {
+    fail('probe 没先取表面就问 backend —— `$surface` 未定义会直接崩在 [BACKEND] 之前');
+}
 // [PROBE] 细分打标已完成使命（真凶最终靠 WM 就绪检查 + 失败 artifact 定位），留着只是噪声。
 if (str_contains($linuxMainPhp, '[PROBE]')) {
     fail('probe 又塞回 [PROBE] 打标 —— 已完成使命，留着只是噪声');
@@ -916,20 +920,25 @@ if (str_contains($linuxMainPhp, '[PROBE]')) {
 // ★ 反向锚点：probe 的"attach 前手动 resize"是绕过，会让 probe PASS 掩盖真实应用首帧空白。
 //   尺寸必须由框架侧自己取，probe 只验证框架行为。
 if (preg_match('/->resize\s*\(/', $linuxMainPhp)) {
-    fail('probe 又在 attach 前手动 resize —— 会掩盖 X11RasterSurface 初始 0×0 的真实缺陷');
+    fail('probe 又在 attach 前手动 resize —— 会掩盖 CanvasSurface 初始 0×0 的真实缺陷');
 }
 if (!str_contains($x11ProviderPhp, 'clientSize(') || !str_contains($x11ProviderPhp, '->resize(')) {
     fail('X11SurfaceProvider 创建表面时没按客户区定尺寸 —— 真实应用首帧会是 0×0 空白');
 }
-if (!str_contains($x11PlatformPhp, 'new X11SurfaceProvider($windowHandle, $this->displayHost())')) {
+if (preg_match('/new X11SurfaceProvider\(\s*\$windowHandle,\s*\$this->displayHost\(\)/', $x11PlatformPhp) !== 1) {
     fail('X11Platform 没把窗口宿主传给 surface provider —— 尺寸来源与 screen 不是单点');
+}
+if (!str_contains($x11PlatformPhp, '$this->renderer')) {
+    fail('X11Platform 没把后端偏好传给 surface provider —— 显式 soft 会被静默吞掉');
 }
 fwrite(STDOUT, '  ok     C++ 桥按 OS 选 sources，PHP 平台实现双向 ignore：' . count($bridgeProjects) . " 份工程无混编\n");
 
 // ── X11 侧真正消费 Skia 产物 ─────────────────────────────────────────
 // 只编出 .a 不算接上渲染后端。这里守住四段链路：surface 用 SkiaCanvas、
 // provider 有桥就切过去、C++ 桥跨平台、工程真的链 13 个 .a。
-$x11SkiaSurfacePhp = (string) @file_get_contents($root . '/src/Platform/X11/X11SkiaSurface.php');
+$x11PresenterPhp = (string) @file_get_contents($root . '/src/Platform/X11/X11Presenter.php');
+$rgbaPresenterPhp = (string) @file_get_contents($root . '/src/Rendering/RgbaPresenter.php');
+$renderBackendPhp = (string) @file_get_contents($root . '/src/Rendering/RenderBackend.php');
 $skiaBridgeCc = (string) @file_get_contents($root . '/cpp-src/skia/drift_skia.cc');
 $x11PresentCc = (string) @file_get_contents($root . '/cpp-src/x11/drift_x11.cc');
 // toRgba() 给的是逐字节 RGBA，XImage 的 32bpp masks 是 R=0xff0000/G=0xff00/B=0xff。
@@ -942,13 +951,12 @@ if (str_contains($x11PresentCc, '((uint32_t)src[i*4+2] << 16)')) {
     fail('X11 贴屏又按 BGRA 打包了 —— 那是 Win32 SetDIBitsToDevice 的口径，Xlib 不是');
 }
 $x11SkiaAnchors = [
-    [$x11SkiaSurfacePhp, 'use Drift\\Rendering\\SkiaCanvas;', 'X11 Skia surface 必须用 SkiaCanvas'],
-    [$x11SkiaSurfacePhp, "drift_x11_present(\n                \$this->windowHandle,", 'X11 Skia surface 必须走 X11 贴屏桥'],
-    [$x11SkiaSurfacePhp, '->toRgba()', 'X11 Skia surface 必须取回像素（Xlib 没有零拷贝直贴）'],
-    [$x11SkiaSurfacePhp, '->dispose()', 'X11 Skia surface 每帧必须释放原生画布'],
-    [$x11ProviderPhp, "function_exists('drift_skia_canvas_create')", 'provider 必须运行期探测 Skia 桥（纯 PHP 单测仍走软光栅）'],
-    [$x11ProviderPhp, 'new X11SkiaSurface(', 'provider 有桥时必须切到 Skia 表面'],
-    [$x11ProviderPhp, 'new X11RasterSurface(', 'provider 必须保留无桥时的软光栅回退'],
+    [$x11PresenterPhp, 'extends RgbaPresenter', 'X11 presenter 必须走共用的 RGBA 贴屏链'],
+    [$x11PresenterPhp, 'drift_x11_present(', 'X11 presenter 必须走 X11 贴屏桥'],
+    [$rgbaPresenterPhp, '->toRgba()', 'RGBA presenter 必须取回像素（Xlib 没有零拷贝直贴）'],
+    [$rgbaPresenterPhp, '->dispose()', 'RGBA presenter 必须释放 Skia 原生画布'],
+    [$x11ProviderPhp, 'new CanvasSurface(', 'provider 必须造统一表面，不再各写一份生命周期'],
+    [$x11ProviderPhp, 'new X11Presenter(', 'provider 必须按平台装配 presenter'],
     [$skiaBridgeCc, "#ifdef _WIN32\n// ★ 必须在 phpx.h", 'Skia 桥的 Windows 专属头必须被平台宏包住'],
     [$skiaBridgeCc, '#include <windows.h>', 'Windows 分支仍要包含 windows.h（不能删了 Windows 支持）'],
     [$skiaBridgeCc, 'readlink("/proc/self/exe"', 'Linux 字体定位必须走 /proc/self/exe，而不是 cwd'],
@@ -980,10 +988,62 @@ foreach (['- -lharfbuzz', '- -licu', '- -lskottie', '- -lsksg', '- -lskparagraph
         fail('Linux project.yml 又链回已裁剪的库 ' . $needle . ' —— 与 base.yml 的零引用裁决冲突');
     }
 }
-if (str_contains($x11SkiaSurfacePhp, 'drift_win_present')) {
-    fail('X11 Skia surface 混进了 Win32 直贴桥 —— 两套 present ABI 不通用');
+if (str_contains($x11PresenterPhp, 'drift_win_present')) {
+    fail('X11 presenter 混进了 Win32 直贴桥 —— 两套 present ABI 不通用');
 }
 fwrite(STDOUT, '  ok     X11 真正消费 Skia：' . count($x11SkiaAnchors) . " 个链路环节 + 裁剪库反向判据\n");
+
+// ── 后端选择收口 ─────────────────────────────────────────────────────
+// 三平台各有自己的 provider / Platform，历史上一个只认偏好、另一个只认探测 ——
+// 两边都缺一半。收口后判据必须成对：认 `RenderBackend`、且不再内联探测。
+// ★ 反向锚点比正向重要：有人把 `function_exists()` 抄回 provider 时，正向锚点
+//   可能仍然通过（provider 里还留着 RenderBackend 调用），只有反向锚点会红。
+$backendSelect = [
+    'Win32' => [
+        $root . '/src/Platform/Win32/Win32SurfaceProvider.php',
+        $root . '/src/Platform/Win32/Win32Platform.php',
+        '/new Win32SurfaceProvider\(\s*\$windowHandle,\s*\$this->renderer\s*\)/',
+    ],
+    'X11' => [
+        $root . '/src/Platform/X11/X11SurfaceProvider.php',
+        $root . '/src/Platform/X11/X11Platform.php',
+        '/new X11SurfaceProvider\(\s*\$windowHandle,\s*\$this->displayHost\(\),\s*\$this->renderer\s*,?\s*\)/',
+    ],
+    'macOS' => [
+        $root . '/src/Platform/Macos/MacosSurfaceProvider.php',
+        $root . '/src/Platform/Macos/MacosPlatform.php',
+        '/new MacosSurfaceProvider\(\s*\$windowHandle,\s*\$this->displayHost\(\),\s*\$this->renderer\s*,?\s*\)/',
+    ],
+];
+foreach ($backendSelect as $name => [$providerPath, $platformPath, $construct]) {
+    $providerPhp = (string) @file_get_contents($providerPath);
+    $platformPhp = (string) @file_get_contents($platformPath);
+    if (!str_contains($providerPhp, 'RenderBackend::resolve(')) {
+        fail("{$name} 的 provider 没走 RenderBackend —— 三平台各写一份选后端，改漏一处就分叉");
+    }
+    if (str_contains($providerPhp, "function_exists('drift_skia_canvas_create')")) {
+        fail("{$name} 的 provider 又内联了桥探测 —— 探测只许住在 RenderBackend（偏好与可用性两个维度不能分家）");
+    }
+    if (!str_contains($providerPhp, 'new CanvasSurface(')) {
+        fail("{$name} 的 provider 没造统一表面 —— resize / 底色 / 清屏又会各抄一份");
+    }
+    if (!str_contains($providerPhp, 'Presenter(')) {
+        fail("{$name} 的 provider 没装配平台 presenter —— 贴屏路径会散回表面类");
+    }
+    if (preg_match($construct, $platformPhp) !== 1) {
+        fail("{$name}Platform 没把后端偏好真正传给 provider —— 显式 Soft 会被静默吞掉");
+    }
+}
+if (!str_contains($renderBackendPhp, 'enum RenderBackend: string')) {
+    fail('RenderBackend 不再是 enum —— 未知后端名会重新变成静默降级');
+}
+if (!str_contains($renderBackendPhp, "function_exists('drift_skia_canvas_create')")) {
+    fail('RenderBackend 不再运行期探测 Skia 桥 —— 纯 PHP 下默认 Skia 会调不存在的函数');
+}
+if (!str_contains($renderBackendPhp, '$probe !== null')) {
+    fail('RenderBackend 的探测不可注入 —— "有桥 / 无桥"只能靠真删桥来测');
+}
+fwrite(STDOUT, "  ok     后端选择收口：enum + 可注入探测，3 平台统一表面与 presenter\n");
 
 // ── X11 输入桥：char / wheel 必须真到框架 ───────────────────────────────
 // Windows 桥有 WM_CHAR → KeyEvent::character() 与 WM_MOUSEWHEEL → ScrollEvent；

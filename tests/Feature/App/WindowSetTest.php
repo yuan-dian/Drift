@@ -12,6 +12,7 @@ use Drift\Dev\Tests\Support\RecordingTaskHost;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
 use Drift\Platform\Win32\Win32Platform;
+use Drift\Rendering\RenderBackend;
 use Drift\Widget\Text;
 use Drift\Widget\Widget;
 
@@ -28,7 +29,7 @@ use Drift\Widget\Widget;
  * | `release` 在**异常路径**也执行 | 一次崩溃变成"崩两次"（AOT shutdown 访问冲突） |
  * | `repaintForResize` 认句柄 | 副窗的拖动去重排主窗（只画错窗） |
  *
- * ## 为什么用真 `Win32Platform('soft')` 而不是假平台
+ * ## 为什么用真 `Win32Platform(RenderBackend::Soft)` 而不是假平台
  *
  * `WindowSet` 的每一步都在问平台端口（`window()` / `surface()` / `screen()` /
  * `configDir()`）。写个假平台等于把这些端口全绕开，测的只剩 for 循环。
@@ -78,7 +79,7 @@ final class WindowSetTest extends SmokeTestCase
      */
     public function testOpenRegistersWindowAndUsesActualClientSize(): void
     {
-        $platform = new Win32Platform('soft');
+        $platform = new Win32Platform(RenderBackend::Soft);
         $app = new EchoApplication();
         $set = WindowSet::at($platform, $this->dir, 'test');
 
@@ -125,7 +126,7 @@ final class WindowSetTest extends SmokeTestCase
      */
     public function testWindowIsShownOnlyAfterTheFirstFrame(): void
     {
-        $platform = new Win32Platform('soft');
+        $platform = new Win32Platform(RenderBackend::Soft);
         $set = WindowSet::at($platform, $this->dir, 'test');
         $set->open('main', 320, 240, static function (): Application {
             return new EchoApplication();
@@ -157,7 +158,7 @@ final class WindowSetTest extends SmokeTestCase
      */
     public function testTitleDefaultsToApplicationTitleAndCanBeOverridden(): void
     {
-        $platform = new Win32Platform('soft');
+        $platform = new Win32Platform(RenderBackend::Soft);
         $set = WindowSet::at($platform, $this->dir, 'test');
 
         $set->open('main', 320, 240, static function (): Application {
@@ -195,7 +196,7 @@ final class WindowSetTest extends SmokeTestCase
      */
     public function testEachSlotPersistsItsOwnGroup(): void
     {
-        $platform = new Win32Platform('soft');
+        $platform = new Win32Platform(RenderBackend::Soft);
         $set = WindowSet::at($platform, $this->dir, 'test');
 
         $set->open('main', 320, 240, static function (): Application {
@@ -232,7 +233,7 @@ final class WindowSetTest extends SmokeTestCase
      */
     public function testReleaseRunsAfterPersistExactlyOnce(): void
     {
-        $platform = new Win32Platform('soft');
+        $platform = new Win32Platform(RenderBackend::Soft);
         $released = 0;
         $sawFile = false;
 
@@ -279,7 +280,7 @@ final class WindowSetTest extends SmokeTestCase
      */
     public function testReleaseRunsEvenWhenTheLoopThrows(): void
     {
-        $platform = new Win32Platform('soft');
+        $platform = new Win32Platform(RenderBackend::Soft);
         $released = 0;
 
         // 第 2 帧抛：`attach()` 内部跑第 1 帧，进循环后的第一帧是第 2 帧。
@@ -337,7 +338,7 @@ final class WindowSetTest extends SmokeTestCase
      */
     public function testRepaintForResizeIgnoresUnknownHandle(): void
     {
-        $platform = new Win32Platform('soft');
+        $platform = new Win32Platform(RenderBackend::Soft);
         $set = WindowSet::at($platform, $this->dir, 'test');
         $set->open('main', 320, 240, static function (): Application {
             return new EchoApplication();
@@ -359,7 +360,7 @@ final class WindowSetTest extends SmokeTestCase
     /** `statePath = ''` ⇒ 退化为不持久化（平台没给配置目录时的静默降级） */
     public function testEmptyStatePathDegradesToNoPersistence(): void
     {
-        $platform = new Win32Platform('soft');
+        $platform = new Win32Platform(RenderBackend::Soft);
         $set = WindowSet::at($platform, '', 'test');
         $set->open('main', 320, 240, static function (): Application {
             return new EchoApplication();
@@ -380,7 +381,7 @@ final class WindowSetTest extends SmokeTestCase
     /** `at()` 注入基础目录；`file()` 与窗口几何共用同一应用身份 */
     public function testAtAndFileShareAppIdentity(): void
     {
-        $set = WindowSet::at(new Win32Platform('soft'), $this->dir, 'test');
+        $set = WindowSet::at(new Win32Platform(RenderBackend::Soft), $this->dir, 'test');
 
         check(
             'WindowSet · file() 取同一应用专属目录下的另一份文件',

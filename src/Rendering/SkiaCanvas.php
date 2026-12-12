@@ -19,7 +19,7 @@ use function drift_skia_canvas_create;
 use function drift_skia_canvas_destroy;
 use function drift_skia_concat;
 use function drift_skia_clear_source;
-use function drift_skia_draw_glyph;
+use function drift_skia_draw_glyphs;
 use function drift_skia_draw_image;
 use function drift_skia_draw_path;
 use function drift_skia_draw_rect;
@@ -105,8 +105,8 @@ final class SkiaCanvas implements Canvas
     /**
      * 画布句柄 —— 只给壳侧直贴路径用（`drift_win_present_skia()`）：让壳直接读
      * Skia 表面贴屏，像素不进 PHP（否则每帧两次 swizzle + 4MB 跨界）。
-     * 0 = 创建失败 ⇒ 调用方（`Win32SkiaSurface`）回落到"这一帧不贴"，不是错误。
-     * @api platform 只有 `src/Platform/Win32/Win32SkiaSurface` 会读它
+     * 0 = 创建失败 ⇒ 调用方（`Win32Presenter` 直贴）回落到"这一帧不贴"，不是错误。
+     * @api platform 只有 `src/Platform/Win32/Win32Presenter` 会读它
      */
     public function handle(): int
     {
@@ -262,6 +262,7 @@ final class SkiaCanvas implements Canvas
             return;
         }
         $device = $this->toDevice($rect);
+        $t = SurfaceProfile::$on ? \hrtime(true) : 0;
         drift_skia_push_clip(
             $this->handle,
             $device->left,
@@ -269,6 +270,7 @@ final class SkiaCanvas implements Canvas
             $device->width,
             $device->height,
         );
+        $this->opAdd('op:clip', $t);
         ++$this->skiaDepth;
     }
 
@@ -282,7 +284,9 @@ final class SkiaCanvas implements Canvas
         if ($this->skiaDepth <= 0) {
             return;
         }
+        $t = SurfaceProfile::$on ? \hrtime(true) : 0;
         drift_skia_pop_clip($this->handle);
+        $this->opAdd('op:clip', $t);
         --$this->skiaDepth;
     }
 
@@ -304,6 +308,7 @@ final class SkiaCanvas implements Canvas
         $argb = $paint->color->toArgb();
 
         $this->applyPaintSource($paint);
+        $t = SurfaceProfile::$on ? \hrtime(true) : 0;
         drift_skia_draw_rect(
             $this->handle,
             $device->left,
@@ -315,11 +320,12 @@ final class SkiaCanvas implements Canvas
             $stroke,
             $width,
         );
+        $this->opAdd('op:shape', $t);
         $this->clearPaintSource();
     }
 
     /**
-     * 段落绘制：把已排好的字形逐个交给 Skia（位置由 `Paragraph` 给，本类不重算）。
+     * 段落绘制：整段 run 打包后**一次**交给 Skia（位置由 `Paragraph` 给，本类不重算）。
      * 与 `RasterCanvas::drawParagraph()` 逐行对齐：同样的偏移叠加、同样的
      * 设备像素取整、同样的"笔位 += advance"。
      */
@@ -344,33 +350,50 @@ final class SkiaCanvas implements Canvas
             $pen = $originX + $line->offsetX;
 
             foreach ($line->runs as $run) {
-                $family = $run->face->familyName();
-                $bold = $run->face->weight()->isBold();
+                $count = \count($run->glyphs);
+                if ($count === 0) {
+                    continue;
+                }
+
                 // 每个 run 自己的颜色与字号（富文本）；`-1` = 用整段 Paint。
                 //   单段路径恒 `-1` 且 style === 段落 style ⇒ 逐字节不变。
                 $pixelSize = $run->style->size * $dpr;
                 $argb = $run->argb >= 0 ? $run->argb : $paintArgb;
 
+                // ★ 数组攒 + implode，不能 `$data .= pack(...)`：二进制串在 AOT 下
+                //   循环内累加拼接会写坏（同 `packPath()` 那条坑）⇒ 真机字全没、解释器全过。
+                // ★ 与 `RasterCanvas::blendBitmap()` 同口径：字形原点量化到设备像素，
+                //   字形的 offsetX/offsetY 在逻辑空间叠加后**一次**量化。
+                $tp = SurfaceProfile::$on ? \hrtime(true) : 0;
+                $parts = [];
                 foreach ($run->glyphs as $glyph) {
-                    // 与 `RasterCanvas::blendBitmap()` 同口径：字形原点量化到设备像素。
-                    // 字形的 offsetX/offsetY 在逻辑空间叠加后一次量化
-                    //   （Raster 的 blendBitmap 入参已是 `pen + offsetX`，round 在函数内做）。
-                    $penDevice = round(($pen + $glyph->offsetX) * $dpr);
-                    $baselineDevice = round(($baselineLogical + $glyph->offsetY) * $dpr);
-
-                    drift_skia_draw_glyph(
-                        $this->handle,
-                        $family,
-                        $bold,
-                        $pixelSize,
-                        $penDevice,
-                        $baselineDevice,
+                    $parts[] = \pack(
+                        'lff',
                         $glyph->codepoint,
-                        $argb,
+                        round(($pen + $glyph->offsetX) * $dpr),
+                        round(($baselineLogical + $glyph->offsetY) * $dpr),
                     );
-
                     $pen += $glyph->advance;
                 }
+                $data = \implode('', $parts);
+                // 打包是纯 PHP（每字一次 round+pack）⇒ 与跨界分开记：
+                //   合在一起就分不清"该少画字"还是"该少跨界"。
+                $this->opAdd('op:glyph-pack', $tp);
+
+                $family = $run->face->familyName();
+                $bold = $run->face->weight()->isBold();
+
+                $t = SurfaceProfile::$on ? \hrtime(true) : 0;
+                drift_skia_draw_glyphs(
+                    $this->handle,
+                    $family,
+                    $bold,
+                    $pixelSize,
+                    $argb,
+                    $data,
+                    $count,
+                );
+                $this->opAdd('op:glyph', $t);
             }
         }
     }
@@ -407,6 +430,7 @@ final class SkiaCanvas implements Canvas
         $argb = $paint->color->toArgb();
 
         $this->applyPaintSource($paint);
+        $t = SurfaceProfile::$on ? \hrtime(true) : 0;
         drift_skia_draw_ellipse(
             $this->handle,
             $device->left,
@@ -417,6 +441,7 @@ final class SkiaCanvas implements Canvas
             $stroke,
             $width,
         );
+        $this->opAdd('op:shape', $t);
         $this->clearPaintSource();
     }
 
@@ -432,6 +457,7 @@ final class SkiaCanvas implements Canvas
         CanvasCapabilities::assertStrokePaint($paint, 'drawLine');
 
         $this->applyPaintSource($paint);
+        $t = SurfaceProfile::$on ? \hrtime(true) : 0;
         drift_skia_draw_line(
             $this->handle,
             round($this->scale->deviceX($x1, $this->offsetX)),
@@ -441,6 +467,7 @@ final class SkiaCanvas implements Canvas
             $paint->color->toArgb(),
             $paint->strokeWidth,
         );
+        $this->opAdd('op:line', $t);
         $this->clearPaintSource();
     }
 
@@ -465,6 +492,7 @@ final class SkiaCanvas implements Canvas
         $argb = $paint->color->toArgb();
 
         $this->applyPaintSource($paint);
+        $t = SurfaceProfile::$on ? \hrtime(true) : 0;
         drift_skia_draw_path(
             $this->handle,
             $count,
@@ -474,6 +502,7 @@ final class SkiaCanvas implements Canvas
             $paint->isStroke(),
             $paint->strokeWidth,
         );
+        $this->opAdd('op:path', $t);
         $this->clearPaintSource();
     }
 
@@ -501,6 +530,7 @@ final class SkiaCanvas implements Canvas
             $sx = $sy = $sw = $sh = 0.0;
         }
 
+        $t = SurfaceProfile::$on ? \hrtime(true) : 0;
         drift_skia_draw_image(
             $this->handle,
             $image->rgba(),
@@ -510,6 +540,7 @@ final class SkiaCanvas implements Canvas
             $device->left, $device->top, $device->width, $device->height,
             $hasSrc,
         );
+        $this->opAdd('op:image', $t);
     }
 
     /**
@@ -524,6 +555,7 @@ final class SkiaCanvas implements Canvas
         $dpr = $this->scale->dpr;
         $device = $this->toDevice($shadow->rect);
 
+        $t = SurfaceProfile::$on ? \hrtime(true) : 0;
         drift_skia_draw_shadow(
             $this->handle,
             $device->left, $device->top, $device->width, $device->height,
@@ -533,6 +565,7 @@ final class SkiaCanvas implements Canvas
             $shadow->dy * $dpr,
             $shadow->blur * $dpr,
         );
+        $this->opAdd('op:shadow', $t);
     }
 
     /** 压入合成层（P4 · Optional）；不透明度无量纲，不与变换叠加 */
@@ -541,11 +574,13 @@ final class SkiaCanvas implements Canvas
         if ($this->handle === 0) {
             return;
         }
+        $t = SurfaceProfile::$on ? \hrtime(true) : 0;
         drift_skia_push_layer($this->handle, $opacity);
+        $this->opAdd('op:layer', $t);
         ++$this->skiaDepth;
     }
 
-    /** 弹出合成层（P4 · Optional） */
+    /** 弹出合成层（P4 · Optional）—— 层内的绘制到这里才真正合成，成本记在这里 */
     public function popLayer(): void
     {
         if ($this->handle === 0) {
@@ -554,7 +589,9 @@ final class SkiaCanvas implements Canvas
         if ($this->skiaDepth <= 0) {
             return;
         }
+        $t = SurfaceProfile::$on ? \hrtime(true) : 0;
         drift_skia_pop_layer($this->handle);
+        $this->opAdd('op:layer', $t);
         --$this->skiaDepth;
     }
 
@@ -576,6 +613,7 @@ final class SkiaCanvas implements Canvas
             return;
         }
 
+        $t = SurfaceProfile::$on ? \hrtime(true) : 0;
         drift_skia_blur_backdrop(
             $this->handle,
             $sigma * $this->scale->dpr,
@@ -584,6 +622,7 @@ final class SkiaCanvas implements Canvas
             $device->width,
             $device->height,
         );
+        $this->opAdd('op:backdrop', $t);
     }
 
     /**
@@ -599,7 +638,9 @@ final class SkiaCanvas implements Canvas
             return;
         }
         [$count, $verbs, $coords] = $this->packPath($path);
+        $t = SurfaceProfile::$on ? \hrtime(true) : 0;
         drift_skia_push_clip_path($this->handle, $count, $verbs, $coords);
+        $this->opAdd('op:clip', $t);
         ++$this->skiaDepth;
     }
 
@@ -735,6 +776,27 @@ final class SkiaCanvas implements Canvas
                 . '要跨机确定性就随包附带 fonts/，否则检查系统字体是否可用',
                 Errors::DIAGNOSTIC,
             );
+        }
+    }
+
+    /**
+     * 绘制原语的分类计时（只服务 M4 的 paint 内部拆分）。
+     *
+     * 口径统一：`op:*` = **跨界调用 + C++ 侧光栅**那一小段，PHP 侧的准备
+     * （取整、打包、遍历盒树）留在 paint 段的残差里。唯一的例外是
+     * `op:glyph-pack`（纯 PHP，单独记才能分清"该少画字"和"该少跨界"）。
+     *
+     * ★ 记进 `SurfaceProfile::$ops` 而不是 `$ns`：op 的时间在 `paint` 段**内部**，
+     *   混进段账会让调试链的「段外」被算成负数（见 `SurfaceProfile::$ops`）。
+     * ★ 不用 `SurfaceProfile::time()`：那要包一个闭包，生产路径上每个 op 都分配一个
+     *   Closure 对象 —— `$on` 为 false 也省不掉分配。这里内联「取时钟 → 调桥 → 记账」，
+     *   关着的时候只有一次静态 bool 读。
+     * ★ 段名用 `op:` 前缀：不进 `FrameStage` 表（那张表管帧循环顺序，op 没有顺序约束）。
+     */
+    private function opAdd(string $stage, int $t0): void
+    {
+        if ($t0 !== 0) {
+            SurfaceProfile::addOp($stage, \hrtime(true) - $t0);
         }
     }
 

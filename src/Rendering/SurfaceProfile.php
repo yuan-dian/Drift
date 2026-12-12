@@ -6,6 +6,9 @@ namespace Drift\Rendering;
 /**
  * 表面级计时：`beginFrame` / `toRgba` / `present` 三段。
  *
+ * ★ **两个桶，别混**：`$ns` 只收 `FrameStage` 常量（帧循环的段），`$ops` 只收
+ *   绘制原语（`op:*`，落在 `paint` 段**内部**）。混桶的后果见 `$ops` 注释。
+ *
  * ★ **默认关闭，零开销**：`$on` 为 false 时各调用点只做一次静态 bool 读
  *   （AOT 下是一次全局读 + 分支），不取时钟、不写数组。
  *
@@ -27,10 +30,36 @@ final class SurfaceProfile
     /** @var array<string, int> 段名 → 调用次数 */
     public static array $calls = [];
 
+    /**
+     * **绘制原语**的累计纳秒（`op:*` 段名，由 `Canvas` 实现喂）。
+     *
+     * ★★ 必须与 `$ns` **分开两个桶**，不能混：`$ns` 的键是 `FrameStage` 常量，
+     *   而 op 的时间**落在 `paint` 段内部** —— 混进去就有两处会静默错：
+     *   ① `FrameRecord::unattributedMs()` 把 `$ns` 全加起来减帧成本，op 被算两遍
+     *      ⇒ 段外恒 `max(0, …)` 归零，"段外"这一行从调试报告里消失；
+     *   ② 调试链的耗时表会把 `op:shape` 与 `layout` 并列，读的人以为它们是同级段。
+     *   两者都不是崩溃，是**账目看起来合理但错**（最难查的那种）。
+     */
+    public static array $ops = [];
+
+    /** @var array<string, int> 绘制原语 → 调用次数 */
+    public static array $opCalls = [];
+
     public static function add(string $key, int $elapsedNs): void
     {
         self::$ns[$key] = (self::$ns[$key] ?? 0) + $elapsedNs;
         self::$calls[$key] = (self::$calls[$key] ?? 0) + 1;
+    }
+
+    /**
+     * 记一笔绘制原语耗时（`op:*`）。与 {@see self::add()} 分开两个桶，理由见 `$ops`。
+     *
+     * ★ 键名不带 `op:` 前缀也认，但调用方统一带 —— 量具里 `op:` 是"这不是帧段"的记号。
+     */
+    public static function addOp(string $key, int $elapsedNs): void
+    {
+        self::$ops[$key] = (self::$ops[$key] ?? 0) + $elapsedNs;
+        self::$opCalls[$key] = (self::$opCalls[$key] ?? 0) + 1;
     }
 
     /**
@@ -61,6 +90,8 @@ final class SurfaceProfile
     {
         self::$ns = [];
         self::$calls = [];
+        self::$ops = [];
+        self::$opCalls = [];
     }
 
     /**
@@ -138,6 +169,8 @@ final class SurfaceProfile
 
         $ns0 = self::$ns;
         $calls0 = self::$calls;
+        $ops0 = self::$ops;
+        $opCalls0 = self::$opCalls;
         self::reset();
         self::add('probe', 2000);
         self::add('probe', 2000);
@@ -153,8 +186,26 @@ final class SurfaceProfile
                 $gotInt,
             );
         }
+
+        // ③ 两个桶互不串门：`op:*` 混进段账会让 `FrameRecord::unattributedMs()` 把
+        //   paint 内部耗时算两遍 ⇒ 段外恒归零（静默错账，不是崩溃）。
+        self::addOp('op:probe', 500);
+        $leaked = (int) (self::$calls['op:probe'] ?? 0);
+        if ($leaked !== 0) {
+            $fail[] = \sprintf(
+                '分桶：addOp 写进了段账（%d 次）—— 调试链会把 paint 内部耗时再算一遍，段外恒归零',
+                $leaked,
+            );
+        }
+        $opCalls = (int) (self::$opCalls['op:probe'] ?? 0);
+        if ($opCalls !== 1 || (int) (self::$ops['op:probe'] ?? 0) !== 500) {
+            $fail[] = \sprintf('分桶：addOp 没记到 op 桶（次数 %d、耗时 %d）', $opCalls, (int) (self::$ops['op:probe'] ?? 0));
+        }
+
         self::$ns = $ns0;
         self::$calls = $calls0;
+        self::$ops = $ops0;
+        self::$opCalls = $opCalls0;
 
         return $fail;
     }

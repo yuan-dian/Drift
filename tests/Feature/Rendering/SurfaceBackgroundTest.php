@@ -6,8 +6,10 @@ namespace Drift\Dev\Tests\Feature\Rendering;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Testing\RecordingSurface;
 use Drift\Dev\Tests\Support\SmokeTestCase;
-use Drift\Platform\Win32\Win32SkiaSurface;
+use Drift\Platform\Win32\Win32Presenter;
+use Drift\Rendering\CanvasSurface;
 use Drift\Rendering\Color;
+use Drift\Rendering\RenderBackend;
 
 /**
  * 表面底色（`RenderSurface::setBackground()`，从 smoke 迁出）。
@@ -60,7 +62,7 @@ final class SurfaceBackgroundTest extends SmokeTestCase
     public function testSkiaClearGetsBackgroundWithAlpha(): void
     {
         skiaBridgeReset();
-        $surface = new Win32SkiaSurface(2);
+        $surface = new CanvasSurface(2, RenderBackend::Skia, new Win32Presenter());
         $surface->resize(30, 20, 1.0);
         $surface->setBackground(new Color(0x11, 0x22, 0x33, 0x44));
         $surface->beginFrame(0.0);
@@ -74,7 +76,7 @@ final class SurfaceBackgroundTest extends SmokeTestCase
         }
 
         check(
-            'Win32SkiaSurface · 底色原样进 Skia 的 clear 参数（含 alpha：a=44 r=11 g=22 b=33）',
+            'CanvasSurface（Skia）· 底色原样进 Skia 的 clear 参数（含 alpha：a=44 r=11 g=22 b=33）',
             $create !== null && $create[3] === 0x44112233,
             $create === null ? 'no create' : \sprintf('0x%08X', $create[3]),
         );

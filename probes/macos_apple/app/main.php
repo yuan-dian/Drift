@@ -486,8 +486,8 @@ function main(): void
         exit(1);
     }
     $surface = $provider->surface();
-    // 只看桥函数是否存在会把"provider 忘了接分支"判绿；按实例类型才是真判据。
-    $backend = $surface instanceof \Drift\Platform\Macos\MacosSkiaSurface ? 'skia' : 'raster';
+    // 只看桥函数是否存在会把"provider 忘了接分支"判绿；问表面实际在跑的后端才是真判据。
+    $backend = $surface instanceof \Drift\Rendering\CanvasSurface ? $surface->backend()->value : 'unknown';
     echo "[BACKEND] {$backend}\n";
     echo "surface ready\n";
 

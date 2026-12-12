@@ -368,6 +368,7 @@
         "RenderAnimatedProxy": "",
         "RenderAppBar": "",
         "RenderBackdropFilter": "",
+        "RenderBackend": "",
         "RenderBox": "",
         "RenderBox::appliedConstraints()": "public function appliedConstraints(): ?BoxConstraints",
         "RenderBox::constraints()": "public function constraints(): ?BoxConstraints",

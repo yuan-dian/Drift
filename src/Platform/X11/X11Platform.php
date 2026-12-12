@@ -22,6 +22,7 @@ use Drift\Platform\SurfaceProvider;
 use Drift\Platform\Tray;
 use Drift\Platform\WakeReason;
 use Drift\Platform\WindowHost;
+use Drift\Rendering\RenderBackend;
 
 use function drift_x11_now_ms;
 use function drift_x11_config_dir;
@@ -60,6 +61,12 @@ final class X11Platform implements Platform
     /** @var list<array<string, mixed>> */
     private array $pending = [];
 
+    /** @param RenderBackend|null $renderer 光栅后端偏好，见 `RenderBackend::resolve()` */
+    public function __construct(
+        private readonly ?RenderBackend $renderer = null,
+    ) {
+    }
+
     public function hooks(): PlatformHooks
     {
         return $this->hooks ??= new X11PlatformHooks($this);
@@ -87,7 +94,11 @@ final class X11Platform implements Platform
         }
 
         // 传同一个窗口宿主：表面创建时要现读客户区尺寸（attach 的同步首帧早于 resize 事件）。
-        return $this->surfaces[$windowHandle] ??= new X11SurfaceProvider($windowHandle, $this->displayHost());
+        return $this->surfaces[$windowHandle] ??= new X11SurfaceProvider(
+            $windowHandle,
+            $this->displayHost(),
+            $this->renderer,
+        );
     }
 
     public function input(int $windowHandle): InputSource
