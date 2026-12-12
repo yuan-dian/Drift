@@ -15,6 +15,7 @@ use Drift\Text\TextRole;
 use Drift\Rendering\ColorToken;
 use Drift\Rendering\Elevation;
 use Drift\Rendering\MetricToken;
+use Drift\Rendering\Path;
 
 /**
  * 按钮：`onPressed()` 是纯 UI 回调，`command()` 走命令系统（冒泡链）；按下即激活。
@@ -44,6 +45,14 @@ class Button extends RenderBoxWidget implements Activatable
      * 空壳、子盒由 Element 挂，手工拼 `Row` 会得到没有孩子的 `RenderFlex`。
      */
     protected ?IconName $icon = null;
+
+    /**
+     * 自绘前置图标（归一化 0..1 路径）；非 null 时**盖住** `$icon`。
+     *
+     * 尺寸口径与 `Icon::path()` 一致：建盒时按按钮自己的 `$iconSize`（随字号推）缩放，
+     * 所以调用方不必预知按钮会画多大。
+     */
+    protected ?Path $iconGlyph = null;
 
     /**
      * 标签是否画出来（`false` = 纯图标按钮，标签只作可访问名）。
@@ -146,6 +155,21 @@ class Button extends RenderBoxWidget implements Activatable
     {
         $this->mutate();
         $this->icon = $icon;
+
+        return $this;
+    }
+
+    /**
+     * 自绘前置图标（归一化 0..1 路径），盖住 `icon()` 声明的那个。
+     *
+     * ★ 单独一个方法而不是把 `icon()` 放宽成 `IconName|Path`：AOT 下联合类型形参
+     *   会退化成 `Variant`，而 `icon()` 是全仓最热的声明方法之一；且两入口的
+     *   优先级（谁盖谁）比"类型分支"更容易讲清。
+     */
+    public function iconPath(Path $glyph): static
+    {
+        $this->mutate();
+        $this->iconGlyph = $glyph;
 
         return $this;
     }
@@ -254,8 +278,13 @@ class Button extends RenderBoxWidget implements Activatable
         }
 
         $iconPath = null;
-        if ($this->icon !== null) {
-            $iconPath = IconSet::path($this->icon, $iconSize);
+        $glyph = $this->iconGlyph;
+        $icon = $this->icon;
+        if ($glyph !== null) {
+            // clone：`scaled()` 就地改，不能动调用方那份归一化数据
+            $iconPath = (clone $glyph)->scaled($iconSize);
+        } elseif ($icon !== null) {
+            $iconPath = IconSet::path($icon, $iconSize);
         }
 
         return new RenderButton(

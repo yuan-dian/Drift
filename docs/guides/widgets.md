@@ -20,6 +20,7 @@
 | 一段同一样式的文字 | `Text` | 一行里要多种样式 ⇒ `RichText` + `Span` |
 | 一行里混排样式 / 链接 / 下划线 | `RichText` + `Span` | 整段同一样式 ⇒ `Text`（更省一层） |
 | 图标 | `Icon` + `IconName` | 位图 ⇒ `Image` |
+| 自定义图标（品牌 / 应用自有图形） | `Icon` 的 `path()` | 内置图形够用就别自绘：`Path` 数据不透明，`iconName()` 为 `null` 就断言不了方向 |
 | 本地或网络图片 | `Image` | 要裁剪策略时补 `fit(ImageFit::…)`，别自己算尺寸 |
 | 会随时间变的文字 | `LiveText` | 普通 `Text` + `Bind` 就够时别用它 |
 
@@ -29,6 +30,7 @@
 |---|---|---|
 | 主 / 次按钮 | `Button` + `ButtonVariant` | 只有图标 ⇒ `IconButton` |
 | 只有图标 | `IconButton` | 有文字标签就该用 `Button` |
+| 自绘图标的按钮 | `IconButton` 的 `path()` | 内置图标 ⇒ `of()`（`path()` 的路径是 0..1 归一化，见 `Icon`） |
 | 开关（拨一下就生效） | `Toggle` | 表单里"提交后才生效" ⇒ `Checkbox` |
 | 多选 | `Checkbox` | 立即生效的开关 ⇒ `Toggle` |
 | 单选（选中态由"值 == 组值"推出） | `Radio` | 两三项平级切换 ⇒ `SegmentedControl` |
@@ -48,6 +50,7 @@
 | 月历 | `CalendarView` + `YearMonth` | 选一天 ⇒ `DatePicker` |
 | 数值滑杆 | `Slider` | 精确输入 ⇒ `TextField` |
 | 表格内编辑 | `Table` 的 `editable()` | 别在格子里塞 `TextField`（滚动与焦点都会打架） |
+| 字段标签 + 提示 / 错误 | `Field` 包住任意输入控件 | 纯文本输入 ⇒ `TextField` 自带的 `label()` 就够（同一份排版） |
 
 ### 列表与表格
 
@@ -67,6 +70,8 @@
 |---|---|---|
 | 纵向 / 横向排列 | `Column` / `Row` | 要换行 ⇒ `Wrap` |
 | 占满剩余空间 | `Expanded` | 固定比例留白 ⇒ `Spacer` |
+| 主轴剩余空间放哪里（居中 / 贴尾 / 两端 / 均分） | `Column` / `Row` 的 `main()` + `MainAlign` | 要**占满**剩余 ⇒ `Expanded`：那是分配，`MainAlign` 只管分配之后的落位 |
+| 宽 / 高落在区间内 | `Modifier` 的 `widthIn()` / `heightIn()`（任意控件可用） | 定死一轴 ⇒ `width()` / `height()`；要撑满 ⇒ `Expanded` |
 | 层叠 / 任意定位 | `Stack` + `positioned()` | 全是定位子节点时 `Stack` 自身没有尺寸来源，要给它一个 `SizedBox` |
 | 流式换行 | `Wrap` | 定行定列 ⇒ `Grid` |
 | 定尺寸 | `SizedBox` | 只要留白 ⇒ `Padding` |
@@ -76,6 +81,7 @@
 | 按约束分支布局 | `LayoutBuilder` | 按窗口档位 ⇒ `WindowSize` |
 | 响应式档位 | `WindowSize` | 连续宽度判断会每像素重建整树 |
 | 不占位地藏起来 | `Offstage` | 只想透明 ⇒ `Opacity` |
+| 可拖动分隔的两栏（侧栏 \| 内容） | `SplitView` | 固定分栏 ⇒ `Dock`；三栏以上 ⇒ 嵌套 `SplitView`（它只做两栏） |
 
 ### 容器、装饰、浮层
 
@@ -103,8 +109,8 @@
 | 视图读一个源 | `Bind::of`（`Readable`）/ `Bind::on`（读方法） | 需要 `BuildContext` 才用 `Bind::make` |
 | 视图读一个列表 | `Each::of` / `Each::on` | 大量行 ⇒ `LazyColumn` |
 | 异步动作（四态 / 去重 / 取消） | `AsyncCommand` | 手写 `bool + error` 三个字段就是第二套簿记 |
-| 协程式异步 | `AsyncScope` + `Future` | 别用 `Future::timeout()` |
-| 异步四态视图 | `AsyncView` | 只要一个 loading 态 ⇒ `Spinner` |
+| 协程式异步 | `AsyncScope` + `Future`；造命令用 `AsyncCommand::scoped()` / `scopedArg()` | 别用 `Future::timeout()`；两个入口按 body 的 arity 分，见[异步开发](./async.md#asyncscope把多步流水线写成顺序代码) |
+| 异步四态视图 | `AsyncView` | 只要一个 loading 态 ⇒ `Spinner`；它不产盒，套 `padding()` 会报错 |
 | 跨进程后台任务 | `NamedJob` + `JobProgress` | 会阻塞 UI 的重活不要留在帧内 |
 | 动画值 | `AnimationController` + `Curve` | 隐式动画 ⇒ `AnimatedBox` / `AnimatedOpacity` |
 

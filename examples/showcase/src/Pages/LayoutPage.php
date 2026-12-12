@@ -13,6 +13,8 @@ use Drift\Geometry\EdgeInsets;
 use Drift\Rendering\BoxShadow;
 use Drift\Rendering\Color;
 use Drift\Widget\BuildContext;
+use Drift\State\Cell;
+use Drift\Widget\Bind;
 use Drift\Widget\Button;
 use Drift\Widget\ButtonVariant;
 use Drift\Widget\Card;
@@ -20,6 +22,7 @@ use Drift\Widget\Center;
 use Drift\Widget\Column;
 use Drift\Widget\Dock;
 use Drift\Geometry\FlexAlign;
+use Drift\Geometry\MainAlign;
 use Drift\Layout\StackFit;
 use Drift\Widget\LayoutBuilder;
 use Drift\Widget\Padding;
@@ -27,6 +30,7 @@ use Drift\Widget\Row;
 use Drift\Widget\ScrollView;
 use Drift\Widget\SizedBox;
 use Drift\Widget\Spacer;
+use Drift\Widget\SplitView;
 use Drift\Widget\Stack;
 use Drift\Widget\Text;
 use Drift\Widget\Widget;
@@ -52,8 +56,13 @@ use Drift\Widget\Wrap;
 #[Route(id: 'layout', title: '布局 Layout', icon: IconName::Grid)]
 final class LayoutPage extends ShowcasePage
 {
+    /** 分栏比例（`Cell`：拖动每帧写它，只重建 `SplitView` 那一块） */
+    private ?Cell $splitFraction = null;
+
     public function build(BuildContext $ctx): Widget
     {
+        $split = $this->splitFraction();
+
         return ScrollView::make(
             // ★ `cross(Stretch)`：卡片是**块级**的（LayUI 的 `.layui-card` 就是
             //   撑满容器宽），不拉伸的话每张卡只有内容那么宽，右边一大片空白 ——
@@ -112,6 +121,37 @@ final class LayoutPage extends ShowcasePage
                         Text::make('Spacer 已在上方演示"推开两边"；Expanded（占剩余高）归 M2LayoutPage 演示 —— 本页不再重复。')->caption()
                     )->all(8.0),
                 ])),
+
+                // ── 主轴对齐：上一段的 Spacer 换成一句声明 ──
+                // ★ 内层 `cross(Stretch)` 是这一段的**前提**：不拉满，Row 会缩到内容宽，
+                //   剩余空间为 0 ⇒ 六种落位看起来一模一样（"没生效"的假象）。
+                $this->demo('主轴对齐 MainAlign：剩余空间放哪里（等价于上一段的 Spacer）', Column::make()->cross(FlexAlign::Stretch)->spacing(8.0)->children([
+                    $this->alignRow('Start（默认）', MainAlign::Start),
+                    $this->alignRow('SpaceBetween', MainAlign::SpaceBetween),
+                    $this->alignRow('SpaceAround', MainAlign::SpaceAround),
+                    $this->alignRow('SpaceEvenly', MainAlign::SpaceEvenly),
+                    Padding::make(
+                        Text::make('`grow` 是"占剩余"，`main()` 是"剩余没人要时放哪里" —— 有 Expanded 子时剩余已被分光，main() 自然什么都不做。尺寸要区间而不是定值用 `widthIn()` / `heightIn()`。')->caption()
+                    )->all(8.0),
+                ])),
+
+                // ── SplitView：可拖动的两栏 ──
+                // ★ 比例住一个 `Cell` 而不是页面字段 + `setState`：拖动每帧都写值，
+                //   走 `setState` 会把整页 30 多个 demo 重建一遍（拖起来像卡住）。
+                $this->demo('SplitView：拖中间那条改两侧比例（比例住一格，只重建这一块）', SizedBox::make(
+                    Bind::of($split, static function (float $f) use ($split): Widget {
+                        return SplitView::make(
+                            Center::make(Text::make('侧栏'))->background(Color::fromRgb(0xE8, 0xEE, 0xEC)),
+                            Center::make(Text::make('内容区'))->background(Color::fromRgb(0xF7, 0xF9, 0xFC)),
+                        )
+                            ->minFirst(90.0)
+                            ->minSecond(120.0)
+                            ->fraction($f)
+                            ->onChanged(static function (float $v) use ($split): void {
+                                $split->set($v);
+                            });
+                    })
+                )->height(160.0)),
 
                 // ── Dock：五槽骨架 ──
                 // ★ 本块是"示例台逼出核心缺陷、修复回填示例"的注脚：页根是 ScrollView
@@ -196,11 +236,35 @@ final class LayoutPage extends ShowcasePage
             ->shadow(BoxShadow::elevation(0.06));
     }
 
+    /** 分栏比例那一格（惰性建；页面实例由 PageHost 持有 ⇒ 跨帧保留） */
+    private function splitFraction(): Cell
+    {
+        $cell = $this->splitFraction;
+        if ($cell === null) {
+            $cell = Cell::of(0.35);
+            $this->splitFraction = $cell;
+        }
+
+        return $cell;
+    }
+
     /** Dock 槽位的小盒子（固定内容，宽度由内容撑开） */
     private function slot(string $label): Widget
     {
         return Padding::make(
             Text::make($label)->caption()
         )->symmetric(12.0, 6.0);
+    }
+
+    /** 三个定宽子排一行，靠 `main()` 决定剩余空间放哪里 */
+    private function alignRow(string $label, MainAlign $align): Widget
+    {
+        return Row::make()->main($align)->spacing(6.0)->paddingAll(6.0)
+            ->background(Color::fromHex('#F1F3F8'))->radius(4.0)
+            ->children([
+                Text::make($label)->caption()->width(120.0),
+                Text::make('B')->caption()->width(40.0),
+                Text::make('C')->caption()->width(40.0),
+            ]);
     }
 }

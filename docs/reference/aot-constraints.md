@@ -34,7 +34,7 @@
 
 ## 四、对象模型：继承字段与 `#[\Native]`
 
-**编译器事实。** 父类声明的 `private` 字段不进子类的属性表；tpc 按运行时类型查属性表，所以在子类实例上访问父类 `private` 字段会报 `Undefined property`，或者动态新建一个属性并读到 `NULL`。`readonly` 属性不能在构造之外赋值。`#[\Native]` 类不能进 PHP 数组、不能持有容器、不能作 Fiber 参数。
+**编译器事实。** 父类声明的 `private` 字段不进子类的属性表。在子类作用域里访问父类 `private` 字段，**tpc 在编译期直接拒**：`Fatal error: Cannot access private property ...`，精确到行（`probes/aot_private_inherit` 实测，2026-12-11）。早期口径写的是「运行时抛 `Undefined property` / 动态建属性读到 `NULL`」—— 现在前置成静态错误，不必等真机。解释器侧仍是 PHP 语义（`Undefined property` Warning + 返回 `null`）：两边都不对，只是错法不同。`readonly` 属性不能在构造之外赋值。`#[\Native]` 类不能进 PHP 数组、不能持有容器、不能作 Fiber 参数。
 
 **代码纪律。** 会被继承的类，字段一律用 `protected`——`Element` 的 `$box`、`$mounted`，`RenderFlex` 的字段都是这样，语义不变、只放宽可见性。可变字段用 `private`，不要图省事标 `readonly`。纯 PHP 类做树节点，`#[\Native]` 只做叶子值对象。内置编译期注解一律写全 `#[\X]`，命名空间内裸写 `#[X]` 会静默解析成当前命名空间下的类而失效，lint 规则 `attribute-unqualified` 守这一条。
 

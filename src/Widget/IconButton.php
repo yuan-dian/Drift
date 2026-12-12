@@ -3,12 +3,15 @@ declare(strict_types=1);
 
 namespace Drift\Widget;
 
+use Drift\Rendering\Path;
+
 /**
  * 纯图标按钮（工具栏 / 顶条右侧 / 卡片操作位）。
  *
  * ```php
  * IconButton::of(IconName::Search, '搜索')->onPressed(fn() => $this->search());
  * IconButton::of(IconName::Close, '关闭')->variant(ButtonVariant::Flat);
+ * IconButton::path($myGlyph, '收藏')->onPressed(fn() => $this->star());
  * ```
  *
  * ★ `$label` **不进视觉**，只作可访问名（UIA `Name`）—— 纯图标按钮没有可读文本，
@@ -38,6 +41,21 @@ final class IconButton extends Button
     public static function of(IconName $icon, string $label): self
     {
         return new self($icon, $label);
+    }
+
+    /**
+     * 自绘图标（归一化 0..1 路径，与 `Icon::path()` 同口径）。
+     *
+     * ★ 走构造再清掉内置图标字段：`$icon` 与 `$iconGlyph` 恰好一个非 null 是
+     *   `Button::createRenderObject()` 的分支前提，占位值不能留。
+     */
+    public static function path(Path $glyph, string $label): self
+    {
+        $button = new self(IconName::Menu, $label);
+        $button->icon = null;
+        $button->iconGlyph = $glyph;
+
+        return $button;
     }
 
     /**

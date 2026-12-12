@@ -36,6 +36,24 @@ final class Modifier
     private float $height = \NAN;
 
     /**
+     * 宽度区间（`NAN` = 该端不设）。与 `$width` 是**两件事**：定值把约束收成一点，
+     * 区间只把父窗口收窄 —— 子仍可在区间内按内容取尺寸。
+     *
+     * ★ 不做成 `ConstrainedBox` 控件：`width` / `height` / `boxSize` / `aspect` 已是修饰
+     *   字段，约束区间是同一件事的区间形态，不是新概念。做成包装控件反而引入顺序陷阱
+     *   （`Expanded(ConstrainedBox(x))` 与 `ConstrainedBox(Expanded(x))` 行为不同）。
+     * ★ 区间在 `tighten()` 里**先于**定值施加 ⇒ `width(500)` 配 `widthIn(0, 400)` 得 400
+     *   （区间是本地更紧的窗口，与"父更紧时听父的"同一条规则）。
+     */
+    private float $minWidth = \NAN;
+
+    private float $maxWidth = \NAN;
+
+    private float $minHeight = \NAN;
+
+    private float $maxHeight = \NAN;
+
+    /**
      * 宽高比（宽 ÷ 高）；`NAN` = 未设。
      * 与 `width`/`height` 同族：由 `tighten()` 交给 `BoxConstraints::applyAspect()`，
      * 不是新渲染盒（修饰是字段，不是节点）。
@@ -243,11 +261,13 @@ final class Modifier
         $hasW = !\is_nan($this->width);
         $hasH = !\is_nan($this->height);
         $hasAspect = !\is_nan($this->aspect);
-        if (!$hasW && !$hasH && !$hasAspect) {
+        $hasRange = !\is_nan($this->minWidth) || !\is_nan($this->maxWidth)
+            || !\is_nan($this->minHeight) || !\is_nan($this->maxHeight);
+        if (!$hasW && !$hasH && !$hasAspect && !$hasRange) {
             return $c;
         }
 
-        if ($hasW || $hasH) {
+        if ($hasW || $hasH || $hasRange) {
             $minW = $c->minWidth;
             $maxW = $c->maxWidth;
             $minH = $c->minHeight;
@@ -255,6 +275,47 @@ final class Modifier
 
             // 属性读取先落局部标量：AOT 下分支里直接读属性会被推成 Variant，
             // 与 float 形参不匹配 ⇒ C2440。
+            // 区间先于定值：它是本地窗口，定值是窗口里的一个点。
+            if (!\is_nan($this->minWidth)) {
+                $v = $this->minWidth;
+                if ($v > $maxW) {
+                    $v = $maxW;
+                }
+                if ($v > $minW) {
+                    $minW = $v;
+                }
+            }
+
+            if (!\is_nan($this->maxWidth)) {
+                $v = $this->maxWidth;
+                if ($v < $minW) {
+                    $v = $minW;   // 反向声明（min > max）时下限胜，不抛 min>max
+                }
+                if ($v < $maxW) {
+                    $maxW = $v;
+                }
+            }
+
+            if (!\is_nan($this->minHeight)) {
+                $v = $this->minHeight;
+                if ($v > $maxH) {
+                    $v = $maxH;
+                }
+                if ($v > $minH) {
+                    $minH = $v;
+                }
+            }
+
+            if (!\is_nan($this->maxHeight)) {
+                $v = $this->maxHeight;
+                if ($v < $minH) {
+                    $v = $minH;
+                }
+                if ($v < $maxH) {
+                    $maxH = $v;
+                }
+            }
+
             if ($hasW) {
                 $w = $this->width;
                 if ($w > $maxW) {
@@ -555,6 +616,10 @@ final class Modifier
             && \is_nan($this->width)
             && \is_nan($this->height)
             && \is_nan($this->aspect)
+            && \is_nan($this->minWidth)
+            && \is_nan($this->maxWidth)
+            && \is_nan($this->minHeight)
+            && \is_nan($this->maxHeight)
             // 声明侧判"设过没有"：`$style` 是解析值，主题基线也会让它非空 ⇒ 拿它判会把
             // "什么都没声明的 Card"报成"声明了修饰"。
             && ($this->boxSpec === null || $this->boxSpec->isBlank())
@@ -616,6 +681,10 @@ final class Modifier
             || !self::sameFloat($this->width, $other->width)
             || !self::sameFloat($this->height, $other->height)
             || !self::sameFloat($this->aspect, $other->aspect)
+            || !self::sameFloat($this->minWidth, $other->minWidth)
+            || !self::sameFloat($this->maxWidth, $other->maxWidth)
+            || !self::sameFloat($this->minHeight, $other->minHeight)
+            || !self::sameFloat($this->maxHeight, $other->maxHeight)
             || $this->align != $other->align
             || $this->grow !== $other->grow
             || $this->shrink !== $other->shrink
@@ -912,6 +981,26 @@ final class Modifier
     {
         $c = clone $this;
         $c->aspect = $ratio;
+
+        return $c;
+    }
+
+    /** 宽度区间；`NAN` = 该端不设（两端都 NAN = 清掉区间） */
+    public function withWidthIn(float $min, float $max): self
+    {
+        $c = clone $this;
+        $c->minWidth = $min;
+        $c->maxWidth = $max;
+
+        return $c;
+    }
+
+    /** 高度区间；`NAN` = 该端不设 */
+    public function withHeightIn(float $min, float $max): self
+    {
+        $c = clone $this;
+        $c->minHeight = $min;
+        $c->maxHeight = $max;
 
         return $c;
     }

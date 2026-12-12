@@ -14,8 +14,9 @@ use Drift\Geometry\Rect;
  * 分配。等真实用法证明需要共享/比较路径时，再收成 builder + immutable
  * snapshot（与 `DisplayList` 同思路：先用扁平数组）。
  *
- * ★ 它是**几何数据**，不是命令缓冲：没有 save/restore，没有变换 —— 变换在
- *   画布上（`translate()`），路径本身以绘制时坐标系为准。
+ * ★ 它是**几何数据**，不是命令缓冲：没有 save/restore，没有变换 —— 画布上的
+ *   位移在 `translate()`，而"归一化图形 → 目标尺寸"是**构造期**的坐标换算
+ *   （{@see self::scaled()}）：`Canvas` 没有 `scale`，缩放只能在这里一次做完。
  * ★ 裁剪路径（`pushClipPath`）复用同一个类型：填充路径与裁剪路径的几何表达
  *   完全一致，差别只在画布怎么用它。
  *
@@ -85,6 +86,31 @@ final class Path
     public function isEmpty(): bool
     {
         return $this->commands === [];
+    }
+
+    /**
+     * 所有坐标乘以 `$factor`（就地，与其余构造方法同一条"builder 可变"约定）。
+     *
+     * ★ 这是**构造期**的几何换算，不是画布变换：`Canvas` 没有 `scale`，归一化的
+     *   图形（0..1 方格）只能在建路径时一次乘到目标尺寸（{@see \Drift\Widget\IconSet}）。
+     * ★ 线宽不在此列 —— 它由消费方按最终尺寸另给（`RenderIcon` / `RenderButton`）。
+     * ★ 就地改 ⇒ 同一份归一化路径要画两个尺寸时必须先 `clone`。
+     */
+    public function scaled(float $factor): self
+    {
+        $out = [];
+        foreach ($this->commands as $cmd) {
+            $out[] = [
+                $cmd[0],
+                $cmd[1] * $factor,
+                $cmd[2] * $factor,
+                $cmd[3] * $factor,
+                $cmd[4] * $factor,
+            ];
+        }
+        $this->commands = $out;
+
+        return $this;
     }
 
     public function commandCount(): int
