@@ -84,6 +84,7 @@ abstract class RenderBox extends RenderObject
         // ★ 禁用把置灰**折进**合成 alpha：`paintComposed()` 在 `opacity < 1` 时已开层，
         //   整棵子树一起变淡。`dim = false` 的控件自绘禁用外观，不再乘以免二次衰减。
         $this->disabled = $mods->disabled();
+        $this->inert = $mods->inert();
         $dim = $this->disabled && $mods->dimsWhenDisabled();
         $this->applyCompose(
             $dim ? $mods->composeOpacity() * self::DISABLED_ALPHA : $mods->composeOpacity(),
@@ -658,6 +659,20 @@ abstract class RenderBox extends RenderObject
     }
 
     /**
+     * 盒顶到**第一条基线**的距离；`null` = 这个盒没有基线。
+     *
+     * 只有文本类盒给真值（`RenderText` / `RenderRichText` 的首行）。基线的唯一消费者是
+     * `FlexAlign::Baseline` —— 它把一组子盒的首行基线摆到同一条线上；没有基线的盒
+     * **按底边当基线**参与（Flutter 同此，见该枚举的说明）。
+     *
+     * @api
+     */
+    public function baseline(): ?float
+    {
+        return null;
+    }
+
+    /**
      * 绘制时是否把内容裁到盒矩形。
      *
      * ★ **默认 `false`，与 `overflow()` 的默认 `Clip` 故意不一致**：裁剪要付每帧
@@ -904,6 +919,9 @@ abstract class RenderBox extends RenderObject
     // ★ 存成 bool 而不是每次读 `mods->disabled()`：`hitTest()` 逐盒调用，而 `mods` 是
     //   `?Obj`（AOT 下退化成 `Var`），代价直接落在命中测试上。
     private bool $disabled = false;
+
+    /** 惰性（`Widget::inert()` 的下游）：同 `$disabled`，`hitTest()` 逐盒读 */
+    private bool $inert = false;
 
     /**
      * 禁用时整棵子树的不透明度。0.38 才落进 Windows 原生禁用控件的观感区间（0.5 仍像可点）。
@@ -1228,6 +1246,12 @@ abstract class RenderBox extends RenderObject
         }
 
         // ★ 排在 size 检查之后：否则"盒子还没布局"与"被禁用"会混成同一个结果。
+        // ★★ 惰性返回 `null`（穿透），禁用返回 `$this`（吸收）—— 前者是"这层对交互
+        //    不存在"，后者是"这层存在但拒绝"。转场退场的旧页必须让点击落到新页上。
+        if ($this->inert) {
+            return null;
+        }
+
         if ($this->disabled) {
             return $this;
         }

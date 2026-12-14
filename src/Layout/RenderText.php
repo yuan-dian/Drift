@@ -92,6 +92,26 @@ final class RenderText extends RenderBox
         return $this->paragraph?->lineCount() ?? 0;
     }
 
+    /**
+     * 首行基线（相对**盒顶**）。
+     *
+     * 没排版过（还没 `layout()`）或空文本 ⇒ `null`：基线的语义是"文字的底线"，
+     * 空白盒没有那条线，`0.0` 会把它摆到盒顶。
+     */
+    #[\Override]
+    public function baseline(): ?float
+    {
+        $paragraph = $this->paragraph;
+
+        if ($paragraph === null || $paragraph->lines === []) {
+            return null;
+        }
+
+        // 段落的坐标系是**内容盒**（`paint()` 已按 padding 平移）⇒ 基线要加回内容原点。
+        // 漏了这步：带内边距的文本在基线行里整体偏下 `padTop`，且锚点也算小同样多。
+        return $this->contentOriginY() + $paragraph->lines[0]->baseline;
+    }
+
     protected function performLayout(BoxConstraints $constraints): Size
     {
         $maxWidth = $constraints->hasBoundedWidth() ? $constraints->maxWidth : INF;

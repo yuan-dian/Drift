@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Layout;
 
+use Drift\Diagnostics;
 use Drift\Errors;
 use Drift\Geometry\Axis;
 use Drift\Geometry\BoxConstraints;
@@ -39,7 +40,7 @@ final class RenderWrap extends RenderBox implements ChildContainer
     use MultiChildBox;
 
     /** @var list<RenderBox> */
-    private array $kids = [];
+    private array $children = [];
 
     public function __construct(
         private readonly Axis $direction = Axis::Horizontal,
@@ -52,6 +53,17 @@ final class RenderWrap extends RenderBox implements ChildContainer
 
     protected function performLayout(BoxConstraints $constraints): Size
     {
+        // 两级对齐都是 `FlexAlign`，而本盒只认 `Center` / `End` / `Stretch`（`default` 落 Start）。
+        // `Baseline` 是 `Row` 的语义：跨行摆基线要先对齐行高，本盒没这东西 ⇒ 声明了也不会生效。
+        // 别让它静默 —— 这正是 `Diagnostics` 管的「没报错、但能力悄悄没了」。
+        if ($this->alignment === FlexAlign::Baseline || $this->runAlignment === FlexAlign::Baseline) {
+            Diagnostics::degraded(
+                'wrap/baseline-unsupported',
+                'Wrap 不支持 FlexAlign::Baseline（跨行基线要先对齐行高）—— 按 Start 排。'
+                . "\n" . '修法：单行内要摆基线用 Row(cross: FlexAlign::Baseline)。',
+            );
+        }
+
         $horizontal = $this->direction === Axis::Horizontal;
 
         // 先落局部标量：AOT 下分支里直接读属性会被推成 Variant，与 float 形参不匹配。
@@ -59,25 +71,25 @@ final class RenderWrap extends RenderBox implements ChildContainer
         $crossLimit = $horizontal ? $constraints->maxHeight : $constraints->maxWidth;
 
         // ① 子约束：主轴**夹到可用宽**（给 INF 就永远不换行了）
-        $kidBox = $horizontal
+        $childBox = $horizontal
             ? new BoxConstraints(0.0, $mainLimit, 0.0, $crossLimit)
             : new BoxConstraints(0.0, $crossLimit, 0.0, $mainLimit);
 
         // ── ② 分行（每个子在这里 layout 一次；`Stretch` 可能再来一次，见 ③）──
         // 两张标量平行数组（而非"每行一个数组"）：AOT 下混合结构会被推成
-        // `php::Var`，而行是热路径。行 = `$this->kids[$from .. 下一行的 from)`。
+        // `php::Var`，而行是热路径。行 = `$this->children[$from .. 下一行的 from)`。
         /** @var list<float> $runCross 每行的交叉轴尺寸（= 该行最高子项） */
         $runCross = [];
-        /** @var list<int> $runFrom 每行第一个子在 `$this->kids` 里的下标 */
+        /** @var list<int> $runFrom 每行第一个子在 `$this->children` 里的下标 */
         $runFrom = [];
 
         $curMain = 0.0;
         $curCross = 0.0;
         $curFrom = 0;
 
-        foreach ($this->kids as $index => $kid) {
-            $kid->layout($kidBox);
-            $size = $kid->size();
+        foreach ($this->children as $index => $child) {
+            $child->layout($childBox);
+            $size = $child->size();
 
             // ★ 没有尺寸的盒按 0 参与分行（不打断行的连续性）—— 它本来也画不出来
             $m = 0.0;
@@ -89,7 +101,7 @@ final class RenderWrap extends RenderBox implements ChildContainer
 
             if ($index === $curFrom) {
                 // 一行的第一个子：**永远放进去**（哪怕它自己就比一行还宽 ⇒ 独占一行，
-                //   且已被 `kidBox` 夹到 `mainLimit`）
+                //   且已被 `childBox` 夹到 `mainLimit`）
                 $curMain = $m;
                 $curCross = $c;
 
@@ -113,7 +125,7 @@ final class RenderWrap extends RenderBox implements ChildContainer
             }
         }
 
-        if (\count($this->kids) > $curFrom) {
+        if (\count($this->children) > $curFrom) {
             $runCross[] = $curCross;
             $runFrom[] = $curFrom;
         }
@@ -157,7 +169,7 @@ final class RenderWrap extends RenderBox implements ChildContainer
         if ($this->alignment === FlexAlign::Stretch) {
             for ($i = 0; $i < $runs; ++$i) {
                 $from = $runFrom[$i];
-                $to = $i + 1 < $runs ? $runFrom[$i + 1] : \count($this->kids);
+                $to = $i + 1 < $runs ? $runFrom[$i + 1] : \count($this->children);
                 $lineCross = $runCross[$i];
 
                 $tight = $horizontal
@@ -165,8 +177,8 @@ final class RenderWrap extends RenderBox implements ChildContainer
                     : new BoxConstraints($lineCross, $lineCross, 0.0, $mainLimit);
 
                 for ($j = $from; $j < $to; ++$j) {
-                    $kid = $this->kids[$j];
-                    $size = $kid->size();
+                    $child = $this->children[$j];
+                    $size = $child->size();
                     if ($size === null) {
                         continue;
                     }
@@ -174,7 +186,7 @@ final class RenderWrap extends RenderBox implements ChildContainer
                     if ($c >= $lineCross - self::EPS) {
                         continue;   // 已经是本行最高 ⇒ 拉不出区别
                     }
-                    $kid->layout($tight);
+                    $child->layout($tight);
                 }
             }
         }
@@ -183,14 +195,14 @@ final class RenderWrap extends RenderBox implements ChildContainer
         $boxMain = 0.0;
         for ($i = 0; $i < $runs; ++$i) {
             $from = $runFrom[$i];
-            $to = $i + 1 < $runs ? $runFrom[$i + 1] : \count($this->kids);
+            $to = $i + 1 < $runs ? $runFrom[$i + 1] : \count($this->children);
 
             $runMain = 0.0;
             for ($j = $from; $j < $to; ++$j) {
                 if ($j > $from) {
                     $runMain += $this->spacing;
                 }
-                $size = $this->kids[$j]->size();
+                $size = $this->children[$j]->size();
                 if ($size !== null) {
                     $runMain += $horizontal ? $size->width : $size->height;
                 }
@@ -229,12 +241,12 @@ final class RenderWrap extends RenderBox implements ChildContainer
 
         for ($i = 0; $i < $runs; ++$i) {
             $from = $runFrom[$i];
-            $to = $i + 1 < $runs ? $runFrom[$i + 1] : \count($this->kids);
+            $to = $i + 1 < $runs ? $runFrom[$i + 1] : \count($this->children);
 
             $penMain = 0.0;
             for ($j = $from; $j < $to; ++$j) {
-                $kid = $this->kids[$j];
-                $size = $kid->size();
+                $child = $this->children[$j];
+                $size = $child->size();
                 $m = 0.0;
                 $c = 0.0;
                 if ($size !== null) {
@@ -254,9 +266,9 @@ final class RenderWrap extends RenderBox implements ChildContainer
                 };
 
                 if ($horizontal) {
-                    $kid->setOffset($penMain, $penCross + $offset);
+                    $child->setOffset($penMain, $penCross + $offset);
                 } else {
-                    $kid->setOffset($penCross + $offset, $penMain);
+                    $child->setOffset($penCross + $offset, $penMain);
                 }
 
                 $penMain += $m + $this->spacing;
@@ -322,10 +334,10 @@ final class RenderWrap extends RenderBox implements ChildContainer
     {
         $sum = 0.0;
         $n = 0;
-        foreach ($this->kids as $kid) {
+        foreach ($this->children as $child) {
             $sum += $this->direction === Axis::Horizontal
-                ? $kid->intrinsicWidth($cross)
-                : $kid->intrinsicHeight($cross);
+                ? $child->intrinsicWidth($cross)
+                : $child->intrinsicHeight($cross);
             ++$n;
         }
 
@@ -336,10 +348,10 @@ final class RenderWrap extends RenderBox implements ChildContainer
     private function intrinsicCross(float $main): float
     {
         $max = 0.0;
-        foreach ($this->kids as $kid) {
+        foreach ($this->children as $child) {
             $value = $this->direction === Axis::Horizontal
-                ? $kid->intrinsicHeight($main)
-                : $kid->intrinsicWidth($main);
+                ? $child->intrinsicHeight($main)
+                : $child->intrinsicWidth($main);
             if ($value > $max) {
                 $max = $value;
             }
