@@ -24,6 +24,7 @@ use Drift\Widget\Dock;
 use Drift\Geometry\FlexAlign;
 use Drift\Geometry\MainAlign;
 use Drift\Layout\StackFit;
+use Drift\Widget\Icon;
 use Drift\Widget\LayoutBuilder;
 use Drift\Widget\Padding;
 use Drift\Widget\Row;
@@ -83,6 +84,22 @@ final class LayoutPage extends ShowcasePage
                         Button::make('中')->variant(ButtonVariant::Primary),
                         Text::make('End')->caption(),
                     ])->alignment(FlexAlign::End),
+                ])),
+
+                // ── 基线对齐：混排里唯一"看起来齐"的那条线 ──
+                // ★ 图标没有基线 ⇒ 按底边参与；不同字号的文字按各自首行基线对齐。
+                //   对照：上面那段的 `cross:Center` 在英文字母上就"差几像素"。
+                // ★ 两行分开演示而不是挤成一行：窄窗（外壳 Compact 档内容区约 280）里
+                //   三段并排会被裁到看不见右边，而这里要看的恰恰是那几个像素的差别。
+                $this->demo('基线对齐 Baseline：图标 + 大小字号混排（按中心对齐会被下行字母带偏）', Column::make()->spacing(10.0)->children([
+                    Row::make()->spacing(6.0)->cross(FlexAlign::Baseline)->children([
+                        Icon::make(IconName::Check, 16.0),
+                        Text::make('图标与 14px 文字的基线齐'),
+                    ]),
+                    Row::make()->spacing(6.0)->cross(FlexAlign::Baseline)->children([
+                        Text::make('标题字号')->title(),
+                        Text::make('与小字号共用一条基线')->caption(),
+                    ]),
                 ])),
 
                 // ── LayoutBuilder：按**本盒**真实约束换子树（零帧）──

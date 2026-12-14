@@ -45,6 +45,7 @@ final class TableContract
     {
         self::assertKeyOf($view);
         self::assertEditableColumnsHaveField($columns);
+        self::assertNumericColumnsHaveField($columns);
 
         foreach (self::capabilities() as $capability) {
             [$declared, $owner, $reported, $handler, $fix] = self::read($capability, $view, $columns);
@@ -171,6 +172,35 @@ final class TableContract
                     'Table 的列 "%s" 声明了 editable()，但它没有 field() —— 单元格编辑要'
                     . "\n" . '"起始文本 + 提交到哪个字段"，而 cell() 只给一个任意 Widget。'
                     . "\n" . '修法：该列改用 field("字段名")，或去掉 ->editable()。',
+                    $column->keyName(),
+                )
+            );
+        }
+    }
+
+    /**
+     * `numeric()` 列必须有 `field()`：分组要拿**原始数值**，而 `cell()` 交回的已经是
+     * 画好的 Widget —— 框架读不出里面的数是几。
+     *
+     * ★ 不静默忽略：声明了 `numeric()` 而数字照样不带分组符，用户只会以为"这个语言
+     *   不分组"，而真正的原因是这条列根本没走格式化。与 `editable()` + `cell()`
+     *   同一条纪律（结构上办不到 ⇒ 挂载期就说）。
+     *
+     * @param list<TableColumn> $columns
+     */
+    private static function assertNumericColumnsHaveField(array $columns): void
+    {
+        foreach ($columns as $column) {
+            if (!$column->isNumeric() || $column->fieldName() !== null) {
+                continue;
+            }
+
+            Errors::report(
+                sprintf(
+                    'Table 的列 "%s" 声明了 numeric()，但它没有 field() —— 数字分组要读原始值，'
+                    . "\n" . '而 cell() 交回的已经是画好的 Widget。'
+                    . "\n" . '修法：该列改用 field("字段名")，或在 cell 闭包里自己格式化'
+                    . '（NumberFormat::of($ctx->locale())->format($value)）。',
                     $column->keyName(),
                 )
             );

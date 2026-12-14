@@ -174,7 +174,7 @@ final class AsyncTablePage extends ShowcasePage
                 //   界面就是"当前值 → 子树"这一件（少一层控件、少一份订阅机制）。
                 Expanded::make(
                     Column::make()->spacing(12.0)->children([
-                        $this->toolbar($value),
+                        $this->toolbar($ctx, $value),
                         Expanded::make($this->body()),
                     ])
                 ),
@@ -202,7 +202,7 @@ final class AsyncTablePage extends ShowcasePage
     }
 
     /** 工具条：页码 / 数据来源 / 上一页·重试·下一页（全都从 AsyncValue 读） */
-    private function toolbar(AsyncValue $value): Widget
+    private function toolbar(BuildContext $ctx, AsyncValue $value): Widget
     {
         // 数据来源只在 data 态有值；其余三态给空串（`dataOr(null)` 已经保证不串态）
         $source = '';
@@ -222,7 +222,7 @@ final class AsyncTablePage extends ShowcasePage
             'idle' => static fn(AsyncValue $v): string => '尚未请求',
             'loading' => fn(AsyncValue $v): string => $this->loadingLabel(),
             'error' => static fn(AsyncValue $v): string => '加载失败（可重试）',
-            'data' => function (AsyncValue $v): string {
+            'data' => function (AsyncValue $v) use ($ctx): string {
                 if ($v->isRefreshing()) {
                     return $this->loadingLabel();
                 }
@@ -231,7 +231,11 @@ final class AsyncTablePage extends ShowcasePage
                 $total = \is_array($data) ? (int) ($data['total'] ?? 0) : 0;
                 $pages = $total > 0 ? (int) \ceil($total / self::PER_PAGE) : 0;
 
-                return '第 ' . $this->page . ' 页 / 共 ' . $pages . ' 页 · 共 ' . $total . ' 行';
+                // 行数上千就得能读（`1234` → `1,234`），分组规则跟语言走 ——
+                //   这是 `BuildContext::numberFormat()` 的真消费者。
+                $rows = $ctx->numberFormat()->format($total);
+
+                return '第 ' . $this->page . ' 页 / 共 ' . $pages . ' 页 · 共 ' . $rows . ' 行';
             },
         ]);
 

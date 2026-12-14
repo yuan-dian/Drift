@@ -70,6 +70,19 @@ final class RenderRichText extends RenderBox
         return $this->paragraph?->lineCount() ?? 0;
     }
 
+    /** 首行基线（与 `RenderText` 同口径：没排版 / 空文本 ⇒ `null`，含 padding） */
+    #[\Override]
+    public function baseline(): ?float
+    {
+        $paragraph = $this->paragraph;
+
+        if ($paragraph === null || $paragraph->lines === []) {
+            return null;
+        }
+
+        return $this->contentOriginY() + $paragraph->lines[0]->baseline;
+    }
+
     /** @internal 冒烟 / 调试：解析后的段落（看 run 的颜色/样式） */
     public function paragraph(): ?Paragraph
     {

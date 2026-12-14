@@ -262,4 +262,24 @@ final class ConfigFailureTest extends SmokeTestCase
             '去掉 ->editable()'
         );
     }
+
+    /**
+     * `cell()` 列声明 `numeric()` ⇒ Fatal。
+     *
+     * ★ 静默忽略的后果是"数字不带分组符"，而用户会归因为"这个语言就这样" ——
+     *   真因是这条列压根没走格式化。
+     */
+    public function testNumericOnCellColumnFailsAtMount(): void
+    {
+        $log = $this->logPath('numericoncell');
+        fresh($log);
+        [$code, $out] = runFatalCase('table-numeric-on-cell-column', $log);
+        check('Table · cell() 列声明 numeric() ⇒ 挂载期 Fatal（退出码 3）', $code === 3, '实际 ' . $code . ' / ' . \trim($out));
+        $this->checkLogContains(
+            'Table · cell() 列数字化的报错给出"改用 field()"与"自己格式化"两条修法',
+            logText($log),
+            '改用 field(',
+            'NumberFormat::of('
+        );
+    }
 }

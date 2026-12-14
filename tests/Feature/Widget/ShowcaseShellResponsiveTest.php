@@ -34,8 +34,12 @@ final class ShowcaseShellResponsiveTest extends SmokeTestCase
             '外壳 · 420 宽（Compact）⇒ 侧栏不再用 NavButton（收成图标栏）',
             findElement($narrow, static fn(Element $e): bool => $e->widget() instanceof NavButton) === null,
         );
+        // ★ 零诊断 = 外壳**和当前页**都放得下：`PageHost` 只排版可见页，而默认页是
+        //   `RouteManifest` 的第一条（LayoutPage）⇒ 这条判据同时是"默认页在 420 宽
+        //   下可读"。红了先看诊断文本里的子项构成（`Icon 16 + Text 72 + …`），别
+        //   默认是外壳自己 —— 上回就是这么误判的。
         check(
-            '外壳 · 420 宽下整棵外壳不裁剪（侧栏让出的宽度真的够用）',
+            '外壳 · 420 宽下外壳与默认页都不裁剪（侧栏让出的宽度真的够用）',
             Errors::recentDiagnostics() === [],
             \implode(' / ', \array_slice(Errors::recentDiagnostics(), 0, 2)),
         );

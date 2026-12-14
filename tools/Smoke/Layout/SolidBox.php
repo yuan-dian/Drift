@@ -24,7 +24,15 @@ final class SolidBox extends RenderBox
         private readonly Size $box,
         private readonly float $intrinsicW,
         private readonly float $intrinsicH,
+        private readonly ?float $baseline = null,
     ) {
+    }
+
+    /** 给了就是"文字盒"（有基线），没给是"图标盒"（无基线，按底边参与基线对齐） */
+    #[\Override]
+    public function baseline(): ?float
+    {
+        return $this->baseline;
     }
 
     protected function performLayout(BoxConstraints $constraints): Size

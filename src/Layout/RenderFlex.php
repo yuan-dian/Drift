@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Layout;
 
+use Drift\Diagnostics;
 use Drift\Errors;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\EdgeInsets;
@@ -27,7 +28,7 @@ class RenderFlex extends RenderBox implements ChildContainer
     use MultiChildBox;
 
     /** @var list<RenderBox> */
-    private array $kids = [];
+    private array $children = [];
 
     /**
      * @param bool $vertical true = `Column`（主轴竖）；false = `Row`（主轴横）
@@ -108,10 +109,10 @@ class RenderFlex extends RenderBox implements ChildContainer
         $mains = [];
         $totalGrow = 0.0;
 
-        foreach ($this->kids as $index => $kid) {
-            $grow = $kid->grow();
+        foreach ($this->children as $index => $child) {
+            $grow = $child->grow();
             $totalGrow += (float) $grow;
-            $basis = $kid->basis();
+            $basis = $child->basis();
 
             if (!\is_nan($basis)) {
                 $mains[$index] = $basis;
@@ -119,18 +120,18 @@ class RenderFlex extends RenderBox implements ChildContainer
             }
 
             // 有界主轴下的纯 grow 子：起点恒 0，不预量（第二遍才量，C4 只量一次）
-            if ($mainBounded && $grow > 0 && $kid->shrink() === 0) {
+            if ($mainBounded && $grow > 0 && $child->shrink() === 0) {
                 $mains[$index] = 0.0;
                 continue;
             }
 
             // shrink 子要自然尺寸做压缩基准；无界主轴时所有子都只能靠自然尺寸
-            $childMainMax = ($mainBounded && $kid->shrink() === 0) ? max(0.0, $maxMain) : INF;
-            $kid->layout($this->childConstraints($kid, $childMainMax, $maxCross));
-            $mains[$index] = $vertical ? $kid->size()->height : $kid->size()->width;
+            $childMainMax = ($mainBounded && $child->shrink() === 0) ? max(0.0, $maxMain) : INF;
+            $child->layout($this->childConstraints($child, $childMainMax, $maxCross));
+            $mains[$index] = $vertical ? $child->size()->height : $child->size()->width;
         }
 
-        $gap = $this->spacing * max(0, count($this->kids) - 1);
+        $gap = $this->spacing * max(0, count($this->children) - 1);
 
         // ── 第二遍：有界主轴 ⇒ 加正剩余 / 压负溢出 ──────────────────
         if ($mainBounded) {
@@ -150,8 +151,8 @@ class RenderFlex extends RenderBox implements ChildContainer
         }
 
         $crossSize = 0.0;
-        foreach ($this->kids as $kid) {
-            $cross = $vertical ? $kid->size()->width : $kid->size()->height;
+        foreach ($this->children as $child) {
+            $cross = $vertical ? $child->size()->width : $child->size()->height;
             $crossSize = max($crossSize, $cross);
         }
 
@@ -220,8 +221,8 @@ class RenderFlex extends RenderBox implements ChildContainer
             //   "只压缩不放大"的子偷走放大份额）
             if ($totalGrow > 0.0) {
                 $free = $maxMain - $sumStart;
-                foreach ($this->kids as $index => $kid) {
-                    $g = $kid->grow();
+                foreach ($this->children as $index => $child) {
+                    $g = $child->grow();
                     if ($g === 0) {
                         continue;
                     }
@@ -231,7 +232,7 @@ class RenderFlex extends RenderBox implements ChildContainer
         } else {
             // 负溢出：`shrink>0` 的子按 `shrink × 当前尺寸` 加权压缩，压到 0 冻结
             $frozen = [];
-            foreach ($this->kids as $index => $kid) {
+            foreach ($this->children as $index => $child) {
                 $frozen[$index] = 0;
             }
 
@@ -246,11 +247,11 @@ class RenderFlex extends RenderBox implements ChildContainer
                 }
 
                 $scaledSum = 0.0;
-                foreach ($this->kids as $index => $kid) {
+                foreach ($this->children as $index => $child) {
                     if ($frozen[$index] === 1) {
                         continue;
                     }
-                    $sc = $kid->shrink();
+                    $sc = $child->shrink();
                     if ($sc === 0) {
                         continue;
                     }
@@ -262,11 +263,11 @@ class RenderFlex extends RenderBox implements ChildContainer
                 }
 
                 $newFrozen = false;
-                foreach ($this->kids as $index => $kid) {
+                foreach ($this->children as $index => $child) {
                     if ($frozen[$index] === 1) {
                         continue;
                     }
-                    $sc = $kid->shrink();
+                    $sc = $child->shrink();
                     if ($sc === 0) {
                         continue;
                     }
@@ -289,13 +290,13 @@ class RenderFlex extends RenderBox implements ChildContainer
 
         // 参与分配的子按最终尺寸紧约束量一次（实际值回填：`width` 保底可能让尺寸变大，
         //   `placeChildren()` 的笔位与 `mainSize` 必须按实际值走）
-        foreach ($this->kids as $index => $kid) {
-            $b = $kid->basis();
-            if ($kid->grow() === 0 && $kid->shrink() === 0 && \is_nan($b)) {
+        foreach ($this->children as $index => $child) {
+            $b = $child->basis();
+            if ($child->grow() === 0 && $child->shrink() === 0 && \is_nan($b)) {
                 continue;   // 非弹性子第一遍已量过，尺寸不受分配影响
             }
-            $kid->layout($this->tightMain($inner, $mains[$index], $kid));
-            $mains[$index] = $this->vertical ? $kid->size()->height : $kid->size()->width;
+            $child->layout($this->tightMain($inner, $mains[$index], $child));
+            $mains[$index] = $this->vertical ? $child->size()->height : $child->size()->width;
         }
 
         return $mains;
@@ -307,21 +308,21 @@ class RenderFlex extends RenderBox implements ChildContainer
      * 三处都要用它（约束 / 紧主轴 / 定位）：只在 `placeChildren()` 解析的话，
      *   `STRETCH` 会变成"偏移算 0、尺寸没拉满"的假实现。
      */
-    private function resolveAlign(RenderBox $kid): FlexAlign
+    private function resolveAlign(RenderBox $child): FlexAlign
     {
-        return $kid->alignSelf() ?? $this->crossAlign;
+        return $child->alignSelf() ?? $this->crossAlign;
     }
 
     /**
      * 单个子的约束：主轴 `0..$mainMax`（弹性且有界时由第二遍收紧），
      * 交叉轴 `Stretch` ⇒ 紧约束（拉满），否则上限界。
      */
-    private function childConstraints(RenderBox $kid, float $mainMax, float $crossMax): BoxConstraints
+    private function childConstraints(RenderBox $child, float $mainMax, float $crossMax): BoxConstraints
     {
         $crossBounded = !is_infinite($crossMax);
         // 按**子**解析而非按容器：`alignSelf(STRETCH)` 要能单独拉满某一个子；
         //   未设（null）⇒ 与容器一致，零行为变化。
-        $stretch = $this->resolveAlign($kid) === FlexAlign::Stretch && $crossBounded;
+        $stretch = $this->resolveAlign($child) === FlexAlign::Stretch && $crossBounded;
 
         // `Stretch` 拉的是交叉轴不是主轴：`Column` ⇒ 宽拉满、`Row` ⇒ 高拉满。
         // 旧实现把主轴与交叉轴写反了（且与 `placeChildren()` 的 `Stretch=>0.0` 相反）；
@@ -339,11 +340,11 @@ class RenderFlex extends RenderBox implements ChildContainer
     }
 
     /** 主轴紧约束（flex 分配结果） */
-    private function tightMain(BoxConstraints $inner, float $main, RenderBox $kid): BoxConstraints
+    private function tightMain(BoxConstraints $inner, float $main, RenderBox $child): BoxConstraints
     {
         $share = max(0.0, $main);
         // 弹性子也要能被 `alignSelf(STRETCH)` 单独拉满交叉轴 ⇒ 按子解析。
-        $stretch = $this->resolveAlign($kid) === FlexAlign::Stretch;
+        $stretch = $this->resolveAlign($child) === FlexAlign::Stretch;
 
         // AOT 类型推断：三元分支里直接放属性读取（`$inner->maxWidth`）会被推成
         //   `php::Variant`，而形参是 `float` ⇒ `C2440`。先落局部标量再传。
@@ -381,7 +382,7 @@ class RenderFlex extends RenderBox implements ChildContainer
      */
     private function placeChildren(array $mains, float $crossMax, float $mainMax): void
     {
-        $count = \count($this->kids);
+        $count = \count($this->children);
         $lead = 0.0;
         $gapExtra = 0.0;
 
@@ -402,26 +403,89 @@ class RenderFlex extends RenderBox implements ChildContainer
         //   padding ⇒ 命中区与绘制区错位（IME 候选框 / 菜单锚点同受影响）。
         $pen = ($this->vertical ? $this->padding->top : $this->padding->left) + $lead;
 
-        foreach ($this->kids as $index => $kid) {
-            $cross = $this->vertical ? $kid->size()->width : $kid->size()->height;
+        // 基线锚点**惰性**求值：它要逐子问 `baseline()`（虚调用 + AOT 下的类型守卫），
+        //   而绝大多数 `Row` 的交叉轴是 `Start` / `Center` ⇒ 那些容器一次都不该量。
+        $baseline = 0.0;
+        $baselineReady = false;
+
+        foreach ($this->children as $index => $child) {
+            $cross = $this->vertical ? $child->size()->width : $child->size()->height;
             // `alignSelf` 覆盖容器的 `crossAlign`。
-            $align = $this->resolveAlign($kid);
+            $align = $this->resolveAlign($child);
+
+            if ($align === FlexAlign::Baseline && !$baselineReady) {
+                $baseline = $this->baselineAnchor();
+                $baselineReady = true;
+            }
+
             $offset = match ($align) {
                 FlexAlign::Center  => max(0.0, ($crossMax - $cross) / 2.0),
                 FlexAlign::End     => max(0.0, $crossMax - $cross),
                 FlexAlign::Stretch => 0.0,
                 FlexAlign::Start   => 0.0,
+                // 有基线 ⇒ 基线落在锚点；没有 ⇒ 底边落在锚点（`SizedBox` 图标走这条）
+                FlexAlign::Baseline => $this->baselinePlacement($child, $cross, $baseline),
             };
 
             if ($this->vertical) {
-                $kid->setOffset($offset + $this->padding->left, $pen);
+                $child->setOffset($offset + $this->padding->left, $pen);
             } else {
-                $kid->setOffset($pen, $offset + $this->padding->top);
+                $child->setOffset($pen, $offset + $this->padding->top);
             }
 
             // `$gapExtra` 在最后一个子之后也加一次，但 `$pen` 此后不再被读 ⇒ 无观察者
             $pen += $mains[$index] + $this->spacing + $gapExtra;
         }
+    }
+
+    /**
+     * 交叉轴基线锚点（相对盒顶）：所有**有基线**的子盒里最靠下的那条基线。
+     *
+     * 没有子报基线时返回 `0.0` 且此时**不参与落位**（`FlexAlign::Baseline` 只在
+     * 至少一个子有基线时生效，否则按 `Start` 排）—— 否则"一排纯盒子"会整排上移出盒。
+     *
+     * 竖直方向（`Column`）恒返回 `0.0`：见 {@see baselinePlacement()}。
+     */
+    private function baselineAnchor(): float
+    {
+        if ($this->vertical) {
+            return 0.0;
+        }
+
+        $anchor = 0.0;
+        foreach ($this->children as $child) {
+            $value = $child->baseline();
+            if ($value !== null && $value > $anchor) {
+                $anchor = $value;
+            }
+        }
+
+        return $anchor;
+    }
+
+    /**
+     * 一个子盒按基线对齐时的交叉轴偏移。
+     *
+     * ★ 竖直方向（`Column`）按 `Start` 排并留一条诊断：竖直堆叠里每条基线各占一行，
+     *   "对齐"没有几何含义。检查放在这里而不是 `baselineAnchor()`：只有**真的声明了**
+     *   `Baseline`（容器级或子级 `alignSelf`）才会走进本方法，普通 `Column` 零代价
+     *   —— 早先无条件报，一帧几十个 `Column` 就几十条，还会在 debug 下中止。
+     */
+    private function baselinePlacement(RenderBox $child, float $cross, float $anchor): float
+    {
+        if ($this->vertical) {
+            Diagnostics::degraded(
+                'flex/baseline-on-column',
+                'Column（竖直 Flex）不支持 FlexAlign::Baseline —— 按 Start 排。'
+                . "\n" . '修法：基线对齐只在 Row 上有意义（交叉轴是竖直方向）。',
+            );
+
+            return 0.0;
+        }
+
+        // 无基线子按底边当基线（图标与文字混排）。比锚点还高 ⇒ 不推（`max(0)`）：
+        // 推上去会把子盒顶出容器边界，裁切比"底边没贴线"更难解释。
+        return max(0.0, $anchor - ($child->baseline() ?? $cross));
     }
 
     /**
@@ -456,8 +520,8 @@ class RenderFlex extends RenderBox implements ChildContainer
         if ($mains !== []) {
             $parts = [];
             foreach ($mains as $index => $m) {
-                $kid = $this->kids[$index] ?? null;
-                $name = $kid === null ? '?' : (new \ReflectionClass($kid))->getShortName();
+                $child = $this->children[$index] ?? null;
+                $name = $child === null ? '?' : (new \ReflectionClass($child))->getShortName();
                 $parts[] = \sprintf('%s %.1f', \preg_replace('/^Render/', '', $name), $m);
             }
             $detail = \sprintf(
@@ -510,19 +574,19 @@ class RenderFlex extends RenderBox implements ChildContainer
     private function intrinsicMain(float $otherAxis): float
     {
         $total = 0.0;
-        foreach ($this->kids as $kid) {
-            $total += $this->vertical ? $kid->intrinsicHeight($otherAxis) : $kid->intrinsicWidth($otherAxis);
+        foreach ($this->children as $child) {
+            $total += $this->vertical ? $child->intrinsicHeight($otherAxis) : $child->intrinsicWidth($otherAxis);
         }
 
-        return $total + $this->spacing * max(0, count($this->kids) - 1);
+        return $total + $this->spacing * max(0, count($this->children) - 1);
     }
 
     /** 交叉轴内禀值：所有子的最大者 */
     private function intrinsicCross(float $otherAxis): float
     {
         $max = 0.0;
-        foreach ($this->kids as $kid) {
-            $value = $this->vertical ? $kid->intrinsicWidth($otherAxis) : $kid->intrinsicHeight($otherAxis);
+        foreach ($this->children as $child) {
+            $value = $this->vertical ? $child->intrinsicWidth($otherAxis) : $child->intrinsicHeight($otherAxis);
             $max = max($max, $value);
         }
 

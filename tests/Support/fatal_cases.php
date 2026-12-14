@@ -366,6 +366,14 @@ $cases = [
             }));
     },
 
+    // `cell()` 列声明 numeric()：分组要读原始数值，而闭包交回的已经是画好的 Widget。
+    'table-numeric-on-cell-column' => static function () use ($mountTable): void {
+        $mountTable(Table::make(
+            [TableColumn::make('a', 'A')->cell(static fn(array $row): Widget => Text::make('1'))->numeric()],
+            [['a' => 1]],
+        )->keyOf(static fn(array $row): string => (string) $row['a']));
+    },
+
     // ── 布局失败路径（§13.1 的 C5 / C6 与 G2；迁自 `tools/smoke.php` 的 ⑮ 段）──
     // ★ 五条都是"用户照日志能改"的构造/布局错误，不是内部断言 ⇒ 消息必须是人话。
 

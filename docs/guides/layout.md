@@ -40,13 +40,13 @@ DIP → 设备像素有三类量，口径不同，别混：
 
 组合优先，别先写盒：
 
-- `Row` / `Column` / `Each` 继承 `Flex`，用 `children(array)` 给子，`spacing(float)` 给间距，`paddingAll(float)` 给内边距，`cross(FlexAlign)` 定交叉轴对齐（`FlexAlign` 有 `Start` / `Center` / `End` / `Stretch`），`main(MainAlign)` 定**主轴剩余空间**放哪里（`MainAlign` 有 `Start` / `Center` / `End` / `SpaceBetween` / `SpaceAround` / `SpaceEvenly`），`overflow()` 定策略。
+- `Row` / `Column` / `Each` 继承 `Flex`。**骨架走构造**：`Column::make(children: [...], spacing: 12.0)`（位置写法 `Column::make([...], 12.0)` 等价，`Row` 同；`Wrap` 另收 `runSpacing`，`Stack` 收 `children`）。**调参走链**：`paddingAll(float)` 给内边距，`cross(FlexAlign)` 定交叉轴对齐（`FlexAlign` 有 `Start` / `Center` / `End` / `Stretch` / `Baseline`），`main(MainAlign)` 定**主轴剩余空间**放哪里（`MainAlign` 有 `Start` / `Center` / `End` / `SpaceBetween` / `SpaceAround` / `SpaceEvenly`），`overflow()` 定策略。链式 `children()` / `spacing()` 仍然可用 —— 子列表要按条件追加时只能用它。
 - **`main()` 不是 `Expanded` 的替代**：`grow` 是"占剩余"，`main()` 是"剩余没人要时放哪里"。有 `grow` 子时剩余已被分光，`main()` 自然什么都不做；溢出时也不参与（仍从起点排）。
-- `Padding::make($kid)->all()` / `symmetric()` / `only()`：只加内边距，尺寸由子决定。
-- `Center::make($kid, $alignment?)`：居中或按 `Alignment` 放。
-- **定尺寸直接设在控件上**：`$kid->width($w)` / `->height($h)` / `->boxSize($w, $h)`。它们写进 `Modifier`，任何产盒的控件都能用。**不要**再包一层 `SizedBox::make($kid)->width(…)` —— 多一层 Element，布局结果一样。
+- `Padding::make($child)->all()` / `symmetric()` / `only()`：只加内边距，尺寸由子决定。
+- `Center::make($child, $alignment?)`：居中或按 `Alignment` 放。
+- **定尺寸直接设在控件上**：`$child->width($w)` / `->height($h)` / `->boxSize($w, $h)`。它们写进 `Modifier`，任何产盒的控件都能用。**不要**再包一层 `SizedBox::make($child)->width(…)` —— 多一层 Element，布局结果一样。
 - **要区间而不是定值**：`->widthIn($min, $max)` / `->heightIn($min, $max)`（`null` = 该端不设）。子仍可在区间内按内容取尺寸；父约束更紧时听父的，与 `width()` 同一条规则。**没有 `ConstrainedBox`**：约束是修饰字段，不是包装控件（做成包装器会引入 `Expanded(ConstrainedBox(x))` 与 `ConstrainedBox(Expanded(x))` 的顺序陷阱）。
-- `Expanded::make($kid)->flex($share)`：在主轴上吃弹性份额，`RenderFlex` 读 `flex()`。
+- `Expanded::make($child)->flex($share)`：在主轴上吃弹性份额，`RenderFlex` 读 `flex()`。
 - `Offstage`：跳过 layout，尺寸为 null，命中测试自然为 null——切页保活就是靠它，不靠销毁。
 
 修饰是盒的属性，`background` / `border` / `radius` / `padding` 一类方法写进 `Modifier`，`Element::syncBox()` 拿到盒后再 `setMods()`。不产盒的控件（`StatelessWidget`、没覆写 `createRenderObjectFromState()` 的 `StatefulWidget`、`ScrollView`、`LazyRow`、`ThemeScope`、`Offstage`）上直接套修饰不会生效，运行期撞守卫才 Fatal。要加边距就套 `Padding::make($x)`；**要定尺寸就套 `SizedBox::make($x)`** —— 这两个是给不产盒控件用的包装器，不是因为 `SizedBox` 才能定尺寸。lint `nonbox-decoration` 守这条（只认内联链，变量形式不追）。
@@ -68,6 +68,22 @@ DIP → 设备像素有三类量，口径不同，别混：
 | `->alignContent(Alignment)` | 单个内容在**盒内**的位置 | 单子控件（`Align` / `Center` 是它的类形态） |
 
 `alignContent` 用在 `Stack` 上不报错，但语义是"整块内容在盒里怎么放"——盒不比内容大时看不出变化。写错会留一条 `stack-align-content` 诊断。
+
+### 基线对齐（图标 + 文字混排）
+
+```php
+Row::make()->spacing(6.0)->cross(FlexAlign::Baseline)->children([
+    Icon::make(IconName::Check, 16.0),   // 无基线 ⇒ 按底边参与
+    Text::make('已完成'),
+]);
+```
+
+`FlexAlign::Baseline` 把一组混排的**首行基线**摆到同一条线上 —— 图标与文字按中心对齐总差几像素，按底对齐又被下行字母（`g` / `y`）带偏，基线是唯一"看起来齐"的那条线。
+
+- 基线的**唯一来源是文本盒的首行**（`RenderBox::baseline()`；`RenderText` / `RenderRichText` 已实现，其余返回 `null`）。距离是"盒顶到基线"，**含内边距** —— 带 `padding` 的文本与裸文本混排才对得齐。
+- **无基线的盒按底边当基线**参与：`SizedBox` 图标、色块不用特别处理，也不会被推到文字腰上。
+- 锚点取全排**最靠下**的那条基线，靠上的子往下移；靠下的子不动。
+- 三种退路都有声响：`Column` 上声明、`Wrap` 上声明 —— 各留一条 `[DX]` 诊断（竖直堆叠里每条基线各占一行，跨行摆基线要先对齐行高）；一个基线都没有时按 `Start` 排（原地不动，不会整排上移出盒）。
 
 ## 可拖动分栏
 
