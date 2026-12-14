@@ -20,6 +20,18 @@
 
 ## Unreleased
 
+- **字体子集化：分发体积 −15.3 MB**。`cpp/fonts` 的 Noto Sans SC 从全字库（30,890 码位 /
+  20.13 MB）子集到 GB2312 + 拉丁 + 标点（9,397 码位 / 4.82 MB）。字体是运行时分发体积的
+  58%（exe 才 15.2 MB），这是包体积最大的一块。**排版不受影响** —— 度量走
+  `DeterministicMetricsProvider` 的内嵌点阵（`CjkGlyphData` / `LatinGlyphData`），一次都不查
+  TTF；子集化只删字形、不改保留字形的 advance，所以几何逐值不变（`pages` 35 场景全绿）。
+  子集之外的字（生僻字、emoji、用户输入）由系统 CJK 面兜底：`drawGlyphs` 逐字判
+  `cachedGlyphId(latin) == 0` 才切面，这条回退链本来就有；缺的是「包内字体命中时
+  `g_faceCjk` 恒空」—— `ensureFont()` 原来在包内分支直接 `return`，子集缺字会画成方块。
+  现在两个分支都调 `ensureSystemCjkFallback()`。生成脚本 `tools/font-subset.py`
+  （产物入库，与 `CjkGlyphData` 同一模式），`--check` 校验 GB2312 全集覆盖并单列
+  「字体本身不支持」的字面量字符（⚠ 不红）。
+
 - **整页像素基线进 PR 门（A231）**：`verify --tier=pr` 现在包含 `pages`（35 个 showcase 页离屏出图、
   逐字节比，实测 10.5s），`--full` 只补 `reopen` 这类交互慢项。理由是一笔实证：`65712496`（Card 边框改读
   `MetricToken::BorderWidth`）与 `bf0d4496`（构造收骨架）都是显式有意改动，但都只跑了 `fast` / `pr`，

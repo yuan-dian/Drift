@@ -81,6 +81,8 @@ php tools/pack-deps.php --platform=win-x64
 
 字体不随 Skia 变，两个 Noto Sans SC 字重（Regular / Bold，OFL 授权）**入库**（`cpp/fonts/`，`.gitignore` 用 `/cpp/*` + 白名单放行）。托管 runner 没有持久盘，字体不入库就得再引一条下载链路加版本锚点，等于给重建多加一个会漂的部件；入库后来源就是 commit 本身。字体许可全文在 `licenses/OFL-NotoSansSC.txt`，打包时随附。字体只参与确定性渲染：AOT 运行时默认查系统字体，随包发布由 `windows-build.yml` 的 `with_fonts` 输入决定。
 
+字体**已子集化**（GB2312 + 拉丁 + 标点，20.13 MB → 4.82 MB）：由 `tools/font-subset.py` 生成、产物入库，与 `CjkGlyphData` 同一模式。子集之外的字符（生僻字、emoji、用户输入）运行时走系统 CJK 面兜底（`ensureSystemCjkFallback()`）。**新增中文字面量后要重跑该脚本**，否则新字只剩系统兜底（能显示但字形不一致）；`python tools/font-subset.py --check` 是这条的判据。
+
 ## 依赖构建只在托管镜像上跑
 
 各平台 Skia 构建通道（`windows-deps.yml` / `linux-deps.yml` / `macos-deps.yml`）跑在各自的托管镜像上，全仓不允许出现 `self-hosted`——仓库没有注册 runner 时，自托管任务不会失败，只会静默排队到超时取消，那是最贵的一种假绿。`assert-workflows.php` 把这条守死。
