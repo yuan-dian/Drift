@@ -27,8 +27,8 @@ T1 也能验一部分**真窗口**行为：`verify --device` 的 `window` 档（
 ```bash
 composer verify                      # T0 日常（static + behavior 快项）
 composer verify -- --step=unit       # 单点调试；-- --json 机器可读
-composer verify:pr                   # T0 PR 行为门（快项 + feature / smoke）
-composer verify:full                 # T0 全量（补 pages / smoke / reopen 慢项）
+composer verify:pr                   # T0 PR 行为门（快项 + feature / smoke / pages）
+composer verify:full                 # T0 全量（补 reopen 这类交互慢项）
 composer checks                      # 当前判据清单（--list，顺序即执行顺序）
 composer dev -- <app>                # T1 开发态壳
 composer build -- <app>              # T2 AOT 构建（tpc 增量）
@@ -75,16 +75,34 @@ DataProvider 的 key 里，那些是给人读的内容，不是标识符。
 |---|---|---|---|
 | `examples/<app>/src/` 的业务 PHP（不碰编译敏感写法） | `verify` 日常 + dev 壳；需要时用调试器定因 | `verify.yml` 日常档 | 否 |
 | `src/` 的常规 PHP（不触发上一节列出的条件） | `verify` 日常 + dev 壳 | `verify.yml` + 两岸 T2 门 | 否 |
+| `examples/showcase/src/Pages/` 的可见版式 / 文案 | 同上；再 `php tools/golden-raster.php --check --pages`（红了按上一节分诊） | 同上（`pages` 在 `pr` 档，CI 会红） | 否 |
 | `cpp-src/`、跨进程取数、新增类 / 枚举、编译敏感写法 | 本地 T2：增量 `drift-build` + 真机探针 | 同上 | 仅产物可疑时 |
 | 发版 / 工具链升级 / 怀疑缓存 stale | `drift-build --full` + 探针 | `release.yml` 全量 | 是 |
 
 `--full` 透传 `--force`，只用于发版、工具链升级或产物可疑；日常 T2 用增量。CI 的 T2 只编固定的最小应用（Win32 的 `hello`、X11 的最小应用），**不是全应用矩阵**：改了 showcase 且涉及编译期敏感写法时，本地 T2 要指向那个应用，"CI 绿"不能代替它。
 
+## 整页像素基线红了怎么办
+
+`pages` 在 `pr` 档：35 个 showcase 页离屏出图（软光栅，不碰真机），逐字节比基线。红了先看
+`golden/page/<页名>/diff/diff.png`，按**差异形状**分诊，别直接 `--update`：
+
+| 差异形状 | 含义 | 处理 |
+|---|---|---|
+| 整块实心 + 大片区域，或整页下半部全变 | 版式/间距/文案变了（内容真的动了） | 有意 ⇒ 更新基线；无意 ⇒ 查排版 |
+| 细边框轮廓（方块只剩一圈边，填充不变） | 描边/圆角/阴影口径变了（如 A179 之后 Card 边框读 `MetricToken::BorderWidth`） | 确认是有意改口径 ⇒ 更新基线 |
+| 单个控件附近一窄条（滚动条、光标） | 该控件自身读数变了（内容高度、主题度量） | 多半是连带，确认内容区零差异即可更新 |
+
+确认后：`php tools/golden-raster.php --update --pages`，再 `--check --pages` 必须全绿。
+**裸跑 `--update` 会把回归固化成基线** —— 它的输出永远是"绿"，这正是它不能替代看图的理由。
+
+定位"哪笔提交引入的"：`git worktree add <目录> <提交>` 后在那棵树上跑 `--check --pages`
+二分。**不要用 `git stash` 判断** —— 已提交的改动撤不掉，会让你把本轮引入的红误判成"预存在"。
+
 ## CI 矩阵与全量档
 
-- **PR / push 主分支**：`verify.yml` 的 `gate-fast` 跑 `php bin/drift verify --json` 日常档，`windows-2022` + setup-php 的 8.4 / 8.5 版本矩阵，`coverage: none` / `fail-fast: true`，并有环境与版本 / 扩展断言（不信任安装结果）；`gate-behavior` 单版本跑 `verify --layer=behavior --tier=pr --json`，补 `feature` / `smoke`。都不需要 MSVC / tpc。
-- **手动全量**：按需触发 `verify.yml` 的手动档，跑 `--full --json`（补 pages / smoke / reopen）；发版 tag 由 `release.yml` 自动跑同一档。题库 `--layer=corpus` 是独立量具，不并进报告。
-- **报告断言**：跑 `verify --json` 的 workflow 都调 `.github/scripts/assert-verify-report.php <报告> [step id...]`。`gate-fast` 钉住 `unit`，`gate-behavior` 钉住 `unit / feature / smoke`，手动全量与发布钉住 `unit / feature`；"PHPUnit 没装"被记成 `skip` 时，断言走独立路径读 `items[].status`，把"没测到"判红，不让整份报告仍显示通过。`windows-deps.yml` 只跑 `--layer=static` 且不传 step id，因为它的职责是产出依赖包，PHPUnit 不在其中——不装 composer 也不会把"没测到"记成通过。
+- **PR / push 主分支**：`verify.yml` 的 `gate-fast` 跑 `php bin/drift verify --json` 日常档，`windows-2022` + setup-php 的 8.4 / 8.5 版本矩阵，`coverage: none` / `fail-fast: true`，并有环境与版本 / 扩展断言（不信任安装结果）；`gate-behavior` 单版本跑 `verify --layer=behavior --tier=pr --json`，补 `feature` / `smoke` / `pages`（整页像素基线，35 页软光栅逐字节比，约 10s）。都不需要 MSVC / tpc。
+- **手动全量**：按需触发 `verify.yml` 的手动档，跑 `--full --json`（补 `reopen` 这类交互慢项；`pages` / `smoke` 已在 PR 门里）；发版 tag 由 `release.yml` 自动跑同一档。题库 `--layer=corpus` 是独立量具，不并进报告。
+- **报告断言**：跑 `verify --json` 的 workflow 都调 `.github/scripts/assert-verify-report.php <报告> [step id...]`。`gate-fast` 钉住 `unit`，`gate-behavior` 钉住 `unit / feature / smoke / pages`，手动全量与发布钉住 `unit / feature`；"PHPUnit 没装"被记成 `skip` 时，断言走独立路径读 `items[].status`，把"没测到"判红，不让整份报告仍显示通过。`windows-deps.yml` 只跑 `--layer=static` 且不传 step id，因为它的职责是产出依赖包，PHPUnit 不在其中——不装 composer 也不会把"没测到"记成通过。
 - **AOT / T2**：`windows-build.yml` 在公开 `windows-2022` runner 上从源码构建 tpc / PHPX，取依赖包，全量编译 `hello` 并跑 `probe-window` 五判据；`linux-build.yml` 在 `ubuntu-24.04` 上按 PHP 8.4 / 8.5 双矩阵编 Linux ELF（工具链取 swoole 官方 TypePHP / PHPX 的钉死 commit，不用 fork），并在 Xvfb + fluxbox 下跑端到端门（外部 `xclip` owner 的剪贴板判据、XSettings/环境外观、假助手验 dialog/tray 接线、XIM 插入符定位、WM/输入/IO/解码/干净退出）。前置是 `deps-v2` 双平台资产已发布。`verify.yml` 的结构判据守着这两条通道不退化。CI 里的纯 PHP 判据不等于 AOT 真机构建通过。
 - **依赖包构建**：`deps.yml` 是唯一监听 `DEPS_VERSION` 的发布编排，等 `windows-deps.yml` / `linux-deps.yml` / `macos-deps.yml` 三条通道都成功后才组包、提交锁、打 tag、发布并逐平台回验；`release.yml` 只消费 artifact，不覆盖公共 deps tag。依赖与发版流程见[依赖与发布](./dependencies-and-release.md)。
 

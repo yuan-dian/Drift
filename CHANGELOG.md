@@ -20,7 +20,119 @@
 
 ## Unreleased
 
-- **表面生命周期收口（A221）**：六个 surface 类里 `resize` / 底色 / `beginFrame` / `endFrame` 逐字重复，真正差异只有"造哪种画布"与"怎么贴屏"。收成 `CanvasSurface`（一份生命周期）+ `RenderBackend`（造画布）+ `SurfacePresenter`（贴屏）：Win32 Skia 直贴仍是独立 `Win32Presenter`，X11 / macOS / Win32 软光栅共用 `RgbaPresenter`。新增平台只写一个 presenter，新增后端只加 enum case + 一处 match；`RenderSurface` 公开接口未动。
+- **整页像素基线进 PR 门（A231）**：`verify --tier=pr` 现在包含 `pages`（35 个 showcase 页离屏出图、
+  逐字节比，实测 10.5s），`--full` 只补 `reopen` 这类交互慢项。理由是一笔实证：`65712496`（Card 边框改读
+  `MetricToken::BorderWidth`）与 `bf0d4496`（构造收骨架）都是显式有意改动，但都只跑了 `fast` / `pr`，
+  5 页基线因此过期 4 天且无人发现 —— 判据留在 `full` 里的失效形态是「没人知道它红了」，不是「它没红」。
+  CI 的 `gate-behavior` 报告断言同步加 `pages`（真跑过才算过）。同时把过期基线更新到当前渲染，
+  并在测试指南补「像素基线红了怎么分诊」（按差异形状分三档，禁止裸跑 `--update`）。
+
+- **修正（A227 / A228 / A229 的漏）**：
+
+  - `RenderText::baseline()` / `RenderRichText::baseline()` 漏加内容原点：段落画在内容盒坐标系
+    （`paint()` 已按 padding 平移），基线却是裸行基线 ⇒ 带 `padding` 的文本在
+    `Row(cross: FlexAlign::Baseline)` 里整体偏下 `padding.top`，锚点也算小同样多。现在口径统一成
+    「盒顶到基线」，**含内边距**。
+  - `TableColumn::numeric()` 声明在 `cell()` 列上原本**静默无效**：分组要读原始数值，而闭包交回
+    的已经是画好的 Widget。改为挂载期失败（与 `editable()` + `cell()` 同一条结构纪律），报错给
+    「改用 `field()`」与「在闭包里自己格式化」两条修法。新增 `TableColumn::isNumeric()`。
+  - `RenderFlex` 的基线锚点改为**惰性**求值：交叉轴不是 `Baseline` 的 `Row`（绝大多数）不再逐子
+    问一次 `baseline()`。
+
+- **交叉轴基线对齐（A229）**：`FlexAlign` 新增 `Baseline`，`Row::make()->cross(FlexAlign::Baseline)`
+  把一组混排（图标 + 文字 + 徽标）的**首行基线**摆到同一条线上 —— 按中心对齐总差几像素、按底对齐
+  被下行字母带偏，基线是唯一"看起来齐"的那条线。基线只有一个来源：文本盒的首行（新 `@api` 协议
+  `RenderBox::baseline(): ?float`，`RenderText` / `RenderRichText` 已实现）；**没有基线的盒按底边
+  当基线**参与，所以 `SizedBox` 图标不会跑到文字腰上，也不用给图标补基线。三种退路都有声响：
+  `Column` 上声明、`Wrap` 上声明各留一条 `[DX]` 诊断（`flex/baseline-on-column` /
+  `wrap/baseline-unsupported`）；一个基线都没有时按 `Start` 排（原地不动，不会整排上移出盒）。
+
+- **数字按 locale 分组（A228）**：新公开类 `Drift\Text\NumberFormat`（`format(int|float, ?int $decimals)`
+  + `NumberFormat::of(?Locale)`）与 `BuildContext::numberFormat()`：`1234567.5` 在英文是
+  `1,234,567.5`、德文 `1.234.567,5`、印地语 `12,34,567.5`（3/2 分组）、法文 `1 234 567,5`（窄空格）。
+  `TableColumn::numeric(?int $decimals)` 让数据列按语言分组并按语言用小数符，默认右对齐
+  （显式 `align()` 优先）；**只影响显示** —— `Ctrl+C` 与原地编辑仍是原值 `1234.5`。
+  `TableColumn::buildCell()` 增加可选第三参数 `?BuildContext`（缺省 = 根格式）。
+  数据是 CLDR 49 `decimalFormats` 派生的生成物（`Text\NumberFormatData`，生成器
+  `tools/gen-number-format-table.py`）。不做非拉丁数字、货币 / 百分比 / 紧凑形态，负号恒 ASCII。
+
+- **日期 / 时刻按 locale 排版（A227）**：`DatePicker` / `DateTimePicker` 的触发框不再直接显示
+  `2026-10-29`，改走 `BuildContext::dateFormat()` —— 英文 `10/29/2026`、德文 `29.10.2026`、
+  中文 `2026/10/29`，时刻分隔符也跟着语言（`fi` 是 `.`、`fr-CA` 是 ` h `）。新公开类
+  `Drift\Widget\DateFormat`（`date` / `time` / `dateTime`，静态入口 `DateFormat::of(?Locale)`）；
+  数据是 CLDR 49 短格式派生的「顺序 + 分隔符」，生成物入库（`Text\DateFormatData`，生成器
+  `tools/gen-date-format-table.py`）。回退链与随包消息表同一条，没收录的语言读**根格式**
+  `2026-10-29` / `09:05` —— 与改前逐字相同。`LocalTime::label()` / `LocalDateTime::label()`
+  收成这条根格式（界面显示别再用它）。不做月名 / 12 小时制 / 非拉丁数字 / 时区。
+
+- **文本编辑边界按字素簇（A226）**：插入符 / 选区端点 / 退格 / 逐字移动改用 UAX #29
+  **字素簇**边界，emoji（ZWJ 家庭、肤色、国旗）、组合记号（越南语、泰语）、谚文 jamo、
+  Indic 连写不再被切掉半个，光标也不会停在簇内。新公开类 `Drift\Text\Grapheme`
+  （`before` / `after` / `isBoundary`）；`Utf8::boundaryBefore/After` **保持码位语义**
+  不变（那是断行与宽度用的），`TextDraft::boundaries()` 成为字素边界的参照定义。
+  输入长度上限仍按码位计（`limit()` 的容量语义未变）。
+
+- **控件构造语法分层（A224，Breaking）**：容器 `make` 收骨架 —— `Column::make(children: [...], spacing: 12.0)`、
+  `Row` 同、`Wrap` 收 `children` + `spacing`（`runSpacing` 留链：相邻两个 `float` 的位置实参无法自解释）、
+  `Stack` 收 `children`；单子控件收 `child`。链式方法（`->children()` / `->spacing()` / `->cross()` …）
+  **一个都没删**，条件追加仍靠它们；构造入口与链式共享同一份 `configure()`。
+  ★ 位置写法仍可用（PHP 没有仅命名参数），但**不再作为推荐写法**：`make` 每加一个参数就永久冻结
+  「一个位置 + 一个名字」，而参数名没有 `@deprecated` 通道。
+  同时把 `@api` 类的 **`public static function`（静态工厂）** 纳入 `--api-check` 基线
+  （625 → 979 条，其中 `::make` 93 条）—— 此前 `::make` 条目为 0，改参数名**不会报红**。
+
+- **一个概念一个词：`kid` 全部退场（A225，Breaking）**：`kid` 是后漂移出来的第二套词
+  （`SingleChildRenderObjectWidget::child()` 的注释自己写着「历史签名」）。根因是名字被占 ——
+  `NullableChildRenderObjectWidget::child(Widget): static` 是 fluent 写口，PHP 无重载 ⇒ getter
+  只能退让成 `kid()`，于是一个概念长出四种表达，公开面都不一致（`Padding::make(child:)` 配 `->child()`，
+  `Align::make(child:)` 配 `->kid()`）。现在按「一个概念一个词」收干净：
+
+  | 旧 | 新 |
+  |---|---|
+  | `$kid` / `$kids`（字段、参数、局部） | `$child` / `$children` |
+  | `kid()`（`Opacity` / `Align` / `AspectRatio` / `Card`） | `child()`（继承基类，重复实现已删） |
+  | `NullableChildRenderObjectWidget::child(Widget): static` | **删除**（结构本就不可变；构造期直接落字段） |
+  | `kidList()` | `buildChildren()`（与 `build()` 同族） |
+  | `Dock::slotKid()` | `slotChild()` |
+  | `Modal::child(Widget $body)` | `Modal::body(Widget $body)`（死的 `body()` getter 已删） |
+  | `Wrap` 的 `$gap` / `$runGap` | `$spacing` / `$runSpacing`（与 `RenderWrap` 对齐） |
+
+  **破坏面**：`->child($x)` 这个 fluent 换子入口没了 ⇒ 改用构造参数 `Center::make($x)` /
+  `SizedBox::make($x)->height(...)`；`kid()` / `kidList()` / `slotKid()` / `Modal::child()` 改名。
+  位置实参一字不改，`music`（`type: path` 跨仓消费）零改动。`ErrorBoundary` / `AnimatedOpacity`
+  顺带恢复构造属性提升 —— 改名让代码变短，不是变长。
+
+
+- **字形整段 `SkTextBlob`（A223）**：`draw_glyphs` 内部此前逐字 `drawSimpleText`——每个字
+  一次 canvas 调用、各自建一个单字 glyph run。现在按 face 分段（一个 run 最多 2 段：
+  拉丁缺字回退 CJK）后一次 `MakeFromPosGlyphs` + `drawTextBlob`。`DRIFT_NO_TEXTBLOB=1`
+  退回逐字做 A/B；showcase 与 users 两条路径的客户区像素**逐字节相同**（sha256 一致，
+  且与改动前一致）。实测 showcase `op:glyph` 1.115 → 1.061 ms/帧（−5%）：showcase
+  只有约 400 字，收益随文本量线性增长，不是它的目标场景。
+
+- **异常帧不再泄漏画布（A222）**：`Frame` 的 catch 路径此前既不 `endFrame` 也无释放入口，
+  而 Skia 画布是原生资源（不靠 `__destruct`）⇒ 每次绘制抛异常就永久漏一张 w×h×4 位图。
+  `RenderSurface` 新增 `discardFrame()`（不贴屏、只释放），`CanvasSurface::endFrame()`
+  用 `try/finally` 兜 presenter 自己抛异常的后半段；`Frame` 的 catch 调它。
+
+- **X11 / macOS 的 Skia 直贴（A222）**：此前只有 Win32 走零拷贝，X11 / macOS 每帧
+  走一次 `read_pixels`（百万次逐像素 swizzle）+ 4MB PHP 字符串。现在两者都有
+  `present_skia` 桥，直接从 Skia 位图取指针：X11 的 XImage 32bpp `0xAARRGGBB` 与
+  N32 在小端逐字节同布局，指针直接交给 `XCreateImage`；macOS 改
+  `PremultipliedFirst | 32Little`，省掉 `read_pixels` 与字符串，`view.image` 仍复制一份
+  （系统重绘会再读，不能持有 Skia 指针）。
+
+- **图像按身份缓存（A222）**：`drawImage` 此前每帧把整幅像素过桥并
+  `RasterFromPixmapCopy`（整幅拷贝 + unpremul→premul）。`ImageHandle` 加进程内自增
+  `id()`，Skia 侧按 id 缓存 `sk_sp<SkImage>`（64MB / 64 条，最近使用淘汰）；命中时只传几何。
+
+- **字形 cmap 缓存（A222）**：`draw_glyphs` 每个字形问两次 `unicharToGlyph()`（拉丁面 +
+  CJK 面）。cmap 是静态表 ⇒ 按 face 分桶缓存码位→glyph，稳态只剩一次哈希。绘制路径未动。
+
+- **M4 加单位面积成本（A222）**：`op:shape 6.9µs/次` 混着全窗背景与 16px 图标，按次比较
+  不可行动。`SurfaceProfile::addOp()` 增加覆盖像素数，M4 多输出一列 `ms/Mpx`。
+
+- **表面生命周期收口（A221）**：六个 surface 类里 `resize` / 底色 / `beginFrame` / `endFrame` 逐字重复，真正差异只有"造哪种画布"与"怎么贴屏"。收成 `CanvasSurface`（一份生命周期）+ `RenderBackend`（造画布）+ `SurfacePresenter`（贴屏）：Win32 Skia 直贴仍是独立 `Win32Presenter`，X11 / macOS / Win32 软光栅共用 `RgbaPresenter`。新增平台只写一个 presenter，新增后端只加 enum case + 一处 match；`RenderSurface` 只新增 `discardFrame()`（见上）。
 
 - **软阴影遮罩缓存（A219）**：`drift_skia_draw_shadow()` 原来每次调用都
   `SkMaskFilter::MakeBlur` + `drawPath` —— 对同一张卡片**每帧重做一次完整高斯模糊**。
