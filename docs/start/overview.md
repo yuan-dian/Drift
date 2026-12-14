@@ -30,7 +30,7 @@ G1 解释了为什么有 AOT 专属的编码纪律；G2 解释了为什么能力
 
 - **描述与树**：不可变 Widget + fluent 链式修饰、`seal()` 封存、身份由位置与 Key 决定、帧末统一重建。
 - **布局与绘制**：`RenderBox` 单遍约束布局；`Canvas` 接口的扁平 op 流，`RasterCanvas` / `SkiaCanvas` / `RecordingCanvas` 三实现。
-- **文本**：度量归框架自己，字体面按回退链工作；IME 候选窗定位已接，组字窗交给系统画。
+- **文本**：度量归框架自己，字体面按回退链工作；编辑边界按字素簇（UAX #29，emoji / 组合记号 / 谚文 / Indic 连写不被切半个）；IME 候选窗定位已接，组字窗交给系统画。
 - **状态与异步**：`State` 标脏、`Cell` 读点订阅（`Bind` / `Computed` 收窄重建粒度）、字符串名命令派发链；`TaskHost` 的同步 / 线程 / 进程三后端。
 - **交互与外观**：命中链一次三方消费、手势消歧、焦点链、浮层栈、主题 token 与语义树。
 - **工程化**：统一验证入口、无头预览、dev 壳、AOT 构建、真机探针、golden 基线，以及带帧因果与重放的调试器和真机检查器。
@@ -44,7 +44,7 @@ final class HelloApplication extends Application
 {
     public function buildRoot(): Widget
     {
-        return Center::make()->child(Text::make('Hello Drift')->title());
+        return Center::make(Text::make('Hello Drift')->title());
     }
 
     public function title(): string
@@ -62,7 +62,7 @@ X11 目前由 `probes/linux_x11/app/main.php` 直接装配（尚无面向应用�
 边界是现状陈述，不是承诺清单：
 
 - **平台**：Win32 为完整桌面实现；Linux x64（X11）已过 T2 端到端门，但仍是能力子集（无 Wayland / AT-SPI / 完整 IME 组合输入 / per-monitor DPI；剪贴板为 xclip UTF-8 纯文本，对话框/托盘依赖 zenity/yad，暗色与高对比度走 XSettings/环境兜底）；macOS arm64（AppKit）已接 Skia CPU 光栅并过编译 + 真窗口探针门，但未做人工真机验收，仍是能力子集。T2 入口与差异见[平台端口](../guides/platform-ports.md)。
-- **交互**：无触控、无笔；i18n 已闭环（随包消息表 + 系统语言协商 + 占位符对账），见[文本与主题](../guides/text-and-theme.md)。
+- **交互**：无触控、无笔；i18n 已闭环（随包消息表 + 系统语言协商 + 占位符对账 + 日期/时刻与数字分组按 CLDR 子集排版；复数、月名、非拉丁数字仍不做），见[文本与主题](../guides/text-and-theme.md)。
 - **架构**：`Application` 仍是门面式的上帝类；无增量布局与 damage rect。环境值由 `EnvironmentScope` 沿树下行，控件从 `BuildContext` 取 `env()` / `locale()` / `messages()`，不再逐层手传。
 - **调试**：已有帧因果、重放、结构树与真机检查器叠加（`composer debug` 系列），但还不是成熟 DevTools：逐帧完整结构快照、layer / GPU、属性回写仍缺，现状与缺口见[调试器成熟度路线](../concepts/debugger-roadmap.md)。
 - **工程**：无统一 `create` 脚手架；无第三方组件生态与包管理；无安装器、签名与自动更新。

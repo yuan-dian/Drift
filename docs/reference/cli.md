@@ -20,7 +20,7 @@
 |---|---|
 | `php bin/drift verify` | 日常验证，跑 `static` + `behavior` 的快项 |
 | `php bin/drift verify --tier=pr` | PR 行为门，纳入 `feature` / `smoke`，不跑 `pages` / `reopen` |
-| `php bin/drift verify --full` | 全量口径，补 `pages` / `smoke` / `reopen`，手动档与发版用这条 |
+| `php bin/drift verify --full` | 全量口径，补 `reopen` 这类交互慢项（`pages` / `smoke` 已在 `pr` 档），手动档与发版用这条 |
 | `php bin/drift verify --list` | 打印当前判据清单与分层计划，唯一权威 |
 | `php bin/drift verify --layer=corpus` | 跑题库对照，`--full` 之外单独指定 |
 | `php bin/drift verify --step=<id>` | 单点调试某一个步骤 |

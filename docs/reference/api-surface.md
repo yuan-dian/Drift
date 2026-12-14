@@ -23,6 +23,15 @@ Drift 分两层使用者：应用开发者和框架维护者。公开 API 面就
 
 **没有标注就默认不进公共面。** 只有显式标了 `@api` 的成员才算公开；没标的、标了 `@internal` 的，都按内部处理。新增一个成员却不标注，它不会自动变成公开承诺——这是刻意的保守默认。
 
+**唯一的继承例外：`@api` 类的 `public static function`（静态工厂）跟着类进面**（A224）。
+理由不是"顺手扩大"，而是静态工厂的参数名是**唯一没有 `@deprecated` 通道**的 API 元素——
+PHP 不能给参数起别名，改名即断下游的命名实参，没有中间态可走。所以
+`Column::make(children:, spacing:)`、`EdgeInsets::symmetric(horizontal:, vertical:)`、
+`Bind::on($read, $map)` 这些签名必须可机检，否则"参数名是承诺"这句话落不了地。
+
+实例方法**不在**这个例外里：它们要么有独立 `@api` 行，要么仍是内部面（那条更大的
+口子另议）。工厂方法自身带 `@api` / `@internal` 时以显式标注为准，继承不覆盖它。
+
 有一条配套防线：`internal-leak` lint 规则。它的口径是：
 
 - **类型级**：非 `Drift\` 前缀的代码引用 `@internal` 类型，默认报 error；若该类型带了 `@internal-use-allowed:` 说明，降为 warn。
