@@ -86,7 +86,7 @@ final class X11ProbeApplication extends Application
 
     public function buildRoot(): Widget
     {
-        return Center::make()->child(Text::make('X11 Drift'));
+        return Center::make(Text::make('X11 Drift'));
     }
 
     public function title(): string
