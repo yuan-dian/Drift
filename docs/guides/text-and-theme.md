@@ -219,7 +219,7 @@ Text::make($ctx->text('my.hello', '你好'))
 
 ★ 翻页文案**不拼接**（不是 `上` + `个月`）：英文是 `Previous month`、法语是 `Mois précédent`，语序不同。每种组合一条完整 key，别让译者去猜拼接规则。
 
-★ **值对象不负责本地化**：`YearMonth::label()` 给的是中文形态（`2026 年 10 月`），框架侧已零引用 —— 日视图标题走 `:year` + `:month` 两个占位符，`:month` 取的是 `calendar.month.N`（月名键），所以应用只要翻过月名，标题语序也跟着对（英文 `:month :year` ⇒ `October 2026`）。`YearMonth::label()` 与 `LocalDateTime::label()` 同一定位：日志 / 调试 / 示例拼串用，界面文案一律走 `$ctx->text()`。
+★ **值对象不负责本地化**：`YearMonth::label()` 给的是中文形态（`2026 年 10 月`），框架侧已零引用 —— 日视图标题走 `:year` + `:month` 两个占位符，`:month` 取的是 `calendar.month.N`（月名键），所以应用只要翻过月名，标题语序也跟着对（英文 `:month :year` ⇒ `October 2026`）。`LocalTime::label()` / `LocalDateTime::label()` 同一定位：日志 / 调试 / 示例拼串用（恒 `:`、恒补零，见下节"根格式"），界面文案一律走 `$ctx->text()` 与 `$ctx->dateFormat()`。
 
 ### 框架自带的文案
 
@@ -257,9 +257,49 @@ Text::make($ctx->text('my.hello', '你好'))
 
 缺省文案因此**必须是字面量**（占位符从它读）；动态家族键（`'calendar.month.' . $n`）的缺省是算出来的，只参与键集合那一维。
 
+### 日期与时刻怎么排
+
+同一串 `2026-10-29` 在英文界面是 `10/29/2026`、德文是 `29.10.2026`、中文是 `2026/10/29`。排版跟着 locale 走，入口只有一个：
+
+```php
+$ctx->dateFormat()->date($localDate);          // 10/29/2026
+$ctx->dateFormat()->time($localTime);          // 09:05
+$ctx->dateFormat()->time($localTime, true);    // 09:05:07
+$ctx->dateFormat()->dateTime($localDateTime);  // 10/29/2026 09:05
+```
+
+没有 `BuildContext` 的地方（日志、测试、`State` 之外的代码）用 `DateFormat::of($locale)`；`of(null)` 给的是**根格式** `2026-10-29` / `09:05` —— 与引入本地化之前逐字相同，所以"没装 i18n"的应用不会看到日期变样。`LocalTime::label()` / `LocalDateTime::label()` 就是这条根格式，别拿它当界面显示。
+
+数据是 CLDR 49 的 `dateFormats.short` / `timeFormats.short` 派生的**顺序 + 分隔符**（656 个标签，生成物入库，生成器 `tools/gen-date-format-table.py`，输入 sha256 记在文件头）。回退链与随包消息表同一条（`Locale::parents()` 只砍子标签），一条都没命中 ⇒ 根格式 —— 未收录的标签不会"猜"成别的语言。
+
+四条边界（缺的读出来是**纯数字形态**，不是错译）：
+
+- **恒补零、恒 24 小时**：`2026/01/05`、`09:05`。不补零会让日期在界面上随天跳动，而 12 小时制要 AM/PM 的译文；
+- **不做月名**：`MMMM` 那种形态要逐语言 12 个月名，已有的 `calendar.month.N` 是给 `CalendarView` 的，日期串要不要月名是另一个决定；
+- **不做非拉丁数字**（`arab` / `deva` 数字系统）与时区 —— 值类型是"本地日期/时刻"，没有时区语义；
+- **不做相对时间**（"3 天前"）与复数。
+
+改表请改生成器再重跑，别手改 `DateFormatData`：它是生成物，结构不变量只在生成器里断言。`DateFormat` 住 `Widget` 层（它读 `LocalDate` 等值类型），表住 `Text` 层（与 `Locale` 同层）。
+
+### 数字怎么分组
+
+`1234567.5` 在 `en` 是 `1,234,567.5`、`de` 是 `1.234.567,5`、`hi` 是 `12,34,567.5`（先三位、其后两位）、`fr` 是 `1 234 567,5`（分组符是窄空格）。
+
+```php
+$ctx->numberFormat()->format(1234567.5);      // 1,234,567.5
+$ctx->numberFormat()->format(1234.5, 2);      // 1,234.50（固定两位，不去尾零）
+NumberFormat::of(null)->format(1234567.5);    // 根格式，用在没有环境的地方
+```
+
+数据是 CLDR 49 的 `decimalFormats`（latin 数字系统的 `standard`）派生的**小数符 + 分组符 + 主/次组位数**（657 个标签，生成物入库，生成器 `tools/gen-number-format-table.py`）。两种分隔符都用**分隔符编码**（`小数符|分组符|位数`）而不是按下标切：`fr` 的分组符是窄空格（U+202F）、`tok` 是不换行空格，按字节切会切碎多字节字符。
+
+四条边界：**负号恒 ASCII `-`**（CLDR 的 `−` 变体只差字形）；**非拉丁数字不做**；**百分比 / 货币 / 紧凑形态不做**（`1.2K` 那类要另一套数据与消费者）；**小数位不按语言收窄** —— 全部 locale 的 `standard` 都是最多 3 位、最少 0 位，要固定位数就自己传。
+
+表格里用它：`TableColumn::numeric()` 按语言分组、按语言用小数符，并**默认右对齐**（显式 `align()` 优先，与调用顺序无关）。它只管**显示** —— `Ctrl+C` 与原地编辑拿的是原值（`1234.5`），那是数据；要改复制形态写 `copyText()`。
+
 ### 谁能读到语境值
 
-只有**产生子描述**的地方：`StatelessWidget::build()` / `State::build()` / `MultiChildRenderObjectWidget::kidList()` / 浮层面板的内容工厂。渲染盒（`RenderBox`）**拿不到** `BuildContext` —— 它只管几何与绘制，而文案在描述期就已经定好了。
+只有**产生子描述**的地方：`StatelessWidget::build()` / `State::build()` / `MultiChildRenderObjectWidget::buildChildren()` / 浮层面板的内容工厂。渲染盒（`RenderBox`）**拿不到** `BuildContext` —— 它只管几何与绘制，而文案在描述期就已经定好了。
 
 这条边界是刻意的：加一个能本地化的控件永远不用动渲染层。反过来说，若某个控件的新文案在 `createRenderObject()` 里拼，那一定是设计错了位置。
 
@@ -296,7 +336,7 @@ $app = new UsersApplication($locale);
 
 **不做近似匹配**：`zh-TW` 不命中 `zh-CN`。两者共享 `zh` 父级，但把繁体用户悄悄塞进简体比"用默认"更难排查。返回 `null` 不是失败，是"这次没匹配上"这个信息——日志、埋点、语言开关都靠它。
 
-不做复数 / 嵌套 / ICU：那要 CLDR 数据与语法树，桌面文案绝大多数用不上；真需要时按 `Messages` 另写实现，契约不动。占位符只做字符串替换（`:name`），不做数字本地化（千分位、小数点）—— 需要时在传入前自己格式化。
+不做复数 / 嵌套 / ICU：那要 CLDR 的复数规则与语法树，桌面文案绝大多数用不上；真需要时按 `Messages` 另写实现，契约不动。占位符只做字符串替换（`:name`），不做数字本地化 —— 传进来之前用 `$ctx->numberFormat()` 格式化（日期/时刻与数字的分组已按 CLDR 子集做，见上面两节）。
 
 ## 相关
 

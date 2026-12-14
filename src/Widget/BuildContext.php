@@ -7,6 +7,7 @@ use Drift\Rendering\Color;
 use Drift\Text\BuiltinMessages;
 use Drift\Text\Locale;
 use Drift\Text\Messages;
+use Drift\Text\NumberFormat;
 use Drift\Text\Placeholders;
 use Drift\Text\TextMetricsProvider;
 use Drift\Text\TextRole;
@@ -170,6 +171,29 @@ final readonly class BuildContext
         $messages = $this->env->get(Messages::class);
 
         return $messages instanceof Messages ? $messages : null;
+    }
+
+    /**
+     * 当前语言的日期 / 时刻排版；应用没装 i18n ⇒ 根格式（`2026-10-29` / `09:05`）。
+     *
+     * 与 `messages()` 分开：一个管"这句话怎么说"，一个管"数字怎么排"。两者都跟着
+     * locale 走同一套回退链（`Locale::parents()`），但装不装各自独立 —— 只给了文案
+     * 没给 locale 时，日期仍是根格式，不会出现"英文文案 + 中文日期序"。
+     */
+    public function dateFormat(): DateFormat
+    {
+        return DateFormat::of($this->locale());
+    }
+
+    /**
+     * 当前语言的数字分组；应用没装 i18n ⇒ 根格式（`1,234.5`）。
+     *
+     * 与 `dateFormat()` 同一条回退链；表格列走 `TableColumn::numeric()`，一次性数值
+     * （计数、金额展示）直接用它。返回值是不可变值对象，每帧现取即可。
+     */
+    public function numberFormat(): NumberFormat
+    {
+        return NumberFormat::of($this->locale());
     }
 
     /**

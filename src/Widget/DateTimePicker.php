@@ -183,7 +183,7 @@ final class DateTimePicker extends StatefulWidget
     {
         $value = $this->value;
 
-        return $value === null ? $this->placeholderText($ctx) : $value->label($this->seconds);
+        return $value === null ? $this->placeholderText($ctx) : $ctx->dateFormat()->dateTime($value, $this->seconds);
     }
 
     public function createState(): State

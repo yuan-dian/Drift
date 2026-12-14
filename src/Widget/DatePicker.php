@@ -153,12 +153,12 @@ final class DatePicker extends StatefulWidget
         return $this->onChanged;
     }
 
-    /** 触发框上显示什么：有值 ⇒ ISO；没值 ⇒ 占位文字 */
+    /** 触发框上显示什么：有值 ⇒ 按当前语言排日期；没值 ⇒ 占位文字 */
     public function displayText(BuildContext $ctx): string
     {
         $value = $this->value;
 
-        return $value === null ? $this->placeholderText($ctx) : $value->iso();
+        return $value === null ? $this->placeholderText($ctx) : $ctx->dateFormat()->date($value);
     }
 
     public function createState(): State

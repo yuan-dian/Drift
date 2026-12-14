@@ -5,7 +5,9 @@ namespace Drift\Widget\Table;
 
 use Drift\Errors;
 use Drift\Layout\ColumnWidths;
+use Drift\Text\NumberFormat;
 use Drift\Text\TextAlign;
+use Drift\Widget\BuildContext;
 use Drift\Widget\Text;
 use Drift\Widget\Widget;
 
@@ -38,6 +40,14 @@ final class TableColumn
     private ?float $maxPx = null;
 
     private TextAlign $alignMode = TextAlign::Start;
+
+    /** 对齐是否被显式指定过（`numeric()` 的默认右对齐让位给显式选择） */
+    private bool $alignExplicit = false;
+
+    /** 数字列：按 locale 分组 + 小数符（见 `numeric()`） */
+    private bool $numeric = false;
+
+    private ?int $decimals = null;
 
     private float $paddingX = self::DEFAULT_PADDING_X;
 
@@ -170,6 +180,31 @@ final class TableColumn
     public function align(TextAlign $align): static
     {
         $this->alignMode = $align;
+        $this->alignExplicit = true;
+
+        return $this;
+    }
+
+    /**
+     * 数字列：按语言分组、按语言用小数符，并默认右对齐。
+     *
+     * 例：`1234567.5` 在 `en` 是 `1,234,567.5`、`de` 是 `1.234.567,5`、`hi` 是 `12,34,567.5`。
+     * `$decimals` 为 `null` ⇒ 最多 3 位小数且**去掉尾零**；给了就固定位数。
+     *
+     * 三条边界：
+     * - **只影响显示**：`Ctrl+C` 与原地编辑拿的是原值（`1234567.5`）—— 那是数据，
+     *   把 `1.234,5` 粘回字段或库里是另一回事（要覆盖就写 `copyText()`）；
+     * - **只对 `field()` 列的数字生效**：`cell()` 给的是任意 Widget，框架不知道里面是什么；
+     * - 默认右对齐**让位给显式 `align()`**（先调后调都一样，显式永远赢）。
+     */
+    public function numeric(?int $decimals = null): static
+    {
+        if ($decimals !== null && $decimals < 0) {
+            Errors::report(sprintf('TableColumn 的 decimals 不能为负，收到 %d', $decimals));
+        }
+
+        $this->numeric = true;
+        $this->decimals = $decimals;
 
         return $this;
     }
@@ -249,8 +284,13 @@ final class TableColumn
         return $this->widthSpec;
     }
 
+    /** 数字列默认右对齐（显式 `align()` 优先） */
     public function alignMode(): TextAlign
     {
+        if (!$this->alignExplicit && $this->numeric) {
+            return TextAlign::End;
+        }
+
         return $this->alignMode;
     }
 
@@ -275,6 +315,12 @@ final class TableColumn
     public function isEditable(): bool
     {
         return $this->editable;
+    }
+
+    /** 数字列吗（见 `numeric()`）—— 挂载期用它挡"声明了却拿不到原始值"的列 */
+    public function isNumeric(): bool
+    {
+        return $this->numeric;
     }
 
     /**
@@ -331,7 +377,7 @@ final class TableColumn
      * @param mixed $row 一行原始数据（原样，不转换）
      * @param int $index 行序号（**只为报错**：定位到第几行）
      */
-    public function buildCell(mixed $row, int $index): Widget
+    public function buildCell(mixed $row, int $index, ?BuildContext $ctx = null): Widget
     {
         if ($this->cell !== null && $this->field !== null) {
             Errors::report(
@@ -356,7 +402,10 @@ final class TableColumn
             );
         }
 
-        return Text::make($this->textOf($row, $index));
+        // `$ctx` 只用来取 locale；`null` ⇒ 根格式（与 `DateFormat::of(null)` 同一套语义）
+        $format = $this->numeric ? NumberFormat::of($ctx === null ? null : $ctx->locale()) : null;
+
+        return Text::make($this->textOf($row, $index, $format));
     }
 
     /**
@@ -364,7 +413,7 @@ final class TableColumn
      * ★ 缺字段是 **Fatal**，不是空字符串：`field('nmae')` 拼错会表现成"整列空白"，
      *   而空白没人来查。报错要带"第几行 / 缺哪个 / 有哪些"—— 缺一个还得翻代码。
      */
-    private function textOf(mixed $row, int $index): string
+    private function textOf(mixed $row, int $index, ?NumberFormat $format = null): string
     {
         $field = $this->field ?? '';
 
@@ -399,7 +448,7 @@ final class TableColumn
         }
 
         if (\is_int($value) || \is_float($value)) {
-            return (string)$value;
+            return $format === null ? (string)$value : $format->format($value, $this->decimals);
         }
 
         if (\is_bool($value)) {
