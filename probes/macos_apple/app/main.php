@@ -97,7 +97,7 @@ final class MacosProbeApplication extends Application
 
     public function buildRoot(): Widget
     {
-        return Center::make()->child(Text::make('macOS Drift'));
+        return Center::make(Text::make('macOS Drift'));
     }
 
     public function title(): string

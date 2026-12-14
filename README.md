@@ -43,7 +43,7 @@ final class HelloApplication extends Application
 {
     public function buildRoot(): Widget
     {
-        return Center::make()->child(Text::make('Hello Drift')->title());
+        return Center::make(Text::make('Hello Drift')->title());
     }
 
     public function title(): string
