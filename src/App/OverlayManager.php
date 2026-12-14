@@ -30,9 +30,115 @@ final class OverlayManager
     /** 浮层栈本体 —— 本类自持，宿主经 `overlays()` 现读 */
     private OverlayStack $overlays;
 
+    /**
+     * 默认进出场时长（毫秒；`0` = 硬切）。
+     *
+     * ★ 默认 0 是**刻意的**：既有 35 页像素基线与 feature 断言都按"浮层即时出现/消失"
+     *   写，默认开动画会一次性染红一片；应用显式 `fade(140)` 才启用。
+     */
+    private float $fadeMs = 0.0;
+
+    /** 上一次推进动画的帧时间戳（`null` = 还没跑过；首帧 delta 记 0） */
+    private ?float $lastTickMs = null;
+
     public function __construct(private OverlayHost $host)
     {
         $this->overlays = new OverlayStack();
+    }
+
+    /**
+     * 开启浮层进出场动画（毫秒；`0` = 恢复硬切）。
+     *
+     * ★ 只影响**之后**入栈的条目：已经在显示的浮层不会突然开始淡入
+     *   （那会让"打开菜单后调一次 fade()"变成视觉抖动）。
+     */
+    public function fade(float $ms = 140.0): void
+    {
+        $this->fadeMs = $ms > 0.0 ? $ms : 0.0;
+    }
+
+    /**
+     * 推进进出场相位（每帧一次，由 `OverlayLayout::placeOverlays()` 调）。
+     *
+     * ★ 有进展就举手（`markNeedsComposite()`）：浮层动画不在 `continueFrame()` 的
+     *   续帧判据里，不标脏会"淡到一半停住"，等下一次输入才继续。
+     *
+     * @return bool 是否还有条目在动（宿主据此续帧，见 `isAnimating()`）
+     */
+    public function tick(float $nowMs): bool
+    {
+        $delta = $this->lastTickMs === null ? 0.0 : $nowMs - $this->lastTickMs;
+        $this->lastTickMs = $nowMs;
+        if ($delta < 0.0) {
+            $delta = 0.0;   // 时钟回拨：不倒退
+        }
+
+        $busy = false;
+        $finished = [];
+        foreach ($this->overlays->all() as $e) {
+            if ($e->fadeMs <= 0.0) {
+                continue;
+            }
+
+            // 首帧只对齐基准（见 `OverlayEntry::$animStarted`）。仍要举手：这一帧
+            // 只是把不透明度 0 画出来，不排下一帧就停在 0 不动了。
+            if (!$e->animStarted) {
+                $e->animStarted = true;
+                $busy = true;
+
+                continue;
+            }
+
+            if ($delta <= 0.0) {
+                continue;
+            }
+
+            if ($e->enterMs > 0.0) {
+                $e->enterMs = max(0.0, $e->enterMs - $delta);
+                $e->opacity = 1.0 - ($e->enterMs / $e->fadeMs);
+                $busy = true;
+            }
+
+            if ($e->exitMs > 0.0) {
+                $e->exitMs = max(0.0, $e->exitMs - $delta);
+                // 出场从当前不透明度线性收到 0（入场被打断时不会跳回 1）
+                $e->opacity = $e->exitMs / $e->fadeMs;
+                $busy = true;
+                if ($e->exitMs <= 0.0) {
+                    $finished[] = $e;
+                }
+            }
+        }
+
+        // 收尾在遍历之后：`dropOverlay()` 会改栈，边遍历边删会漏层
+        foreach ($finished as $e) {
+            $e->opacity = 0.0;
+            $this->dropOverlay($e, true);
+        }
+
+        if ($busy) {
+            $this->host->pipeline()->markNeedsComposite();
+        }
+
+        return $busy;
+    }
+
+    /**
+     * 是否还有浮层要推进（宿主帧末据此续帧）。
+     *
+     * ★ **现算**，不缓存 `tick()` 的结论：`dropOverlay()` 可能在 `tick()` **之后**
+     *   （锚点 / owner 卸载在 `placeOverlays()` 后半段才查）才把条目置为 `closing`，
+     *   缓存值仍是 false ⇒ 不排下一帧 ⇒ 淡出停在半路。
+     */
+    public function isAnimating(): bool
+    {
+        foreach ($this->overlays->all() as $e) {
+            if ($e->fadeMs > 0.0 && (!$e->animStarted || $e->enterMs > 0.0 || $e->exitMs > 0.0)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** 当前悬停的 Tooltip 目标（声明者链上最近的 Element） */
@@ -300,7 +406,9 @@ final class OverlayManager
     /** 当前是否有通知在显示（测试 / devtools） */
     public function hasSnackbar(): bool
     {
-        return $this->snackEntry !== null;
+        // 出场中算"没有"：逻辑上已经关了，`dismissSnackbar()` 之后再 `hasSnackbar()`
+        // 返 true 会让调用方以为还有一条在显示（然后队列里那条永远等不到）
+        return $this->snackEntry !== null && !$this->snackEntry->isClosing();
     }
 
     /** 排队等待的通知条数（测试 / devtools） */
@@ -312,7 +420,7 @@ final class OverlayManager
     /** 当前通知的条目（测试 / devtools 读参数用） */
     public function snackbarEntry(): ?OverlayEntry
     {
-        return $this->snackEntry;
+        return $this->snackEntry?->isClosing() === true ? null : $this->snackEntry;
     }
 
     /**
@@ -390,7 +498,9 @@ final class OverlayManager
     {
         for ($i = $this->overlays->count() - 1; $i >= 0; $i--) {
             $e = $this->overlays->at($i);
-            if ($e === null || $e->element === null || !$e->policy->participatesInHitTest()) {
+            // 出场中的层不参与命中：它已经逻辑关闭，再吃点击就是"菜单关了但点不到下面"
+            if ($e === null || $e->element === null || $e->isClosing()
+                || !$e->policy->participatesInHitTest()) {
                 continue;
             }
 
@@ -416,7 +526,7 @@ final class OverlayManager
     public function isMenuOpen(): bool
     {
         foreach ($this->overlays->all() as $e) {
-            if ($e->policy->isLightPopup()) {
+            if (!$e->isClosing() && $e->policy->isLightPopup()) {
                 return true;
             }
         }
@@ -486,6 +596,13 @@ final class OverlayManager
             $e->restoreFocus = $this->host->focus()?->focused();
         }
 
+        // 进场：从全透明开始，`tick()` 每帧推进。`fadeMs == 0` ⇒ 保持 1，硬切。
+        $e->fadeMs = $this->fadeMs;
+        if ($e->fadeMs > 0.0) {
+            $e->enterMs = $e->fadeMs;
+            $e->opacity = 0.0;
+        }
+
         $this->overlays->push($e);
         // 栈变了但主树没变 ⇒ 主树的登记位一条都不动，也没有 `setState` 会顺带消费它。
         // 不举手就一帧都排不出来，面板要等到下一次输入才出现。
@@ -507,16 +624,45 @@ final class OverlayManager
      */
     private function dropOverlay(OverlayEntry $e, bool $restoreFocus): void
     {
-        $restore = $restoreFocus ? $e->restoreFocus : null;
+        // 出场动画：第一次关闭只标记，真摘由 `tick()` 把 `exitMs` 收到 0 后完成。
+        // ★ 焦点**立即**回锚，不等动画：逻辑上它已经关了，让焦点困在淡出的层里
+        //   比"回锚早 140ms"糟得多。
+        // ★ 剩余不透明度为 0（还没开始淡入就被关掉）⇒ 没有可退的场，直接摘。
+        $exit = $e->fadeMs * $e->opacity;
+        if ($exit > 0.0) {
+            if (!$e->closing) {
+                $e->closing = true;
+                // 只跑剩下的不透明度：入场到一半就被关掉时，从当前值连续下降，不跳回 1。
+                $e->exitMs = $exit;
+                // 入场被打断 ⇒ 不再推进入场，否则 `tick()` 两个相位分支同帧互抢 opacity。
+                $e->enterMs = 0.0;
+                $this->restoreFocusOf($e, $restoreFocus);
+            }
+            // ★ 重复 dismiss（锚点 / owner 每帧都查）不能硬摘：还有不透明度就等 `tick()`
+            //   把 `exitMs` 收到 0。真摘只发生在 `exit == 0`（`tick()` 收尾时 opacity 已归零）。
+            $this->host->pipeline()->markNeedsComposite();
+
+            return;
+        }
+
+        $this->restoreFocusOf($e, $restoreFocus);
 
         $e->element?->unmount();
         $this->overlays->remove($e);
         // 关掉之后主树可能毫无变化（关模态 = 只有遮罩消失）⇒ 同样要举手，否则残留。
         $this->host->pipeline()->markNeedsComposite();
+    }
 
-        // 关掉浮层后焦点回到打开它之前的节点（焦点回锚）。
-        // 锚点已离线（被这次关闭带走）⇒ 什么都不做，让下一帧 `collect()` 清空焦点；
-        // 不猜"上一个焦点"，猜错就是焦点跑到用户没预期的地方。
+    /**
+     * 关掉浮层后焦点回到打开它之前的节点（焦点回锚）。
+     *
+     * 锚点已离线（被这次关闭带走）⇒ 什么都不做，让下一帧 `collect()` 清空焦点；
+     * 不猜"上一个焦点"，猜错就是焦点跑到用户没预期的地方。
+     */
+    private function restoreFocusOf(OverlayEntry $e, bool $restoreFocus): void
+    {
+        $restore = $restoreFocus ? $e->restoreFocus : null;
+        $e->restoreFocus = null;   // 幂等：出场分支与真摘分支都会调，第二次不该再回
         if ($restore !== null && $restore->isMounted()) {
             $this->host->focus()?->focus($restore);
         }
@@ -556,7 +702,7 @@ final class OverlayManager
 
         $roots = [];
         for ($i = $from, $n = count($all); $i < $n; $i++) {
-            if ($all[$i]->element !== null) {
+            if ($all[$i]->element !== null && !$all[$i]->isClosing()) {
                 $roots[] = $all[$i]->element;
             }
         }

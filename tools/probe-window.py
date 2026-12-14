@@ -44,7 +44,7 @@ from probe_pixels import content_stats
 from probe_check import check, run
 from probe_win import ROOT, App, grab, grab_client
 
-DEV_ENTRY = os.path.join(ROOT, "apps", "dev", "dev-entry.php").replace("\\", "/")
+DEV_ENTRY = os.path.join(ROOT, "dev", "dev-entry.php").replace("\\", "/")
 
 
 def dev_profile(app: str, runner: bool):

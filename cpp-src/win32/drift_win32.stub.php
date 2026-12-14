@@ -178,6 +178,36 @@ function drift_win_minimize(int $hwnd): void {}
 function drift_win_maximize_toggle(int $hwnd): void {}
 
 /**
+ * 全屏（覆盖整块显示器，无边框、压过任务栏）。
+ *
+ * ★ 这是**桌面语义的全屏**（Qt `showFullScreen` / Electron `setFullScreen`），
+ *   不是独占全屏（D3D 游戏那套），也不改 `frameless`（那条走 `WM_NCCALCSIZE`）。
+ * ★ 进入时保存 style / 外框 / 最大化态，退出时原样恢复 —— 不保存就"退出全屏
+ *   回不到原来的位置与大小"，而那是用户唯一会注意到的部分。
+ * ★ **幂等**：重复设 `true` 不覆盖已保存的还原点（否则第二次进入会把"全屏时的
+ *   几何"当成还原点）。
+ * ★ 不持久化：`window.state` 不记全屏（F11 是临时态，下次启动该回原样）。
+ */
+function drift_win_set_fullscreen(int $hwnd, bool $on): void {}
+
+/** 当前是否处于全屏（读壳里记的状态，不用 style 反推 —— `WS_POPUP` 不是全屏专属） */
+function drift_win_is_fullscreen(int $hwnd): bool {}
+
+/** 置顶（`WS_EX_TOPMOST`）。与全屏正交：全屏窗口也可以不置顶。 */
+function drift_win_set_topmost(int $hwnd, bool $on): void {}
+
+/**
+ * 枚举显示器：每项 `['x','y','w','h','wx','wy','ww','wh','scale','primary']`。
+ *
+ * ★ `x..h` 是**整块屏**（`rcMonitor`），`wx..wh` 是**可用区**（`rcWork`，去掉任务栏）
+ *   —— 两者都要：全屏覆盖前者，"最大化 / 记住窗口位置"夹取用后者。
+ * ★ **物理像素**（桥 ABI 一律物理）；`scale` = 该屏 DPI / 96，供 PHP 侧换算逻辑值。
+ * ★ 顺序不保证（`EnumDisplayMonitors` 按适配器顺序）：要"主屏在前"的调用方自己排。
+ * ★ 枚举失败 ⇒ 空数组（不是错误：远程会话 / 无头环境可能一块屏都拿不到）。
+ */
+function drift_win_monitors(): array {}
+
+/**
  * 客户区尺寸（**物理**像素，`['w'=>int,'h'=>int]`；失败为空数组）。
  *
  * ★ 返回**物理**像素而不是逻辑：逻辑↔物理的换算**只能发生一次**（§6.1），
@@ -251,6 +281,36 @@ function drift_win_config_dir(): string {}
  *   一个 `?Xxx` 包装只为了区分两种导致同一结果的情况。
  */
 function drift_win_ui_languages(): array {}
+
+// ---- 单实例（进程级互斥 + 唤起已有实例）----
+
+/**
+ * 拿单实例锁：`true` = 本进程是主实例（继续启动），`false` = 已有实例在跑。
+ *
+ * ★ 互斥用**命名内核 mutex**（`Local\` 命名空间），不用 pid 文件：句柄随进程消失
+ *   （含崩溃、被杀），pid 文件会残留且会被 pid 复用骗过。判存在性用
+ *   `ERROR_ALREADY_EXISTS`，不请求所有权 —— abandoned mutex 在这里没有语义。
+ * ★ `$id` 是**应用身份**（组合根给），不是框架名：多个第三方应用共用同一框架时
+ *   互不相撞，与 `drift_win_config_dir()` 的两层模型同一条纪律。
+ * ★ 主实例的 pid 在**拿锁那一刻**写进命名共享内存，不等建窗 ⇒ 没有
+ *   "PHP 侧忘了 publish 窗口句柄"这种漏接线。
+ * ★ 拿不到内核对象（权限 / 资源耗尽）⇒ 返回 `true` 放行：宁可多开，不要起不来。
+ */
+function drift_win_instance_acquire(string $id): bool {}
+
+/**
+ * 请求已有实例前置（仅第二实例调）；`true` = 真的把某个窗口提到了前台。
+ *
+ * ★ 用**枚举窗口**而不是 IPC（命名管道）：后者要把句柄塞进
+ *   `MsgWaitForMultipleObjects`，动的是帧调度最核心的等待路径 —— 唤醒漏一个
+ *   就是"画面不动、不报错"。找窗口的竞态用有界重试兜（主实例建窗通常 <100ms）。
+ * ★ 返回 `false` 不是错误：主实例可能还在建窗，或被前台锁挡住（已退到任务栏闪烁）。
+ *   调用方**无论真假都该退出**。
+ */
+function drift_win_instance_activate(string $id): bool {}
+
+/** 释放锁（测试用；生产靠进程退出自动释放）。释放后同一 id 可以再拿。 */
+function drift_win_instance_release(string $id): void {}
 
 // ---- 屏幕 / DPI ----
 

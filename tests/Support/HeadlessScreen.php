@@ -5,6 +5,7 @@ namespace Drift\Dev\Tests\Support;
 
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
+use Drift\Platform\Monitor;
 use Drift\Platform\Screen;
 use Drift\Theme\SystemAppearance;
 use Drift\Theme\SystemTheme;
@@ -30,5 +31,22 @@ final class HeadlessScreen implements Screen
     public function appearance(): SystemAppearance
     {
         return SystemAppearance::light();
+    }
+
+    /** @var list<Monitor> 默认空 = 平台没接；用例可塞一块假屏验枚举路径 */
+    private array $monitors = [];
+
+    /** @return list<Monitor> */
+    public function monitors(): array
+    {
+        return $this->monitors;
+    }
+
+    /** @param list<Monitor> $monitors */
+    public function withMonitors(array $monitors): self
+    {
+        $this->monitors = $monitors;
+
+        return $this;
     }
 }

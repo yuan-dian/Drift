@@ -51,4 +51,18 @@ interface Screen
      * ★ `systemTheme()` 是它的明暗子集；新代码用这个，别让 HC 状态散在第二个通道里。
      */
     public function appearance(): SystemAppearance;
+
+    /**
+     * 枚举显示器（物理像素 + 每屏缩放）。
+     *
+     * ★ **进程级**事实（不随窗口变），放在本端口是因为同属"屏幕"这一域 ——
+     *   不为它另开一个 `Platform` 方法（那个接口已经 18 个）。
+     * ★ 顺序不保证：要"主屏在前"的调用方按 `$m->primary` 自己排
+     *   （`EnumDisplayMonitors` / `NSScreen.screens` 的顺序都不稳定）。
+     * ★ 空数组 = 平台没接 / 枚举不到（远程会话、无头环境、X11 未链 RandR），
+     *   **不是错误** —— 调用方据此退化到"只有当前窗口所在屏"。
+     *
+     * @return list<Monitor>
+     */
+    public function monitors(): array;
 }

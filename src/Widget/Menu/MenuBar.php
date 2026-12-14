@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Widget\Menu;
 
+use Drift\Input\SemanticsRole;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Row;
 use Drift\Widget\StatelessWidget;
@@ -35,6 +36,7 @@ final class MenuBar extends StatelessWidget
     public function __construct()
     {
         parent::__construct();
+        $this->semantics(SemanticsRole::MenuBar);
     }
 
     public static function make(): self

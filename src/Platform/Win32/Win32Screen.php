@@ -4,7 +4,9 @@ declare(strict_types=1);
 namespace Drift\Platform\Win32;
 
 use Drift\Geometry\BoxConstraints;
+use Drift\Geometry\Rect;
 use Drift\Geometry\Size;
+use Drift\Platform\Monitor;
 use Drift\Platform\Screen;
 use Drift\Platform\SystemColor;
 use Drift\Rendering\Color;
@@ -12,6 +14,7 @@ use Drift\Theme\SystemAppearance;
 use Drift\Theme\SystemTheme;
 
 use function drift_win_high_contrast;
+use function drift_win_monitors;
 use function drift_win_system_color;
 use function drift_win_system_dark;
 
@@ -91,5 +94,36 @@ final class Win32Screen implements Screen
         $rgb = drift_win_system_color($slot);
 
         return Color::fromRgb(($rgb >> 16) & 0xFF, ($rgb >> 8) & 0xFF, $rgb & 0xFF);
+    }
+
+    /**
+     * 枚举显示器：桥给**物理**像素 + 每屏 DPI，这里只组装值对象。
+     *
+     * ★ 不在这里除 `scale`：`Monitor` 的契约是"物理像素 + 该屏缩放"，
+     *   换算归调用方（全屏要物理、布局要逻辑，一个除好的值满足不了两方）。
+     */
+    public function monitors(): array
+    {
+        $out = [];
+        foreach (drift_win_monitors() as $raw) {
+            $out[] = new Monitor(
+                new Rect(
+                    (float) ($raw['x'] ?? 0),
+                    (float) ($raw['y'] ?? 0),
+                    (float) ($raw['w'] ?? 0),
+                    (float) ($raw['h'] ?? 0),
+                ),
+                new Rect(
+                    (float) ($raw['wx'] ?? 0),
+                    (float) ($raw['wy'] ?? 0),
+                    (float) ($raw['ww'] ?? 0),
+                    (float) ($raw['wh'] ?? 0),
+                ),
+                (float) ($raw['scale'] ?? 1.0),
+                (bool) ($raw['primary'] ?? false),
+            );
+        }
+
+        return $out;
     }
 }

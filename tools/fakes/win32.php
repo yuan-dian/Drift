@@ -557,6 +557,82 @@ if (!function_exists('drift_win_ui_languages')) {
     }
 }
 
+if (!function_exists('drift_win_set_fullscreen')) {
+    /** 全屏开关：按 hwnd 记在 `$GLOBALS['DRIFT_SMOKE_FULLSCREEN']` */
+    function drift_win_set_fullscreen(int $hwnd, bool $on): void
+    {
+        $GLOBALS['DRIFT_SMOKE_FULLSCREEN'][$hwnd] = $on;
+    }
+}
+
+if (!function_exists('drift_win_is_fullscreen')) {
+    function drift_win_is_fullscreen(int $hwnd): bool
+    {
+        return (bool) ($GLOBALS['DRIFT_SMOKE_FULLSCREEN'][$hwnd] ?? false);
+    }
+}
+
+if (!function_exists('drift_win_set_topmost')) {
+    function drift_win_set_topmost(int $hwnd, bool $on): void
+    {
+        $GLOBALS['DRIFT_SMOKE_TOPMOST'][$hwnd] = $on;
+    }
+}
+
+if (!function_exists('drift_win_monitors')) {
+    /**
+     * 假显示器表：默认一块 1920×1080 主屏（可用区扣掉 40px 任务栏）。
+     *
+     * ★ 给的是**物理**像素 + `scale`，与真桥同口径 —— 假成逻辑值会让
+     *   `Monitor` 的换算在测试里"看起来对、真机错一倍"。
+     * 要验多屏 / 分数缩放就设 `$GLOBALS['DRIFT_SMOKE_MONITORS']`。
+     */
+    function drift_win_monitors(): array
+    {
+        return $GLOBALS['DRIFT_SMOKE_MONITORS'] ?? [[
+            'x' => 0, 'y' => 0, 'w' => 1920, 'h' => 1080,
+            'wx' => 0, 'wy' => 0, 'ww' => 1920, 'wh' => 1040,
+            'scale' => 1.0, 'primary' => true,
+        ]];
+    }
+}
+
+if (!function_exists('drift_win_instance_acquire')) {    /**
+     * 单实例锁的假实现：`$GLOBALS['DRIFT_SMOKE_INSTANCE_TAKEN']` 是已占用的 id 表。
+     *
+     * ★ 默认全放行（每个 id 第一次都是主实例）。恒返 `true` 会让"第二实例"分支
+     *   永远证伪不了；要验就预设 `DRIFT_SMOKE_INSTANCE_TAKEN = ['x' => true]`。
+     */
+    function drift_win_instance_acquire(string $id): bool
+    {
+        $taken = $GLOBALS['DRIFT_SMOKE_INSTANCE_TAKEN'] ?? [];
+        if (isset($taken[$id])) {
+            return false;
+        }
+        $GLOBALS['DRIFT_SMOKE_INSTANCE_TAKEN'][$id] = true;
+
+        return true;
+    }
+}
+
+if (!function_exists('drift_win_instance_activate')) {
+    /** 唤起已有实例：假实现恒 `false`（没有真窗口可前置），记录调用便于断言 */
+    function drift_win_instance_activate(string $id): bool
+    {
+        $GLOBALS['DRIFT_SMOKE_INSTANCE_ACTIVATE'][] = $id;
+
+        return false;
+    }
+}
+
+if (!function_exists('drift_win_instance_release')) {
+    /** 释放：把 id 从占用表摘掉（"释放后可再拿"这条判据靠它） */
+    function drift_win_instance_release(string $id): void
+    {
+        unset($GLOBALS['DRIFT_SMOKE_INSTANCE_TAKEN'][$id]);
+    }
+}
+
 /** 清空泵剧本 / 等待 / 光标 / IME 记录（每个用例前必调） */
 function winLoopReset(): void
 {
@@ -570,6 +646,10 @@ function winLoopReset(): void
     $GLOBALS['DRIFT_SMOKE_PRESENT'] = [];
     $GLOBALS['DRIFT_SMOKE_CREATE'] = [];
     $GLOBALS['DRIFT_SMOKE_SHOW'] = [];
+    $GLOBALS['DRIFT_SMOKE_INSTANCE_TAKEN'] = [];
+    $GLOBALS['DRIFT_SMOKE_INSTANCE_ACTIVATE'] = [];
+    $GLOBALS['DRIFT_SMOKE_FULLSCREEN'] = [];
+    $GLOBALS['DRIFT_SMOKE_TOPMOST'] = [];
     unset($GLOBALS['DRIFT_SMOKE_WIN_HANDLE'], $GLOBALS['DRIFT_SMOKE_CLIENT']);
     unset($GLOBALS['DRIFT_SMOKE_WIN_SEQ'], $GLOBALS['DRIFT_SMOKE_DEAD']);
 

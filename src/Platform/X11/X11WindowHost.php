@@ -21,8 +21,10 @@ use function drift_x11_minimize;
 use function drift_x11_place_window;
 use function drift_x11_set_cursor;
 use function drift_x11_set_frameless;
+use function drift_x11_set_fullscreen;
 use function drift_x11_set_min_size;
 use function drift_x11_set_title;
+use function drift_x11_set_topmost;
 use function drift_x11_show;
 use function drift_x11_window_position;
 
@@ -189,6 +191,23 @@ final class X11WindowHost implements WindowHost
         $state = drift_x11_window_state($windowHandle);
 
         return (bool) ($state['max_v'] ?? false) && (bool) ($state['max_h'] ?? false);
+    }
+
+    public function setFullscreen(int $windowHandle, bool $on): void
+    {
+        drift_x11_set_fullscreen($windowHandle, $on);
+    }
+
+    public function isFullscreen(int $windowHandle): bool
+    {
+        // 与 `isMaximized()` 同源（同一次 `_NET_WM_STATE` 读取）：WM 才是真相，
+        // 框架不另记一份 —— X11 上窗口状态可以被 WM / 用户快捷键改，缓存必漂。
+        return (bool) (drift_x11_window_state($windowHandle)['fullscreen'] ?? false);
+    }
+
+    public function setAlwaysOnTop(int $windowHandle, bool $on): void
+    {
+        drift_x11_set_topmost($windowHandle, $on);
     }
 
     public function setCursor(int $windowHandle, CursorShape $shape): void

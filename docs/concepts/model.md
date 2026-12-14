@@ -101,7 +101,7 @@ UI 线程亲和：后台结果不作为回调直接改树，而是以事件形�
 | 帧与主循环 | `frame()`、`wantsFrame()`、`needsFrameImmediately()`、`nextDeadlineMs()`、`repaintForResize()`、`pipeline()`、`lastTimestampMs()`、`lastInputMs()` |
 | 命令 | `commands()`、`commandGates()`、`register()`、`router()`、`dispatch()` |
 | 输入与焦点 | `dispatchInput()`、`handleSystemEvent()`（窗口级事件）、`accelerators()`、`input()`、`focus()`、`requestFocus()` |
-| 浮层 · 菜单 · 模态 · 快捷消息 | `overlays()`（只读）、`dismissOverlay()`、`showMenu()`、`closeMenu()`（只关菜单层）、`closeAllOverlays()`、`isMenuOpen()`、`showModal()`、`closeModal()`、`isModalOpen()`、`modal()`、`showSnackbar()`、`dismissSnackbar()`、`hasSnackbar()`、`snackbarEntry()`、`snackbarQueueLength()`、`toggleWidgetPanel()` |
+| 浮层 · 菜单 · 模态 · 快捷消息 | `overlays()`（只读）、`dismissOverlay()`、`overlayFade()`、`showMenu()`、`closeMenu()`（只关菜单层）、`closeAllOverlays()`、`isMenuOpen()`、`showModal()`、`closeModal()`、`isModalOpen()`、`modal()`、`showSnackbar()`、`dismissSnackbar()`、`hasSnackbar()`、`snackbarEntry()`、`snackbarQueueLength()`、`toggleWidgetPanel()` |
 | 拖放 | `drag()`（读面；相位只由 `dispatchInput()` 的指针序列推进，不提供直调起拖 / 移动 / 放下 / 取消的入口） |
 | 异步 · 定时器 · IO | `after()`、`cancelAfter()`、`submit()`、`submitWith()`、`taskHost()`、`io()`、`http()` |
 | 语义与 IME | `setSemanticsSink()`、`semanticsTree()`、`semanticsMode()`、`setSemanticsExpanded()`、`setSemanticsValue()`、`setSemanticsScroll()`、`invokeSemanticsNode()`、`imeCaretRect()` |

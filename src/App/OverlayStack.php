@@ -62,9 +62,15 @@ final class OverlayStack implements OverlayView
 
     public function top(): ?OverlayEntry
     {
-        $n = count($this->entries);
+        // 出场中的条目不参与"最上层"：它已经逻辑关闭了，再让它吃点击/挡命中，
+        // 就是"菜单关掉了但点不到下面的按钮"（A235）。
+        for ($i = count($this->entries) - 1; $i >= 0; $i--) {
+            if (!$this->entries[$i]->isClosing()) {
+                return $this->entries[$i];
+            }
+        }
 
-        return $n === 0 ? null : $this->entries[$n - 1];
+        return null;
     }
 
     public function count(): int

@@ -219,6 +219,44 @@ function cpp_bridge_uia_contract(string $uiaCc): array
     return $bad === [] ? [] : ['UIA 契约缺项/重复：' . \implode(', ', $bad)];
 }
 
+/**
+ * 角色表 ↔ UIA ControlType 映射的**双向封闭**。
+ *
+ * ★ 为什么需要它：`uiaControlTypeFor()` 的默认分支是 `Custom`，漏一行**不报错、
+ *   不写日志**，客户端只是认不出"这是菜单/这是页签"——症状是读屏把菜单念成按钮，
+ *   而没人会去翻 C++ 表。加角色必然要改 C++，两边没有编译器帮忙对账。
+ * ★ 反向也查：角色改名后 C++ 那行成了死代码，留着会让下一个人以为它还有用。
+ *
+ * @return list<string> 违规项（空 = 全过）
+ */
+function cpp_bridge_uia_role_map(string $rolePhp, string $uiaCc): array
+{
+    $code = cpp_bridge_code($uiaCc);
+    if (!\preg_match('~static long uiaControlTypeFor\(.*?\)\s*\{(.*?)\n\}~s', $code, $m)) {
+        return ['找不到 uiaControlTypeFor() 映射表'];
+    }
+
+    \preg_match_all('~if \(role == "([a-z]+)"\)~', $m[1], $mm);
+    $mapped = \array_values(\array_unique($mm[1]));
+
+    \preg_match_all("~case [A-Za-z]+ = '([a-z]+)';~", $rolePhp, $rm);
+    $roles = \array_values(\array_unique($rm[1]));
+
+    if ($roles === []) {
+        return ['SemanticsRole 一个 case 都没解析出来（正则与枚举形状漂了）'];
+    }
+
+    $bad = [];
+    foreach (\array_diff($roles, $mapped) as $r) {
+        $bad[] = '角色 ' . $r . ' 没有 UIA ControlType 映射（静默掉到 Custom）';
+    }
+    foreach (\array_diff($mapped, $roles) as $r) {
+        $bad[] = 'UIA 映射里的 ' . $r . ' 不是已知角色（改名后留下的死行）';
+    }
+
+    return $bad;
+}
+
 /** @return array<string, string> 全绿的合成源码 */
 function cpp_bridge_good_sources(): array
 {
@@ -391,7 +429,37 @@ CPP;
     $uiaReport('删掉滚动位置事件 ⇒ 红',
         \str_replace('UIA_ScrollHorizontalScrollPercentPropertyId ', '', $goodUia));
 
-    echo $failures === 0 ? "--- cpp-bridge selftest 12/12 ---\n" : "--- cpp-bridge selftest FAIL ({$failures}) ---\n";
+    // ⑥ 角色表 ↔ UIA 映射：漏一行（掉 Custom）/ 多一行（改名后的死行）都要红
+    $goodRoles = "enum SemanticsRole: string\n{\n    case Button = 'button';\n    case Menu = 'menu';\n}\n";
+    $goodMap = "static long uiaControlTypeFor(const std::string &role) {\n"
+        . "    if (role == \"button\") return UIA_ButtonControlTypeId;\n"
+        . "    if (role == \"menu\") return UIA_MenuControlTypeId;\n"
+        . "    return UIA_CustomControlTypeId;\n}\n";
+    $mapBase = cpp_bridge_uia_role_map($goodRoles, $goodMap);
+    echo ($mapBase === [] ? '  ✓ ' : '  ✗ ') . "角色映射基线全绿\n";
+    if ($mapBase !== []) {
+        $failures++;
+        \fwrite(STDERR, '    实得 ' . \json_encode($mapBase) . "\n");
+    }
+    $mapReport = static function (string $name, string $roles, string $cc) use (&$failures): void {
+        $got = cpp_bridge_uia_role_map($roles, $cc);
+        $ok = \count($got) === 1;
+        echo ($ok ? '  ✓ ' : '  ✗ ') . $name . "\n";
+        if (!$ok) {
+            $failures++;
+            \fwrite(STDERR, '    实得 ' . \json_encode($got) . "\n");
+        }
+    };
+    $mapReport('映射表漏一行 ⇒ 红', $goodRoles,
+        \str_replace("    if (role == \"menu\") return UIA_MenuControlTypeId;\n", '', $goodMap));
+    $mapReport('映射表多一行 ⇒ 红', $goodRoles,
+        \str_replace(
+            "    return UIA_CustomControlTypeId;",
+            "    if (role == \"tab\") return UIA_TabControlTypeId;\n    return UIA_CustomControlTypeId;",
+            $goodMap,
+        ));
+
+    echo $failures === 0 ? "--- cpp-bridge selftest 17/17 ---\n" : "--- cpp-bridge selftest FAIL ({$failures}) ---\n";
     exit($failures === 0 ? 0 : 1);
 }
 
@@ -402,6 +470,10 @@ $treePhp = (string) \file_get_contents($root . '/src/Input/SemanticsTree.php');
 $pushCc = $sources['cpp-src/win32/drift_win32.cc'] ?? '';
 $missing = \array_merge($missing, cpp_bridge_semantics_drift($treePhp, $pushCc));
 $missing = \array_merge($missing, cpp_bridge_uia_contract($sources['cpp-src/win32/uia.cc'] ?? ''));
+$missing = \array_merge($missing, cpp_bridge_uia_role_map(
+    (string) \file_get_contents($root . '/src/Input/SemanticsRole.php'),
+    $sources['cpp-src/win32/uia.cc'] ?? '',
+));
 $core = \count(\array_filter(\array_keys($sources), static fn(string $p): bool => \str_starts_with($p, 'cpp-src/core/')));
 $cc = \count(\array_filter(\array_keys($sources), static fn(string $p): bool => \str_ends_with($p, '.cc')));
 

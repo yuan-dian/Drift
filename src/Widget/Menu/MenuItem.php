@@ -6,6 +6,7 @@ namespace Drift\Widget\Menu;
 use Drift\Geometry\EdgeInsets;
 use Drift\Input\KeyChord;
 use Drift\Input\OsFamily;
+use Drift\Input\SemanticsRole;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderMenuItem;
 use Drift\Rendering\ColorToken;
@@ -41,6 +42,7 @@ final class MenuItem extends Button
     public function __construct(string $label)
     {
         parent::__construct($label);
+        $this->semantics(SemanticsRole::MenuItem, $label);
     }
 
     public static function make(string $label): self
@@ -53,6 +55,8 @@ final class MenuItem extends Button
     {
         $self = new self('');
         $self->separator = true;
+        // 分隔线是结构不是动作：给它 `button` 会让读屏念一个无名按钮
+        $self->semantics(SemanticsRole::Separator, '');
 
         return $self;
     }

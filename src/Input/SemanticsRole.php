@@ -15,6 +15,8 @@ namespace Drift\Input;
  *   纯布局装饰（`SizedBox`/`Row`/`Card` 等）不给 —— 它们是结构不是语义，会给搜索添噪；
  *   叶子内容（`Text`/`Icon`/`Image`）也不给 —— 没有语义合并，`hitTest()` 取最深节点，
  *   给了会让选中按钮时选到里面的文字，需要可查找时用 `name` 表达。没有声明控件的角色不进这里。
+ * ★ 每个 case 都必须在 `cpp-src/win32/uia.cc` 的 `uiaControlTypeFor()` 里有一行 ——
+ *   漏了会静默掉到 `Custom`，客户端认不出控件类型（`cppbridge` 判据守着）。
  *
  * @api
  */
@@ -69,6 +71,34 @@ enum SemanticsRole: string
 
     /** 模态对话框（`Modal`）—— name 取标题 */
     case Dialog = 'dialog';
+
+    /**
+     * 菜单栏（`MenuBar`）—— 无 name（名字在各个菜单标题上）。
+     *
+     * 与 `Menu` / `MenuItem` 一起补齐：从前整个菜单族都借 `button`，读屏念成
+     * "文件，按钮" —— 用户会以为点一下直接执行，而它其实只是展开。
+     */
+    case MenuBar = 'menubar';
+
+    /**
+     * 菜单标题 / 下拉菜单（`Menu`）—— name 取标题。
+     *
+     * ★ 暂不带展开态：`ExpandCollapsePattern` 要"现在开着吗"，而开合由应用调
+     *   `showMenu()` / `closeMenu()` 完成，Widget 侧拿不到这份事实（见 A236 条件①）。
+     */
+    case Menu = 'menu';
+
+    /**
+     * 菜单项（`MenuItem`）—— name 取标签。
+     *
+     * ★ 与 `TreeItem` 同一条陷阱：换控制类型会掐掉 `InvokePattern`（`uia.cc` 按
+     *   ControlType 分派）⇒ Invoke 的条件必须同时含 MenuItem，否则"鼠标点得动、
+     *   读屏点不动"。
+     */
+    case MenuItem = 'menuitem';
+
+    /** 菜单里的分隔线（`MenuItem::separator()`）—— 无 name、无 Pattern，只表态 */
+    case Separator = 'separator';
 
     /** 复选框（`Checkbox`）—— value = `checked` / `unchecked` */
     case Checkbox = 'checkbox';

@@ -14,6 +14,7 @@ use Drift\Input\WindowDeactivatedEvent;
 use Drift\Platform\Clipboard;
 use Drift\Platform\Dialog;
 use Drift\Platform\InputSource;
+use Drift\Platform\InstanceLock;
 use Drift\Platform\Launcher;
 use Drift\Platform\Platform;
 use Drift\Platform\PlatformHooks;
@@ -347,5 +348,17 @@ final class MacosPlatform implements Platform
     public function uiLanguages(): array
     {
         return drift_macos_ui_languages();
+    }
+
+    /**
+     * 未接：`.app` 由 LaunchServices 保证单实例 —— 双击只激活已有实例，
+     * 只有 `open -n` 才会多开，框架再拿一把锁是重复。
+     *
+     * ★ 若将来分发的是裸可执行文件（无 bundle），LS 不再介入，那时按 X11 的
+     *   形状接（`flock` + `NSRunningApplication activateWithOptions:`）。
+     */
+    public function instanceLock(string $id): ?InstanceLock
+    {
+        return null;
     }
 }

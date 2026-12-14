@@ -7,6 +7,7 @@ use Drift\Dev\Smoke\WindowState\FakeWindowHost;
 use Drift\Platform\Clipboard;
 use Drift\Platform\Dialog;
 use Drift\Platform\InputSource;
+use Drift\Platform\InstanceLock;
 use Drift\Platform\Launcher;
 use Drift\Platform\Platform;
 use Drift\Platform\PlatformHooks;
@@ -39,6 +40,9 @@ final class HeadlessPlatform implements Platform
 
     /** @var list<string> `uiLanguages()` 的回答；默认空（= 平台答不上来） */
     private array $languages = [];
+
+    /** `instanceLock()` 是否可用；`false` = 模拟平台没接（X11 / macOS 现状） */
+    private bool $supportsInstanceLock = true;
 
     public function __construct()
     {
@@ -170,6 +174,27 @@ final class HeadlessPlatform implements Platform
     public function withUiLanguages(array $languages): self
     {
         $this->languages = $languages;
+
+        return $this;
+    }
+
+    /**
+     * 每次 new 一个新锁（模拟"另一个进程"）：同 id 的第二把会看到占用表已置位 ⇒ 非主。
+     *
+     * ★ `$supportsInstanceLock = false` 模拟"平台没接"（X11 / macOS 的现状），
+     *   用来验 `SingleInstance::claim()` 的放行分支。
+     */
+    public function instanceLock(string $id): ?InstanceLock
+    {
+        $this->calls[] = __FUNCTION__;
+
+        return $this->supportsInstanceLock ? new HeadlessInstanceLock($id) : null;
+    }
+
+    /** 模拟"平台没接单实例" */
+    public function withoutInstanceLock(): self
+    {
+        $this->supportsInstanceLock = false;
 
         return $this;
     }

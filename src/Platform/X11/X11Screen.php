@@ -55,4 +55,14 @@ final class X11Screen implements Screen
     {
         return X11Appearance::current();
     }
+
+    /**
+     * 未接：枚举显示器要 RandR 1.5（`XRRGetMonitors`）或 Xinerama，而 X11 壳
+     * 目前只链 `libX11`（见 `probes/linux_x11/build.sh`）—— 为一个查询往构建链
+     * 加库，比能力本身风险大。空数组是"平台没接"的合法答案（契约如此）。
+     */
+    public function monitors(): array
+    {
+        return [];
+    }
 }

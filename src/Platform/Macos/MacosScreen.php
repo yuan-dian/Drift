@@ -55,4 +55,13 @@ final class MacosScreen implements Screen
     {
         return MacosAppearance::current();
     }
+
+    /**
+     * 未接（M1）：`NSScreen.screens` 要 ObjC++ 桥；等 macOS 真机验收时一起接。
+     * 空数组 = 平台没接（契约如此），调用方退化到"只有当前窗口所在屏"。
+     */
+    public function monitors(): array
+    {
+        return [];
+    }
 }

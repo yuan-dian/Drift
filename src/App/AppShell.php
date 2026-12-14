@@ -651,7 +651,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
 
         // 浮层布局段（逐层自尺寸 + 钉锚点 + 夹进客户区）—— 见 placeOverlays()
         $this->stage(FrameStage::PLACE_OVERLAYS, function () use ($constraints): void {
-            $this->overlayLayout->placeOverlays($constraints);
+            $this->overlayLayout->placeOverlays($constraints, $this->lastTimestampMs);
         });
 
         // `settle` 是标记不是真段：计时在 `Frame::run()` 里跨越整段、夹着早退，包不进闭包，
@@ -786,7 +786,8 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
             $this->devFacts['paintSkipped'] = $this->pipeline->paintSkipCount() > $paintSkipBefore;
         }
 
-        if ($this->animating || $this->pumps->hasPolledAsync()) {
+        // 浮层进出场与控件动画同等对待：都靠"下一帧"推进，不排就停在半透明。
+        if ($this->animating || $this->overlayHost->isAnimating() || $this->pumps->hasPolledAsync()) {
             $this->pipeline->scheduleNextFrame();
         }
 
@@ -884,7 +885,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         $this->adoptWindowSize($constraints);
 
         LayoutTolerance::withinWindow(function () use ($constraints, $frame, $root): void {
-            $this->overlayLayout->placeOverlays($constraints);
+            $this->overlayLayout->placeOverlays($constraints, $this->lastTimestampMs);
             $target = $this->debug->target();
             $painted = $frame->run(
                 $root,

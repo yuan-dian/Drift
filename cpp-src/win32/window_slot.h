@@ -119,6 +119,14 @@ struct WindowSlot {
     bool lastMaximized = false;
     bool lastGeomValid = false;
 
+    // ── 全屏（覆盖整块屏，压过任务栏）──
+    // ★ 还原点只在**进入**时抓一次：重复 `set_fullscreen(true)` 不覆盖它，
+    //   否则第二次进入会把"全屏时的几何"当成退出后的落点。
+    bool fullscreen = false;
+    LONG_PTR savedStyle = 0;
+    RECT savedRect = {0, 0, 0, 0};
+    bool savedMaximized = false;
+
     // ── IME 定位（§8.4）── 设备像素的客户区坐标；(-1,-1,0) = 无插入符
     // 两个消费点：组字窗位置（`WM_IME_STARTCOMPOSITION` / CFS_POINT）与
     // `IMR_QUERYCHARPOSITION` 应答。

@@ -19,6 +19,7 @@ use function drift_win_close;
 use function drift_win_create;
 use function drift_win_destroy;
 use function drift_win_is_alive;
+use function drift_win_is_fullscreen;
 use function drift_win_is_maximized;
 use function drift_win_material_caps;
 use function drift_win_maximize_toggle;
@@ -27,7 +28,9 @@ use function drift_win_place_window;
 use function drift_win_set_close_guard;
 use function drift_win_set_cursor;
 use function drift_win_set_frameless;
+use function drift_win_set_fullscreen;
 use function drift_win_set_min_size;
+use function drift_win_set_topmost;
 use function drift_win_set_title;
 use function drift_win_show;
 use function drift_win_uia_push;
@@ -212,6 +215,21 @@ final class Win32WindowHost implements WindowHost
     public function isMaximized(int $windowHandle): bool
     {
         return drift_win_is_maximized($windowHandle);
+    }
+
+    public function setFullscreen(int $windowHandle, bool $on): void
+    {
+        drift_win_set_fullscreen($windowHandle, $on);
+    }
+
+    public function isFullscreen(int $windowHandle): bool
+    {
+        return drift_win_is_fullscreen($windowHandle);
+    }
+
+    public function setAlwaysOnTop(int $windowHandle, bool $on): void
+    {
+        drift_win_set_topmost($windowHandle, $on);
     }
 
     /**

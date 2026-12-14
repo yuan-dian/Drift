@@ -2052,6 +2052,160 @@ void php_drift_win_maximize_toggle(Int hwnd) {
     }
 }
 
+// ══════════════════════════════════════════════════════════════ 全屏 / 置顶 ══
+
+/**
+ * 全屏：覆盖**整块显示器**（`rcMonitor`，压过任务栏），无边框。
+ *
+ * ★ 不进 `window.state`：全屏是临时态（F11 那一类），持久化会让"上次全屏退出"
+ *   变成下次启动就全屏 —— 用户没要求过。
+ * ★ 还原点只在**进入**时抓：重复设 true 不覆盖（否则退出后的落点成了全屏几何）。
+ * ★ 用 `WS_POPUP` 而不是复用 `frameless`：后者靠 `WM_NCCALCSIZE` 把客户区撑满，
+ *   边框样式还在（系统仍画阴影 / 圆角 / 贴边吸附）；全屏要的是"没有边框这回事"。
+ * ★ 先改样式再定位：顺序反了会先按旧样式算一次客户区，再被 `SWP_FRAMECHANGED`
+ *   重算 —— 真机上是一帧可见的抖动。
+ */
+void php_drift_win_set_fullscreen(Int hwnd, Bool on) {
+    HWND target = (HWND)(INT_PTR)hwnd;
+    if (target == NULL) {
+        return;
+    }
+    WindowSlot &win = slotOf(target);
+    bool want = (bool)on;
+    if (want == win.fullscreen) {
+        return;
+    }
+
+    if (want) {
+        win.savedStyle = GetWindowLongPtrW(target, GWL_STYLE);
+        win.savedMaximized = IsZoomed(target) != FALSE;
+        GetWindowRect(target, &win.savedRect);
+        if (win.savedMaximized) {
+            // 最大化时 `GetWindowRect` 给的是最大化几何；还原点要"还原后"的外框，
+            // 否则退出全屏会停在"最大化尺寸但不是最大化态"的四不像。
+            WINDOWPLACEMENT wp{};
+            wp.length = sizeof(WINDOWPLACEMENT);
+            if (GetWindowPlacement(target, &wp)) {
+                win.savedRect = wp.rcNormalPosition;
+            }
+        }
+
+        MONITORINFO mi{};
+        mi.cbSize = sizeof(MONITORINFO);
+        HMONITOR mon = MonitorFromWindow(target, MONITOR_DEFAULTTONEAREST);
+        if (mon == NULL || GetMonitorInfoW(mon, &mi) == FALSE) {
+            return;   // 拿不到显示器就不动，不留半截状态
+        }
+
+        SetWindowLongPtrW(target, GWL_STYLE, (LONG_PTR)(WS_POPUP | WS_VISIBLE));
+        SetWindowPos(target, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top,
+                     mi.rcMonitor.right - mi.rcMonitor.left,
+                     mi.rcMonitor.bottom - mi.rcMonitor.top,
+                     SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        win.fullscreen = true;
+        return;
+    }
+
+    // 退出：恢复样式 → 回到还原点 → 再补最大化（顺序不能反，最大化会覆盖几何）
+    SetWindowLongPtrW(target, GWL_STYLE, win.savedStyle);
+    SetWindowPos(target, NULL, win.savedRect.left, win.savedRect.top,
+                 win.savedRect.right - win.savedRect.left,
+                 win.savedRect.bottom - win.savedRect.top,
+                 SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE);
+    if (win.savedMaximized) {
+        ShowWindow(target, SW_MAXIMIZE);
+    }
+    win.fullscreen = false;
+}
+
+Bool php_drift_win_is_fullscreen(Int hwnd) {
+    HWND target = (HWND)(INT_PTR)hwnd;
+    if (target == NULL) {
+        return Bool(false);
+    }
+    // 读壳里记的状态，不从 style 反推：`WS_POPUP` 不是全屏专属（无边框窗口也用它）。
+    return Bool(slotOf(target).fullscreen);
+}
+
+void php_drift_win_set_topmost(Int hwnd, Bool on) {
+    HWND target = (HWND)(INT_PTR)hwnd;
+    if (target == NULL) {
+        return;
+    }
+    SetWindowPos(target, (bool)on ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+namespace {
+
+typedef HRESULT(WINAPI *GetDpiForMonitorFn)(HMONITOR, int, UINT *, UINT *);
+
+/**
+ * `GetDpiForMonitor` 动态取（Win8.1+，`shcore.dll`）。
+ *
+ * ★ 与 `GetDpiForWindow` 同一条理由：为一个查询抬 `WINVER` 会波及整个壳；
+ *   `GetProcAddress` 不碰编译宏，老系统上拿不到就退回 96（**降级**不是等价）。
+ * ★ 不 `FreeLibrary`：缓存的是函数指针，卸了库指针就悬空。
+ */
+GetDpiForMonitorFn getDpiForMonitor() {
+    static GetDpiForMonitorFn fn = nullptr;
+    static bool tried = false;
+    if (!tried) {
+        tried = true;
+        HMODULE shcore = LoadLibraryW(L"shcore.dll");
+        if (shcore != nullptr) {
+            fn = (GetDpiForMonitorFn)(void *)GetProcAddress(shcore, "GetDpiForMonitor");
+        }
+    }
+    return fn;
+}
+
+struct MonitorEnumCtx {
+    Array *out;
+    int index;
+};
+
+BOOL CALLBACK enumMonitors(HMONITOR mon, HDC, LPRECT, LPARAM param) {
+    MONITORINFO info{};
+    info.cbSize = sizeof(MONITORINFO);
+    if (GetMonitorInfoW(mon, &info) == FALSE) {
+        return TRUE;   // 拿不到就跳过这块，不影响其余
+    }
+
+    UINT dpiX = 96;
+    UINT dpiY = 96;
+    GetDpiForMonitorFn dpiFn = getDpiForMonitor();
+    if (dpiFn != nullptr && FAILED(dpiFn(mon, 0 /* MDT_EFFECTIVE_DPI */, &dpiX, &dpiY))) {
+        dpiX = 96;
+    }
+
+    MonitorEnumCtx *ctx = (MonitorEnumCtx *)param;
+    Array m;
+    m.set("x", (Int)info.rcMonitor.left);
+    m.set("y", (Int)info.rcMonitor.top);
+    m.set("w", (Int)(info.rcMonitor.right - info.rcMonitor.left));
+    m.set("h", (Int)(info.rcMonitor.bottom - info.rcMonitor.top));
+    m.set("wx", (Int)info.rcWork.left);
+    m.set("wy", (Int)info.rcWork.top);
+    m.set("ww", (Int)(info.rcWork.right - info.rcWork.left));
+    m.set("wh", (Int)(info.rcWork.bottom - info.rcWork.top));
+    m.set("scale", (Float)((double)dpiX / 96.0));
+    m.set("primary", (Bool)((info.dwFlags & MONITORINFOF_PRIMARY) != 0));
+    ctx->out->set((zend_ulong)ctx->index, m);
+    ctx->index++;
+    return TRUE;
+}
+
+} // namespace
+
+Array php_drift_win_monitors() {
+    Array out;
+    MonitorEnumCtx ctx{&out, 0};
+    // 失败 ⇒ 空数组（远程会话 / 无头环境可能一块屏都拿不到，那不是错误）
+    EnumDisplayMonitors(NULL, NULL, enumMonitors, (LPARAM)&ctx);
+    return out;
+}
+
 void php_drift_win_set_cursor(Int hwnd, Int shape) {
     WindowSlot &win = slotOf((HWND)(INT_PTR)hwnd);
     // ★ `shape` 是 `Drift\Input\CursorShape` 的 value（`src/Input/CursorShape.php`）；

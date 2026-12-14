@@ -694,6 +694,18 @@ abstract class Application implements ApplicationHost, FrameDriver
         $this->shell->overlayManager()->closeAllOverlays();
     }
 
+    /**
+     * 浮层进出场动画时长（毫秒；`0` = 硬切，默认）。
+     *
+     * ★ 默认关是刻意的：既有像素基线与 feature 断言都按"浮层即时出现/消失"写。
+     * ★ 只影响之后入栈的条目 —— 已经在显示的浮层不会突然开始淡入。
+     * ★ 出场期间条目仍被绘制，但对命中 / 焦点陷阱 / `isMenuOpen()` 已经不存在了。
+     */
+    public function overlayFade(float $ms = 140.0): void
+    {
+        $this->shell->overlayManager()->fade($ms);
+    }
+
     /** 弹一条底部通知。 */
     public function showSnackbar(Snackbar $snackbar): void
     {

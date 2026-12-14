@@ -19,6 +19,7 @@ use Drift\Input\WindowDeactivatedEvent;
 use Drift\Platform\Clipboard;
 use Drift\Platform\Dialog;
 use Drift\Platform\InputSource;
+use Drift\Platform\InstanceLock;
 use Drift\Platform\Launcher;
 use Drift\Platform\Platform;
 use Drift\Platform\PlatformHooks;
@@ -451,6 +452,16 @@ final class Win32Platform implements Platform
     public function uiLanguages(): array
     {
         return drift_win_ui_languages();
+    }
+
+    /**
+     * 不缓存锁对象：唯一真相在壳里（`g_instances` 按 id 幂等，重复 acquire 不会
+     * 把自己判成"已有实例"）。PHP 侧再存一份，`release()` 之后就会与壳不同步 ——
+     * `isPrimary()` 报旧值，而锁其实已经没了。
+     */
+    public function instanceLock(string $id): ?InstanceLock
+    {
+        return new Win32InstanceLock($id);
     }
 
     public function imeCaret(int $windowHandle, ?array $rect): void

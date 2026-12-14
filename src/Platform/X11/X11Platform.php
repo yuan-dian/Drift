@@ -14,6 +14,7 @@ use Drift\Input\WindowDeactivatedEvent;
 use Drift\Platform\Clipboard;
 use Drift\Platform\Dialog;
 use Drift\Platform\InputSource;
+use Drift\Platform\InstanceLock;
 use Drift\Platform\Launcher;
 use Drift\Platform\Platform;
 use Drift\Platform\PlatformHooks;
@@ -345,5 +346,19 @@ final class X11Platform implements Platform
     public function uiLanguages(): array
     {
         return drift_x11_ui_languages();
+    }
+
+    /**
+     * 未接（形状已定，见 A233）：`flock` 一个 `<configDir>/<id>/instance.lock`，
+     * 文件里写主实例 pid；唤起走 `_NET_CLIENT_LIST` 按 `_NET_WM_PID` 找窗 +
+     * `_NET_ACTIVE_WINDOW` 置顶。
+     *
+     * ★ 本机没有 Linux 真机，写了也只能算"未验证" ⇒ 按平台端口纪律返回 `null`，
+     *   不伪造"已接"。Linux 上双击图标多开是 X11 的既有惯例（没有 LaunchServices
+     *   那种保护），代价可接受。
+     */
+    public function instanceLock(string $id): ?InstanceLock
+    {
+        return null;
     }
 }
