@@ -79,6 +79,30 @@ final class CanvasSurface implements RenderSurface
             return;
         }
 
-        $this->presenter->present($this->windowHandle, $canvas, $this->width, $this->height);
+        try {
+            $this->presenter->present($this->windowHandle, $canvas, $this->width, $this->height);
+        } finally {
+            // presenter 正常路径已释放画布，这里只兜它自己抛异常的后半段：拿不到句柄
+            // ⇒ 4MB 原生位图永久留在桥的槽位里（dispose 幂等，重复调无副作用）。
+            self::release($canvas);
+        }
+    }
+
+    public function discardFrame(): void
+    {
+        $canvas = $this->canvas;
+        $this->canvas = null;
+
+        if ($canvas !== null) {
+            self::release($canvas);
+        }
+    }
+
+    /** 只有 Skia 画布持有原生资源；与各 presenter 的释放判据同一条 */
+    private static function release(Canvas $canvas): void
+    {
+        if ($canvas instanceof SkiaCanvas) {
+            $canvas->dispose();
+        }
     }
 }

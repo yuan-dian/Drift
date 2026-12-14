@@ -8,8 +8,9 @@ use Drift\Geometry\Rect;
 use Drift\Text\Paragraph;
 
 /**
- * 绘制目标。真机由 `Frame` 把 `SkiaCanvas` 直接递给 `paintComposed()`；`RasterCanvas`
- * 供测试与预览；`RecordingCanvas` 把命令录进 `DisplayList`，供 `LayerCache` 与离屏夹具回放。
+ * 绘制目标。真机由 `RenderSurface::beginFrame()` 按后端交出（默认 `SkiaCanvas`）；
+ * `RasterCanvas` 供测试与预览；`RecordingCanvas` 把命令录进 `DisplayList`，
+ * 供 `LayerCache` 与离屏夹具回放。
  *
  * 坐标：父级绘制子盒前已 translate 到盒原点，`paint` 以 (0,0) 为盒左上角。
  * 能力位见 `CanvasCapabilities::CAP_*`；`capabilities()` 返回掩码，调用方查一次即可。

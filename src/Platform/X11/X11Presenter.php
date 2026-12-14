@@ -3,20 +3,42 @@ declare(strict_types=1);
 
 namespace Drift\Platform\X11;
 
+use Drift\Rendering\Canvas;
 use Drift\Rendering\RgbaPresenter;
+use Drift\Rendering\SkiaCanvas;
 
 use function drift_x11_present;
+use function drift_x11_present_skia;
 
 /**
- * X11 贴屏：取回 RGBA 后一次 `XPutImage`。
+ * X11 贴屏：Skia 直读位图指针，软光栅走 RGBA。
  *
- * ★ Xlib 没有 Win32 那种零拷贝直贴；像素只过一次界，不为对称硬造快路。
- * ★ 画布由 `CanvasSurface` 按后端造，这里不关心 Skia / Raster，只管把像素贴上去。
+ * ★ 直贴不是"和 Win32 对称"的装饰：XImage 的 32bpp `0xAARRGGBB` 与 Skia N32 在内存里
+ *   逐字节同布局 ⇒ 省掉百万次打包循环 + 4MB PHP 字符串。
+ * ★ XPutImage 同步发出，之后改画布不影响已贴内容 —— 与 Win32 直贴的前提相同。
  *
  * @internal 平台实现
  */
 final class X11Presenter extends RgbaPresenter
 {
+    public function present(int $windowHandle, Canvas $canvas, int $width, int $height): void
+    {
+        if ($width <= 0 || $height <= 0) {
+            parent::present($windowHandle, $canvas, $width, $height);
+
+            return;
+        }
+
+        if ($canvas instanceof SkiaCanvas && $canvas->isValid()) {
+            drift_x11_present_skia($windowHandle, $canvas->handle());
+            $canvas->dispose();
+
+            return;
+        }
+
+        parent::present($windowHandle, $canvas, $width, $height);
+    }
+
     protected function presentRgba(int $windowHandle, string $rgba, int $width, int $height): void
     {
         drift_x11_present($windowHandle, $rgba, $width, $height);

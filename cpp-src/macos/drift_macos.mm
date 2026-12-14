@@ -842,6 +842,80 @@ void php_drift_macos_present(Int hwnd, String rgba, Int width, Int height)
     }
 }
 
+// ───────────────────────────────────────── Skia 直贴（免 PHP 字符串）──
+// ★ 像素指针由 `drift_skia.cc` 零拷取出；与 Win32 / X11 同一条约定（不进 stub）。
+// ★ `view.image` 要长期持有（系统触发的重绘会再读），所以这里仍复制一份；
+//   省掉的是 `read_pixels` 的逐像素 swizzle 与 4MB PHP 字符串的构造/传递。
+// ★ Skia N32 是小端 BGRA premul ⇒ `PremultipliedFirst | 32Little` 直接认这个布局，
+//   不需要再转 RGBA（旧的 `AlphaLast | 32Big` 是给逐字节 RGBA 用的）。
+extern "C" bool drift_skia_surface_pixels(
+    int canvas,
+    const unsigned char **data,
+    int *w,
+    int *h,
+    size_t *rowBytes);
+
+void php_drift_macos_present_skia(Int hwnd, Int canvas)
+{
+    @autoreleasepool {
+        NSWindow *window = g_windows[@(hwnd)];
+        if (window == nil) {
+            return;
+        }
+
+        DriftView *view = (DriftView *)window.contentView;
+        if (![view isKindOfClass:[DriftView class]]) {
+            return;
+        }
+
+        const unsigned char *src = nullptr;
+        int w = 0;
+        int h = 0;
+        size_t rowBytes = 0;
+        if (!drift_skia_surface_pixels((int)canvas, &src, &w, &h, &rowBytes)) {
+            return;
+        }
+        if (w <= 0 || h <= 0) {
+            return;
+        }
+
+        CFDataRef data = CFDataCreate(nullptr, (const UInt8 *)src, (CFIndex)((size_t)h * rowBytes));
+        if (data == nullptr) {
+            return;
+        }
+        CGDataProviderRef provider = CGDataProviderCreateWithCFData(data);
+        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+        CGImageRef image = CGImageCreate(
+            (size_t)w,
+            (size_t)h,
+            8,
+            32,
+            rowBytes,
+            space,
+            (CGBitmapInfo)(kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little),
+            provider,
+            nullptr,
+            false,
+            kCGRenderingIntentDefault
+        );
+
+        CGColorSpaceRelease(space);
+        CGDataProviderRelease(provider);
+        CFRelease(data);
+
+        if (image == nullptr) {
+            return;
+        }
+
+        if (view.image != NULL) {
+            CGImageRelease(view.image);
+        }
+        view.image = image;
+        [view setNeedsDisplay:YES];
+        [view displayIfNeeded];
+    }
+}
+
 Float php_drift_macos_now_ms()
 {
     using clock = std::chrono::steady_clock;

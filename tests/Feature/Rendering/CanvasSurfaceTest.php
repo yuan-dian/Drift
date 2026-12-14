@@ -53,6 +53,54 @@ final class CanvasSurfaceTest extends SmokeTestCase
         $surface->endFrame();
         check('CanvasSurface · Skia 画布也交给 presenter', $presenter->canvas === $canvas, 'not same');
     }
+
+    public function testDiscardFrameReleasesSkiaCanvas(): void
+    {
+        skiaBridgeReset();
+        $surface = new CanvasSurface(9, RenderBackend::Skia, new RecordingPresenter());
+        $surface->resize(64, 32, 1.0);
+        $canvas = $surface->beginFrame(0.0);
+        \assert($canvas instanceof SkiaCanvas);
+
+        $surface->discardFrame();
+        check('CanvasSurface · discardFrame 释放 Skia 画布', \in_array('destroy', skiaCallOps(), true), \implode(',', skiaCallOps()));
+        check('CanvasSurface · 丢弃后 handle 归零', !$canvas->isValid(), 'still valid');
+
+        $surface->discardFrame();
+        check(
+            'CanvasSurface · discardFrame 幂等（第二次不再释放）',
+            \count(\array_keys(skiaCallOps(), 'destroy', true)) === 1,
+            \implode(',', skiaCallOps()),
+        );
+    }
+
+    public function testEndFrameReleasesWhenPresenterThrows(): void
+    {
+        skiaBridgeReset();
+        $surface = new CanvasSurface(10, RenderBackend::Skia, new ThrowingPresenter());
+        $surface->resize(64, 32, 1.0);
+        $canvas = $surface->beginFrame(0.0);
+        \assert($canvas instanceof SkiaCanvas);
+
+        $thrown = false;
+        try {
+            $surface->endFrame();
+        } catch (\RuntimeException) {
+            $thrown = true;
+        }
+
+        check('CanvasSurface · presenter 抛异常照常上抛', $thrown, 'not thrown');
+        check('CanvasSurface · 上抛后画布仍被释放', !$canvas->isValid(), 'leaked');
+    }
+}
+
+/** @internal 贴屏时抛异常（X11 桥失败 / 取像素 OOM 的形状） */
+final class ThrowingPresenter implements SurfacePresenter
+{
+    public function present(int $windowHandle, Canvas $canvas, int $width, int $height): void
+    {
+        throw new \RuntimeException('present failed');
+    }
 }
 
 /** @internal 只记录传给 presenter 的参数 */

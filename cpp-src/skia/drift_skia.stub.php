@@ -153,19 +153,29 @@ function drift_skia_draw_path(
 ): int {}
 
 /**
- * P4 · 图像。`$rgba` 行优先 RGBA 字节串（每像素 4 字节，与 `read_pixels` 同格式）；
- * `$w`/`$h` 像素尺寸；`$sx,$sy,$sw,$sh` 源子矩形（仅 `$hasSrc` 为真时用）；
+ * P4 · 上传一幅图像到身份缓存（`$id` 是 `ImageHandle` 的进程内自增号）。
+ *
+ * ★ 同一 `$id` 只建一次 `SkImage`：`RasterFromPixmapCopy` 的整幅拷贝与
+ *   unpremul→premul 转换因此只发生一次，而不是每帧每图一次。
+ * ★ 像素不可变（`ImageHandle` 是只读的），所以 id 复用即内容复用。
+ * ★ 命中时不重复建；缓存有字节上限，按最近使用淘汰。
+ */
+function drift_skia_image_upload(int $id, string $rgba, int $width, int $height): void {}
+
+/**
+ * P4 · 按身份画图。`$sx,$sy,$sw,$sh` 源子矩形（仅 `$hasSrc` 为真时用）；
  * `$dx,$dy,$dw,$dh` 目标矩形（设备像素）。整幅缩放 / 子区缩放都在 C++ 侧消化。
+ *
+ * ★ 返回是否命中缓存：`false` ⇒ 调用方先 `drift_skia_image_upload()` 再重试
+ *   （只有 miss 那一次才把像素过桥，命中时只传几何）。
  */
 function drift_skia_draw_image(
     int $canvas,
-    string $rgba,
-    int $w,
-    int $h,
+    int $id,
     float $sx, float $sy, float $sw, float $sh,
     float $dx, float $dy, float $dw, float $dh,
     bool $hasSrc,
-): void {}
+): bool {}
 
 /**
  * P4 · 阴影（投影形状几何 + 偏移 + 模糊 + 浓度）。`$x,$y,$w,$h` 被投影矩形（设备像素）；

@@ -48,6 +48,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 #ifndef _WIN32
 #include <unistd.h>
@@ -73,6 +74,7 @@
 #include "include/core/SkRRect.h"
 #include "include/core/SkRect.h"
 #include "include/core/SkSurface.h"
+#include "include/core/SkTextBlob.h"
 #include "include/core/SkTileMode.h"
 #include "include/core/SkTypeface.h"
 #include "include/effects/SkGradient.h"
@@ -802,27 +804,65 @@ Int php_drift_skia_draw_path(
 }
 
 /**
- * P4 · 图像。RGBA 字节串（行优先，每像素 4 字节，与 `toRgba()` 同格式）在 C++ 侧
- * 重建为 SkImage 再画。`$hasSrc` 为假 ⇒ 整幅缩放进 `$dst`。
+ * P4 · 图像。像素只在上传时过桥一次，之后按身份画（见下）。
  */
-void php_drift_skia_draw_image(
-    Int canvas,
-    String rgba,
-    Int w,
-    Int h,
-    Float sx, Float sy, Float sw, Float sh,
-    Float dx, Float dy, Float dw, Float dh,
-    Bool hasSrc
-) {
-    SkiaSlot *slot = slotFor(canvas);
-    SkCanvas *c = slot == NULL ? NULL : slot->canvas.get();
-    int iw = (int)w, ih = (int)h;
-    if (c == NULL || iw <= 0 || ih <= 0) {
+// ── 图像身份缓存 ───────────────────────────────────────────────────────────
+// 同一 `ImageHandle` 在滚动列表里每帧被画一次：旧路径每次 `RasterFromPixmapCopy`
+// （整幅拷贝 + unpremul→premul 转换）+ 4MB 字节串过桥。像素不可变 ⇒ 按 id 缓存
+// `SkImage`，命中时只传几何。
+//
+// ★ 上限按字节（64MB）与条数（64）双封顶：大图与小图标混用，单看条数会爆内存。
+// ★ 淘汰按最近使用：跨帧重新命中的图不该被本帧新图挤掉。
+struct CachedImage {
+    sk_sp<SkImage> image;
+    size_t bytes;
+    uint64_t lastUse;
+};
+
+// `static` ⇒ 内部链接：不进全局符号表，语义等同放匿名命名空间。
+static std::unordered_map<int, CachedImage> g_images;
+static size_t g_imageBytes = 0;
+static uint64_t g_imageTick = 0;
+const size_t kImageBytesMax = 64u * 1024u * 1024u;
+const size_t kImageEntriesMax = 64u;
+
+static void evictImages(size_t incoming, int keepId) {
+    while (!g_images.empty()
+           && (g_imageBytes + incoming > kImageBytesMax
+               || g_images.size() >= kImageEntriesMax)) {
+        std::unordered_map<int, CachedImage>::iterator victim = g_images.end();
+        for (std::unordered_map<int, CachedImage>::iterator it = g_images.begin();
+             it != g_images.end(); ++it) {
+            if (it->first == keepId) {
+                continue;
+            }
+            if (victim == g_images.end() || it->second.lastUse < victim->second.lastUse) {
+                victim = it;
+            }
+        }
+        if (victim == g_images.end()) {
+            return;   // 只剩刚要保留的那一条
+        }
+        g_imageBytes -= victim->second.bytes;
+        g_images.erase(victim);
+    }
+}
+
+void php_drift_skia_image_upload(Int id, String rgba, Int w, Int h) {
+    const int iw = (int)w;
+    const int ih = (int)h;
+    if (iw <= 0 || ih <= 0) {
         return;
     }
-    size_t need = (size_t)iw * (size_t)ih * 4u;
+    const size_t need = (size_t)iw * (size_t)ih * 4u;
     if ((size_t)rgba.length() < need) {
-        return; // 像素数不足 ⇒ 整幅错位，响亮跳过（与 ImageHandle 构造期校验同判据）
+        return;   // 像素数不足 ⇒ 整幅错位（与 ImageHandle 构造期校验同判据）
+    }
+
+    std::unordered_map<int, CachedImage>::iterator found = g_images.find((int)id);
+    if (found != g_images.end()) {
+        found->second.lastUse = ++g_imageTick;
+        return;
     }
 
     SkImageInfo info = SkImageInfo::Make(iw, ih, kRGBA_8888_SkColorType, kUnpremul_SkAlphaType);
@@ -832,13 +872,41 @@ void php_drift_skia_draw_image(
         return;
     }
 
+    evictImages(need, (int)id);
+    CachedImage entry;
+    entry.image = img;
+    entry.bytes = need;
+    entry.lastUse = ++g_imageTick;
+    g_images[(int)id] = entry;
+    g_imageBytes += need;
+}
+
+Bool php_drift_skia_draw_image(
+    Int canvas,
+    Int id,
+    Float sx, Float sy, Float sw, Float sh,
+    Float dx, Float dy, Float dw, Float dh,
+    Bool hasSrc
+) {
+    SkCanvas *c = canvasFor(canvas);
+    if (c == NULL) {
+        return (Bool)false;
+    }
+    std::unordered_map<int, CachedImage>::iterator found = g_images.find((int)id);
+    if (found == g_images.end()) {
+        return (Bool)false;   // 未上传：调用方 upload 后重试
+    }
+    found->second.lastUse = ++g_imageTick;
+
     SkRect dst = SkRect::MakeXYWH((SkScalar)dx, (SkScalar)dy, (SkScalar)dw, (SkScalar)dh);
     if ((bool)hasSrc) {
         SkRect src = SkRect::MakeXYWH((SkScalar)sx, (SkScalar)sy, (SkScalar)sw, (SkScalar)sh);
-        c->drawImageRect(img.get(), src, dst, SkSamplingOptions(), nullptr, SkCanvas::kFast_SrcRectConstraint);
+        c->drawImageRect(found->second.image.get(), src, dst, SkSamplingOptions(), nullptr,
+                         SkCanvas::kFast_SrcRectConstraint);
     } else {
-        c->drawImageRect(img.get(), dst, SkSamplingOptions(), nullptr);
+        c->drawImageRect(found->second.image.get(), dst, SkSamplingOptions(), nullptr);
     }
+    return (Bool)true;
 }
 
 // ── 软阴影遮罩缓存 ─────────────────────────────────────────────────────────
@@ -1274,6 +1342,95 @@ void php_drift_skia_clear_source(Int handle) {
     slot->dash = nullptr;
 }
 
+// ── 字形码位 → glyph 缓存 ──────────────────────────────────────────────────
+// cmap 是字体的静态表：同一码位在同一 face 上永远得到同一个 glyph id。旧路径每个
+// 字形都要问两次 `unicharToGlyph()`（拉丁面 + CJK 面）—— 一屏几千字就是几千次查表
+// 加两次跨界内循环。按 face 分桶缓存，稳态只剩一次哈希。
+//
+// ★ key 用 `SkTypeface*`：face 由全局 `sk_sp` 持有到进程结束，指针稳定。
+// ★ 缺字（0）也缓存：缺字是最常见的重复查询。
+static std::unordered_map<const SkTypeface *, std::unordered_map<uint32_t, uint16_t>> g_cmap;
+
+static uint16_t cachedGlyphId(SkTypeface *face, uint32_t codepoint) {
+    std::unordered_map<const SkTypeface *, std::unordered_map<uint32_t, uint16_t>>::iterator bucket =
+        g_cmap.find(face);
+    if (bucket == g_cmap.end()) {
+        bucket = g_cmap.emplace(face, std::unordered_map<uint32_t, uint16_t>()).first;
+    }
+    std::unordered_map<uint32_t, uint16_t>::iterator found = bucket->second.find(codepoint);
+    if (found != bucket->second.end()) {
+        return found->second;
+    }
+    const uint16_t glyph = (uint16_t)face->unicharToGlyph((SkUnichar)codepoint);
+    bucket->second[codepoint] = glyph;
+    return glyph;
+}
+
+// ── 字形提交：整段 TextBlob ────────────────────────────────────────────────
+// 逐字 `drawSimpleText` 每个字就是一次 canvas 调用（内部各建一个单字 glyph run）；
+// `SkTextBlob` 一次提交整段，Skia 只建一次 run 表与掩码管理。
+// ★ 一个 run 内可能混面（拉丁缺字回退 CJK），而 blob 只认一个 font ⇒ 按 face 分段。
+//   段数 ≤ 2，位置是绝对坐标，分段不改变排版。
+// ★ 不做 blob 缓存：`Paragraph` 把缓存归 `TextMetricsProvider`（见其 docblock），
+//   而 `GlyphRun::withColor()` 会产新对象、`glyphs` 是值数组 ⇒ 没有稳定身份可用。
+// ★ `DRIFT_NO_TEXTBLOB=1` 退回逐字：像素等价要用**同一份二进制**对照才说得清。
+
+/** 逐字路径（A/B 对照与 blob 建不出来时的退路） */
+static void drawGlyphsPerGlyph(
+    SkCanvas *c,
+    const char *data,
+    int n,
+    SkScalar fontSize,
+    SkColor color,
+    SkTypeface *latin,
+    SkTypeface *cjk
+) {
+    SkFont font(sk_ref_sp(latin), fontSize);
+    font.setSubpixel(true);
+    font.setEdging(SkFont::Edging::kAntiAlias);
+
+    SkPaint paint;
+    paint.setAntiAlias(true);
+    paint.setColor(color);
+
+    SkTypeface *current = latin;
+    const char *p = data;
+    for (int i = 0; i < n; i++) {
+        int32_t codepoint;
+        float penX;
+        float baselineY;
+        memcpy(&codepoint, p, 4u);
+        memcpy(&penX, p + 4u, 4u);
+        memcpy(&baselineY, p + 8u, 4u);
+        p += 12u;
+
+        SkTypeface *face = latin;
+        if (cachedGlyphId(latin, (uint32_t)codepoint) == 0
+            && cjk && cachedGlyphId(cjk, (uint32_t)codepoint) != 0) {
+            face = cjk;
+        }
+        if (face != current) {
+            font.setTypeface(sk_ref_sp(face));
+            current = face;
+        }
+
+        // ★★ 必须用**收长度**的重载：`drawString(const char str[])` 内部走
+        //   `strlen(str)` ⇒ `char utf8[4]` 没有终止符时会**读到栈上的未初始化字节**
+        //   （画不出东西，且不报错 —— 真机上表现为"窗口全白，其它一切正常"）。
+        char utf8[4];
+        const size_t length = encodeUtf8((uint32_t)codepoint, utf8);
+        c->drawSimpleText(
+            utf8,
+            length,
+            SkTextEncoding::kUTF8,
+            (SkScalar)penX,
+            (SkScalar)baselineY,
+            font,
+            paint
+        );
+    }
+}
+
 void php_drift_skia_draw_glyphs(
     Int canvas,
     String family,
@@ -1310,25 +1467,38 @@ void php_drift_skia_draw_glyphs(
         return;
     }
 
-    // 面选择只在真正回退时切（同 run 内通常零次）；判据与逐字版逐条一致：
-    // 拉丁面缺字才用 CJK 面，且每字都从拉丁面起判（CJK 面也含拉丁字形）。
+    // 面选择只在真正回退时切（同 run 内通常零次）：拉丁面缺字才用 CJK 面，
+    //   且每字都从拉丁面起判（CJK 面也含拉丁字形）。
     sk_sp<SkTypeface> latin = (bool)bold && g_faceBold ? g_faceBold : g_faceRegular;
     sk_sp<SkTypeface> cjk = (bool)bold && g_faceCjkBold ? g_faceCjkBold : g_faceCjk;
 
-    // SkFont / SkPaint 只造一次 —— 逐字版每字形都重建，这才是批处理的主要收益
-    SkFont font(latin, (SkScalar)fontSize);
-    font.setSubpixel(true);
-    font.setEdging(SkFont::Edging::kAntiAlias);
+    const SkColor color = (SkColor)(uint32_t)rgba;
 
-    SkPaint paint;
-    paint.setAntiAlias(true);
-    paint.setColor((SkColor)(uint32_t)rgba);
+    // ★ 只读一次：本函数每个 glyph run **每帧**都进，而 `getenv` 要遍历整个环境块
+    //   并加锁（Windows 上是 `_getenv` 的线性查找）。这是"启动时给一个值"的 A/B
+    //   开关，不是运行期开关 —— 缓存它不改变任何可观察行为。
+    static const bool noTextBlob = envDisabled("DRIFT_NO_TEXTBLOB");
+    if (noTextBlob) {
+        drawGlyphsPerGlyph(c, data.data(), n, (SkScalar)fontSize, color, latin.get(), cjk.get());
+        return;
+    }
 
-    const char *p = data.data();
+    // 静态缓冲：一帧内多个 run 顺序处理，复用避免每 run 一次分配。
+    static std::vector<SkGlyphID> glyphs;
+    static std::vector<SkPoint> points;
+    static std::vector<int> segStart;
+    static std::vector<SkTypeface *> segFace;
+    glyphs.resize((size_t)n);
+    points.resize((size_t)n);
+    segStart.clear();
+    segFace.clear();
+
+    segStart.push_back(0);
+    segFace.push_back(latin.get());
+
     SkTypeface *current = latin.get();
-
+    const char *p = data.data();
     for (int i = 0; i < n; i++) {
-        // 布局与 PHP 侧 `pack('lff', ...)` 逐字节对应：int32 码位、float32 笔位、float32 基线
         int32_t codepoint;
         float penX;
         float baselineY;
@@ -1337,31 +1507,51 @@ void php_drift_skia_draw_glyphs(
         memcpy(&baselineY, p + 8u, 4u);
         p += stride;
 
-        const SkUnichar unicode = (SkUnichar)codepoint;
         SkTypeface *face = latin.get();
-        if (latin && latin->unicharToGlyph(unicode) == 0
-            && cjk && cjk->unicharToGlyph(unicode) != 0) {
+        if (cachedGlyphId(latin.get(), (uint32_t)codepoint) == 0
+            && cjk && cachedGlyphId(cjk.get(), (uint32_t)codepoint) != 0) {
             face = cjk.get();
         }
         if (face != current) {
-            font.setTypeface(sk_ref_sp(face));
+            segStart.push_back(i);
+            segFace.push_back(face);
             current = face;
         }
+        glyphs[(size_t)i] = (SkGlyphID)cachedGlyphId(face, (uint32_t)codepoint);
+        points[(size_t)i] = SkPoint::Make((SkScalar)penX, (SkScalar)baselineY);
+    }
+    segStart.push_back(n);
 
-        // ★★ 必须用**收长度**的重载：`drawString(const char str[])` 内部走
-        //   `strlen(str)` ⇒ `char utf8[4]` 没有终止符时会**读到栈上的未初始化字节**
-        //   （画不出东西，且不报错 —— 真机上表现为"窗口全白，其它一切正常"）。
-        char utf8[4];
-        const size_t length = encodeUtf8((uint32_t)codepoint, utf8);
-        c->drawSimpleText(
-            utf8,
-            length,
-            SkTextEncoding::kUTF8,
-            (SkScalar)penX,
-            (SkScalar)baselineY,
-            font,
-            paint
+    SkFont font(latin, (SkScalar)fontSize);
+    font.setSubpixel(true);
+    font.setEdging(SkFont::Edging::kAntiAlias);
+
+    SkPaint paint;
+    paint.setAntiAlias(true);
+    paint.setColor(color);
+
+    for (size_t s = 0; s < segFace.size(); s++) {
+        const int begin = segStart[s];
+        const int end = segStart[s + 1];
+        if (end <= begin) {
+            continue;
+        }
+        font.setTypeface(sk_ref_sp(segFace[s]));
+        sk_sp<SkTextBlob> blob = SkTextBlob::MakeFromPosGlyphs(
+            SkSpan<const SkGlyphID>(glyphs.data() + begin, (size_t)(end - begin)),
+            SkSpan<const SkPoint>(points.data() + begin, (size_t)(end - begin)),
+            font
         );
+        if (blob) {
+            c->drawTextBlob(blob.get(), 0, 0, paint);
+        } else {
+            // 极罕见（内存/尺寸极端）。不静默：画半段字比整段不画更难查。
+            fprintf(
+                stderr,
+                "drift_skia_draw_glyphs: TextBlob 建不出来（%d 字形）—— 这一段不画\n",
+                end - begin
+            );
+        }
     }
 }
 

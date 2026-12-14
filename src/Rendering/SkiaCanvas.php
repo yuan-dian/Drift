@@ -25,6 +25,7 @@ use function drift_skia_draw_path;
 use function drift_skia_draw_rect;
 use function drift_skia_draw_shadow;
 use function drift_skia_font_ready;
+use function drift_skia_image_upload;
 use function drift_skia_pop_clip;
 use function drift_skia_pop_layer;
 use function drift_skia_push_clip;
@@ -320,7 +321,7 @@ final class SkiaCanvas implements Canvas
             $stroke,
             $width,
         );
-        $this->opAdd('op:shape', $t);
+        $this->opAdd('op:shape', $t, (int) \round($device->width * $device->height));
         $this->clearPaintSource();
     }
 
@@ -366,6 +367,7 @@ final class SkiaCanvas implements Canvas
                 //   字形的 offsetX/offsetY 在逻辑空间叠加后**一次**量化。
                 $tp = SurfaceProfile::$on ? \hrtime(true) : 0;
                 $parts = [];
+                $penStart = $pen;
                 foreach ($run->glyphs as $glyph) {
                     $parts[] = \pack(
                         'lff',
@@ -376,6 +378,8 @@ final class SkiaCanvas implements Canvas
                     $pen += $glyph->advance;
                 }
                 $data = \implode('', $parts);
+                // 面积用 run 的步进宽 × 设备字号：字形盒高约等于字号，够量具分档
+                $runArea = (int) \round(($pen - $penStart) * $dpr * $pixelSize);
                 // 打包是纯 PHP（每字一次 round+pack）⇒ 与跨界分开记：
                 //   合在一起就分不清"该少画字"还是"该少跨界"。
                 $this->opAdd('op:glyph-pack', $tp);
@@ -393,7 +397,7 @@ final class SkiaCanvas implements Canvas
                     $data,
                     $count,
                 );
-                $this->opAdd('op:glyph', $t);
+                $this->opAdd('op:glyph', $t, $runArea);
             }
         }
     }
@@ -441,7 +445,8 @@ final class SkiaCanvas implements Canvas
             $stroke,
             $width,
         );
-        $this->opAdd('op:shape', $t);
+        // 外接框近似：椭圆实际是 π/4 倍，量具要的是量级不是精确面积
+        $this->opAdd('op:shape', $t, (int) \round($device->width * $device->height));
         $this->clearPaintSource();
     }
 
@@ -467,7 +472,8 @@ final class SkiaCanvas implements Canvas
             $paint->color->toArgb(),
             $paint->strokeWidth,
         );
-        $this->opAdd('op:line', $t);
+        $length = \hypot($x2 - $x1, $y2 - $y1) * $this->scale->dpr;
+        $this->opAdd('op:line', $t, (int) \round($length * $paint->strokeWidth));
         $this->clearPaintSource();
     }
 
@@ -531,16 +537,26 @@ final class SkiaCanvas implements Canvas
         }
 
         $t = SurfaceProfile::$on ? \hrtime(true) : 0;
-        drift_skia_draw_image(
+        // 先按身份问一次：命中就只过几何（几十字节），miss 才把像素过桥。
+        //   同一 `ImageHandle` 跨帧复用，滚动列表里省掉的是每帧整幅重传 + 重拷贝。
+        $drawn = drift_skia_draw_image(
             $this->handle,
-            $image->rgba(),
-            $image->width,
-            $image->height,
+            $image->id(),
             $sx, $sy, $sw, $sh,
             $device->left, $device->top, $device->width, $device->height,
             $hasSrc,
         );
-        $this->opAdd('op:image', $t);
+        if (!$drawn) {
+            drift_skia_image_upload($image->id(), $image->rgba(), $image->width, $image->height);
+            drift_skia_draw_image(
+                $this->handle,
+                $image->id(),
+                $sx, $sy, $sw, $sh,
+                $device->left, $device->top, $device->width, $device->height,
+                $hasSrc,
+            );
+        }
+        $this->opAdd('op:image', $t, (int) \round($device->width * $device->height));
     }
 
     /**
@@ -565,7 +581,7 @@ final class SkiaCanvas implements Canvas
             $shadow->dy * $dpr,
             $shadow->blur * $dpr,
         );
-        $this->opAdd('op:shadow', $t);
+        $this->opAdd('op:shadow', $t, (int) \round($device->width * $device->height));
     }
 
     /** 压入合成层（P4 · Optional）；不透明度无量纲，不与变换叠加 */
@@ -793,10 +809,10 @@ final class SkiaCanvas implements Canvas
      *   关着的时候只有一次静态 bool 读。
      * ★ 段名用 `op:` 前缀：不进 `FrameStage` 表（那张表管帧循环顺序，op 没有顺序约束）。
      */
-    private function opAdd(string $stage, int $t0): void
+    private function opAdd(string $stage, int $t0, int $area = 0): void
     {
         if ($t0 !== 0) {
-            SurfaceProfile::addOp($stage, \hrtime(true) - $t0);
+            SurfaceProfile::addOp($stage, \hrtime(true) - $t0, $area);
         }
     }
 

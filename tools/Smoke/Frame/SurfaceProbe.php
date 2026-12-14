@@ -42,6 +42,7 @@ final class SurfaceProbe implements RenderSurface
 {
     public int $frames = 0;
     public int $ends = 0;
+    public int $discards = 0;
     public int $resizes = 0;
     public ?float $lastTimestamp = null;
 
@@ -87,6 +88,12 @@ final class SurfaceProbe implements RenderSurface
     public function endFrame(): void
     {
         $this->ends++;
+    }
+
+    public function discardFrame(): void
+    {
+        $this->discards++;
+        $this->rasterCache = null;
     }
 
     /**

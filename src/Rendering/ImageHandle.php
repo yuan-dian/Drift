@@ -20,11 +20,22 @@ use Drift\Errors;
  */
 final class ImageHandle
 {
+    /**
+     * 进程内自增身份：Skia 侧按它缓存 `SkImage`，同一 handle 每帧不再重传像素。
+     *
+     * ★ 只增不复用 ⇒ 旧条目不会被新图冒名命中；像素不可变，见构造器断言。
+     * ★ 不叫 `id()` 之外的东西：`spl_object_id` 在 AOT 下语义不同，自增更可控。
+     */
+    private static int $nextId = 1;
+
+    private readonly int $id;
+
     private function __construct(
         private readonly string $rgba,
         public readonly int $width,
         public readonly int $height,
     ) {
+        $this->id = self::$nextId++;
         if ($width <= 0 || $height <= 0) {
             Errors::report(sprintf('ImageHandle：尺寸必须为正，收到 %d×%d', $width, $height));
         }
@@ -47,6 +58,12 @@ final class ImageHandle
     public function rgba(): string
     {
         return $this->rgba;
+    }
+
+    /** 缓存身份（见 `$nextId` 注释） */
+    public function id(): int
+    {
+        return $this->id;
     }
 
     public function isEmpty(): bool
