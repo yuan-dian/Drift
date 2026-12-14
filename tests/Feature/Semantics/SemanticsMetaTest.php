@@ -38,7 +38,7 @@ final class SemanticsMetaTest extends TestCase
             automationId: 'doc.save',
             acceleratorKey: 'Ctrl+S',
         );
-        $nodes = SemanticsBuilder::build($this->lay($w))->toArrays()['nodes'];
+        $nodes = SemanticsBuilder::build([$this->lay($w)])->toArrays()['nodes'];
 
         $this->assertCount(1, $nodes);
         $this->assertSame('保存当前文档', $nodes[0]['hint']);
@@ -48,7 +48,7 @@ final class SemanticsMetaTest extends TestCase
 
     public function testKeysAlwaysPresentAndEmptyByDefault(): void
     {
-        $nodes = SemanticsBuilder::build($this->lay(Button::make('普通')))->toArrays()['nodes'];
+        $nodes = SemanticsBuilder::build([$this->lay(Button::make('普通'))])->toArrays()['nodes'];
 
         // 三键必须恒在（C++ 侧 a.get 靠它降级成空串）；空串 = 不向客户端答该属性。
         $this->assertSame('', $nodes[0]['hint']);
@@ -61,7 +61,7 @@ final class SemanticsMetaTest extends TestCase
         $w = Button::make('行')
             ->semanticsState(selected: true, level: 2)
             ->semanticsMeta(hint: '这是一行', automationId: 'table.row');
-        $n = SemanticsBuilder::build($this->lay($w))->toArrays()['nodes'][0];
+        $n = SemanticsBuilder::build([$this->lay($w)])->toArrays()['nodes'][0];
 
         $this->assertSame(2, $n['selectState'], 'semanticsMeta 不该冲掉状态声明');
         $this->assertSame(2, $n['level']);
@@ -72,7 +72,7 @@ final class SemanticsMetaTest extends TestCase
     /** 加字段忘改 toArrays() 就在这里红：类结构与导出面必须逐键对应。 */
     public function testSerializedKeysMatchNodeFields(): void
     {
-        $nodes = SemanticsBuilder::build($this->lay(Button::make('X')))->toArrays()['nodes'];
+        $nodes = SemanticsBuilder::build([$this->lay(Button::make('X'))])->toArrays()['nodes'];
         $keys = \array_keys($nodes[0]);
         $fields = \array_map(
             static fn(\ReflectionProperty $p): string => $p->getName(),

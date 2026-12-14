@@ -3481,7 +3481,7 @@ if ($sc2App->isModalOpen()) {
 // ── 语义激活 / 语义写值：UIA Invoke 与 ValuePattern 的接缝 ────────────────
 $invApp = new NavApplication();
 $invApp->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(320.0, 240.0)));
-$invTree = SemanticsBuilder::build($invApp->rootElement(), null);
+$invTree = SemanticsBuilder::build([$invApp->rootElement()], null);
 $invId = $invTree->node($invTree->findByRoleAndName(SemanticsRole::Button->value, '取消'))->id;
 check(
     '语义激活 · 按节点 id 点中「取消」⇒ onPressed 被调（Invoke 走合成 tap）',
@@ -3503,7 +3503,7 @@ check(
 //   `else` 兜底吞掉）也只有真机才发现，而真机现象是"命令执行了、画面不动"。
 $invEvtApp = new NavApplication();
 $invEvtApp->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(320.0, 240.0)));
-$invEvtTree = SemanticsBuilder::build($invEvtApp->rootElement(), null);
+$invEvtTree = SemanticsBuilder::build([$invEvtApp->rootElement()], null);
 $invEvtId = $invEvtTree->node($invEvtTree->findByRoleAndName(SemanticsRole::Button->value, '取消'))->id;
 $invEvtApp->dispatchInput(new SemanticsInvokeEvent($invEvtId));
 check(
@@ -3518,7 +3518,7 @@ check(
 //   ★ 反例两条：受控但没人接 onChanged（TfApplication）⇒ false；越界 ⇒ false。
 $svApp = new SemValueApplication();
 $svApp->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(320.0, 240.0)));
-$svTree = SemanticsBuilder::build($svApp->rootElement(), null);
+$svTree = SemanticsBuilder::build([$svApp->rootElement()], null);
 $svId = $svTree->node($svTree->findByRoleAndName(SemanticsRole::TextField->value, '搜索'))->id;
 check(
     '语义写值 · TextField 按节点 id ⇒ onChanged 收到新值（ValuePattern 回写路径）',
@@ -3534,7 +3534,7 @@ check(
 );
 $tfNoCb = new TfApplication();
 $tfNoCb->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(320.0, 240.0)));
-$tfNoCbTree = SemanticsBuilder::build($tfNoCb->rootElement(), null);
+$tfNoCbTree = SemanticsBuilder::build([$tfNoCb->rootElement()], null);
 $tfNoCbId = $tfNoCbTree->node($tfNoCbTree->findByRole(SemanticsRole::TextField->value))->id;
 check(
     '语义写值 · TextField 没接 onChanged ⇒ false（受控值没人接，不假装写成功）',
@@ -3545,7 +3545,7 @@ check(
 // 少了本条，接缝断了（事件被 `dispatch()` 兜底吞掉）也只有真机才发现。
 $svEvtApp = new SemValueApplication();
 $svEvtApp->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(320.0, 240.0)));
-$svEvtTree = SemanticsBuilder::build($svEvtApp->rootElement(), null);
+$svEvtTree = SemanticsBuilder::build([$svEvtApp->rootElement()], null);
 $svEvtId = $svEvtTree->node($svEvtTree->findByRoleAndName(SemanticsRole::TextField->value, '搜索'))->id;
 $svEvtApp->dispatchInput(new SemanticsSetValueEvent($svEvtId, '派发来的'));
 check(
@@ -3558,7 +3558,7 @@ check(
 // 但回写走 `emit()`（夹区间）。这条同时证明"按节点 id 找到的就是 Slider 本身"。
 $slSvApp = new SliderApplication();
 $slSvApp->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(320.0, 400.0)));
-$slSvTree = SemanticsBuilder::build($slSvApp->root(), null);
+$slSvTree = SemanticsBuilder::build([$slSvApp->root()], null);
 $slSvId = $slSvTree->node($slSvTree->findByRole(SemanticsRole::Slider->value))->id;
 check(
     '语义写值 · Slider 按节点 id ⇒ onChanged(77)（RangeValuePattern 回写路径）',

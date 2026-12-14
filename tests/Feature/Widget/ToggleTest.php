@@ -221,11 +221,11 @@ final class ToggleTest extends SmokeTestCase
     public function testSemanticsRoles(): void
     {
         // 语义：角色 + name = label + value 跟选中态（a11y 的"读得出来"）
-        $semTgl = SemanticsBuilder::build(Semantics::element(Column::make()->children([
+        $semTgl = SemanticsBuilder::build([Semantics::element(Column::make()->children([
             Checkbox::make('同意')->checked(true),
             Radio::make('中')->value('m')->group('m'),
             Toggle::make('通知')->checked(false)->enabled(false),
-        ])));
+        ]))]);
         $semCb = $semTgl->findByRoleAndName(SemanticsRole::Checkbox->value, '同意');
         $semRadio = $semTgl->findByRoleAndName(SemanticsRole::Radio->value, '中');
         $semSwitch = $semTgl->findByRoleAndName(SemanticsRole::Switch->value, '通知');

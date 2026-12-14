@@ -337,9 +337,9 @@ final class SliderTest extends SmokeTestCase
     public function testSemanticsRoleRangeAndWriteBack(): void
     {
         // 语义：role=slider、value = 读数
-        $sem = SemanticsBuilder::build(Semantics::element(
+        $sem = SemanticsBuilder::build([Semantics::element(
             Slider::make()->range(0.0, 100.0)->value(42.0)->label('音量')
-        ));
+        )]);
         $idx = $sem->findByRoleAndName(SemanticsRole::Slider->value, '音量');
         check(
             'Slider · 语义：role=slider、name=label、value=读数（42）',

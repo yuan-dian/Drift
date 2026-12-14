@@ -26,6 +26,9 @@ namespace drift::win32::uia {
 static long uiaControlTypeFor(const std::string &role) {
     if (role == "button") return UIA_ButtonControlTypeId;
     if (role == "textfield") return UIA_EditControlTypeId;
+    // 下拉选择（Select / ComboBox 的触发框）。UIA 的 ComboBox 靠 ExpandCollapse
+    // 报开合、靠 Value 报当前文字 —— 两条 Pattern 条件都要同列，见 simplePattern()。
+    if (role == "combobox") return UIA_ComboBoxControlTypeId;
     if (role == "scroll") return UIA_ListControlTypeId;
     if (role == "dialog") return UIA_WindowControlTypeId;
     // 值型角色（§4.4）：没有这层映射，客户端认不出"这是复选框/滑块" ⇒ 根本不会
@@ -676,11 +679,14 @@ public:
         *ret = nullptr;
         // 入参是**屏幕**坐标（与 BoundingRectangle 同源）⇒ 必须复用 nodeScreenRect()。
         // 恒返回窗口根会让读屏的鼠标追踪把整窗读成一个整体 —— spec 把这里定为命中
-        // 测试的唯一来源，客户端无法靠遍历补。取**最深**命中：前序扁平里"最后包含该点
-        // 的"不等于最深，按 parent 链算深度；同深度取后出现的（后画的在上面）。
+        // 测试的唯一来源，客户端无法靠遍历补。
+        // ★ 取**最后画的那个**：nodes 是前序（父在子前）、浮层根接在主树之后 ⇒
+        //   下标即绘制顺序，最后一个包含该点的就是最上面的控件；子节点排在父之后
+        //   ⇒ 取到叶子。与 PHP 侧 `SemanticsTree::hitTest()` 同一条判据。
+        // ★ **不能按 parent 链算深度**：浮层是第二棵树，深度从 0 重新起算 ⇒
+        //   菜单项(1) 会输给主树里的按钮(3)，读屏的鼠标追踪就指到菜单下面去了。
         const std::vector<UiaNode> &nodes = m_slot.uiaNodes;
         int best = -1;
-        int bestDepth = -1;
         for (size_t k = 0; k < nodes.size(); k++) {
             RECT r;
             if (!nodeScreenRect((int)k, &r)) {
@@ -690,21 +696,7 @@ public:
                 || y < (double)r.top || y >= (double)r.bottom) {
                 continue;
             }
-            int depth = 0;
-            int p = nodes[k].parent;
-            // ★ 上溯**最多 nodes.size() 步**：`parent` 是 PHP 推来的裸整数
-            //   （`node.parent = a.get("parent").toInt()`，没有校验）。成环的话
-            //   这里就是死循环 —— 而且跑在读屏软件的消息回调里，等于整个窗口挂死。
-            //   本文件别处用 parent 都只走**一步**（`uiaParent`），不会绕圈；
-            //   这是唯一一处循环，界必须给。
-            while (p >= 0 && p < (int)nodes.size() && depth <= (int)nodes.size()) {
-                depth++;
-                p = nodes[p].parent;
-            }
-            if (depth >= bestDepth) {
-                bestDepth = depth;
-                best = (int)k;
-            }
+            best = (int)k;
         }
         *ret = makeFragment(best);
         return S_OK;
@@ -744,12 +736,20 @@ public:
                  //   菜单项的"点一下"就是激活，丢了 Pattern 是"鼠标点得动、读屏点不动"。
                  // `menu`（菜单标题）也留着：它的 Invoke 就是展开，而 `expandState`
                  //   拿不到（开合由应用调 `showMenu()`）⇒ 不给 Invoke 就彻底点不动了。
+                 // ComboBox 的面板同样只有"点触发框"一个入口，换掉 ControlType 后
+                 //   不并进来就是"鼠标点得开、读屏点不动"（Expand 另有回退路径）。
                  return c == UIA_ButtonControlTypeId || c == UIA_TreeItemControlTypeId
-                     || c == UIA_MenuItemControlTypeId || c == UIA_MenuControlTypeId;
+                     || c == UIA_MenuItemControlTypeId || c == UIA_MenuControlTypeId
+                     || c == UIA_ComboBoxControlTypeId;
              },
              [](WindowSlot &s, HWND h, int i) -> IUnknown * { return new InvokeAdapter(s, h, i); }},
             {UIA_ValuePatternId,
-             [](const std::vector<UiaNode> &n, int i) { return n[i].controlType == UIA_EditControlTypeId; },
+             // ComboBox 也要给：Select 用"选项值/显示名"匹配（实现了写口），
+             // ComboBox 本来就走 TextField 的写口 —— 不给就是"换角色后读得出、写不进"。
+             [](const std::vector<UiaNode> &n, int i) {
+                 long c = n[i].controlType;
+                 return c == UIA_EditControlTypeId || c == UIA_ComboBoxControlTypeId;
+             },
              [](WindowSlot &s, HWND h, int i) -> IUnknown * { return new ValueAdapter(s, h, i); }},
             {UIA_TogglePatternId,
              [](const std::vector<UiaNode> &n, int i) {

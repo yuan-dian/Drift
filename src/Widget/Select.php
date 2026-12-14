@@ -5,6 +5,7 @@ namespace Drift\Widget;
 
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
+use Drift\Input\SemanticsRole;
 use Drift\State\Subject;
 
 /**
@@ -13,7 +14,7 @@ use Drift\State\Subject;
  * 值受控（应用持有，点击只回调 onChanged），支持三态远程数据（loading/error/empty/ready）。
  * @api
  */
-final class Select extends StatefulWidget
+final class Select extends StatefulWidget implements SemanticsValueEditable
 {
     /** 面板内容最小宽（逻辑像素）—— 比这更窄的一列选项点起来太挤 */
     public const float PANEL_MIN_WIDTH = 180.0;
@@ -177,6 +178,29 @@ final class Select extends StatefulWidget
         return $this->onChanged;
     }
 
+    /**
+     * 语义层写值（UIA `ValuePattern.SetValue`）：把值或显示名匹配的选项交给受控回调。
+     *
+     * ★ 触发框声明了 `combobox` ⇒ UIA 会挂 `ValuePattern`；不接这个方法就是
+     *   "声称可写、写了失败"。没接 `onChanged` / 匹配不上都返回 false，不假装成功。
+     */
+    public function setSemanticsValue(string $value): bool
+    {
+        $handler = $this->onChanged;
+        if ($handler === null) {
+            return false;
+        }
+        foreach ($this->options as $option) {
+            if ($option->label === $value || $option->value === $value) {
+                $handler($option->value);
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** 当前值在选项表里的下标；`-1` = 没有匹配项（显示 placeholder） */
     public function selectedIndex(): int
     {
@@ -235,9 +259,18 @@ final class SelectState extends State
 
     public function build(BuildContext $ctx): Widget
     {
-        return Button::make($this->label($ctx))
+        $label = $this->label($ctx);
+        $selected = $this->select()->selectedIndex() >= 0;
+
+        return Button::make($label)
             ->variant(ButtonVariant::Default)
             ->width($this->select()->triggerWidthValue())
+            // ★ 触发框就是组合控件的语义节点（不为它另建一个）：Button 构造时
+            //   声明的 button 在这里改回 combobox；name 取框上文字，value 只在
+            //   真选中时给（placeholder 不是值）。展开态是 State 的运行期事实，
+            //   与 `TreeView` 的行一样在 build() 期现算。
+            ->semantics(SemanticsRole::ComboBox, $label, $selected ? $label : '')
+            ->semanticsState(expanded: $this->dismiss !== null)
             ->overlayPanel($this->panelFactory())
             // 受控值 ⇒ 面板重读由框架负责（`Widget::overlaySignature()`：三态 / 选项表 /
             //   受控值都住在 Widget 上，框架比对签名变了就标脏面板）。
@@ -262,6 +295,8 @@ final class SelectState extends State
     {
         return function (\Closure $dismiss): Widget {
             $this->dismiss = $dismiss;
+            // 展开态写在 build() 里 ⇒ 开合必须各标脏一次，否则读屏停在旧状态。
+            $this->markDirty();
 
             $this->highlight = $this->select()->selectedIndex();
             if ($this->highlight < 0) {
@@ -411,6 +446,7 @@ final class SelectState extends State
     private function onPanelClosed(): void
     {
         $this->dismiss = null;
+        $this->markDirty();
     }
 
     /**

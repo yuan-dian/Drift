@@ -246,7 +246,15 @@ final class SemanticsRuntime
         return false;
     }
 
-    /** 展开 / 折叠一行（`IExpandCollapseProvider`）：不合成 tap —— 行的 tap 是"选中"。 */
+    /**
+     * 展开 / 折叠（`IExpandCollapseProvider`）。
+     *
+     * ★ 两条路，按控件有没有自己的展开模型分：
+     *   `SemanticsExpandable`（树行）⇒ 交给它，不合成 tap —— 行的 tap 是"选中"；
+     *   没有（组合框 / 菜单）⇒ **展开就是激活**：面板的开合只有点击这一个入口。
+     *   少了后一条，节点声明了 `expandState` 就会挂上 Pattern，读屏调 `Expand()`
+     *   却永远失败（"读得出、点不动"）。
+     */
     public function setExpanded(int $id, bool $expand): bool
     {
         $target = $this->target($id);
@@ -261,7 +269,12 @@ final class SemanticsRuntime
             }
         }
 
-        return false;
+        // 已经在该状态 ⇒ 幂等返回；再点一次会把面板关掉。
+        if (($target['node']->expandState === 2) === $expand) {
+            return true;
+        }
+
+        return $this->invoke($id);
     }
 
     /** @param \Closure(array<int, array<string, mixed>>): void $sink */
@@ -283,31 +296,28 @@ final class SemanticsRuntime
     {
         // 可聚焦是框架事实（`FocusManager` 的两张表），控件自己声明会与 skipFocus / disabled 打架
         return SemanticsBuilder::build(
-            $this->host->root(),
+            $this->host->treeRoots(),
             $focused,
             $this->host->focus()?->focusableIds(),
         );
     }
 
     /**
-     * 索引 → 命中的 Element + 节点中心。三个动作共用：零面积拒绝、命中换算同一件事。
+     * id → 命中的 Element + 节点中心。三个动作共用：零面积拒绝、反查同一件事。
      *
      * ★ 用 **id** 而不是下标：下标会随增删漂移，而平台手里的 provider 可能比推送
      *   快照活得久（读屏缓存了元素、结构变过之后再 `Invoke`）。按 id 找要么找到
      *   原来那个控件（可能已经在别的下标上），要么找不到 ⇒ 拒绝 —— 不会打到邻居。
+     * ★ 反查按 id 走 Element 树，**不按坐标命中**：命中只看主树，浮层里的节点会
+     *   解析成它下面那个控件 —— 菜单项上 `SetValue` 就改到别人的控件上了。
      *
      * @return array{element: Element, x: float, y: float, node: \Drift\Input\SemanticsNode}|null
      */
     private function target(int $id): ?array
     {
-        $root = $this->host->root();
-        $focus = $this->host->focus();
-        if ($root === null || $focus === null) {
-            return null;
-        }
-
         // 焦点两参数只写节点的 `focused` / `focusable` 字段，不增删节点、不改前序
         // （`SemanticsBuilder::descend()` 的 `add()` 只看 `semanticsSpec()`）⇒ 传 null 不影响查找。
+        $roots = $this->host->treeRoots();
         $tree = $this->build(null);
         $at = $tree->findById($id);
         if ($at < 0) {
@@ -319,13 +329,18 @@ final class SemanticsRuntime
             return null;
         }
 
-        $x = $node->x + $node->w / 2.0;
-        $y = $node->y + $node->h / 2.0;
+        $element = SemanticsBuilder::elementById($roots, $id);
+        if ($element === null) {
+            return null;
+        }
 
-        // 语义节点几何就是渲染树的逻辑坐标（与命中测试同一套），中心点可直接命中
-        $hit = $focus->hitTest($x, $y, $root);
-        $element = $hit === null ? null : $focus->elementAt($root, $hit);
-
-        return $element === null ? null : ['element' => $element, 'x' => $x, 'y' => $y, 'node' => $node];
+        // 中心点给 `invoke()` 合成点击用（真实鼠标点击永远先有 move）；`element` 是
+        // 三个写入类动作的目标，与中心点无关 —— 它按 id 反查，不靠命中。
+        return [
+            'element' => $element,
+            'x' => $node->x + $node->w / 2.0,
+            'y' => $node->y + $node->h / 2.0,
+            'node' => $node,
+        ];
     }
 }

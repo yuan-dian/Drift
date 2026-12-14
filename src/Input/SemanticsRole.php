@@ -22,11 +22,23 @@ namespace Drift\Input;
  */
 enum SemanticsRole: string
 {
-    /** 可点击的交互控件（`Button` 及其子孙 `NavButton`/`Menu`/`MenuItem`） */
+    /** 可点击的交互控件（`Button` / `NavButton`） */
     case Button = 'button';
 
-    /** 可编辑文本（`TextField`）—— name 取它的 label 或占位符 */
+    /** 可编辑文本（`TextField` / `TextArea`）—— name 取它的 label 或占位符 */
     case TextField = 'textfield';
+
+    /**
+     * 下拉选择（`Select` / `ComboBox` 的触发框）。
+     *
+     * ★ 组合控件自己占一个节点，内部框不另立节点 —— 与 `TreeView` 把行按钮改成
+     *   `TreeItem` 同形。展开态由 State 在 `build()` 里现算（`semanticsState()`），
+     *   开合各标脏一次，不需要回写 Widget 或新增 Element 钩子。
+     * ★ 换 ControlType 会同时掉出 `InvokePattern` 与 `ValuePattern` 的条件（两者
+     *   都按 ControlType 分派）⇒ `uia.cc` 三处必须一起改，否则"鼠标点得开、读屏
+     *   点不动"或"读得出、写不进"。
+     */
+    case ComboBox = 'combobox';
 
     /** 可滚动视口（`ScrollView` / `LazyColumn`） */
     case Scroll = 'scroll';
@@ -83,8 +95,10 @@ enum SemanticsRole: string
     /**
      * 菜单标题 / 下拉菜单（`Menu`）—— name 取标题。
      *
-     * ★ 暂不带展开态：`ExpandCollapsePattern` 要"现在开着吗"，而开合由应用调
-     *   `showMenu()` / `closeMenu()` 完成，Widget 侧拿不到这份事实（见 A236 条件①）。
+     * ★ 展开态待补：`ExpandCollapsePattern` 要"现在开着吗"，而开合由应用调
+     *   `showMenu()` / `closeMenu()` 完成；这不要求回写 Widget（组合框已在
+     *   `build()` 期由 State 声明），但菜单的开合事实住在 `OverlayManager`，
+     *   得先定一条只读通道（见 A236 条件④）。
      */
     case Menu = 'menu';
 

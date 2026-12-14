@@ -20,6 +20,28 @@
 
 ## Unreleased
 
+- **组合框语义角色与展开态（A238，Breaking）**。`Select` 的触发框从前报 `button`、
+  `ComboBox` 的可编辑框从前报 `textfield`；两者现在都报 `combobox`，`name` 取框上文字、
+  `value` 取当前选项 / 字段文字（未选中为空串）。展开态由 State 在 `build()` 期用
+  `semanticsState(expanded:)` 现算，开合各标脏一次；`uia.cc` 的 ControlType 映射与
+  `InvokePattern` / `ValuePattern` 条件同步扩到 ComboBox，`Select` 实现
+  `SemanticsValueEditable`（按选项值或显示名走受控回调，不匹配返回 `false`）。
+  `SemanticsRuntime::setExpanded()` 新增回退：没有 `SemanticsExpandable` 的控件
+  （组合框 / 菜单）把「展开」翻译成「激活」，已是目标态则幂等返回 —— 否则挂了
+  `ExpandCollapsePattern` 却调不动。`SemanticsRole` 新增 `ComboBox` case。
+- **语义树收森林：浮层进语义树（A237，Breaking）**。菜单项 / 下拉选项从前在树外 ——
+  A236 给了 `menuitem` 角色，但浮层是第二棵渲染树，Element 树上够不着主树，读屏读不到。
+  `SemanticsBuilder::build()` 首参从 `?Element $root` 改成 `list<Element> $roots`
+  （主树在前、浮层按栈序在后，各根 `parent = -1`、`depth` 从 0 起算，不伪造虚拟根）。
+  命中判据同步从「深度最深」改成「**前序里最后一个**包含该点的节点」：多根之后深度不再是
+  可靠的序（浮层根从 0 重起算，菜单项 d=1 会输给主树里的按钮 d=3，读屏的鼠标追踪就指到
+  菜单下面去了）；C++ 侧 `ElementProviderFromPoint` 同改，顺带删掉全文件唯一一处带成环
+  保护的 `parent` 链上溯。出场中的浮层**不进树**（A235）：`AppShell::treeRootOrigins()`
+  自己跳过 `isClosing()` 的条目，语义片因此没有第二份浮层遍历（`SecondTreeTest` 守）。
+  另修一处静默缺口：`SemanticsRuntime::target()` 原按坐标在主树上反查元素，浮层节点会
+  解析成它下面那个控件 ⇒ `SetValue` / `Expand` / `Scroll` 改到别人身上；改按 id 走新增的
+  `SemanticsBuilder::elementById()`。新增 `SemanticsOverlayTest` 四条判据（进树 / 命中取
+  最上面 / 出场中不进树 / 按 id Invoke 真的跑），四条都做过变异自证。
 - **字体子集化：分发体积 −15.3 MB**。`cpp/fonts` 的 Noto Sans SC 从全字库（30,890 码位 /
   20.13 MB）子集到 GB2312 + 拉丁 + 标点（9,397 码位 / 4.82 MB）。字体是运行时分发体积的
   58%（exe 才 15.2 MB），这是包体积最大的一块。**排版不受影响** —— 度量走

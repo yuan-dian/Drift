@@ -21,10 +21,15 @@ use Drift\Layout\RenderBox;
  *   走渲染树会**重复**命中同一个控件；走 Element 树则"声明了角色的控件恰好贡献
  *   一个节点"，天然去重。
  *
+ * ★★ **收的是森林，不是一棵树** —— 浮层是第二棵渲染树（菜单 / 下拉 / 模态 / 通知），
+ *   它们的控件在 Element 树上够不着主树。各根的 `parent` 都是 `-1`、`depth` 都从 0
+ *   起算：它们本来就并排挂在窗口下，伪造一个虚拟根只会让 UIA 多一个无控件对应的节点。
+ *
  * ★ **几何向渲染树要**：`Element::renderObject()` 对 Stateless/Stateful 会转发到
  *   子盒，那正是"这个控件实际占据的盒"；绝对原点走
  *   `RenderBox::absoluteOrigin()`（与绘制 / 命中测试同源 —— **别**沿 Element 链
- *   自己累加，Element 不持 offset，盒才持）。
+ *   自己累加，Element 不持 offset，盒才持）。浮层根盒的 `base` 就是它的落点，
+ *   `absoluteOrigin()` 遇 `hasBase()` 即停 ⇒ 不用减浮层偏移。
  *
  * ★ **只收有声明的控件**：`semanticsSpec() === null` 的节点既不建对象也不算几何
  *   ⇒ "没接语义的应用"建一棵空树是 O(n) 次空判断。
@@ -39,24 +44,69 @@ final class SemanticsBuilder
     }
 
     /**
-     * @param ?Element $root Element 树根（`Application::root()` 的那棵；null ⇒ 空树）
+     * @param list<Element> $roots 语义树的根，**按绘制顺序**：主树在前，浮层按栈序在后
+     *   （顺序即前序，`hitTest()` 靠它判"谁在最上面"）
      * @param ?Element $focused 焦点元素（`FocusManager::focused()`；null ⇒ 无节点持焦点）
      * @param ?array<int, int> $focusable 可聚焦表（`spl_object_id` ⇒ 1）；
      *   null ⇒ 视为"框架没给这份事实" ⇒ 全部报不可聚焦（纯单测的默认降级）
      */
-    public static function build(?Element $root, ?Element $focused = null, ?array $focusable = null): SemanticsTree
+    public static function build(array $roots, ?Element $focused = null, ?array $focusable = null): SemanticsTree
     {
         $tree = new SemanticsTree();
-        if ($root === null) {
-            return $tree;
+        foreach ($roots as $root) {
+            self::descend($root, $tree, -1, 0, $focused, false, false, $focusable);
         }
-        self::descend($root, $tree, -1, 0, $focused, false, false, $focusable);
 
         return $tree;
     }
 
     /**
-     * 前序遍历（父在子前 ⇒ 节点即前序，`hitTest()` 取最深才有意义）。
+     * 按语义 id 反查 Element —— 平台动作（`SetValue` / `Expand` / `Scroll`）要控件本体。
+     *
+     * ★ **不走坐标命中**：命中只看主树，浮层里的节点会解析成它**下面**那个控件，
+     *   于是"改值"改到了别人的控件上。id 挂在 Element 上，反查与根无关。
+     * ★ **不剪枝**：id 只发给进过树的元素（`descend()` 里发号），调用方先确认 id
+     *   在当前树里 ⇒ 找到的那个必然就是建树时那一个。
+     */
+    public static function elementById(array $roots, int $id): ?Element
+    {
+        if ($id <= 0) {
+            return null;
+        }
+        foreach ($roots as $root) {
+            $found = self::scanById($root, $id);
+            if ($found !== null) {
+                return $found;
+            }
+        }
+
+        return null;
+    }
+
+    /** `elementById()` 的递归体：命中即返回，不遍历完剩下的兄弟。 */
+    private static function scanById(Element $el, int $id): ?Element
+    {
+        if ($el->semanticsId === $id) {
+            return $el;
+        }
+
+        $count = $el->childCount();
+        for ($i = 0; $i < $count; $i++) {
+            $child = $el->childAt($i);
+            if ($child === null) {
+                continue;
+            }
+            $found = self::scanById($child, $id);
+            if ($found !== null) {
+                return $found;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * 前序遍历（父在子前 ⇒ 节点即前序，`hitTest()` 靠"最后一个包含该点"取最上面那个）。
      *
      * ★ 用 `childCount()/childAt()` 而**不是闭包 visitChildren** —— 递归里递闭包
      *   在 AOT 下多一层不可见的调用，能用索引循环就别递函数。

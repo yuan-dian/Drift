@@ -43,10 +43,10 @@ final class SemanticsTest extends SmokeTestCase
     // ① 加性：没声明角色的应用 ⇒ 空树（现有应用零成本，老探针一字不改）
     public function testAdditiveEmptyTree(): void
     {
-        $semPlain = SemanticsBuilder::build($this->lay(Column::make()->children([
+        $semPlain = SemanticsBuilder::build([$this->lay(Column::make()->children([
             Text::make('标题'),
             Text::make('正文'),
-        ])));
+        ]))]);
         check(
             'Sem · 未声明角色 ⇒ 空树（加性：现有应用零成本）',
             $semPlain->count() === 0,
@@ -58,10 +58,10 @@ final class SemanticsTest extends SmokeTestCase
     // ② 角色/name/type + ⑤ 几何来自渲染树 + ⑥ hitTest + ⑧ 越界 + ⑨ 序列化 + ⑩ 区间/text
     public function testButtonTree(): void
     {
-        $semBtn = SemanticsBuilder::build($this->lay(Column::make()->children([
+        $semBtn = SemanticsBuilder::build([$this->lay(Column::make()->children([
             Button::make('保存'),
             Button::make('取消'),
-        ])));
+        ]))]);
         $btnSave = $semBtn->findByRoleAndName(SemanticsRole::Button->value, '保存');
 
         check(
@@ -123,7 +123,7 @@ final class SemanticsTest extends SmokeTestCase
             Button::make('乙'),
         ]));
         $semFocusChild = $semFocusRoot->childAt(0);
-        $semFocus = SemanticsBuilder::build($semFocusRoot, $semFocusChild);
+        $semFocus = SemanticsBuilder::build([$semFocusRoot], $semFocusChild);
         check(
             'Sem · build(root, focused) 只给焦点节点打 focused 标',
             $semFocus->count() === 2
@@ -135,8 +135,8 @@ final class SemanticsTest extends SmokeTestCase
         );
         check(
             'Sem · 不传 focused ⇒ 全树无焦点标（默认行为不变）',
-            SemanticsBuilder::build($semFocusRoot)->node(0)->focused === false,
-            'f0=' . var_export(SemanticsBuilder::build($semFocusRoot)->node(0)->focused, true),
+            SemanticsBuilder::build([$semFocusRoot])->node(0)->focused === false,
+            'f0=' . var_export(SemanticsBuilder::build([$semFocusRoot])->node(0)->focused, true),
         );
         $this->flushChecks();
     }
@@ -144,9 +144,9 @@ final class SemanticsTest extends SmokeTestCase
     // ③ TextField：label 是 name、value 跟当前文本；组合型控件几何取自 effectiveBox
     public function testTextField(): void
     {
-        $semField = SemanticsBuilder::build($this->lay(Column::make()->children([
+        $semField = SemanticsBuilder::build([$this->lay(Column::make()->children([
             TextField::make()->label('邮箱')->value('a@b.c'),
-        ])));
+        ]))]);
         $fieldIdx = $semField->findByRole(SemanticsRole::TextField->value);
         check(
             'Sem · TextField：label 是 name、value 跟当前文本',
@@ -172,9 +172,9 @@ final class SemanticsTest extends SmokeTestCase
     // ⑦ Modal ⇒ dialog 角色、name = 标题
     public function testModalDialog(): void
     {
-        $semModal = SemanticsBuilder::build($this->lay(
+        $semModal = SemanticsBuilder::build([$this->lay(
             Modal::make()->title('确认删除')->body(Column::make()->children([Button::make('删除')]))
-        ));
+        )]);
         $dlgIdx = $semModal->findByRole(SemanticsRole::Dialog->value);
         check(
             'Sem · Modal ⇒ dialog 角色、name = 标题',
@@ -187,10 +187,10 @@ final class SemanticsTest extends SmokeTestCase
     // ⑪ 虚拟列表也是"可滚动区域"
     public function testLazyColumnScroll(): void
     {
-        $semLazy = SemanticsBuilder::build($this->lay(LazyColumn::make(56.0)->items(
+        $semLazy = SemanticsBuilder::build([$this->lay(LazyColumn::make(56.0)->items(
             [0, 1, 2],
             static fn (int $i): Widget => Text::make('行 ' . $i),
-        )));
+        ))]);
         check(
             'Sem · LazyColumn ⇒ scroll 角色（虚拟列表也是可滚动区域）',
             $semLazy->findByRole(SemanticsRole::Scroll->value) >= 0,
@@ -202,10 +202,10 @@ final class SemanticsTest extends SmokeTestCase
     // ⑫ 惰性子树整棵不进语义树（转场退场的旧页还画着，但读屏不该念它）
     public function testInertSubtreeIsAbsent(): void
     {
-        $semInert = SemanticsBuilder::build($this->lay(Column::make()->children([
+        $semInert = SemanticsBuilder::build([$this->lay(Column::make()->children([
             Button::make('保留'),
             Opacity::make(1.0, Button::make('退场'))->inert(),
-        ])));
+        ]))]);
         check(
             'Sem · inert 子树整棵消失、兄弟照常在（转场旧页不该被念出来）',
             $semInert->count() === 1

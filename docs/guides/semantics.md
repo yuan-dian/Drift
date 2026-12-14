@@ -6,13 +6,14 @@
 
 ## 语义树怎么建
 
-`SemanticsBuilder::build($root, $focused, $focusable)` 是唯一构建入口。它每帧只被问一句"要不要重建"——结构 / 内容 / 布局 / 焦点四者都没变就直接返回，**没有变化就不建树**（A196；详见下方推送三档）。没人接 sink 时连这一句都不问。它有三个关键点：
+`SemanticsBuilder::build($roots, $focused, $focusable)` 是唯一构建入口。它每帧只被问一句"要不要重建"——结构 / 内容 / 布局 / 焦点四者都没变就直接返回，**没有变化就不建树**（A196；详见下方推送三档）。没人接 sink 时连这一句都不问。它有四个关键点：
 
 - **走 Element 树，不走渲染树**：一个控件可能产出多个盒（装饰 / 手势包装），走渲染树会重复命中同一个控件；走 Element 树则"声明了角色的控件恰好贡献一个节点"。
-- **几何向渲染树要**：用 `Element::effectiveBox()`（自己的盒，没有就往下找第一个有盒的子孙），再用 `RenderBox::absoluteOrigin()` 取绝对原点。`renderObject()` 对 `TextField` / `ScrollView` 这类组合控件是 `null`，几何会恒为 0、UIA 侧 `BoundingRectangle` 变 `Rect.Empty`（读屏无法高亮）。
-- **加性**：控件不声明角色就不建节点；根节点为 `null` 时返回空树。可聚焦表由框架（`FocusManager`）喂入，不由控件自己声明，否则会和 `skipFocus()` / `disabled()` 打架。
+- **收的是森林，不是一棵树**：浮层（菜单 / 下拉 / 模态 / 通知）是第二棵渲染树，Element 树上够不着主树。`$roots` 是"主树在前、浮层按栈序在后"，各根 `parent = -1`、`depth` 从 0 起算——它们本来就并排挂在窗口下，伪造一个虚拟根只会让 UIA 多一个没有控件对应的节点（A237）。出场中的浮层**不收**：`closing` 是逻辑关闭（A235），收进去会让读屏念出一份点不动的菜单。
+- **几何向渲染树要**：用 `Element::effectiveBox()`（自己的盒，没有就往下找第一个有盒的子孙），再用 `RenderBox::absoluteOrigin()` 取绝对原点。`renderObject()` 对 `TextField` / `ScrollView` 这类组合控件是 `null`，几何会恒为 0、UIA 侧 `BoundingRectangle` 变 `Rect.Empty`（读屏无法高亮）。浮层根盒的 `base` 就是它的落点，`absoluteOrigin()` 遇 `hasBase()` 即停，不用另减浮层偏移。
+- **加性**：控件不声明角色就不建节点；`$roots` 为空时返回空树。可聚焦表由框架（`FocusManager`）喂入，不由控件自己声明，否则会和 `skipFocus()` / `disabled()` 打架。
 
-树是**扁平节点数组 + int 索引**（`-1` = 没找到）：节点全是标量字段，父子关系用 `parent` 索引表达，索引可安全放进数组、可作 Key、可跨 AOT 边界传递。节点按**前序**排列（父在子前），所以命中测试取"包含点的最深节点"而不是第一个。查询都是线性扫——树的规模是"有角色的控件数"，不是 Element 数。
+树是**扁平节点数组 + int 索引**（`-1` = 没找到）：节点全是标量字段，父子关系用 `parent` 索引表达，索引可安全放进数组、可作 Key、可跨 AOT 边界传递。节点按**前序**排列（父在子前），下标因此就是绘制顺序，命中测试取"**最后一个**包含该点的节点"而不是深度最深的那个——多根之后深度不再是可靠的序（浮层根从 0 重新起算，菜单项会输给主树里嵌得更深的按钮）。查询都是线性扫——树的规模是"有角色的控件数"，不是 Element 数。
 
 `enabled` 取"控件声明"与"运行期 `disabled()` 子树状态"的与：任一为假都报 `IsEnabled=false`，否则客户端会在 Invoke 前放行、然后 provider 收不到焦点。`focused` 回答"现在在不在里面"，`focusable` 回答"能不能 Tab 进去"，两者正交；禁用的控件 report 成不可聚焦。
 
@@ -22,8 +23,9 @@
 
 `SemanticsRole` 是 string backed，`value` 就是序列化形状（直接进 devtools 快照），不含平台编号，改 `value` 不改 ABI。加角色的判据是：人能指着说"这是一个 X"，且它承载内容、交互、集合、状态或壳之一。
 
-- 有声明者的角色：`button`（`Button` / `NavButton`）、`textfield`、`scroll`、`table`、`tree`、`treeitem`、`row`、`dialog`、`checkbox`、`radio`、`switch`、`progress`、`slider`、`menubar`、`menu`、`menuitem`、`separator`。
+- 有声明者的角色：`button`（`Button` / `NavButton`）、`textfield`、`combobox`、`scroll`、`table`、`tree`、`treeitem`、`row`、`dialog`、`checkbox`、`radio`、`switch`、`progress`、`slider`、`menubar`、`menu`、`menuitem`、`separator`。
 - 菜单族（`MenuBar` / `Menu` / `MenuItem`）从前一律借 `button`：读屏念"文件，按钮"，用户以为点一下直接执行，而它其实只是展开；一列菜单项被念成"一堆按钮"，层级与位置全丢。分隔线（`MenuItem::separator()`）单独给 `separator`——它不该是个"没有名字的按钮"。
+- 组合框（`Select` / `ComboBox`）的触发框直接报 `combobox`，不为内部框另建节点——与 `TreeView` 把行按钮改成 `treeitem` 同形。开合由 State 在 `build()` 期用 `semanticsState(expanded:)` 现算，开合各标脏一次；不需要回写 Widget，也不需要新的 Element 钩子（只有"每帧在变、不触发重建"的滚动偏移才走 `Element::semanticsScrollMetrics()`）。换角色同时掉出 `InvokePattern` 与 `ValuePattern` 的 ControlType 条件，三处必须一起改。
 - 每个角色都必须在 `cpp-src/win32/uia.cc` 的 `uiaControlTypeFor()` 里有一行：漏了不报错、不写日志，只是静默掉到 `Custom`，客户端认不出控件类型。`cppbridge` 判据双向对账（角色缺映射 / 映射缺角色都红）。
 - `Text` / `Icon` / `Image` **不给角色**：Drift 没有 Flutter 式语义合并，叶子嵌在交互控件内部，给了会让"按名字点按钮"变成选中里面的文字。要文本可被找到，用按钮的 `semName`。
 - `Padding` / `Row` / `Stack` / `Card` 等纯布局、装饰、动画包装一律不给角色——它们是结构不是语义。
@@ -34,7 +36,7 @@
 
 `SemanticsNode` 的状态字段用**三态**表达"有没有这个概念"，不是合成一个 bool：
 
-- `selectState` / `expandState`：`0` = 无此概念 / `1` = 未选或折叠 / `2` = 已选或展开。若把 `0` 与 `1` 混成一个 `false`，每个按钮都会对客户端声称"未选中"，UIA 侧就得给所有节点挂 `IsSelected`。
+- `selectState` / `expandState`：`0` = 无此概念 / `1` = 未选或折叠 / `2` = 已选或展开。若把 `0` 与 `1` 混成一个 `false`，每个按钮都会对客户端声称"未选中"，UIA 侧就得给所有节点挂 `IsSelected`。声明了 `expandState` 就会挂 `ExpandCollapsePattern`：没有 `SemanticsExpandable`（树行那种自己的展开模型）的控件，"展开"翻译成"激活"——组合框 / 菜单的面板只有这一个入口；已是目标态则幂等返回，别把开着的面板点关。
 - `scrollAxes`：**位掩码**，`0` = 非滚动容器（不给 `IScrollProvider`）/ `1` 水平 / `2` 垂直 / `3` 两根都有（`Table`）。与 `selectState` 同构的三态：`0` 与"滚动容器但内容装得下"必须分开——后者有概念但该轴 `Scrollable=false`。配套 `scrollOffsetH/Hmax` / `scrollOffsetV/MaxV` / `scrollViewportW/H` 从容器 State 的 `ScrollMetrics` 现读（`offsetOn($axis)` / `maxOffsetOn($axis)`；`null` = 该容器没有这根轴，不是 `0`）。为什么是位掩码而不是单值：位置是**每根轴**的属性，UIA 的 `HorizontallyScrollable` / `VerticallyScrollable` 本来就各答各的（A158）。
 - `rangeMin` / `rangeMax`：只对 `slider` / `progress` 有意义，供 UIA 的 `IRangeValueProvider` 用。
 - `hint` / `automationId` / `acceleratorKey`：静态描述，空串表示"不答"，不是状态。

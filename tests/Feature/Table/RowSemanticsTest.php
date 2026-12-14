@@ -85,7 +85,7 @@ final class RowSemanticsTest extends SmokeTestCase
     // ① 前置自证：可选中表真的产出了行节点，角色/名字/key/父链都对
     public function testRowsExistWithRoleAndStableKey(): void
     {
-        $tree = SemanticsBuilder::build($this->lay($this->table(TableSelection::of([3]))));
+        $tree = SemanticsBuilder::build([$this->lay($this->table(TableSelection::of([3])))]);
         $rows = $this->rows($tree);
 
         check(
@@ -123,7 +123,7 @@ final class RowSemanticsTest extends SmokeTestCase
     // ② 核心：按数据 key 判选中，不是按光标位置
     public function testSelectedFollowsDataKeyNotCaret(): void
     {
-        $tree = SemanticsBuilder::build($this->lay($this->table(TableSelection::of([3]))));
+        $tree = SemanticsBuilder::build([$this->lay($this->table(TableSelection::of([3])))]);
         $s = $this->states($tree);
 
         check(
@@ -141,8 +141,8 @@ final class RowSemanticsTest extends SmokeTestCase
     // ③ 多选 + 换集：值变了语义跟着变（不是只在首帧算一次）
     public function testSelectionChangeIsVisible(): void
     {
-        $a = $this->states(SemanticsBuilder::build($this->lay($this->table(TableSelection::of([1, 4])))));
-        $b = $this->states(SemanticsBuilder::build($this->lay($this->table(TableSelection::of([0])))));
+        $a = $this->states(SemanticsBuilder::build([$this->lay($this->table(TableSelection::of([1, 4])))]));
+        $b = $this->states(SemanticsBuilder::build([$this->lay($this->table(TableSelection::of([0])))]));
 
         check(
             '表格语义 · 多选 [1,4] ⇒ 行 2 / 行 5 是 2，其余 1',
@@ -163,7 +163,7 @@ final class RowSemanticsTest extends SmokeTestCase
     // ④ 纯展示表：一个 Row 节点都不该有（否则每行都声称"可选中却点不动"）
     public function testPlainTableDeclaresNoRows(): void
     {
-        $tree = SemanticsBuilder::build($this->lay(Fixtures::build(6)));
+        $tree = SemanticsBuilder::build([$this->lay(Fixtures::build(6))]);
         $rows = $this->rows($tree);
         check(
             '表格语义 · 纯展示表不声明行（selected:false 会挂 Pattern = 假承诺）',
@@ -176,9 +176,9 @@ final class RowSemanticsTest extends SmokeTestCase
     // ⑤ 格级选择：行节点还在，但不报整行选中（画面只亮两格，读屏不能念整行）
     public function testCellBehaviorDoesNotClaimWholeRow(): void
     {
-        $tree = SemanticsBuilder::build($this->lay(
+        $tree = SemanticsBuilder::build([$this->lay(
             $this->table(TableSelection::ofCells([2], ['id']), TableSelectionBehavior::Cells)
-        ));
+        )]);
         $rows = $this->rows($tree);
         $allZero = $rows !== [];
         foreach ($rows as $r) {

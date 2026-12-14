@@ -192,7 +192,7 @@ final class DisabledTest extends SmokeTestCase
     public function testSemanticsReportsDisabled(): void
     {
         $app = $this->boot();
-        $sem = SemanticsBuilder::build($app->root());
+        $sem = SemanticsBuilder::build([$app->root()]);
         $role = SemanticsRole::Button->value;
 
         $enabledIdx = $sem->findByRoleAndName($role, 'enabled');

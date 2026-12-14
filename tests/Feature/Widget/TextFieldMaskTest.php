@@ -58,7 +58,7 @@ final class TextFieldMaskTest extends SmokeTestCase
 
     private function semanticValue(Element $root, string $name): string
     {
-        $tree = SemanticsBuilder::build($root, null, null);
+        $tree = SemanticsBuilder::build([$root], null, null);
         $index = $tree->findByRoleAndName(SemanticsRole::TextField->value, $name);
 
         return $index < 0 ? '<missing>' : $tree->node($index)->value;
