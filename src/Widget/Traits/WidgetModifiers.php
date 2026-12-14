@@ -317,6 +317,23 @@ trait WidgetModifiers
     }
 
     /**
+     * 惰性：整棵子树不接指针、不进焦点、不进语义树，但照常排版绘制。
+     *
+     * 与 `disabled()` 差在**穿透 vs 吸收**：禁用的控件把点击吃掉（它存在但拒绝），
+     * 惰性的控件让点击落到它下面的东西上（这层对交互不存在）。转场期退场的旧页、
+     * 被模态盖住的背景层用它；要"看着灰且点不动"仍然用 `disabled()`。
+     *
+     * @api
+     */
+    public function inert(bool $on = true): static
+    {
+        $this->mutate();
+        $this->mods = $this->mods->withInert($on);
+
+        return $this;
+    }
+
+    /**
      * 把内容裁到盒矩形（含内边距）。`clip(false)` 可显式关掉。
      * 与容器 `->overflow(Overflow::Clip)` 分工：前者管布局期"放不下报错还是夹住"，
      * `clip()` 管绘制期"画时裁掉"；会超的容器两者都要。装饰（背景 / 边框 / 圆角 / 阴影）不被裁。

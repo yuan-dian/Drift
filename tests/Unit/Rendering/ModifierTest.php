@@ -110,6 +110,7 @@ final class ModifierTest extends SmokeTestCase
             'withTranslate' => [static fn(): Modifier => (new Modifier())->withTranslate(1.0, 1.0), false, Modifier::DIFF_COMPOSE],
             'withClip' => [static fn(): Modifier => (new Modifier())->withClip(true), false, Modifier::DIFF_VISUAL],
             'withDisabled' => [static fn(): Modifier => (new Modifier())->withDisabled(true), false, Modifier::DIFF_VISUAL],
+            'withInert' => [static fn(): Modifier => (new Modifier())->withInert(true), false, Modifier::DIFF_VISUAL],
             'withGrow' => [static fn(): Modifier => (new Modifier())->withGrow(1), false, Modifier::DIFF_GEOMETRY],
             'withShrink' => [static fn(): Modifier => (new Modifier())->withShrink(1), false, Modifier::DIFF_GEOMETRY],
             'withBasis' => [static fn(): Modifier => (new Modifier())->withBasis(10.0), false, Modifier::DIFF_GEOMETRY],

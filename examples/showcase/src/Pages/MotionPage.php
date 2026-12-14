@@ -35,7 +35,7 @@ use Drift\Widget\Wrap;
  *   `AnimationController::tick()` 若只被 smoke 夹具调到，它仍然是"一段没人用的
  *   算术"；进了示例台才有"每帧真的变了"这件事。
  *
- * ★ **演示的正是曲线的差别**：两个控制器**同时长**，一个 `easeOut`、一个 `linear`，
+ * ★ **演示的正是曲线的差别**：两个控制器**同时长**，一个 `easeOutCubic`、一个 `linear`，
  *   同一个按钮一起 `forward()` ⇒ 两条进度条分开跑，一眼看出"快起慢收"是什么。
  */
 #[Route(id: 'motion', title: '动画 Motion', icon: IconName::Play)]
@@ -70,7 +70,7 @@ final class MotionPage extends ShowcasePage
 
     public function initState(): void
     {
-        $this->eased = AnimationController::make(self::DURATION_MS)->curve(Curve::easeOut());
+        $this->eased = AnimationController::make(self::DURATION_MS)->curve(Curve::easeOutCubic());
         $this->linear = AnimationController::make(self::DURATION_MS);
     }
 
@@ -147,7 +147,7 @@ final class MotionPage extends ShowcasePage
             // ── 两条同时长、不同曲线的进度条 ──
             Text::make('同时长（600ms）、不同曲线')->heading(),
             Row::make()->spacing(8.0)->children([
-                Text::make('easeOut'),
+                Text::make('easeOutCubic'),
                 Expanded::make(Progress::make($easedValue)),
                 Text::make($this->percent($easedValue)),
             ]),

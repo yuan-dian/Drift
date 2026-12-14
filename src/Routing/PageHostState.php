@@ -3,11 +3,15 @@ declare(strict_types=1);
 
 namespace Drift\Routing;
 
+use Drift\Widget\AnimationController;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Column;
+use Drift\Widget\Curve;
 use Drift\Widget\ErrorBoundary;
 use Drift\Widget\Expanded;
 use Drift\Widget\Offstage;
+use Drift\Widget\Opacity;
+use Drift\Widget\Stack;
 use Drift\Widget\State;
 use Drift\Widget\Widget;
 
@@ -22,7 +26,13 @@ use Drift\Widget\Widget;
  *
  * ★ **页名不是字段状态**：`build()` 里读一次源（`Readable::get()`）就是订阅，
  *   源变 ⇒ 本 State 标脏 ⇒ 重建时重新读。以前这里是 `watch()` + 手工同值门控，
- *   与 `State` 的依赖采集是同一件事的两份实现（2026-11-22 删掉）。
+ *   与 `State` 的依赖收集是同一件事的两份实现（2026-11-22 删掉）。
+ *
+ * ★★ **容器恒为 `Stack`，不是"平时 `Column`、转场期 `Stack`"**：换容器类型会让
+ *   整棵子树换 Element，页面的 `State` 全部 dispose —— 保活（本类的核心价值）
+ *   当场失效。同形是硬约束，转场只改"哪几页可见、各自多透明"。
+ *   `Stack` 单可见子时与 `Column` 等价；`expanded()` 在外层加 `Column + Expanded`
+ *   拿紧的主轴约束（`StackFit::Expand` 不行：主轴无界时它自己就退化了）。
  *
  * @internal
  */
@@ -35,6 +45,9 @@ final class PageHostState extends State
 
     /** @var array<string, Widget> 页名 → 页面 Widget。**只造一次** */
     private array $pages = [];
+
+    /** @var array<string, AnimationController> 页名 → 出场进度（仅转场模式，懒建） */
+    private array $fades = [];
 
     public function initState(): void
     {
@@ -65,7 +78,11 @@ final class PageHostState extends State
             $value = $widget->source()?->get();
             $current = \is_string($value) ? $value : '';
         }
-        $this->page = $current;
+
+        if ($current !== $this->page) {
+            $this->beginTransition($this->page, $current);
+            $this->page = $current;
+        }
 
         $table = $this->table;
 
@@ -73,19 +90,146 @@ final class PageHostState extends State
             return Offstage::make(new NoPage(), true);
         }
 
+        $names = $table->names();
         $hosted = [];
-        foreach ($table->names() as $name) {
+        foreach ($names as $name) {
             // ★ Key 是刚需：所有 Offstage 同类，无 Key 时 diff 退化为按位置配对，
             //   路由表顺序一变（插页/重排）State 就跟着错位到别的页。
-            $hosted[] = Offstage::make($this->pageFor($name), $name === $current)->key('page:' . $name);
+            $hosted[] = $this->slot($name, $name === $current);
         }
 
         // 当前页不在表里 ⇒ 什么都不显示（开放域，§12.1 第 2 条）
-        if (!in_array($current, $table->names(), true)) {
+        if (!\in_array($current, $names, true)) {
             $hosted[] = Offstage::make(new NoPage(), true);
         }
 
-        return Column::make()->children($hosted);
+        return $this->stack($hosted);
+    }
+
+    /**
+     * 转场期每帧推进进度。
+     *
+     * ★ **`markDirty()` 而不是 `setCompose()` 直写盒**：alpha 是 `build()` 里的
+     *   **声明值**，不重建就画不出新值（`AnimatedOpacity` 能直写，是因为它自己
+     *   的盒就是那个代理盒；这里盒在子页上，本 State 拿不到引用）。
+     *   重建面很窄 —— 子页是 `$this->pages` 里的同一批实例，`OffstageElement` 判
+     *   "描述没换"就跳过 update，真正换掉的只有 `Stack`/`Offstage`/`Opacity` 三层壳。
+     * ★ **收口那帧也要重建**：可见性由 alpha 决定，alpha 落到 0 却不重建，退场页
+     *   会永远留在 `Stack` 里参与排版（且 `Stack` 取 max 尺寸会被它撑歪）。
+     *   `tick()` 在"终点值已设好"那帧返回 true ⇒ 那次 markDirty 正好覆盖收口。
+     */
+    public function tickFrame(float $timestampMs): bool
+    {
+        if ($this->fades === []) {
+            return false;
+        }
+
+        $busy = false;
+        foreach ($this->fades as $fade) {
+            if ($fade->tick($timestampMs)) {
+                $busy = true;
+            }
+        }
+
+        if ($busy) {
+            $this->markDirty();
+        }
+
+        return $busy;
+    }
+
+    private function slot(string $name, bool $isCurrent): Widget
+    {
+        $page = $this->pageFor($name);
+
+        if ($this->transitionMs() > 0.0) {
+            // `??` 先收成局部：`$this->fades[$name]?->value()` 对缺失键会先报
+            // "Undefined array key" 再给 null，`?->` 挡不住那一句。
+            $fade = $this->fades[$name] ?? null;
+            $alpha = $fade !== null ? $fade->value() : ($isCurrent ? 1.0 : 0.0);
+            // ★ `inert` 而不是 `disabled`：退场页还画着，但它对交互已经不存在 ——
+            //   点击要落到新页上（穿透），读屏与 Tab 都不该再看见它。
+            $page = Opacity::make($alpha, $page)->inert(!$isCurrent);
+            $visible = $isCurrent || $alpha > 0.0;
+        } else {
+            $visible = $isCurrent;
+        }
+
+        return Offstage::make($page, $visible)->key('page:' . $name);
+    }
+
+    /** @param list<Widget> $hosted */
+    private function stack(array $hosted): Widget
+    {
+        $stack = Stack::make($hosted);
+
+        // ★ 撑满靠外层 `Expanded`，不靠 `StackFit::Expand`：`Stack` 在无界主轴上
+        //   本来就会退化（`hasBoundedHeight()` 假 ⇒ 不 tight），而 `Routing` 不该
+        //   为一个枚举依赖 `Layout`。`Column` 只有这一个子 ⇒ flex 拿满整条主轴。
+        $widget = $this->widget();
+        if ($widget instanceof PageHost && $widget->isExpanded()) {
+            return Column::make([Expanded::make($stack)]);
+        }
+
+        return $stack;
+    }
+
+    private function transitionMs(): float
+    {
+        $widget = $this->widget();
+
+        return $widget instanceof PageHost ? $widget->transitionMs() : 0.0;
+    }
+
+    /**
+     * 起一段转场：新页入场、旧页出场。
+     *
+     * ★ **只动这两页**。被打断时上一轮那个退场页自己会跑完（它的终点本来就是 0，
+     *   没人去改它）—— 这正是"每页一个控制器"的好处：打断只是"多起一段"，
+     *   不存在"全局进度被谁接管"的仲裁问题，也就不可能漏掉某一页。
+     */
+    private function beginTransition(string $from, string $to): void
+    {
+        $duration = $this->transitionMs();
+
+        if ($duration <= 0.0 || $to === '') {
+            return;
+        }
+
+        // 首帧（`$from` 是空串）不转场：那是"入场效果"，不是换页 —— 首页直接到位。
+        // ★ 必须**显式落到 1**，不能只是 `return`：这一页可能上一次是被淡出的
+        //   （`a → '' → a` 这种空页名中转），控制器停在 0 ⇒ `slot()` 读到的
+        //   alpha 就是 0，当前页画成全透明、整屏空白。
+        if ($from === '') {
+            $this->fadeFor($to, $duration)->jumpTo(1.0);
+
+            return;
+        }
+
+        $this->fadeFor($to, $duration)->forward();
+
+        $leave = $this->fades[$from] ?? null;
+        if ($leave === null) {
+            // 没有控制器 = 这页此前一直可见（alpha 恒 1）⇒ 起点先补到 1。否则
+            // `reverse()` 的 span 是 0，旧页会**直接消失**而不是淡出。
+            $leave = $this->fadeFor($from, $duration);
+            $leave->jumpTo(1.0);
+        }
+        $leave->reverse();
+    }
+
+    private function fadeFor(string $name, float $durationMs): AnimationController
+    {
+        $fade = $this->fades[$name] ?? null;
+        if ($fade === null) {
+            $fade = AnimationController::make($durationMs)->curve(Curve::easeInOutCubic());
+            $this->fades[$name] = $fade;
+        } else {
+            // 时长可能被 `transition()` 改过（`duration()` 只影响之后开始的段）
+            $fade->duration($durationMs);
+        }
+
+        return $fade;
     }
 
     private function pageFor(string $name): Widget
@@ -100,9 +244,7 @@ final class PageHostState extends State
             if ($widget->guardsPages()) {
                 $page = ErrorBoundary::make($page);
             }
-            // 包装后的实例一起缓存：否则每次切页都 new Expanded，隐藏页的
-            // OffstageElement 会误判"换了新描述"而对隐藏页白跑 rebuild。
-            $this->pages[$name] = $widget->isExpanded() ? Expanded::make($page) : $page;
+            $this->pages[$name] = $page;
         }
 
         return $this->pages[$name];
