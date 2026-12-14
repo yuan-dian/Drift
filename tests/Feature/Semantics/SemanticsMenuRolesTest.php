@@ -23,8 +23,8 @@ use Drift\Widget\Widget;
  *
  * ★ 从前整族借 `button`：读屏念"文件，按钮"，用户会以为点一下直接执行，而它
  *   其实只是展开。菜单项念成按钮更糟 —— 一列菜单被念成"一堆按钮"。
- * ★ 菜单项本身在浮层面板里，而浮层**还不在语义树里**（主树之外的第二棵树），
- *   所以它在树上读不到，只能验 Widget 层的声明。菜单栏与菜单标题在主树，读得到。
+ * ★ 菜单项本身在浮层面板里（第二棵渲染树）。这里只搭主树 ⇒ 验的是 Widget 层
+ *   声明；浮层进树之后的读法见 `SemanticsOverlayTest`（A237）。
  */
 final class SemanticsMenuRolesTest extends SmokeTestCase
 {
@@ -58,7 +58,7 @@ final class SemanticsMenuRolesTest extends SmokeTestCase
             Menu::make('编辑')->items([MenuItem::make('撤销')]),
         ]);
 
-        $tree = SemanticsBuilder::build($this->lay(Column::make()->children([$bar, Text::make('x')])));
+        $tree = SemanticsBuilder::build([$this->lay(Column::make()->children([$bar, Text::make('x')]))]);
 
         $file = $this->pick($tree, '文件');
         $edit = $this->pick($tree, '编辑');
@@ -83,8 +83,9 @@ final class SemanticsMenuRolesTest extends SmokeTestCase
     }
 
     /**
-     * 菜单项与分隔线在浮层面板里 —— 面板不进语义树（A236 条件①），所以只能验声明。
-     * ★ 这条不是"退而求其次"：角色是 Widget 的字段，声明错了在树上也一定错。
+     * 菜单项与分隔线的**声明**（角色是 Widget 的字段，声明错了在树上也一定错）。
+     * ★ 为什么不在这里验"树上有节点"：这个夹具只搭主树、没有浮层。浮层进树那条
+     *   判据在 `SemanticsOverlayTest`。
      */
     public function testMenuItemDeclarations(): void
     {

@@ -376,7 +376,7 @@ final class SegmentedControlTest extends SmokeTestCase
     public function testSemanticsIsRadioPerSegment(): void
     {
         // 三个 radio 节点；容器本身不给角色（结构不是语义）
-        $sem = SemanticsBuilder::build(Semantics::element(SegmentedControl::make(self::LABELS)->selected(2)));
+        $sem = SemanticsBuilder::build([Semantics::element(SegmentedControl::make(self::LABELS)->selected(2))]);
 
         $radioCount = 0;
         for ($i = 0; $i < $sem->count(); $i++) {

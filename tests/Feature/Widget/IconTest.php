@@ -87,12 +87,12 @@ final class IconTest extends SmokeTestCase
 
     public function testIconNotInSemanticsTree(): void
     {
-        $icTree = SemanticsBuilder::build(
+        $icTree = SemanticsBuilder::build([
             Semantics::element(
                 Column::make()->children([
                     Icon::make(IconName::Search),
                 ]),
-            ),
+            )],
         );
         check('Sem · Icon 不进语义树（装饰性叶子）', $icTree->count() === 0, 'count=' . $icTree->count());
 

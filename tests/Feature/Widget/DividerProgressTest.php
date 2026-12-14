@@ -105,14 +105,14 @@ final class DividerProgressTest extends SmokeTestCase
 
     public function testDividerIsDecorative(): void
     {
-        $semDv = SemanticsBuilder::build(
+        $semDv = SemanticsBuilder::build([
             Semantics::element(
                 Column::make()->children([
                     Text::make('账号'),
                     Divider::make(),
                     Text::make('小张'),
                 ]),
-            ),
+            )],
         );
         check('Divider · 纯装饰 ⇒ 不进语义树（只有两个 Text，没有 role）', $semDv->count() === 0, 'count=' . $semDv->count());
 
@@ -225,12 +225,12 @@ final class DividerProgressTest extends SmokeTestCase
 
     public function testProgressSemantics(): void
     {
-        $pgTree = SemanticsBuilder::build(
+        $pgTree = SemanticsBuilder::build([
             Semantics::element(
                 Column::make()->children([
                     Progress::make(0.42),
                 ]),
-            ),
+            )],
         );
         $pgIdx = -1;
         for ($i = 0; $i < $pgTree->count(); $i++) {

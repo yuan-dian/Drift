@@ -433,11 +433,15 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     }
 
     /**
-     * 全部渲染树根 + 各自的视口原点：主树在前，浮层按栈序在后。
+     * 全部**逻辑上还活着**的渲染树根 + 各自的视口原点：主树在前，浮层按栈序在后。
      *
      * 与 {@see self::treeRoots()} 同一份数据，只是把浮层偏移一起带出来 —— 点选反查
      * 要按 `InputRouter` 的口径把视口坐标减掉根原点。两个出口共用这个唯一收集点，
      * 不在 Debug 层再写第二处浮层遍历（A43 ⑥ / A44）。
+     *
+     * ★ **出场中的浮层不算**（A235）：它还在画，但已经逻辑关闭 —— 主题下发不需要它
+     *   （它不再重建）、焦点链不该走它、读屏不该念它、点选反查也不该选中它。
+     *   唯一还需要它的是**绘制**，而绘制拿的是条目列表（`Frame::run()`），不走这里。
      *
      * @internal 经 {@see \Drift\App\Application::treeRootOrigins()} 给查询面用
      *
@@ -452,7 +456,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         }
 
         foreach ($this->overlayHost->overlays()->all() as $entry) {
-            if ($entry->element !== null) {
+            if ($entry->element !== null && !$entry->isClosing()) {
                 $roots[] = [
                     'element' => $entry->element,
                     'x' => $entry->x,

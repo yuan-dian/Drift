@@ -5,6 +5,7 @@ namespace Drift\Widget;
 
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
+use Drift\Input\SemanticsRole;
 use Drift\State\Subject;
 
 /**
@@ -255,7 +256,12 @@ final class ComboBoxState extends State
             ->overlayPanel($this->panelFactory())
             // ★ 受控值（选项表）⇒ 面板重读由框架负责（overlaySignature）。
             //   此前这里什么都没有 ⇒ 面板开着时应用换掉 options，面板纹丝不动且不报错。
-            ->overlaySignature(fn (): string => $this->panelSignature());
+            ->overlaySignature(fn (): string => $this->panelSignature())
+            // 输入框就是组合控件的语义节点：TextField 构造时声明的 textfield 在
+            // 这里改回 combobox。name 取占位文案（它没有独立 label），value 仍由
+            // `value()` 逐字写进 spec —— 读屏读到的就是字段里现存的文字。
+            ->semantics(SemanticsRole::ComboBox, $this->combo()->placeholderText($ctx))
+            ->semanticsState(expanded: $this->dismiss !== null);
 
         // `keyboard()` 在外层：焦点落在里面的 `TextField` 上，靠父链解析命中。
         return Column::make()
@@ -420,8 +426,11 @@ final class ComboBoxState extends State
     private function onInput(string $text): void
     {
         $this->editing = true;
-        // 不 markDirty()：输入框编辑器已自己标脏，要变的只有另一棵树的面板（notifyChanged 的事）。
         $this->query->setText($text);
+        // 语义 value 写在 TextField 的 spec 上（build 里的 `value(fieldText())`），
+        // 只有本 State 重建才会更新 —— 编辑器自己标脏只刷新它那一个盒，读屏会
+        // 一直停在打字前的文本。面板仍走 query 广播，不靠这次重建。
+        $this->markDirty();
 
         // `onSearch` 只挂在这里 —— 这是"用户改了搜索词"的唯一入口。
         // 开面板清空 / 关面板复位是控件自己的状态管理，接在那会变成每次开关面板都发请求。
@@ -444,12 +453,13 @@ final class ComboBoxState extends State
     {
         return function (\Closure $dismiss): Widget {
             $this->dismiss = $dismiss;
+            // 展开态写在 build() 里 ⇒ 每次打开都要标脏（包括面板关着时已打字、
+            // 字段不必清空的那次）；字段从标签切成搜索框也只是这次重建的事。
+            $this->markDirty();
 
             if (!$this->editing) {
                 $this->editing = true;
                 $this->query->setText('');
-                // 字段要从"已选标签"变成空的搜索框 ⇒ 需要一次真重建（不在 build 期）。
-                $this->markDirty();
             }
 
             // onOpen 的唯一触发点：工厂在"要开面板"时被调一次。

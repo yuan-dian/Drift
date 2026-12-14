@@ -43,7 +43,7 @@ final class SemanticsScrollTest extends SmokeTestCase
     /** @return array{axes:int,h:float,hmax:float,v:float,vmax:float,vw:float,vh:float}|null */
     private function scrollNodeOf(Element $el): ?array
     {
-        $tree = SemanticsBuilder::build($el);
+        $tree = SemanticsBuilder::build([$el]);
         $i = $tree->findByRole(SemanticsRole::Scroll->value);
         if ($i < 0) {
             return null;
@@ -55,7 +55,7 @@ final class SemanticsScrollTest extends SmokeTestCase
     /** @return array{axes:int,h:float,hmax:float,v:float,vmax:float,vw:float,vh:float}|null */
     private function anyScrollNodeOf(Element $el): ?array
     {
-        $tree = SemanticsBuilder::build($el);
+        $tree = SemanticsBuilder::build([$el]);
         for ($i = 0; $i < $tree->count(); ++$i) {
             $n = $tree->node($i);
             if ($n->scrollAxes === 0) {

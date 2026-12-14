@@ -70,7 +70,7 @@ final class SemanticsStateTest extends SmokeTestCase
         //   （`$plain` 根本没调，验不到 null 分支）。
         $mix = Button::make('混')->semanticsState(level: 2);
 
-        $tree = SemanticsBuilder::build($this->lay(Column::make()->children([$plain, $off, $on, $mix])));
+        $tree = SemanticsBuilder::build([$this->lay(Column::make()->children([$plain, $off, $on, $mix]))]);
         $a = $this->pick($tree, '普通');
         $b = $this->pick($tree, '关');
         $c = $this->pick($tree, '开');
@@ -120,7 +120,7 @@ final class SemanticsStateTest extends SmokeTestCase
         }
 
         // 没喂可聚焦表 ⇒ 全报 false（纯单测的降级，而不是"默认可信"）
-        $none = SemanticsBuilder::build($el, $child);
+        $none = SemanticsBuilder::build([$el], $child);
         $a = $this->pick($none, '甲');
         $b = $this->pick($none, '乙');
         check(
@@ -133,7 +133,7 @@ final class SemanticsStateTest extends SmokeTestCase
 
         // 喂了 ⇒ 命中者 true
         $table = [spl_object_id($child) => 1];
-        $some = SemanticsBuilder::build($el, null, $table);
+        $some = SemanticsBuilder::build([$el], null, $table);
         $a2 = $this->pick($some, '甲');
         $b2 = $this->pick($some, '乙');
         check(
@@ -167,7 +167,7 @@ final class SemanticsStateTest extends SmokeTestCase
         }
 
         $table = [spl_object_id($live) => 1, spl_object_id($dead) => 1];
-        $tree = SemanticsBuilder::build($el, null, $table);
+        $tree = SemanticsBuilder::build([$el], null, $table);
         $a = $this->pick($tree, '活');
         $b = $this->pick($tree, '死');
         check(
@@ -192,9 +192,9 @@ final class SemanticsStateTest extends SmokeTestCase
             ]),
         ])->expanded(['project', 'src'])->selected('src');
 
-        $tree = SemanticsBuilder::build($this->lay(SizedBox::make($view)
+        $tree = SemanticsBuilder::build([$this->lay(SizedBox::make($view)
             ->width(320.0)
-            ->height(240.0)));
+            ->height(240.0))]);
 
         $root = $this->pick($tree, 'drift');
         $src = $this->pick($tree, 'src');
@@ -401,9 +401,9 @@ final class SemanticsStateTest extends SmokeTestCase
     // ⑤ 序列化：四个新键都在（跨 AOT 边界只带标量）
     public function testSerializesState(): void
     {
-        $tree = SemanticsBuilder::build($this->lay(
+        $tree = SemanticsBuilder::build([$this->lay(
             Button::make('X')->semanticsState(selected: true, expanded: false, level: 2)
-        ), null, []);
+        )], null, []);
 
         $arr = $tree->toArrays();
         $n = $arr['nodes'][0] ?? null;
