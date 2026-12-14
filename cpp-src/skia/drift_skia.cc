@@ -308,6 +308,64 @@ sk_sp<SkTypeface> firstSystemFileInDirs(const std::string *dirs, int dirCount,
     return nullptr;
 }
 
+// ── 系统 CJK 回退面的候选文件名 ─────────────────────────────────────────
+// ★ 提到 `ensureFont()` **外面**：包内字体命中时也要找这个面（见下）。
+//   原来是 `ensureFont()` 里的局部 static，只有"主字体来自系统"那个分支用得到。
+#ifdef _WIN32
+static const char *const kCjkRegularFiles[] = {
+    "msyh.ttc", "simsun.ttc", "simhei.ttf", "Deng.ttf"
+};
+static const char *const kCjkBoldFiles[] = {
+    "msyhbd.ttc", "simhei.ttf", "Dengb.ttf"
+};
+#elif defined(__APPLE__)
+static const char *const kCjkRegularFiles[] = {
+    "PingFang.ttc", "STHeiti Light.ttc", "Hiragino Sans GB.ttc"
+};
+static const char *const kCjkBoldFiles[] = {
+    "PingFang.ttc", "STHeiti Medium.ttc", "Hiragino Sans GB.ttc"
+};
+#else
+static const char *const kCjkRegularFiles[] = {
+    "NotoSansCJKsc-Regular.otf", "NotoSansCJK-Regular.ttc",
+    "wqy-zenhei.ttc", "wqy-microhei.ttc", "DroidSansFallbackFull.ttf"
+};
+static const char *const kCjkBoldFiles[] = {
+    "NotoSansCJKsc-Bold.otf", "NotoSansCJK-Bold.ttc",
+    "wqy-zenhei.ttc", "wqy-microhei.ttc", "DroidSansFallbackFull.ttf"
+};
+#endif
+
+/**
+ * 系统 CJK 回退面 —— 与"主字体从哪来"无关，两个分支都要找。
+ *
+ * ★ 为什么包内字体命中时也要找：包内 Noto Sans SC 若做了**子集化**（只留常用字），
+ *   生僻字在主面拿不到 glyph，全靠这个面兜底。**全字库时它是死权重** ——
+ *   `drawGlyphs` 逐字先查 `latin`，全字库永不缺字 ⇒ 一次都用不到（零成本）。
+ * ★ 用空 FontMgr + 已知文件名直开，不扫整个字体目录（Windows 有几百个字体文件）。
+ * ★ `DRIFT_DISABLE_SYSTEM_FONTS` 一样管这里：禁了系统字体就不该有回退面。
+ */
+void ensureSystemCjkFallback() {
+    if (envDisabled("DRIFT_DISABLE_SYSTEM_FONTS")) {
+        return;
+    }
+
+    std::string dirs[10];
+    int count = 0;
+    addSystemFontDirs(dirs, &count, 10);
+
+    // 先落局部再赋值：与 `ensureFont()` 里同一条纪律（避免属性直读被推成 Variant）。
+    sk_sp<SkTypeface> regular = firstSystemFileInDirs(
+        dirs, count, kCjkRegularFiles,
+        (int)(sizeof(kCjkRegularFiles) / sizeof(kCjkRegularFiles[0])));
+    sk_sp<SkTypeface> bold = firstSystemFileInDirs(
+        dirs, count, kCjkBoldFiles,
+        (int)(sizeof(kCjkBoldFiles) / sizeof(kCjkBoldFiles[0])));
+
+    g_faceCjk = regular;
+    g_faceCjkBold = bold;
+}
+
 /**
  * 懒加载字体，**只试一次**。包内字体优先，系统字体兜底；两者都可被探针单独关掉。
  *
@@ -315,6 +373,8 @@ sk_sp<SkTypeface> firstSystemFileInDirs(const std::string *dirs, int dirCount,
  * ★ 系统路径先按已知文件名直接开，再按 family 匹配 —— 后者只作兜底。
  *   `SkFontMgr_New_Custom_Directory` 对不存在的目录不返回 null，判据必须落在
  *   makeFromFile / matchFamilyStyle 的返回值上。
+ * ★ **两个分支都会调 `ensureSystemCjkFallback()`**（2026-12-14）：包内字体是全字库时
+ *   那个面用不到，但它让"包内换子集"成为纯资源替换 —— 不改这里的任何分支。
  */
 void ensureFont() {
     if (g_fontProbed) {
@@ -346,6 +406,11 @@ void ensureFont() {
             g_fontMgr = mgr;
             g_faceRegular = regular;
             g_faceBold = mgr->makeFromFile((dir + "/NotoSansSC-Bold.ttf").c_str());
+            // ★ 包内字体命中**也**要找系统 CJK 面。
+            //   全字库时它是死权重（`drawGlyphs` 逐字先查 `latin`，永不缺字 ⇒ 不切面）；
+            //   一旦包内换成**子集**（只留常用字），生僻字就全靠这个面兜底。
+            //   ★ 顺序在这里无所谓：面选择发生在 `drawGlyphs`，与本函数的加载顺序无关。
+            ensureSystemCjkFallback();
             g_fontReady = true;
             return;
         }
@@ -364,12 +429,6 @@ void ensureFont() {
     static const char *const boldFiles[] = {
         "segoeuib.ttf", "arialbd.ttf", "calibrib.ttf", "tahomabd.ttf", "msyhbd.ttc"
     };
-    static const char *const cjkRegularFiles[] = {
-        "msyh.ttc", "simsun.ttc", "simhei.ttf", "Deng.ttf"
-    };
-    static const char *const cjkBoldFiles[] = {
-        "msyhbd.ttc", "simhei.ttf", "Dengb.ttf"
-    };
 #else
     static const char *const regularFiles[] = {
         "DejaVuSans.ttf", "LiberationSans-Regular.ttf", "NotoSans-Regular.ttf",
@@ -379,23 +438,6 @@ void ensureFont() {
         "DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf", "NotoSans-Bold.ttf",
         "NotoSansCJK-Bold.ttc", "Arial_Bold.ttf"
     };
-#if defined(__APPLE__)
-    static const char *const cjkRegularFiles[] = {
-        "PingFang.ttc", "STHeiti Light.ttc", "Hiragino Sans GB.ttc"
-    };
-    static const char *const cjkBoldFiles[] = {
-        "PingFang.ttc", "STHeiti Medium.ttc", "Hiragino Sans GB.ttc"
-    };
-#else
-    static const char *const cjkRegularFiles[] = {
-        "NotoSansCJKsc-Regular.otf", "NotoSansCJK-Regular.ttc",
-        "wqy-zenhei.ttc", "wqy-microhei.ttc", "DroidSansFallbackFull.ttf"
-    };
-    static const char *const cjkBoldFiles[] = {
-        "NotoSansCJKsc-Bold.otf", "NotoSansCJK-Bold.ttc",
-        "wqy-zenhei.ttc", "wqy-microhei.ttc", "DroidSansFallbackFull.ttf"
-    };
-#endif
 #endif
     for (int i = 0; i < systemCount; i++) {
         // 快路径：空 FontMgr + 已知文件名直开，不扫描整个系统字体目录。
@@ -423,12 +465,8 @@ void ensureFont() {
         g_fontMgr = mgr;
         g_faceRegular = regular;
         g_faceBold = bold ? bold : regular;
-        g_faceCjk = firstSystemFileInDirs(
-            systemDirs, systemCount, cjkRegularFiles,
-            (int)(sizeof(cjkRegularFiles) / sizeof(cjkRegularFiles[0])));
-        g_faceCjkBold = firstSystemFileInDirs(
-            systemDirs, systemCount, cjkBoldFiles,
-            (int)(sizeof(cjkBoldFiles) / sizeof(cjkBoldFiles[0])));
+        // 与包内分支共用同一个探测（见 `ensureSystemCjkFallback` 的 docblock）。
+        ensureSystemCjkFallback();
         g_fontReady = true;
         return;
     }
