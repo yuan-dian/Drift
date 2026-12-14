@@ -138,7 +138,7 @@ jobs:
           php bin/drift verify --layer=behavior --tier=pr --json | tee verify-report.json
       - name: Assert behavior gate really ran
         shell: bash
-        run: php .github/scripts/assert-verify-report.php verify-report.json unit feature smoke
+        run: php .github/scripts/assert-verify-report.php verify-report.json unit feature smoke pages
       - name: Upload verify report
         if: always()
         uses: actions/upload-artifact@v4
@@ -148,7 +148,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # ── 手动全量：T0 全量（补 pages / smoke / reopen 慢项），仍纯 PHP ──
+  # ── 手动全量：T0 全量（补 reopen 这类交互慢项），仍纯 PHP ──
+  #    pages / smoke 自 2026-12-13 起在 PR 门里跑（见 tests/Verify/VerifyPlan.php
+  #    里 pages 那条注释：留在 full 里的判据等于没人知道它红了）。
   #    不设定时：提交构建是主闸门，全量档按需手动触发；发版 tag 由 release.yml 自动跑。
   #    题库全量对照是 --layer=corpus 的独立量具，不在这个 runner 的报告里。
   gate-full:

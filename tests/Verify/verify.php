@@ -47,9 +47,9 @@ function verify_opt(array $args, string $name): ?string
     return null;
 }
 
-function verify_usage(): never
+function verify_usage(int $code = 2): never
 {
-    \fwrite(STDERR, <<<'TXT'
+    \fwrite($code === 0 ? STDOUT : STDERR, <<<'TXT'
 用法：php bin/drift verify [--full | --tier=fast|pr|full]
                           [--layer=static|behavior|device|corpus|all]
                           [--shard=<unit|feature>:<目录>] [--step=<id>]
@@ -65,7 +65,7 @@ function verify_usage(): never
   0 = 全过，1 = 有项红，2 = 没测到。
 
 TXT);
-    exit(2);
+    exit($code);
 }
 
 /**
@@ -172,6 +172,10 @@ function verify_run_steps(string $root, array $steps): array
     @\rmdir($dir);
 
     return $out;
+}
+
+if (\in_array('--help', $args, true) || \in_array('-h', $args, true)) {
+    verify_usage(0);
 }
 
 $listOnly = \in_array('--list', $args, true);
