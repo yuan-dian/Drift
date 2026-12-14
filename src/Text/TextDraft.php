@@ -7,9 +7,14 @@ namespace Drift\Text;
  * 单行文本的编辑状态机：缓冲 + 插入符 + 选区，零 Widget / 零 State 依赖。
  *
  * 三条不变量（错则静默：按退格删掉半个汉字、选区高亮来路不明的文本）：
- * ① 插入符与选区端点恒在字符边界（UTF-8 码位吸附）；
+ * ① 插入符与选区端点恒在**字素簇**边界（UAX #29 吸附，见 {@see Grapheme}）；
  * ② 锚点 == 活动端 ⇔ 无选区（无第三个标志）；
  * ③ 文本一变就折叠选区。
+ *
+ * ★ 为什么是字素簇而不是码位：一个簇才是"用户眼里一个字符"——emoji 家庭（ZWJ 串）、
+ *   带肤色 / 组合记号的字都是**一个簇多个码位**，按码位吸附时退格会切掉半个。
+ * ★ 输入长度上限仍按**码位**计（`Utf8::length()`）：那是"还能输几个字"的容量语义，
+ *   与光标粒度是两件事，别顺手统一。
  *
  * 不通知、不重画、不认识焦点 / 键位；每个动作返回 {@see TextChange}。
  *
@@ -20,13 +25,13 @@ final class TextDraft
     /** 文本（UTF-8 字节串） */
     private string $buffer;
 
-    /** 插入符字节偏移；恒为字符边界 */
+    /** 插入符字节偏移；恒为字素簇边界 */
     private int $caret;
 
-    /** 选区锚点（字节偏移，恒字符边界）；与 $extent 相等 ⇔ 无选区 */
+    /** 选区锚点（字节偏移，恒字素簇边界）；与 $extent 相等 ⇔ 无选区 */
     private int $anchor;
 
-    /** 选区活动端（字节偏移，恒字符边界）—— Shift+方向键 / 指针拖动挪的是它 */
+    /** 选区活动端（字节偏移，恒字素簇边界）—— Shift+方向键 / 指针拖动挪的是它 */
     private int $extent;
 
     /**
@@ -178,7 +183,7 @@ final class TextDraft
         );
     }
 
-    /** 退格：有选区 ⇒ 删整段；否则删插入符前一个字符（按码位，非字节） */
+    /** 退格：有选区 ⇒ 删整段；否则删插入符前一个字素簇 */
     public function deleteBackward(): TextChange
     {
         return $this->deleteBackwardTo($this->previousBoundary());
@@ -317,19 +322,20 @@ final class TextDraft
     }
 
     /**
-     * 选中 [start, end)（两端吸附；顺序反了换过来）。
+     * 选中 [start, end)（两端吸附；顺序反了按大小取）。
      *
      * 活动端落 end，与 extendSelectionTo() 同模型；start === end ⇒ 折叠不报错。
+     *
+     * ★ 小的那头**向下**吸附、大的那头**向上**吸附。两头都向下时，落点若在簇内
+     *   （双击一个 emoji 家庭、拖选到簇中间）选区会缩成空 —— 用户看到"选了个寂寞"；
+     *   两头都向上则会让选区凭空多吃掉右侧半个簇。
+     * ★ 折叠不适用上面的规则：`start === end` 就是"落在一点"，不能因为那点在簇内
+     *   就展开成整簇。
      */
     public function selectRange(int $start, int $end): TextChange
     {
-        $from = $this->snap($start);
-        $to = $this->snap($end);
-        if ($to < $from) {
-            $swap = $from;
-            $from = $to;
-            $to = $swap;
-        }
+        $from = $this->snap(\min($start, $end));
+        $to = $start === $end ? $from : $this->snapCeil(\max($start, $end));
 
         if ($this->anchor === $from && $this->extent === $to) {
             return TextChange::None;
@@ -437,40 +443,42 @@ final class TextDraft
     // ── 边界换算 ────────────────────────────────────────────────────────
 
     /**
-     * 插入符前一个字符边界（0 = 已在最前）。
+     * 插入符前一个字素簇边界（0 = 已在最前）。
      *
-     * 不能写成 moveCaret($caret - 1)：字节差 1 可能落多字节字符中间，吸附会吸回原地
+     * 不能写成 moveCaret($caret - 1)：字节差 1 可能落字符中间，吸附会吸回原地
      * （按了没反应）。向左必须自己找上一个边界。
      *
-     * ★ **O(1)**：`Utf8::boundaryBefore()` 按字节局部回退（合法 UTF-8 最多 3 步）。
-     *   旧实现走 `boundaries()`，即解码整串再线性扫 —— 而"插入符前一个字符"只取决于
-     *   插入符前 4 个字节。32 KB 文本区实测一次退格 14.2 ms，单按键吃光整帧预算（A106）。
+     * ★ 复杂度 **O(簇长)**，不是 O(1)：emoji 家庭 / 组合记号要整簇跳过。旧实现按码位
+     *   局部回退（A106 为了省掉整串解码），于是退格会切掉半个簇。
      */
     public function previousBoundary(): int
     {
-        return Utf8::boundaryBefore($this->buffer, $this->caret - 1);
+        return Grapheme::before($this->buffer, $this->caret - 1);
     }
 
-    /** 插入符后一个字符边界（末尾 = 已在最后）—— 同样 O(1)，见 `previousBoundary()` */
+    /** 插入符后一个字素簇边界（末尾 = 已在最后）—— 同样 O(簇长)，见 `previousBoundary()` */
     public function nextBoundary(): int
     {
-        return Utf8::boundaryAfter($this->buffer, $this->caret);
+        return Grapheme::after($this->buffer, $this->caret);
     }
 
     /**
      * 所有合法插入点的字节偏移（含 0 与末尾），升序。
      *
-     * ★ 这是"字符边界"的**参照定义**：`snap()` / `previousBoundary()` / `nextBoundary()`
-     *   为了 O(1) 不再走它，改走 `Utf8::boundaryBefore()` / `boundaryAfter()`；
-     *   两者逐值等价由 `TextDraftTest` 穷举钉住。别在热路径里调它。
+     * ★ 这是"字素边界"的**参照定义**：`snap()` / `previousBoundary()` / `nextBoundary()`
+     *   为了 O(簇长) 不走它，各自局部扫描；三者逐值等价由 `TextDraftTest` 穷举钉住。
+     *   别在热路径里调它。
      *
      * @return list<int>
      */
     public function boundaries(): array
     {
         $bounds = [0];
-        foreach (Utf8::decode($this->buffer) as $glyph) {
-            $bounds[] = $glyph[1] + $glyph[2];
+        $length = \strlen($this->buffer);
+        $at = 0;
+        while ($at < $length) {
+            $at = Grapheme::after($this->buffer, $at);
+            $bounds[] = $at;
         }
 
         return $bounds;
@@ -534,14 +542,31 @@ final class TextDraft
     }
 
     /**
-     * 把任意字节偏移夹进 [0, len] 并吸附到不大于它的最近字符边界。
+     * 把任意字节偏移夹进 [0, len] 并吸附到不大于它的最近**字素簇**边界。
      *
-     * ★ **O(1)**：夹取与吸附都在 `Utf8::boundaryBefore()` 里一次做完，
-     *   不解码整串（A106）。`snap()` 在每次改文本 / 移光标时都调，是编辑热路径。
+     * ★ 这是**唯一漏斗**：鼠标落点、方向键、选区端点、外部推值全走这里，所以改吸附
+     *   口径只改这一行，不必去 `Paragraph::indexAt()` 之类的上游补对齐。
+     * ★ 代价 O(簇长)，不是 O(1)：`Grapheme::before()` 要整簇回退（见其类注释）。
+     *   `snap()` 在每次改文本 / 移光标时都调，是编辑热路径。
      */
     private function snap(int $offset): int
     {
-        return Utf8::boundaryBefore($this->buffer, $offset);
+        return Grapheme::before($this->buffer, $offset);
+    }
+
+    /**
+     * 吸附到**不小于** `$offset` 的最近字素边界 —— 只给选区终点用（见 `selectRange()`）。
+     *
+     * ★ 与 `snap()` 成对：起点向下、终点向上，选区才覆盖整个簇而不是其中的半截。
+     */
+    private function snapCeil(int $offset): int
+    {
+        $offset = \max(0, \min(\strlen($this->buffer), $offset));
+        if ($this->snap($offset) === $offset) {
+            return $offset;
+        }
+
+        return Grapheme::after($this->buffer, $offset);
     }
 
     /** 选区两端归位到插入符（"折叠"只有这一种写法，三处调用共用） */

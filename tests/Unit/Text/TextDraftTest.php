@@ -90,12 +90,14 @@ final class TextDraftTest extends TestCase
     }
 
     /**
-     * `snap` / `previousBoundary` / `nextBoundary` 是 O(1) 字节局部扫描（A106），
-     * 而 `boundaries()` 是全串解码的**参照定义** —— 两者必须逐值等价。
+     * `snap` / `previousBoundary` / `nextBoundary` 是 O(簇长) 的局部扫描，
+     * 而 `boundaries()` 是整串前进的**参照定义** —— 两者必须逐值等价。
      *
      * ★ 判据对着参照算，不重复实现的算法：否则"两边一起错"照样全绿。
      * ★ 输入含孤立续字节（`A\x80`）与截断序列：那种串上"是续字节"不足以判断
      *   "是边界"，只有拿参照比才咬得住。
+     * ★ 必须含**多码位簇**（emoji / 组合记号 / 谚文 / 国旗）：只放单码位样本时，
+     *   吸附口径退回码位也全绿 —— 这条判据就白写了。
      */
     public function testBoundaryNavigationMatchesReferenceOnEveryOffset(): void
     {
@@ -111,6 +113,15 @@ final class TextDraftTest extends TestCase
             "A\xE4\xBD",
             "A\x80B",
             '中a文b',
+            "e\u{0301}",
+            "\u{1F44D}\u{1F3FD}",
+            "\u{1F1E8}\u{1F1F3}",
+            "\u{1F1E8}\u{1F1F3}\u{1F1FA}\u{1F1F8}",
+            "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}",
+            "a\u{1F468}\u{200D}\u{1F469}b",
+            "\u{1100}\u{1161}\u{11A8}",
+            "\u{0915}\u{094D}\u{0924}",
+            "a\u{0D}\u{0A}b",
         ];
 
         foreach ($samples as $text) {
@@ -159,9 +170,9 @@ final class TextDraftTest extends TestCase
     }
 
     /**
-     * 退格只删一个码位、绝不劈开多字节字符 —— 大缓冲区下也成立。
+     * 退格只删一个字素簇、绝不劈开多字节字符 —— 大缓冲区下也成立。
      *
-     * ★ 旧实现每次按键解码整串找边界（32 KB 退格 14.2 ms），改成 O(1) 后这条
+     * ★ 旧实现每次按键解码整串找边界（32 KB 退格 14.2 ms）；改成局部扫描后这条
      *   判据守着"快路径没有顺手改错吸附口径"。
      */
     public function testDeleteBackwardOnLargeBufferStillRemovesOneCodePoint(): void
