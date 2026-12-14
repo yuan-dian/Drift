@@ -103,13 +103,13 @@ final class Field extends StatelessWidget
         $label = $label === '' ? null : $label;
         $counter = $counter === '' ? null : $counter;
 
-        $kids = [];
+        $children = [];
 
         if ($label !== null) {
-            $kids[] = Text::make($label)->caption();
+            $children[] = Text::make($label)->caption();
         }
 
-        $kids[] = $control;
+        $children[] = $control;
 
         // 同一块地只放一句话：错误抢占辅助文本的位置
         $invalid = $error !== '';
@@ -129,9 +129,9 @@ final class Field extends StatelessWidget
                 $row[] = Text::make($counter)->caption();
             }
 
-            $kids[] = Row::make()->spacing(8.0)->children($row);
+            $children[] = Row::make()->spacing(8.0)->children($row);
         }
 
-        return \count($kids) === 1 ? $control : Column::make()->spacing(4.0)->children($kids);
+        return \count($children) === 1 ? $control : Column::make()->spacing(4.0)->children($children);
     }
 }

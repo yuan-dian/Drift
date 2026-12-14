@@ -524,12 +524,12 @@ final class GrowState extends State
 
     public function build(BuildContext $ctx): Widget
     {
-        $kids = [Text::make('a' . $this->n)];
+        $children = [Text::make('a' . $this->n)];
         if ($this->n === 1) {
-            $kids[] = new ExtraProbe();
+            $children[] = new ExtraProbe();
         }
 
-        return Column::make()->children($kids);
+        return Column::make()->children($children);
     }
 }
 

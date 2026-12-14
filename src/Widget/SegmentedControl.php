@@ -31,7 +31,7 @@ use Drift\Text\TextRole;
  * ★ **为什么是结构节点（`Stack` 形态）而不是一个叶子控件**：激活入口
  *   `InputRouter::activateFocusedWidget()` 收**焦点控件** —— 整个控件一个焦点
  *   就答不出"点了哪段"。一段一个焦点，命中测试（取最深盒）天然把焦点落到
- *   被点的那一段。形状上像 `Stack`：`kidList()` 给子层 + 自己的 Element 把子盒
+ *   被点的那一段。形状上像 `Stack`：`buildChildren()` 给子层 + 自己的 Element 把子盒
  *   喂给多子渲染盒。
  *
  * ★ **受控**：`selected()` 由应用给，点击只回调 `onChanged(新序号)`（与
@@ -142,10 +142,10 @@ final class SegmentedControl extends MultiChildRenderObjectWidget
      *
      * @return list<Widget>
      */
-    public function kidList(BuildContext $context): array
+    public function buildChildren(BuildContext $context): array
     {
         $selected = $this->selectedIndex();
-        $kids = [];
+        $children = [];
         $index = 0;
 
         foreach ($this->labels as $label) {
@@ -160,11 +160,11 @@ final class SegmentedControl extends MultiChildRenderObjectWidget
                 });
             }
 
-            $kids[] = $segment;
+            $children[] = $segment;
             $index++;
         }
 
-        return $kids;
+        return $children;
     }
 
     public function createRenderObject(BuildContext $context): RenderBox

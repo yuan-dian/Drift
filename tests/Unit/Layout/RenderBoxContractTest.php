@@ -380,8 +380,8 @@ final class RenderBoxContractTest extends SmokeTestCase
 
         // 先钉住布局给的偏移 —— 下面的像素落点由它推出来（8 宽 + 4 间距）
         $offsets = [];
-        foreach ($flex->children() as $kid) {
-            $offsets[] = $kid->offsetX();
+        foreach ($flex->children() as $child) {
+            $offsets[] = $child->offsetX();
         }
         check(
             '绘制 · 三子横排的偏移是 0 / 12 / 24',

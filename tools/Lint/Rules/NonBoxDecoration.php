@@ -106,7 +106,7 @@ final class NonBoxDecoration implements Rule
                         $file->path(),
                         (int) $hit['line'],
                         sprintf(
-                            '%s 不产渲染盒，`->%s()` 不会生效（运行期会 Fatal）—— 改用 `Padding::make(…)->child($x)` 或该控件自己的样式参数',
+                            '%s 不产渲染盒，`->%s()` 不会生效（运行期会 Fatal）—— 改用 `Padding::make($x)->all(…)` 或该控件自己的样式参数',
                             $fqn,
                             $hit['name'],
                         ),

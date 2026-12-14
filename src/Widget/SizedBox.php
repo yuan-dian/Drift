@@ -14,17 +14,17 @@ use Drift\Layout\RenderProxy;
  * `Padding` 也替不了 —— 它只能把尺寸撑大，定不到比内容更小的固定值。
  *
  * 两轴独立，`null` = 该轴透传（不是"未设置"哨兵）；父约束更紧时听父的。
- * `make($kid)` 只在需要独立约束落点时保留（如 `LayoutBuilder`）。
+ * `make($child)` 只在需要独立约束落点时保留（如 `LayoutBuilder`）。
  *
  * @api
  */
 final class SizedBox extends NullableChildRenderObjectWidget
 {
-    public static function make(?Widget $kid = null): self
+    public static function make(?Widget $child = null): self
     {
         $self = new self();
-        if ($kid !== null) {
-            $self->kid = $kid;
+        if ($child !== null) {
+            $self->child = $child;
         }
 
         return $self;
@@ -44,8 +44,8 @@ final class SizedBox extends NullableChildRenderObjectWidget
     /**
      * 两轴一起定（等价于 `->width($w)->height($h)`，只是少一次 mutate）。
      *
-     * ★ 只服务"无 kid 占位"。有 kid 时别包本类：`SizedBox::make($kid)->size($w, $h)`
-     *   与 `$kid->boxSize($w, $h)` 布局结果相同，后者少一个 Element（见类注释）。
+     * ★ 只服务"无 child 占位"。有 child 时别包本类：`SizedBox::make($child)->size($w, $h)`
+     *   与 `$child->boxSize($w, $h)` 布局结果相同，后者少一个 Element（见类注释）。
      */
     public function size(float $width, float $height): static
     {

@@ -35,9 +35,9 @@ final class ScrollPage extends StatelessWidget
         foreach ([[0.0, 'offset 0（贴顶）'], [216.0, '中段'], [432.0, '到底 maxScroll']] as [$offset, $label]) {
             $bars[] = Column::make()->spacing(4)->children([
                 Text::make($label)->caption(),
-                SizedBox::make()->height(96.0)->child(
+                SizedBox::make(
                     ScrollViewBox::make($offset, true, Column::make()->children($rows)),
-                ),
+                )->height(96.0),
             ]);
         }
 
@@ -45,9 +45,9 @@ final class ScrollPage extends StatelessWidget
             Padding::make(Text::make('滚动条形体：thumb = 视口占比（528 内容 / 96 视口 ⇒ 约 1/5 长）')->caption())->all(16.0),
             Column::make()->spacing(16)->children($bars),
             Text::make('横向（视口 200、内容 600 ⇒ thumb 占 1/3，贴底侧）')->caption(),
-            SizedBox::make()->height(28.0)->child(
+            SizedBox::make(
                 ScrollViewBox::make(120.0, false, Text::make('横向滚动内容 → → →')),
-            ),
+            )->height(28.0),
         ]);
     }
 }

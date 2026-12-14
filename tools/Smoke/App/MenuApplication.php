@@ -85,16 +85,16 @@ final class MenuApplication extends Application
             return $box;
         }
 
-        $kids = [];
-        $box->visitChildren(static function ($child) use (&$kids): void {
-            $kids[] = $child;
+        $children = [];
+        $box->visitChildren(static function ($child) use (&$children): void {
+            $children[] = $child;
         });
 
-        foreach ($kids as $kid) {
-            if (!$kid instanceof RenderBox) {
+        foreach ($children as $child) {
+            if (!$child instanceof RenderBox) {
                 continue;
             }
-            $hit = self::findScrollView($kid);
+            $hit = self::findScrollView($child);
             if ($hit !== null) {
                 return $hit;
             }

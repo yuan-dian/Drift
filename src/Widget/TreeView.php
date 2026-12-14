@@ -287,10 +287,10 @@ final class TreeView extends StatelessWidget implements SemanticsExpandable
         ?\Closure $onSelected,
         float $indent,
     ): Widget {
-        $kids = [];
+        $children = [];
 
         if ($row->depth > 0) {
-            $kids[] = SizedBox::make()->width((float) $row->depth * $indent);
+            $children[] = SizedBox::make()->width((float) $row->depth * $indent);
         }
 
         if ($row->hasChildren) {
@@ -307,11 +307,11 @@ final class TreeView extends StatelessWidget implements SemanticsExpandable
                 });
             }
 
-            $kids[] = $arrow;
+            $children[] = $arrow;
         } else {
             // 叶子占等宽空位：不给的话叶子的标签会比同层有子节点的标签
             //   左移一个箭头宽，整棵树看着像"错位"。
-            $kids[] = SizedBox::make()->width(self::ARROW_SLOT);
+            $children[] = SizedBox::make()->width(self::ARROW_SLOT);
         }
 
         // `alignLeft()` 不是可选的审美：标签按钮被 `Expanded` 撑满剩余宽度
@@ -347,12 +347,12 @@ final class TreeView extends StatelessWidget implements SemanticsExpandable
         // ★ 每一行都挂：焦点可以靠方向键落到任意一行，不只活动行。
         $label->keyboard(self::rowKeyHandler($row, $onToggle, $onSelected));
 
-        $kids[] = Expanded::make($label);
+        $children[] = Expanded::make($label);
 
         // 交叉轴交给 `Row` 的默认对齐（`Center`）：箭头 42 高、标签按钮约 35 高，
         //   各自按自然高居中；强加 `Stretch` 会把标签按钮拉成 42 高，
         //   `Primary` 底的选中条会高过文字。
-        return Row::make()->children($kids);
+        return Row::make()->children($children);
     }
 
     /**
@@ -373,12 +373,12 @@ final class TreeView extends StatelessWidget implements SemanticsExpandable
     private static function rowKeyHandler(TreeRow $row, ?\Closure $onToggle, ?\Closure $onSelected): \Closure
     {
         $id = $row->id;
-        $hasKids = $row->hasChildren;
+        $hasChildren = $row->hasChildren;
         $open = $row->expanded;
         $parentId = $row->parentId;
         $prefix = self::ROW_KEY_PREFIX;
 
-        return static function (KeyEvent $event, Element $self) use ($id, $hasKids, $open, $onToggle, $onSelected, $parentId, $prefix): KeyResult {
+        return static function (KeyEvent $event, Element $self) use ($id, $hasChildren, $open, $onToggle, $onSelected, $parentId, $prefix): KeyResult {
             $chord = $event->chord;
             $right = $chord->is(KeyChord::right());
             $left = $chord->is(KeyChord::left());
@@ -389,14 +389,14 @@ final class TreeView extends StatelessWidget implements SemanticsExpandable
 
             // 折叠的分支上按 → 只是展开，焦点不动
             if ($right) {
-                if ($hasKids && !$open && $onToggle !== null) {
+                if ($hasChildren && !$open && $onToggle !== null) {
                     $onToggle($id, true);
                 }
 
                 return KeyResult::Handled;
             }
 
-            if ($hasKids && $open) {
+            if ($hasChildren && $open) {
                 if ($onToggle !== null) {
                     $onToggle($id, false);
                 }
@@ -465,9 +465,9 @@ final class TreeView extends StatelessWidget implements SemanticsExpandable
         foreach ($nodes as $node) {
             // `expanded` 必须同时要求"有子"：叶子被点名展开时它没有可展开的
             //   东西，若沿用集合里的 true，行会画出"已展开"的箭头状态。
-            $hasKids = $node->hasChildren();
-            $open = $hasKids && isset($expanded[$node->id]);
-            $out[] = new TreeRow($node->id, $node->label, $depth, $hasKids, $open, $parentId);
+            $hasChildren = $node->hasChildren();
+            $open = $hasChildren && isset($expanded[$node->id]);
+            $out[] = new TreeRow($node->id, $node->label, $depth, $hasChildren, $open, $parentId);
 
             if (!$open) {
                 continue;

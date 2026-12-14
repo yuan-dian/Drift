@@ -31,42 +31,42 @@ final class Dock extends RenderBoxWidget
         return new self();
     }
 
-    public function top(Widget $kid): static
+    public function top(Widget $child): static
     {
         $this->mutate();
-        $this->top = $kid;
+        $this->top = $child;
 
         return $this;
     }
 
-    public function left(Widget $kid): static
+    public function left(Widget $child): static
     {
         $this->mutate();
-        $this->left = $kid;
+        $this->left = $child;
 
         return $this;
     }
 
-    public function center(Widget $kid): static
+    public function center(Widget $child): static
     {
         $this->mutate();
-        $this->center = $kid;
+        $this->center = $child;
 
         return $this;
     }
 
-    public function right(Widget $kid): static
+    public function right(Widget $child): static
     {
         $this->mutate();
-        $this->right = $kid;
+        $this->right = $child;
 
         return $this;
     }
 
-    public function bottom(Widget $kid): static
+    public function bottom(Widget $child): static
     {
         $this->mutate();
-        $this->bottom = $kid;
+        $this->bottom = $child;
 
         return $this;
     }
@@ -81,7 +81,7 @@ final class Dock extends RenderBoxWidget
     }
 
     /** @internal `DockElement` 按固定顺序取槽（顺序即 diff 的位置序） */
-    public function slotKid(string $slot): ?Widget
+    public function slotChild(string $slot): ?Widget
     {
         return match ($slot) {
             'top' => $this->top,

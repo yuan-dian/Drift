@@ -431,13 +431,13 @@ final class QueryTest extends SmokeTestCase
         check('按类型聚合覆盖全部重建节点', $types === \count($frame->rebuilt), "types={$types}");
 
         $shallow = $query->cascade($frame->id, 1, 8);
-        $kid = $shallow['roots'][0]['children'][0] ?? null;
+        $child = $shallow['roots'][0]['children'][0] ?? null;
         check(
             '超过 maxDepth 标 cut，且把没展开的规模算准',
-            $kid !== null && (bool) $kid['cut'] === true
-                && (int) $kid['omitted'] > 0
-                && (int) $kid['hidden'] === (int) $kid['subtree'] - 1,
-            'kid=' . \json_encode($kid === null ? null : ['cut' => $kid['cut'], 'omitted' => $kid['omitted'], 'hidden' => $kid['hidden']]),
+            $child !== null && (bool) $child['cut'] === true
+                && (int) $child['omitted'] > 0
+                && (int) $child['hidden'] === (int) $child['subtree'] - 1,
+            'child=' . \json_encode($child === null ? null : ['cut' => $child['cut'], 'omitted' => $child['omitted'], 'hidden' => $child['hidden']]),
         );
         // 截断之后"覆盖量仍然等于 rebuilt"：这正是 hidden 存在的理由 —— 树被截了，
         // 账不能跟着糊。
@@ -770,8 +770,8 @@ final class QueryTest extends SmokeTestCase
         while ($stack !== []) {
             $node = \array_pop($stack);
             $flat[(int) $node['id']] = $node;
-            foreach ($node['children'] as $kid) {
-                $stack[] = $kid;
+            foreach ($node['children'] as $child) {
+                $stack[] = $child;
             }
         }
 
@@ -903,9 +903,9 @@ final class QueryTest extends SmokeTestCase
             }
 
             $sum = 1 + (int) $node['hidden'];
-            foreach ($node['children'] as $kid) {
-                $sum += (int) $kid['subtree'] * (int) $kid['count'];
-                $walk($kid, $at);
+            foreach ($node['children'] as $child) {
+                $sum += (int) $child['subtree'] * (int) $child['count'];
+                $walk($child, $at);
             }
             if ($sum !== (int) $node['subtree']) {
                 $bad[] = "{$at}: subtree={$node['subtree']}，但 1+hidden+Σ子={$sum}";

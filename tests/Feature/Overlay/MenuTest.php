@@ -370,9 +370,9 @@ final class MenuTest extends SmokeTestCase
 
         // 盒 → 内层 Row → label/chord（跳过 Row 本身，直接取两端的孩子盒）
         $inner = childBoxes($itemBox);
-        $rowKids = $inner === [] ? [] : childBoxes($inner[0]);
-        $first = $rowKids[0] ?? null;
-        $last = $rowKids === [] ? null : $rowKids[count($rowKids) - 1];
+        $rowChildren = $inner === [] ? [] : childBoxes($inner[0]);
+        $first = $rowChildren[0] ?? null;
+        $last = $rowChildren === [] ? null : $rowChildren[count($rowChildren) - 1];
         check(
             'MenuItem · chord 在行的右端（label 与 chord 两端分布 ⇒ 整行可点）',
             $first !== null && $last !== null && $last->offsetX() > $first->offsetX() + 40.0,

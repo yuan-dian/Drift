@@ -35,7 +35,7 @@ final class MultiChildElement extends StatelessElement
 
         // 传本节点的 ctx（不是父层的）：它就是"这个控件所在的位置"，
         // 语境值（locale / 消息表）已经由父链的 `childContext()` 解析好了。
-        return $widget->kidList($this->context);
+        return $widget->buildChildren($this->context);
     }
 
     #[\Override]

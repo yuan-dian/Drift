@@ -38,11 +38,11 @@ final class ElementTreeTest extends SmokeTestCase
         $context = smokeContext();
         $treeRoot = (new BranchWidget([new BuildProbe(), new BuildProbe()]))->createElement();
         $treeRoot->mount(null, $context);
-        $firstKid = $treeRoot->childAt(0);
+        $firstChild = $treeRoot->childAt(0);
         $treeRoot->update(new BranchWidget([new BuildProbe(), new BuildProbe()]));
         check(
             'Element · diff 复用同槽旧子（身份稳定，不重置子树）',
-            $treeRoot->childAt(0) === $firstKid && $treeRoot->isMounted()
+            $treeRoot->childAt(0) === $firstChild && $treeRoot->isMounted()
         );
 
         $this->flushChecks();
@@ -99,14 +99,14 @@ final class ElementTreeTest extends SmokeTestCase
         $context = smokeContext();
         $unmountRoot = (new BranchWidget([new BuildProbe(), new BuildProbe()]))->createElement();
         $unmountRoot->mount(null, $context);
-        $kidsBefore = [];
-        $unmountRoot->visitChildren(static function (Element $child) use (&$kidsBefore): void {
-            $kidsBefore[] = $child;
+        $childrenBefore = [];
+        $unmountRoot->visitChildren(static function (Element $child) use (&$childrenBefore): void {
+            $childrenBefore[] = $child;
         });
         $unmountRoot->unmount();
         $allDown = true;
-        foreach ($kidsBefore as $kid) {
-            if ($kid->isMounted()) {
+        foreach ($childrenBefore as $child) {
+            if ($child->isMounted()) {
                 $allDown = false;
             }
         }

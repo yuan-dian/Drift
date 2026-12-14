@@ -34,7 +34,7 @@ use Drift\Widget\Wrap;
  * | 语义 | 反例（不改实现就会被下面哪条抓住） |
  * |---|---|
  * | 装不下才断行 | 无界主轴 ⇒ **一行**（`testUnboundedMainNeverWraps`）|
- * | 单个子比一行还宽 ⇒ 独占一行 | 被 `kidBox` 夹到可用宽（不 C6）|
+ * | 单个子比一行还宽 ⇒ 独占一行 | 被 `childBox` 夹到可用宽（不 C6）|
  * | `spacing` / `runSpacing` 参与尺寸 | 盒宽 = 最宽的那行、盒高 = 各行之和 + 行距 |
  *
  * ★★ **内禀值按"一行"给**（Σ 主轴 / max 交叉）—— 这是 max-content 口径，
@@ -45,16 +45,16 @@ use Drift\Widget\Wrap;
  */
 final class WrapTest extends SmokeTestCase
 {
-    /** @param list<Widget> $kids */
+    /** @param list<Widget> $children */
     private static function wrapBox(
-        array $kids,
+        array $children,
         float $spacing = 0.0,
         float $runSpacing = 0.0,
         ?FlexAlign $align = null,
         ?FlexAlign $runAlign = null,
         ?Axis $direction = null,
     ): RenderWrap {
-        $wrap = Wrap::make()->children($kids)->spacing($spacing)->runSpacing($runSpacing);
+        $wrap = Wrap::make()->children($children)->spacing($spacing)->runSpacing($runSpacing);
         if ($align !== null) {
             $wrap->alignment($align);
         }
@@ -96,10 +96,10 @@ final class WrapTest extends SmokeTestCase
 
         expectBox($wrap, 0.0, 0.0, 90.0, 48.0, 'Wrap · 盒 = 最宽那行(90) × 各行高之和+行距(20+8+20=48)');
 
-        $kids = $wrap->children();
-        expectBox($kids[0] ?? null, 0.0, 0.0, 40.0, 20.0, 'Wrap · 第 1 个：行首 (0,0)');
-        expectBox($kids[1] ?? null, 50.0, 0.0, 40.0, 20.0, 'Wrap · 第 2 个：同一行 (40+10=50, 0)');
-        expectBox($kids[2] ?? null, 0.0, 28.0, 40.0, 20.0, 'Wrap · 第 3 个：掉到第二行 (0, 20+8=28)');
+        $children = $wrap->children();
+        expectBox($children[0] ?? null, 0.0, 0.0, 40.0, 20.0, 'Wrap · 第 1 个：行首 (0,0)');
+        expectBox($children[1] ?? null, 50.0, 0.0, 40.0, 20.0, 'Wrap · 第 2 个：同一行 (40+10=50, 0)');
+        expectBox($children[2] ?? null, 0.0, 28.0, 40.0, 20.0, 'Wrap · 第 3 个：掉到第二行 (0, 20+8=28)');
 
         $this->flushChecks();
     }
@@ -176,10 +176,10 @@ final class WrapTest extends SmokeTestCase
         ], 0.0, 0.0, FlexAlign::Center);
         $wrap->layout(BoxConstraints::loose(new Size(90.0, 300.0)));
 
-        $kids = $wrap->children();
-        expectBox($kids[0] ?? null, 0.0, 10.0, 40.0, 20.0, 'Wrap · 第一行矮的：居中在**本行 40** 里 ⇒ y = (40−20)/2 = 10');
-        expectBox($kids[1] ?? null, 40.0, 0.0, 40.0, 40.0, 'Wrap · 第一行最高的：行首 (40, 0)');
-        expectBox($kids[2] ?? null, 0.0, 40.0, 40.0, 20.0, 'Wrap · 第二行：本行就它一个 ⇒ 无居中偏移，y = 40（不是 50）');
+        $children = $wrap->children();
+        expectBox($children[0] ?? null, 0.0, 10.0, 40.0, 20.0, 'Wrap · 第一行矮的：居中在**本行 40** 里 ⇒ y = (40−20)/2 = 10');
+        expectBox($children[1] ?? null, 40.0, 0.0, 40.0, 40.0, 'Wrap · 第一行最高的：行首 (40, 0)');
+        expectBox($children[2] ?? null, 0.0, 40.0, 40.0, 20.0, 'Wrap · 第二行：本行就它一个 ⇒ 无居中偏移，y = 40（不是 50）');
 
         $this->flushChecks();
     }
@@ -424,18 +424,18 @@ final class WrapTest extends SmokeTestCase
             SizedBox::make()->size(40.0, 20.0),
         ], 10.0, 8.0);
         $wrap->layout(BoxConstraints::loose(new Size(100.0, 300.0)));
-        $kids = $wrap->children();
+        $children = $wrap->children();
 
         check(
             'Wrap · 点在第二行那个子上（10, 30）命中它（不是第一行的）',
-            ($wrap->hitTest(10.0, 30.0) ?? null) === ($kids[2] ?? null),
-            '实际命中 ' . (($wrap->hitTest(10.0, 30.0) ?? null) === ($kids[2] ?? null) ? '第二行' : '别的'),
+            ($wrap->hitTest(10.0, 30.0) ?? null) === ($children[2] ?? null),
+            '实际命中 ' . (($wrap->hitTest(10.0, 30.0) ?? null) === ($children[2] ?? null) ? '第二行' : '别的'),
         );
         check(
             'Wrap · 点在第一行的空档上（95, 5）不命中任何子（那是行尾的空白）',
             ($wrap->hitTest(95.0, 5.0) ?? null) === ($wrap->hitTest(95.0, 5.0) ?? null)
-                && ($wrap->hitTest(95.0, 5.0) ?? null) !== ($kids[0] ?? null),
-            '实际 ' . (($wrap->hitTest(95.0, 5.0) ?? null) === ($kids[0] ?? null) ? '命中了第一个（错）' : '未命中子项'),
+                && ($wrap->hitTest(95.0, 5.0) ?? null) !== ($children[0] ?? null),
+            '实际 ' . (($wrap->hitTest(95.0, 5.0) ?? null) === ($children[0] ?? null) ? '命中了第一个（错）' : '未命中子项'),
         );
 
         $this->flushChecks();
@@ -457,10 +457,10 @@ final class WrapTest extends SmokeTestCase
         ], 0.0, 0.0, null, FlexAlign::Stretch);
         $wrap->layout(BoxConstraints::tight(new Size(100.0, 100.0)));
 
-        $kids = $wrap->children();
-        expectBox($kids[0] ?? null, 0.0, 0.0, 40.0, 20.0, 'Wrap · runStretch：第一行仍在 y=0（整体居中会从 30 起）');
-        expectBox($kids[1] ?? null, 40.0, 0.0, 40.0, 20.0, 'Wrap · runStretch：第二子同行');
-        expectBox($kids[2] ?? null, 0.0, 50.0, 40.0, 20.0, 'Wrap · runStretch：第二行从 y=50 起');
+        $children = $wrap->children();
+        expectBox($children[0] ?? null, 0.0, 0.0, 40.0, 20.0, 'Wrap · runStretch：第一行仍在 y=0（整体居中会从 30 起）');
+        expectBox($children[1] ?? null, 40.0, 0.0, 40.0, 20.0, 'Wrap · runStretch：第二子同行');
+        expectBox($children[2] ?? null, 0.0, 50.0, 40.0, 20.0, 'Wrap · runStretch：第二行从 y=50 起');
 
         $this->flushChecks();
     }

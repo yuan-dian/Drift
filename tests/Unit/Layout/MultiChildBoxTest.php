@@ -13,13 +13,13 @@ use Drift\Rendering\DisplayList;
 use Drift\Rendering\RecordingCanvas;
 
 /**
- * `MultiChildBox`：四个多子盒的 kids 增删 / 遍历 / 绘制序单点。
+ * `MultiChildBox`：四个多子盒的 children 增删 / 遍历 / 绘制序单点。
  *
  * ① 行为：四盒各挂两个子盒，`children` / `visitChildren` 顺序正确、`clearChildren`
  *   清空、`paintContent` 把每个子盒各画一次 —— 证明 trait 方法用各宿主自己的
- *   `$kids` 字段工作，而非某个盒缺了接线还照样绿。
+ *   `$children` 字段工作，而非某个盒缺了接线还照样绿。
  * ② 结构：四盒 `use MultiChildBox`、不再自持五方法、仍 `implements ChildContainer`
- *   且保留 `$kids` 字段（trait 读写它）。附量具自证防路径写坏时空跑恒绿。
+ *   且保留 `$children` 字段（trait 读写它）。附量具自证防路径写坏时空跑恒绿。
  *
  * ★ ② 跳过 docblock：注释里出现方法名不算违规。
  */
@@ -43,7 +43,7 @@ final class MultiChildBoxTest extends SmokeTestCase
         return $out;
     }
 
-    private static function kid(float $w): SolidBox
+    private static function child(float $w): SolidBox
     {
         $box = new SolidBox(new Size($w, 10.0), $w, 10.0);
         $box->layout(BoxConstraints::tight(new Size($w, 10.0)));
@@ -51,12 +51,12 @@ final class MultiChildBoxTest extends SmokeTestCase
         return $box;
     }
 
-    public function testEachHostDrivesKidsThroughTrait(): void
+    public function testEachHostDrivesChildrenThroughTrait(): void
     {
         $hosts = self::hosts();
         foreach ($hosts as $name => $box) {
-            $a = self::kid(10.0);
-            $b = self::kid(20.0);
+            $a = self::child(10.0);
+            $b = self::child(20.0);
 
             $box->addChild($a);
             $box->addChild($b);
@@ -67,11 +67,11 @@ final class MultiChildBoxTest extends SmokeTestCase
             );
 
             $seen = [];
-            $box->visitChildren(static function (RenderBox $kid) use (&$seen): void {
-                $seen[] = $kid;
+            $box->visitChildren(static function (RenderBox $child) use (&$seen): void {
+                $seen[] = $child;
             });
             check(
-                "$name · visitChildren 按插入序访问（trait 遍历各宿主的 \$kids）",
+                "$name · visitChildren 按插入序访问（trait 遍历各宿主的 \$children）",
                 $seen === [$a, $b],
                 'seen=' . \count($seen),
             );
@@ -92,7 +92,7 @@ final class MultiChildBoxTest extends SmokeTestCase
 
             $box->clearChildren();
             check(
-                "$name · clearChildren 清空 kids",
+                "$name · clearChildren 清空 children",
                 $box->children() === [],
                 'count=' . \count($box->children()),
             );
@@ -117,14 +117,14 @@ final class MultiChildBoxTest extends SmokeTestCase
             if (\preg_match('/\bimplements[ \t]+ChildContainer\b/', $code) !== 1) {
                 $bad[] = $short . '（丢了 ChildContainer：多子 Element 靠它识别）';
             }
-            if (\preg_match('/private[ \t]+array[ \t]+\$kids\b/', $code) !== 1) {
-                $bad[] = $short . '（丢了 $kids 字段：trait 读写它）';
+            if (\preg_match('/private[ \t]+array[ \t]+\$children\b/', $code) !== 1) {
+                $bad[] = $short . '（丢了 $children 字段：trait 读写它）';
             }
         }
 
         \sort($bad);
         check(
-            '四盒共用 MultiChildBox：不各自实现五方法，保留 ChildContainer / $kids',
+            '四盒共用 MultiChildBox：不各自实现五方法，保留 ChildContainer / $children',
             $bad === [],
             $bad === [] ? '' : \implode(', ', $bad),
         );

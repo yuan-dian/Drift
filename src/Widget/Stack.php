@@ -48,20 +48,21 @@ use Drift\Layout\StackFit;
 final class Stack extends MultiChildRenderObjectWidget
 {
     /** @var list<Widget> */
-    private array $kids = [];
+    private array $children = [];
     private ?Alignment $align = null;   // null = TopLeft（RenderStack 的默认）
     private StackFit $fit = StackFit::Loose;
 
-    public static function make(): self
+    /** @param list<Widget> $children 顺序即层叠序（后面的压在上面） */
+    public static function make(array $children = []): self
     {
-        return new self();
+        return (new self())->children($children);
     }
 
-    /** @param list<Widget> $kids 顺序即层叠序（后面的压在上面） */
-    public function children(array $kids): static
+    /** @param list<Widget> $children 顺序即层叠序（后面的压在上面） */
+    public function children(array $children): static
     {
         $this->mutate();
-        $this->kids = $kids;
+        $this->children = $children;
 
         return $this;
     }
@@ -122,8 +123,8 @@ final class Stack extends MultiChildRenderObjectWidget
     }
 
     /** @return list<Widget> */
-    public function kidList(BuildContext $context): array
+    public function buildChildren(BuildContext $context): array
     {
-        return $this->kids;
+        return $this->children;
     }
 }

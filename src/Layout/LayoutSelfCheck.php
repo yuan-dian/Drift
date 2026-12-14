@@ -189,14 +189,14 @@ final class LayoutSelfCheck
                 (string) $node->offsetY(),
             );
 
-            /** @var list<RenderObject> $kids */
-            $kids = [];
-            $node->visitChildren(static function (RenderObject $child) use (&$kids): void {
-                $kids[] = $child;
+            /** @var list<RenderObject> $children */
+            $children = [];
+            $node->visitChildren(static function (RenderObject $child) use (&$children): void {
+                $children[] = $child;
             });
             // 逆序入栈 ⇒ 弹出顺序 = 文档顺序（确定性是比对的前提）
-            for ($i = count($kids) - 1; $i >= 0; $i--) {
-                $stack[] = $kids[$i];
+            for ($i = count($children) - 1; $i >= 0; $i--) {
+                $stack[] = $children[$i];
             }
         }
 

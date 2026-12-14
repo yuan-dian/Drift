@@ -110,16 +110,16 @@ final class TabView extends StatelessWidget
             $strip->onChanged($this->onChanged);
         }
 
-        $kids = [$strip];
+        $children = [$strip];
 
         // 每页套 `Offstage`：只把选中页留在树里，其余 Element / State 一直挂着 ⇒ 切回原样。
         // ★ 换成"只放选中页"就退化成换页即丢状态（滚动、表单草稿全没）。
         // 套 `Expanded` 让内容区吃满剩余高度；否则切页签时面板会跳。
         $count = \count($this->pages);
         for ($i = 0; $i < $count; ++$i) {
-            $kids[] = Offstage::make(Expanded::make($this->pages[$i]), $i === $selected);
+            $children[] = Offstage::make(Expanded::make($this->pages[$i]), $i === $selected);
         }
 
-        return Column::make()->children($kids);
+        return Column::make()->children($children);
     }
 }

@@ -52,7 +52,7 @@ final class RenderSegmentedControl extends RenderBox implements ChildContainer
     use MultiChildBox;
 
     /** @var list<RenderBox> */
-    private array $kids = [];
+    private array $children = [];
 
     public function __construct(
         private readonly SegmentedStyle $style,
@@ -66,7 +66,7 @@ final class RenderSegmentedControl extends RenderBox implements ChildContainer
 
     protected function performLayout(BoxConstraints $constraints): Size
     {
-        $count = count($this->kids);
+        $count = count($this->children);
         if ($count === 0) {
             return $constraints->constrain(new Size(0.0, 0.0));
         }
@@ -77,17 +77,17 @@ final class RenderSegmentedControl extends RenderBox implements ChildContainer
         // ② 自然量一遍（松约束 ⇒ 段盒 = 自己的标签尺寸）
         $equal = 0.0;
         $height = 0.0;
-        foreach ($this->kids as $kid) {
-            $kid->layout(new BoxConstraints(0.0, $maxW, 0.0, $maxH));
-            $kidSize = $kid->size();
-            if ($kidSize === null) {
+        foreach ($this->children as $child) {
+            $child->layout(new BoxConstraints(0.0, $maxW, 0.0, $maxH));
+            $childSize = $child->size();
+            if ($childSize === null) {
                 continue;
             }
-            if ($kidSize->width > $equal) {
-                $equal = $kidSize->width;
+            if ($childSize->width > $equal) {
+                $equal = $childSize->width;
             }
-            if ($kidSize->height > $height) {
-                $height = $kidSize->height;
+            if ($childSize->height > $height) {
+                $height = $childSize->height;
             }
         }
 
@@ -95,18 +95,18 @@ final class RenderSegmentedControl extends RenderBox implements ChildContainer
         //    这里绝不自己加 —— `02` §4.1.1）。
         $gap = $this->style->gap;
         $x = 0.0;
-        foreach ($this->kids as $kid) {
-            $kid->layout(new BoxConstraints($equal, $equal, 0.0, $maxH));
-            $kidSize = $kid->size();
-            $kidH = 0.0;
-            if ($kidSize !== null) {
-                $kidH = $kidSize->height;
+        foreach ($this->children as $child) {
+            $child->layout(new BoxConstraints($equal, $equal, 0.0, $maxH));
+            $childSize = $child->size();
+            $childHeight = 0.0;
+            if ($childSize !== null) {
+                $childHeight = $childSize->height;
             }
             $top = 0.0;
-            if ($kidH < $height) {
-                $top = ($height - $kidH) / 2.0;
+            if ($childHeight < $height) {
+                $top = ($height - $childHeight) / 2.0;
             }
-            $kid->setOffset($x, $top);
+            $child->setOffset($x, $top);
             $x += $equal + $gap;
         }
 
@@ -118,14 +118,14 @@ final class RenderSegmentedControl extends RenderBox implements ChildContainer
     #[\Override]
     protected function contentIntrinsicWidth(float $height): float
     {
-        $count = count($this->kids);
+        $count = count($this->children);
         if ($count === 0) {
             return 0.0;
         }
 
         $widest = 0.0;
-        foreach ($this->kids as $kid) {
-            $w = $kid->intrinsicWidth($height);
+        foreach ($this->children as $child) {
+            $w = $child->intrinsicWidth($height);
             if ($w > $widest) {
                 $widest = $w;
             }
@@ -139,8 +139,8 @@ final class RenderSegmentedControl extends RenderBox implements ChildContainer
     protected function contentIntrinsicHeight(float $width): float
     {
         $tallest = 0.0;
-        foreach ($this->kids as $kid) {
-            $h = $kid->intrinsicHeight($width);
+        foreach ($this->children as $child) {
+            $h = $child->intrinsicHeight($width);
             if ($h > $tallest) {
                 $tallest = $h;
             }

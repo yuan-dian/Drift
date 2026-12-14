@@ -84,12 +84,12 @@ final class SemanticsScrollTest extends SmokeTestCase
 
     private function tallContent(int $rows): Column
     {
-        $kids = [];
+        $children = [];
         for ($i = 0; $i < $rows; $i++) {
-            $kids[] = SizedBox::make()->width(320.0)->height(60.0);
+            $children[] = SizedBox::make()->width(320.0)->height(60.0);
         }
 
-        return Column::make()->children($kids);
+        return Column::make()->children($children);
     }
 
     // ① 内容溢出 ⇒ 滚动容器，主轴垂直，有可滚空间

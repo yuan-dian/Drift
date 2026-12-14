@@ -36,7 +36,7 @@ final class BarShadowApplication extends Application
 
     public function buildRoot(): Widget
     {
-        $kids = [
+        $children = [
             SizedBox::make(ScrollView::make(Column::make()->children([
                 Text::make('short 0'),
                 Text::make('short 1'),
@@ -44,10 +44,10 @@ final class BarShadowApplication extends Application
         ];
 
         for ($i = 0; $i < self::ROWS; ++$i) {
-            $kids[] = Text::make('row ' . $i);
+            $children[] = Text::make('row ' . $i);
         }
 
-        return ScrollView::make(Column::make()->children($kids));
+        return ScrollView::make(Column::make()->children($children));
     }
 
     /** 外层（有条的那根） */

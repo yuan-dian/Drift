@@ -28,12 +28,12 @@ final class ScrollViewBox extends SingleChildRenderObjectWidget
     private function __construct(
         private readonly float $offset,
         private readonly bool $vertical,
-        Widget $kid,
+        Widget $child,
         private readonly ?float $virtualExtent = null,
         private readonly float $sliceOrigin = 0.0,
         private readonly float $barOpacity = 1.0,
     ) {
-        parent::__construct($kid);
+        parent::__construct($child);
     }
 
     /**
@@ -46,12 +46,12 @@ final class ScrollViewBox extends SingleChildRenderObjectWidget
     public static function make(
         float $offset,
         bool $vertical,
-        Widget $kid,
+        Widget $child,
         ?float $virtualExtent = null,
         float $sliceOrigin = 0.0,
         float $barOpacity = 1.0,
     ): self {
-        return new self($offset, $vertical, $kid, $virtualExtent, $sliceOrigin, $barOpacity);
+        return new self($offset, $vertical, $child, $virtualExtent, $sliceOrigin, $barOpacity);
     }
 
     public function createRenderObject(BuildContext $context): RenderBox

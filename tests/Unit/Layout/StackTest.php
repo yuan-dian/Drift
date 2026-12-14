@@ -92,24 +92,24 @@ final class StackTest extends SmokeTestCase
 
     public function testAlignmentsBottomRightAndCenter(): void
     {
-        $brKid = new SolidBox(new Size(30.0, 10.0), 30.0, 10.0);
+        $brChild = new SolidBox(new Size(30.0, 10.0), 30.0, 10.0);
         $brStack = new RenderStack(Alignment::bottomRight(), StackFit::Loose);
-        $brStack->addChild($brKid);
+        $brStack->addChild($brChild);
         $brStack->layout(BoxConstraints::tight(new Size(100.0, 80.0)));
         check(
             'Stack · BottomRight ⇒ 子落右下（100−30, 80−10 = 70, 70）',
-            $brKid->offsetX() === 70.0 && $brKid->offsetY() === 70.0,
-            sprintf('实际 %.1f, %.1f', $brKid->offsetX(), $brKid->offsetY())
+            $brChild->offsetX() === 70.0 && $brChild->offsetY() === 70.0,
+            sprintf('实际 %.1f, %.1f', $brChild->offsetX(), $brChild->offsetY())
         );
 
-        $cKid = new SolidBox(new Size(30.0, 10.0), 30.0, 10.0);
+        $cChild = new SolidBox(new Size(30.0, 10.0), 30.0, 10.0);
         $cStack = new RenderStack(Alignment::center(), StackFit::Loose);
-        $cStack->addChild($cKid);
+        $cStack->addChild($cChild);
         $cStack->layout(BoxConstraints::tight(new Size(100.0, 80.0)));
         check(
             'Stack · Center ⇒ 子居中（(100−30)/2, (80−10)/2 = 35, 35）',
-            $cKid->offsetX() === 35.0 && $cKid->offsetY() === 35.0,
-            sprintf('实际 %.1f, %.1f', $cKid->offsetX(), $cKid->offsetY())
+            $cChild->offsetX() === 35.0 && $cChild->offsetY() === 35.0,
+            sprintf('实际 %.1f, %.1f', $cChild->offsetX(), $cChild->offsetY())
         );
 
         $this->flushChecks();

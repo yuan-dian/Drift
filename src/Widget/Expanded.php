@@ -17,15 +17,15 @@ use Drift\Layout\RenderProxy;
  */
 final class Expanded extends SingleChildRenderObjectWidget
 {
-    public function __construct(Widget $kid)
+    public function __construct(Widget $child)
     {
-        parent::__construct($kid);
+        parent::__construct($child);
         $this->grow(1);
     }
 
-    public static function make(Widget $kid): self
+    public static function make(Widget $child): self
     {
-        return new self($kid);
+        return new self($child);
     }
 
     /**

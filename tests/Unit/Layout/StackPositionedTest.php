@@ -47,10 +47,10 @@ use Drift\Widget\Widget;
  */
 final class StackPositionedTest extends SmokeTestCase
 {
-    /** @param list<Widget> $kids */
-    private static function stackBox(array $kids, ?Alignment $align = null): RenderStack
+    /** @param list<Widget> $children */
+    private static function stackBox(array $children, ?Alignment $align = null): RenderStack
     {
-        $stack = Stack::make()->children($kids);
+        $stack = Stack::make()->children($children);
         if ($align !== null) {
             $stack->alignment($align);
         }
@@ -85,10 +85,10 @@ final class StackPositionedTest extends SmokeTestCase
         $stack = self::stackBox(self::badgeStack());
         $stack->layout(BoxConstraints::loose(new Size(300.0, 300.0)));
 
-        $kids = $stack->children();
+        $children = $stack->children();
         expectBox($stack, 0.0, 0.0, 100.0, 80.0, 'Stack 定位 · 本盒尺寸 = 主内容（角标不撑大它）');
         expectBox(
-            $kids[1] ?? null,
+            $children[1] ?? null,
             72.0,
             8.0,
             20.0,
@@ -235,18 +235,18 @@ final class StackPositionedTest extends SmokeTestCase
         // ★ 用**会夹约束**的夹具（`LayoutCountBox`），不用 `SolidBox`：后者故意
         //   无视约束（它是 C6 的正向夹具）⇒ 在这里会撞"尺寸超出可用空间"的 Fatal，
         //   而真控件（文本 / 代理盒）是**静默被压到 0** —— 那才是用户会遇到的画面。
-        $kid = new LayoutCountBox(new Size(20.0, 10.0));
-        $kid->setStackIntent(\NAN, 8.0, \NAN, \NAN);
+        $child = new LayoutCountBox(new Size(20.0, 10.0));
+        $child->setStackIntent(\NAN, 8.0, \NAN, \NAN);
 
         $stack = new RenderStack();
-        $stack->addChild($kid);
+        $stack->addChild($child);
         $stack->layout(BoxConstraints::loose(new Size(300.0, 300.0)));
 
         expectBox($stack, 0.0, 0.0, 0.0, 0.0, 'Stack 定位 · 只有定位子 ⇒ 本盒 0×0（契约：定位子不撑大它）');
         check(
             'Stack 定位 · 那个子被压到 0×0（不是 20×10）⇒ 画面上什么都没有，也不报错',
-            $kid->size()?->width === 0.0 && $kid->size()?->height === 0.0,
-            \sprintf('实际 %.1f × %.1f', $kid->size()?->width ?? -1.0, $kid->size()?->height ?? -1.0),
+            $child->size()?->width === 0.0 && $child->size()?->height === 0.0,
+            \sprintf('实际 %.1f × %.1f', $child->size()?->width ?? -1.0, $child->size()?->height ?? -1.0),
         );
 
         // 契约之外补一条"不许静默"：0×0 是合法布局结果，但用户看不见任何东西，
@@ -301,17 +301,17 @@ final class StackPositionedTest extends SmokeTestCase
     {
         $stack = self::stackBox(self::badgeStack());
         $stack->layout(BoxConstraints::loose(new Size(300.0, 300.0)));
-        $kids = $stack->children();
+        $children = $stack->children();
 
         check(
             'Stack 定位 · 点在角标上（75,12）命中角标（在上层）',
-            ($stack->hitTest(75.0, 12.0) ?? null) === ($kids[1] ?? null),
-            '实际命中 ' . ($stack->hitTest(75.0, 12.0) === ($kids[1] ?? null) ? '角标' : '别的'),
+            ($stack->hitTest(75.0, 12.0) ?? null) === ($children[1] ?? null),
+            '实际命中 ' . ($stack->hitTest(75.0, 12.0) === ($children[1] ?? null) ? '角标' : '别的'),
         );
         check(
             'Stack 定位 · 点在主内容上（5,5）命中主内容（不是角标）',
-            ($stack->hitTest(5.0, 5.0) ?? null) === ($kids[0] ?? null),
-            '实际命中 ' . ($stack->hitTest(5.0, 5.0) === ($kids[0] ?? null) ? '主内容' : '别的'),
+            ($stack->hitTest(5.0, 5.0) ?? null) === ($children[0] ?? null),
+            '实际命中 ' . ($stack->hitTest(5.0, 5.0) === ($children[0] ?? null) ? '主内容' : '别的'),
         );
 
         $this->flushChecks();

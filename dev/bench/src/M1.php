@@ -8,8 +8,8 @@ namespace Drift\Bench;
  *
  * ── 这组基准要回答的唯一问题 ──────────────────────────────────────────────
  * v7 的"一棵树"让**孩子存在 `array` 里**，遍历时用 `toObject(Node::class)` 把
- * `php::Var` 恢复成 `Node` 再调静态方法。实现的形状不同：`RenderFlex::$kids`
- * 也是裸 `array`，遍历时直接 `$kid->layout($sub)` —— 那是**动态方法分派**。
+ * `php::Var` 恢复成 `Node` 再调静态方法。实现的形状不同：`RenderFlex::$children`
+ * 也是裸 `array`，遍历时直接 `$child->layout($sub)` —— 那是**动态方法分派**。
  *
  * ⇒ 所以判据**不是**"toObject 比类型化引用贵多少"（那个差距今天也存在），
  *   而是"**1 次 toObject + N 次静态调用** 与 **N 次动态分派** 谁更便宜"。

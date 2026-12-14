@@ -19,14 +19,14 @@ final class ModalHost extends SingleChildRenderObjectWidget
 {
     private ?Color $barrier = null;
 
-    public function __construct(Widget $kid)
+    public function __construct(Widget $child)
     {
-        parent::__construct($kid);
+        parent::__construct($child);
     }
 
-    public static function make(Widget $kid): self
+    public static function make(Widget $child): self
     {
-        return new self($kid);
+        return new self($child);
     }
 
     /** 遮罩色（**必须带 alpha**，否则下面全看不见）。 */

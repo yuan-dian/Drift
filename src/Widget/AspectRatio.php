@@ -34,20 +34,15 @@ final class AspectRatio extends NullableChildRenderObjectWidget
         parent::__construct();
     }
 
-    public static function make(float $ratio, ?Widget $kid = null): self
+    public static function make(float $ratio, ?Widget $child = null): self
     {
         $self = new self();
         $self->aspect($ratio);
-        if ($kid !== null) {
-            $self->kid = $kid;
+        if ($child !== null) {
+            $self->child = $child;
         }
 
         return $self;
-    }
-
-    public function kid(): ?Widget
-    {
-        return $this->kid;
     }
 
     public function createRenderObject(BuildContext $context): RenderBox

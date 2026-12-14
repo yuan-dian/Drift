@@ -33,8 +33,8 @@ final class StructureControlsTest extends SmokeTestCase
     private function flexHeights(?RenderBox $flexBox): array
     {
         $heights = [];
-        $flexBox?->visitChildren(static function (RenderBox $kid) use (&$heights): void {
-            $heights[] = $kid->size()?->height ?? -1.0;
+        $flexBox?->visitChildren(static function (RenderBox $child) use (&$heights): void {
+            $heights[] = $child->size()?->height ?? -1.0;
         });
 
         return $heights;
@@ -63,8 +63,8 @@ final class StructureControlsTest extends SmokeTestCase
         $columnFlex = $columnRoot->renderObject();
         $columnFlex?->layout(BoxConstraints::tight(new Size(100.0, 60.0)));
         $columnHeight = [];
-        $columnFlex?->visitChildren(static function (RenderBox $kid) use (&$columnHeight): void {
-            $columnHeight[] = $kid->size()?->height ?? -1.0;
+        $columnFlex?->visitChildren(static function (RenderBox $child) use (&$columnHeight): void {
+            $columnHeight[] = $child->size()?->height ?? -1.0;
         });
         check(
             '结构控件 · 端到端 flex 分配（Spacer 1:3 ⇒ 15 / 45，不是各 30）',
@@ -83,8 +83,8 @@ final class StructureControlsTest extends SmokeTestCase
         $rowFlex = $rowRoot->renderObject();
         $rowFlex?->layout(BoxConstraints::tight(new Size(120.0, 40.0)));
         $rowWidth = [];
-        $rowFlex?->visitChildren(static function (RenderBox $kid) use (&$rowWidth): void {
-            $rowWidth[] = $kid->size()?->width ?? -1.0;
+        $rowFlex?->visitChildren(static function (RenderBox $child) use (&$rowWidth): void {
+            $rowWidth[] = $child->size()?->width ?? -1.0;
         });
         check(
             '结构控件 · Row 主轴是横（1:3 分 120 ⇒ 30 / 90）',
@@ -139,7 +139,7 @@ final class StructureControlsTest extends SmokeTestCase
         check(
             'Flex · 非弹性子溢出（400>300）⇒ 弹性子拿 0、盒夹到 300（既有溢出行为不变）',
             $this->flexHeights($fxCBox) === [200.0, 200.0, 0.0] && $fxCBox?->size()?->height === 300.0,
-            'kids=' . implode(' / ', $this->flexHeights($fxCBox)) . ' box=' . (string) ($fxCBox?->size()?->height ?? -1.0),
+            'children=' . implode(' / ', $this->flexHeights($fxCBox)) . ' box=' . (string) ($fxCBox?->size()?->height ?? -1.0),
         );
 
         $this->flushChecks();
@@ -165,7 +165,7 @@ final class StructureControlsTest extends SmokeTestCase
     public function testCenterPushesChildToCenter(): void
     {
         $ctx = smokeContext();
-        $centerRoot = Center::make()->child(Spacer::make())->createElement();
+        $centerRoot = Center::make(Spacer::make())->createElement();
         $centerRoot->mount(null, $ctx);
         $centerBox = $centerRoot->renderObject();
         check(
@@ -173,14 +173,14 @@ final class StructureControlsTest extends SmokeTestCase
             $centerBox instanceof RenderProxy && $centerBox->mods()->alignment() !== null,
         );
         $centerBox?->layout(BoxConstraints::tight(new Size(100.0, 100.0)));
-        $centerKid = null;
-        $centerBox?->visitChildren(static function (RenderBox $kid) use (&$centerKid): void {
-            $centerKid = $kid;
+        $centerChild = null;
+        $centerBox?->visitChildren(static function (RenderBox $child) use (&$centerChild): void {
+            $centerChild = $child;
         });
         check(
             '结构控件 · Center 把孩子推到正中（tight 100×100 里 offset 50,50）',
-            $centerKid !== null && $centerKid->offsetX() === 50.0 && $centerKid->offsetY() === 50.0,
-            sprintf('offset (%.6g, %.6g)', $centerKid?->offsetX() ?? -1.0, $centerKid?->offsetY() ?? -1.0),
+            $centerChild !== null && $centerChild->offsetX() === 50.0 && $centerChild->offsetY() === 50.0,
+            sprintf('offset (%.6g, %.6g)', $centerChild?->offsetX() ?? -1.0, $centerChild?->offsetY() ?? -1.0),
         );
 
         $this->flushChecks();
@@ -190,26 +190,26 @@ final class StructureControlsTest extends SmokeTestCase
     {
         $ctx = smokeContext();
         // 松约束：盒 = 内容尺寸，子**不许**被推出盒外（2026-10-23 修）
-        $centerLooseRoot = Center::make()->child(Spacer::make())->createElement();
+        $centerLooseRoot = Center::make(Spacer::make())->createElement();
         $centerLooseRoot->mount(null, $ctx);
         $centerLooseBox = $centerLooseRoot->renderObject();
         $centerLooseBox?->layout(BoxConstraints::loose(new Size(100.0, 100.0)));
-        $centerLooseKid = null;
-        $centerLooseBox?->visitChildren(static function (RenderBox $kid) use (&$centerLooseKid): void {
-            $centerLooseKid = $kid;
+        $centerLooseChild = null;
+        $centerLooseBox?->visitChildren(static function (RenderBox $child) use (&$centerLooseChild): void {
+            $centerLooseChild = $child;
         });
         check(
             '结构控件 · Center 松约束：盒 = 内容尺寸，子偏移 0（不被推出盒外）',
             $centerLooseBox?->size()?->width === 0.0
-                && $centerLooseKid !== null
-                && $centerLooseKid->offsetX() === 0.0
-                && $centerLooseKid->offsetY() === 0.0,
+                && $centerLooseChild !== null
+                && $centerLooseChild->offsetX() === 0.0
+                && $centerLooseChild->offsetY() === 0.0,
             sprintf(
                 '盒 %.6g×%.6g，子 offset (%.6g, %.6g)',
                 $centerLooseBox?->size()?->width ?? -1.0,
                 $centerLooseBox?->size()?->height ?? -1.0,
-                $centerLooseKid?->offsetX() ?? -1.0,
-                $centerLooseKid?->offsetY() ?? -1.0,
+                $centerLooseChild?->offsetX() ?? -1.0,
+                $centerLooseChild?->offsetY() ?? -1.0,
             ),
         );
 
@@ -220,18 +220,18 @@ final class StructureControlsTest extends SmokeTestCase
     {
         $ctx = smokeContext();
         // 带 padding：偏移按「内容区 − 内容」算（2026-10-23 修）
-        $centerPadRoot = Center::make()->child(Spacer::make())->paddingAll(10.0)->createElement();
+        $centerPadRoot = Center::make(Spacer::make())->paddingAll(10.0)->createElement();
         $centerPadRoot->mount(null, $ctx);
         $centerPadBox = $centerPadRoot->renderObject();
         $centerPadBox?->layout(BoxConstraints::tight(new Size(100.0, 100.0)));
-        $centerPadKid = null;
-        $centerPadBox?->visitChildren(static function (RenderBox $kid) use (&$centerPadKid): void {
-            $centerPadKid = $kid;
+        $centerPadChild = null;
+        $centerPadBox?->visitChildren(static function (RenderBox $child) use (&$centerPadChild): void {
+            $centerPadChild = $child;
         });
         check(
             '结构控件 · Center + padding(10)：偏移按内容区 80 算 ⇒ (80−0)/2 = 40',
-            $centerPadKid !== null && $centerPadKid->offsetX() === 40.0 && $centerPadKid->offsetY() === 40.0,
-            sprintf('offset (%.6g, %.6g)', $centerPadKid?->offsetX() ?? -1.0, $centerPadKid?->offsetY() ?? -1.0),
+            $centerPadChild !== null && $centerPadChild->offsetX() === 40.0 && $centerPadChild->offsetY() === 40.0,
+            sprintf('offset (%.6g, %.6g)', $centerPadChild?->offsetX() ?? -1.0, $centerPadChild?->offsetY() ?? -1.0),
         );
 
         $this->flushChecks();

@@ -71,7 +71,7 @@ final class AnimatedOpacityState extends State
      */
     public function build(BuildContext $ctx): Widget
     {
-        return Opacity::make($this->scalar()->value(), $this->view()->kid());
+        return Opacity::make($this->scalar()->value(), $this->view()->child());
     }
 
     private function scalar(): AnimatedScalar

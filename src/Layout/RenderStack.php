@@ -22,7 +22,7 @@ final class RenderStack extends RenderBox implements ChildContainer
     use MultiChildBox;
 
     /** @var list<RenderBox> */
-    private array $kids = [];
+    private array $children = [];
 
     private readonly Alignment $align;
 
@@ -55,7 +55,7 @@ final class RenderStack extends RenderBox implements ChildContainer
         $tightH = $expand && $constraints->hasBoundedHeight();
 
         // ① 子约束（同一条约束给所有子 —— `Stack` 不区分"主内容/角标"）
-        $kidBox = $this->childConstraints($constraints, $tightW, $tightH);
+        $childBox = $this->childConstraints($constraints, $tightW, $tightH);
 
         // ② 量 + ③ 求 max。`Expand` 的有界轴直接取父给的尺寸（不来自子）。
         $maxW = $constraints->maxWidth;
@@ -63,20 +63,20 @@ final class RenderStack extends RenderBox implements ChildContainer
         $w = $tightW ? $maxW : 0.0;
         $h = $tightH ? $maxH : 0.0;
 
-        foreach ($this->kids as $kid) {
-            if ($kid->hasInset()) {
+        foreach ($this->children as $child) {
+            if ($child->hasInset()) {
                 continue;
             }
-            $kid->layout($kidBox);
-            $kidSize = $kid->size();
-            if ($kidSize === null) {
+            $child->layout($childBox);
+            $childSize = $child->size();
+            if ($childSize === null) {
                 continue;
             }
             if (!$tightW) {
-                $w = \max($w, $kidSize->width);
+                $w = \max($w, $childSize->width);
             }
             if (!$tightH) {
-                $h = \max($h, $kidSize->height);
+                $h = \max($h, $childSize->height);
             }
         }
 
@@ -88,15 +88,15 @@ final class RenderStack extends RenderBox implements ChildContainer
         $this->reportCollapse($own, $constraints);
 
         // ⑤ 只定位、不重排。偏移相对**本盒尺寸**（不是约束上限），否则松约束下子被推出盒外。
-        foreach ($this->kids as $kid) {
-            if ($kid->hasInset()) {
+        foreach ($this->children as $child) {
+            if ($child->hasInset()) {
                 // 定位子在本盒尺寸已知后才 layout（每个子只 layout 一次）。
-                $this->layoutPositioned($kid, $own);
+                $this->layoutPositioned($child, $own);
 
                 continue;
             }
 
-            $kid->setOffset($this->alignX($kid, $own), $this->alignY($kid, $own));
+            $child->setOffset($this->alignX($child, $own), $this->alignY($child, $own));
         }
 
         return $own;
@@ -105,11 +105,11 @@ final class RenderStack extends RenderBox implements ChildContainer
     protected function contentIntrinsicWidth(float $height): float
     {
         $max = 0.0;
-        foreach ($this->kids as $kid) {
-            if ($kid->hasInset()) {
+        foreach ($this->children as $child) {
+            if ($child->hasInset()) {
                 continue; // 与 `performLayout()` 同口径：定位子不撑大本盒
             }
-            $max = \max($max, $kid->intrinsicWidth($height));
+            $max = \max($max, $child->intrinsicWidth($height));
         }
 
         return $max;
@@ -118,11 +118,11 @@ final class RenderStack extends RenderBox implements ChildContainer
     protected function contentIntrinsicHeight(float $width): float
     {
         $max = 0.0;
-        foreach ($this->kids as $kid) {
-            if ($kid->hasInset()) {
+        foreach ($this->children as $child) {
+            if ($child->hasInset()) {
                 continue;
             }
-            $max = \max($max, $kid->intrinsicHeight($width));
+            $max = \max($max, $child->intrinsicHeight($width));
         }
 
         return $max;
@@ -140,15 +140,15 @@ final class RenderStack extends RenderBox implements ChildContainer
     {
         $ownW = $own->width;
         $ownH = $own->height;
-        if ($ownW > 0.0 || $ownH > 0.0 || $this->kids === []) {
+        if ($ownW > 0.0 || $ownH > 0.0 || $this->children === []) {
             return;
         }
         if ($constraints->maxWidth <= 0.0 && $constraints->maxHeight <= 0.0) {
             return;
         }
 
-        foreach ($this->kids as $kid) {
-            if (!$kid->hasInset()) {
+        foreach ($this->children as $child) {
+            if (!$child->hasInset()) {
                 return;   // 有非定位子 ⇒ 尺寸来自它，0×0 只能是它自己也是 0（另一个问题）
             }
         }
@@ -201,12 +201,12 @@ final class RenderStack extends RenderBox implements ChildContainer
      * 排一个**定位子**（`inset` 声明了至少一条边）：约束按边收紧，偏移按边算。
      * 声明两条对边 ⇒ 那一轴紧（拉伸）；只给一边 ⇒ 只收上限；都不给 ⇒ 退回 `Alignment`。
      */
-    private function layoutPositioned(RenderBox $kid, Size $own): void
+    private function layoutPositioned(RenderBox $child, Size $own): void
     {
-        $l = $kid->insetLeft();
-        $r = $kid->insetRight();
-        $t = $kid->insetTop();
-        $b = $kid->insetBottom();
+        $l = $child->insetLeft();
+        $r = $child->insetRight();
+        $t = $child->insetTop();
+        $b = $child->insetBottom();
 
         $hasL = !\is_nan($l);
         $hasR = !\is_nan($r);
@@ -252,45 +252,45 @@ final class RenderStack extends RenderBox implements ChildContainer
             $maxH = $span < 0.0 ? 0.0 : $span;
         }
 
-        $kid->layout(new BoxConstraints($minW, $maxW, $minH, $maxH));
+        $child->layout(new BoxConstraints($minW, $maxW, $minH, $maxH));
 
         // ── ② 偏移（要等子尺寸定下来才敢算"距右"）──────────────────
-        $kidSize = $kid->size();
-        if ($kidSize === null) {
+        $childSize = $child->size();
+        if ($childSize === null) {
             return;
         }
 
-        $x = $this->alignX($kid, $own);
+        $x = $this->alignX($child, $own);
         if ($hasL) {
             $x = $l;
         } elseif ($hasR) {
             // 夹到 0：本仓不产生负偏移；子比可用宽还大时贴左边（放不下，非算错）。
-            $rest = $ownW - $r - $kidSize->width;
+            $rest = $ownW - $r - $childSize->width;
             $x = $rest < 0.0 ? 0.0 : $rest;
         }
 
-        $y = $this->alignY($kid, $own);
+        $y = $this->alignY($child, $own);
         if ($hasT) {
             $y = $t;
         } elseif ($hasB) {
-            $rest = $ownH - $b - $kidSize->height;
+            $rest = $ownH - $b - $childSize->height;
             $y = $rest < 0.0 ? 0.0 : $rest;
         }
 
-        $kid->setOffset($x, $y);
+        $child->setOffset($x, $y);
     }
 
     /**
      * 非定位子的水平落点。
      */
-    private function alignX(RenderBox $kid, Size $own): float
+    private function alignX(RenderBox $child, Size $own): float
     {
-        $kidSize = $kid->size();
-        if ($kidSize === null) {
+        $childSize = $child->size();
+        if ($childSize === null) {
             return 0.0;
         }
 
-        $free = $own->width - $kidSize->width;
+        $free = $own->width - $childSize->width;
         if ($free <= 0.0) {
             // 子比盒宽（`PassThrough` 下可能）⇒ 贴左边，不产生负偏移
             return 0.0;
@@ -300,14 +300,14 @@ final class RenderStack extends RenderBox implements ChildContainer
     }
 
     /** 见 {@see alignX()} */
-    private function alignY(RenderBox $kid, Size $own): float
+    private function alignY(RenderBox $child, Size $own): float
     {
-        $kidSize = $kid->size();
-        if ($kidSize === null) {
+        $childSize = $child->size();
+        if ($childSize === null) {
             return 0.0;
         }
 
-        $free = $own->height - $kidSize->height;
+        $free = $own->height - $childSize->height;
         if ($free <= 0.0) {
             return 0.0;
         }

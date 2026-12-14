@@ -16,7 +16,7 @@
 
 ### 组合式入口
 
-`build()` 必须是纯函数：同样的入参与 `$ctx` 给出同样的子树；业务数据从构造器注入，不从 `$ctx` 取。链式设值方法必须调 `final protected mutate()`，否则能绕过封存、在挂载后改字段；封存后写入本来会在 `mutate()` 里响亮失败。包装别人的孩子时用 `clone $kid` 再贴自己的修饰（`__clone()` 会重置封存位），不要把同一个描述实例漏给两处。
+`build()` 必须是纯函数：同样的入参与 `$ctx` 给出同样的子树；业务数据从构造器注入，不从 `$ctx` 取。链式设值方法必须调 `final protected mutate()`，否则能绕过封存、在挂载后改字段；封存后写入本来会在 `mutate()` 里响亮失败。包装别人的孩子时用 `clone $child` 再贴自己的修饰（`__clone()` 会重置封存位），不要把同一个描述实例漏给两处。
 
 需要一个"要跨 build 活"的值时才换 `StatefulWidget`：它实现 `createState()`，值放进 `State` 字段；更新时 `Element` 复用同一个 `State`，新描述通过 `didUpdateWidget()` 送达，不是换一个 State 实例。
 

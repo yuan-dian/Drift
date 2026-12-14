@@ -9,7 +9,7 @@ namespace Drift\Widget;
  * ```php
  * final class Padding extends SingleChildRenderObjectWidget
  * {
- *     public static function make(Widget $kid): self { return new self($kid); }
+ *     public static function make(Widget $child): self { return new self($child); }
  *
  *     public function createRenderObject(BuildContext $context): RenderBox
  *     {
@@ -26,7 +26,7 @@ namespace Drift\Widget;
  *
  * 本仓的结构与修饰是**两条可变性**：
  * - **修饰可变** —— `->paddingAll(8)` 走 `mutate()` + `return $this`（`Widget` 主干）。
- * - **结构不可变** —— `Padding::make($kid)` 的子只在构造期落一次。`Widget` 重建时
+ * - **结构不可变** —— `Padding::make($child)` 的子只在构造期落一次。`Widget` 重建时
  *   整体换新（§13.2 盒换新），所以没有"就地换子"的需求。
  *
  * Flutter 全员不可变（`copyWith`），本仓没有那个语法糖、AOT 下也不愿多分配一次；
@@ -42,11 +42,11 @@ namespace Drift\Widget;
 abstract class SingleChildRenderObjectWidget extends RenderBoxWidget
 {
     /** 唯一子节点 */
-    protected readonly Widget $kid;
+    protected readonly Widget $child;
 
-    protected function __construct(Widget $kid)
+    protected function __construct(Widget $child)
     {
-        $this->kid = $kid;
+        $this->child = $child;
 
         parent::__construct();
     }
@@ -59,13 +59,13 @@ abstract class SingleChildRenderObjectWidget extends RenderBoxWidget
      */
     public function child(): Widget
     {
-        return $this->kid;
+        return $this->child;
     }
 
     #[\Override]
     final public function expandChildren(): array
     {
-        return [$this->kid];
+        return [$this->child];
     }
 
     #[\Override]

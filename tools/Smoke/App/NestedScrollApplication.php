@@ -50,7 +50,7 @@ final class NestedScrollApplication extends Application
 
     public function buildRoot(): Widget
     {
-        $kids = [
+        $children = [
             Text::make('top'),
             // ② 装得下：收到滚轮也动不了
             ScrollView::make(self::rows('short', 2)),
@@ -59,7 +59,7 @@ final class NestedScrollApplication extends Application
         ];
 
         for ($i = 0; $i < self::PUSH_DOWN; ++$i) {
-            $kids[] = Text::make('push ' . $i);
+            $children[] = Text::make('push ' . $i);
         }
 
         // ④ 折叠线下的长列表，首行可聚焦 —— 焦点显现的落点
@@ -67,13 +67,13 @@ final class NestedScrollApplication extends Application
         for ($i = 0; $i < self::INNER_ROWS; ++$i) {
             $deep[] = Text::make('deep ' . $i);
         }
-        $kids[] = SizedBox::make(ScrollView::make(Column::make()->children($deep)))->size(300.0, 80.0);
+        $children[] = SizedBox::make(ScrollView::make(Column::make()->children($deep)))->size(300.0, 80.0);
 
         for ($i = 0; $i < self::TAIL; ++$i) {
-            $kids[] = Text::make('tail ' . $i);
+            $children[] = Text::make('tail ' . $i);
         }
 
-        return ScrollView::make(Column::make()->children($kids));
+        return ScrollView::make(Column::make()->children($children));
     }
 
     private static function rows(string $prefix, int $count): Column

@@ -122,7 +122,7 @@ final class OverlayLabApplication extends Application
 
         $modal = Modal::make()
             ->title($title)
-            ->child($content);
+            ->body($content);
 
         $this->modals[] = $modal;
         $this->showModal($modal);
@@ -133,7 +133,7 @@ final class OverlayLabApplication extends Application
     {
         $modal = Modal::make()
             ->title($title)
-            ->child(Column::make()->spacing(4.0)->children([
+            ->body(Column::make()->spacing(4.0)->children([
                 TextField::make()->label('新名称')->autoFocus(),
                 Button::make('确定')->command('modal.inside'),
             ]));

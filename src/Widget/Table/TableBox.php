@@ -38,8 +38,8 @@ final class TableBox extends RenderBoxWidget
         private readonly float $headerHeight,
         private readonly float $contentHeight,
         private readonly float $sliceOrigin,
-        private readonly Widget $headerKid,
-        private readonly Widget $bodyKid,
+        private readonly Widget $headerChild,
+        private readonly Widget $bodyChild,
         private readonly float $barOpacity,
         private readonly ?Rect $focusRect,
         private readonly ?Rect $headerFocusRect,
@@ -55,8 +55,8 @@ final class TableBox extends RenderBoxWidget
         float $headerHeight,
         float $contentHeight,
         float $sliceOrigin,
-        Widget $headerKid,
-        Widget $bodyKid,
+        Widget $headerChild,
+        Widget $bodyChild,
         float $barOpacity,
         ?Rect $focusRect = null,
         ?Rect $headerFocusRect = null,
@@ -68,8 +68,8 @@ final class TableBox extends RenderBoxWidget
             $headerHeight,
             $contentHeight,
             $sliceOrigin,
-            $headerKid,
-            $bodyKid,
+            $headerChild,
+            $bodyChild,
             $barOpacity,
             $focusRect,
             $headerFocusRect,
@@ -80,7 +80,7 @@ final class TableBox extends RenderBoxWidget
     #[\Override]
     public function expandChildren(): array
     {
-        return [$this->headerKid, $this->bodyKid];
+        return [$this->headerChild, $this->bodyChild];
     }
 
     public function createRenderObject(BuildContext $context): RenderBox

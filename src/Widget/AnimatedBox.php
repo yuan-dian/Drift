@@ -30,14 +30,14 @@ use Drift\Layout\RenderBox;
  */
 final class AnimatedBox extends SingleChildRenderObjectWidget
 {
-    private function __construct(Widget $kid)
+    private function __construct(Widget $child)
     {
-        parent::__construct($kid);
+        parent::__construct($child);
     }
 
-    public static function make(Widget $kid): self
+    public static function make(Widget $child): self
     {
-        return new self($kid);
+        return new self($child);
     }
 
     public function createRenderObject(BuildContext $context): RenderBox

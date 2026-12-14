@@ -60,8 +60,8 @@ final class ModalTest extends SmokeTestCase
         if ($node instanceof RenderPopupPanel) {
             return $node;
         }
-        foreach (childBoxes($node) as $kid) {
-            $hit = self::findPanel($kid);
+        foreach (childBoxes($node) as $child) {
+            $hit = self::findPanel($child);
             if ($hit !== null) {
                 return $hit;
             }
@@ -474,7 +474,7 @@ final class ModalTest extends SmokeTestCase
 
     public function testBuildShapeIsHostCenterPanel(): void
     {
-        $el = Modal::make()->child(Text::make('只有正文'))->createElement();
+        $el = Modal::make()->body(Text::make('只有正文'))->createElement();
         $el->mount(null, smokeContext());
         $box = $el->effectiveBox();
 

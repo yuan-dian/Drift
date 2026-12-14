@@ -25,23 +25,27 @@ use Drift\Layout\RenderWrap;
 final class Wrap extends MultiChildRenderObjectWidget
 {
     /** @var list<Widget> */
-    private array $kids = [];
+    private array $children = [];
     private Axis $direction = Axis::Horizontal;
-    private float $gap = 0.0;
-    private float $runGap = 0.0;
+    private float $spacing = 0.0;
+    private float $runSpacing = 0.0;
     private FlexAlign $align = FlexAlign::Start;
     private FlexAlign $runAlign = FlexAlign::Start;
 
-    public static function make(): self
+    /**
+     * @param list<Widget> $children 顺序即分行序（贪心累加，装不下就断行）
+     * @param float $spacing 同一行内相邻子项的间距
+     */
+    public static function make(array $children = [], float $spacing = 0.0): self
     {
-        return new self();
+        return (new self())->children($children)->spacing($spacing);
     }
 
-    /** @param list<Widget> $kids 顺序即分行序（贪心累加，装不下就断行） */
-    public function children(array $kids): static
+    /** @param list<Widget> $children 顺序即分行序（贪心累加，装不下就断行） */
+    public function children(array $children): static
     {
         $this->mutate();
-        $this->kids = $kids;
+        $this->children = $children;
 
         return $this;
     }
@@ -59,7 +63,7 @@ final class Wrap extends MultiChildRenderObjectWidget
     public function spacing(float $value): static
     {
         $this->mutate();
-        $this->gap = $value;
+        $this->spacing = $value;
 
         return $this;
     }
@@ -68,7 +72,7 @@ final class Wrap extends MultiChildRenderObjectWidget
     public function runSpacing(float $value): static
     {
         $this->mutate();
-        $this->runGap = $value;
+        $this->runSpacing = $value;
 
         return $this;
     }
@@ -98,12 +102,12 @@ final class Wrap extends MultiChildRenderObjectWidget
 
     public function createRenderObject(BuildContext $context): RenderBox
     {
-        return new RenderWrap($this->direction, $this->gap, $this->runGap, $this->align, $this->runAlign);
+        return new RenderWrap($this->direction, $this->spacing, $this->runSpacing, $this->align, $this->runAlign);
     }
 
     /** @return list<Widget> */
-    public function kidList(BuildContext $context): array
+    public function buildChildren(BuildContext $context): array
     {
-        return $this->kids;
+        return $this->children;
     }
 }

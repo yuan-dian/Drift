@@ -49,8 +49,8 @@ final class GridFixtures
     public static function cellWidths(RenderFlex $row): array
     {
         $out = [];
-        foreach ($row->children() as $kid) {
-            $size = $kid->size();
+        foreach ($row->children() as $child) {
+            $size = $child->size();
             $out[] = $size === null ? -1.0 : $size->width;
         }
 

@@ -125,15 +125,15 @@ final class GeomFingerprint
                 ));
 
             // 收集后**反序入栈** ⇒ 出栈顺序 = 子节点的插入顺序（正序 DFS）
-            $kids = [];
-            $b->visitChildren(static function (RenderObject $c) use (&$kids): void {
+            $children = [];
+            $b->visitChildren(static function (RenderObject $c) use (&$children): void {
                 if ($c instanceof RenderBox) {
-                    $kids[] = $c;
+                    $children[] = $c;
                 }
             });
             $d = $depth + 1;
-            for ($i = \count($kids) - 1; $i >= 0; $i--) {
-                $stack[] = [$kids[$i], $d];
+            for ($i = \count($children) - 1; $i >= 0; $i--) {
+                $stack[] = [$children[$i], $d];
             }
         }
 

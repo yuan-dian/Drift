@@ -21,7 +21,7 @@ final class CursorApplication extends Application
 {
     public function buildRoot(): Widget
     {
-        return Center::make()->cursor(CursorShape::PointingHand)->child(Text::make('hit me'));
+        return Center::make(Text::make('hit me'))->cursor(CursorShape::PointingHand);
     }
 
     public function title(): string

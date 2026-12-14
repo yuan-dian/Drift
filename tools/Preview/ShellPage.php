@@ -49,7 +49,7 @@ final class ShellPage extends StatelessPage
                     Column::make()->spacing(12.0)->children([
                         Text::make('内容槽（center）')->title(),
                         Text::make('tight 填满剩余矩形；页面自己决定滚动（M5）')->body(),
-                        Center::make()->child(
+                        Center::make(
                             Column::make()->spacing(8.0)->children([
                                 Spinner::make(),
                                 Text::make('加载中…')->caption(),

@@ -157,7 +157,7 @@ final class FeedbackPage extends ShowcasePage
         $this->env->showModal(
             Modal::make()
                 ->title('确认删除')
-                ->child(Column::make()->spacing(12.0)->children([
+                ->body(Column::make()->spacing(12.0)->children([
                     Text::make('删除后不可恢复，确定吗？')->body(),
                     Wrap::make()->runSpacing(8.0)->spacing(8.0)->children([
                         Button::make('取消'),
@@ -174,7 +174,7 @@ final class FeedbackPage extends ShowcasePage
             Modal::make()
                 ->title('必须处理')
                 ->dismissible(false)
-                ->child(Column::make()->spacing(12.0)->children([
+                ->body(Column::make()->spacing(12.0)->children([
                     Text::make('这个对话框没有关闭按钮：ESC 被吞、点遮罩也被吞，'
                         . '只能点下面的按钮（那条路永远有效）。')->body(),
                     Button::make('知道了')->variant(ButtonVariant::Primary),
@@ -188,7 +188,7 @@ final class FeedbackPage extends ShowcasePage
         $this->env->showModal(
             Modal::make()
                 ->title('重命名')
-                ->child(Column::make()->spacing(12.0)->children([
+                ->body(Column::make()->spacing(12.0)->children([
                     TextField::make()
                         ->label('新名称')
                         ->placeholder('输入一个名字')
@@ -201,9 +201,9 @@ final class FeedbackPage extends ShowcasePage
         );
     }
 
-    private function panel(StubState $which, Widget $kid): Widget
+    private function panel(StubState $which, Widget $child): Widget
     {
-        return Offstage::make($kid, $this->tab === $which);
+        return Offstage::make($child, $this->tab === $which);
     }
 
     private function pick(StubState $tab): void

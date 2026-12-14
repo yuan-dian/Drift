@@ -25,7 +25,7 @@ use Drift\Dev\Lint\SourceQuery;
  * ★ **`$this` 的别名同样豁免**（2026-12-03，外部工程实测）：`$root = $this;` 之后
  *   `children([$root->label(), $root->label()])` 与直接写 `$this->label()` 是同一件事，
  *   而豁免只认字面 `$this` 时，把 `$this` 存进局部变量这个**最常见**的写法就全成了误报。
- * ★ 只扫 `children(`（§15.6.1 的批量子节点入口）；`->child(...)` 无此问题。
+ * ★ 只扫 `children(`（§15.6.1 的批量子节点入口）。单子入口在构造期就定死，没有别名问题。
  */
 final class AliasMutate implements Rule
 {

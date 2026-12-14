@@ -13,7 +13,7 @@ use Drift\Dev\Lint\Rule;
  *
  * ## 背景（2026-11-03）
  *
- * `save` → `translate($kid->offsetX(), $kid->offsetY())` → `paintComposed` →
+ * `save` → `translate($child->offsetX(), $child->offsetY())` → `paintComposed` →
  * `restore` 这四行原先在 **10 处**逐字重复：`RenderFlex` / `RenderStack` /
  * `RenderWrap` / `RenderDock` / `RenderSegmentedControl` / `RenderProxyBox` /
  * `RenderScrollView` / `RenderPopupPanel` / `RenderTable` ×2。

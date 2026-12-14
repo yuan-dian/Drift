@@ -36,8 +36,8 @@ final class EachTest extends SmokeTestCase
             ->items(self::USERS, fn(array $u): Widget => Text::make($u['name'])->body());
 
         // keyFn 产出的 key 真的落到了子 widget 上 —— 不是"能调用"就算完
-        $eachKids = $eachWidget->itemWidgets();
-        check('Each · 每个 item 都带上了 keyFn 产出的 key', count($eachKids) === 3 && $eachKids[1]->identity()?->value === 3, var_export($eachKids[1]->identity()?->value, true));
+        $eachChildren = $eachWidget->itemWidgets();
+        check('Each · 每个 item 都带上了 keyFn 产出的 key', count($eachChildren) === 3 && $eachChildren[1]->identity()?->value === 3, var_export($eachChildren[1]->identity()?->value, true));
 
         $this->flushChecks();
     }
@@ -52,13 +52,13 @@ final class EachTest extends SmokeTestCase
         $eachRoot = $eachWidget->createElement();
         $eachRoot->mount(null, $ctx);
         check('Each · 挂载铺出 3 个子 Element', $eachRoot->childCount() === 3);
-        $firstKidElement = $eachRoot->childAt(0);
+        $firstChildElement = $eachRoot->childAt(0);
         $eachRoot->update(
             Each::make(fn(array $u): int => $u['id'])->items(self::USERS, fn(array $u): Widget => Text::make($u['name'])->body())
         );
         check(
             'Each · key 相同 ⇒ diff 复用同一个 Element（State 不重置）',
-            $eachRoot->childAt(0) === $firstKidElement
+            $eachRoot->childAt(0) === $firstChildElement
         );
 
         $reordered = [['id' => 3, 'name' => '乙'], ['id' => 7, 'name' => '甲'], ['id' => 9, 'name' => '丙']];

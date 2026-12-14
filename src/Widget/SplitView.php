@@ -54,7 +54,7 @@ final class SplitView extends MultiChildRenderObjectWidget
      *   Widget 的 Element 造，Widget 被丢弃时盒一起走）。
      * ★ **同一个 `SplitView` 实例不要挂到两处**：`createRenderObject()` 每次覆盖
      *   本字段，挂两处时后一个会把前一个的引用顶掉，拖动就操作到别人的盒上。
-     *   `kidList()` 只拿得到 `BuildContext`（不持 Element），所以没有"从 Element
+     *   `buildChildren()` 只拿得到 `BuildContext`（不持 Element），所以没有"从 Element
      *   反查盒"的第二条路 —— 这是零 State 的代价，换的是拖动期不重建任何 Widget。
      * ★ 类型写 `RenderBox` 而不是 `RenderSplitView`：`updateRenderObject()` 的形参
      *   静态类型是 `RenderBox`，赋给窄类型属性是 **AOT 编译期**硬错误（不是运行时才炸），
@@ -180,7 +180,7 @@ final class SplitView extends MultiChildRenderObjectWidget
     }
 
     /** @return list<Widget> */
-    public function kidList(BuildContext $context): array
+    public function buildChildren(BuildContext $context): array
     {
         $horizontal = $this->axis !== Axis::Vertical;
 

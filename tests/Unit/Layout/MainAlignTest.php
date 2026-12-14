@@ -39,8 +39,8 @@ final class MainAlignTest extends SmokeTestCase
     private static function offsets(RenderFlex $row): array
     {
         $out = [];
-        foreach ($row->children() as $kid) {
-            $out[] = $kid->offsetX();
+        foreach ($row->children() as $child) {
+            $out[] = $child->offsetX();
         }
 
         return $out;
@@ -143,8 +143,8 @@ final class MainAlignTest extends SmokeTestCase
 
         $column->layout(BoxConstraints::tight(new Size(80.0, 200.0)));
         $y = [];
-        foreach ($column->children() as $kid) {
-            $y[] = $kid->offsetY();
+        foreach ($column->children() as $child) {
+            $y[] = $child->offsetY();
         }
 
         check(

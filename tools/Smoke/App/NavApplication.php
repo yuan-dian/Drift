@@ -63,7 +63,7 @@ final class NavApplication extends Application
                     $this->pressed[] = 'cancelled';
                 }),
             ]))
-            ->center(Center::make()->child(Text::make('内容')));
+            ->center(Center::make(Text::make('内容')));
     }
 
     public function title(): string

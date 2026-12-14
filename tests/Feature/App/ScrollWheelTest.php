@@ -68,12 +68,12 @@ final class ScrollWheelTest extends SmokeTestCase
         if ($box === null) {
             return null;
         }
-        $kid = null;
-        $box->visitChildren(function (RenderObject $child) use (&$kid): void {
-            $kid = $child;
+        $found = null;
+        $box->visitChildren(function (RenderObject $child) use (&$found): void {
+            $found = $child;
         });
 
-        return $kid instanceof RenderBox ? $kid->offsetY() : null;
+        return $found instanceof RenderBox ? $found->offsetY() : null;
     }
 
     private static function tableBoxOf(?Element $root): ?RenderTable

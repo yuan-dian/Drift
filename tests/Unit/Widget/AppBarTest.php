@@ -37,16 +37,16 @@ use Drift\Widget\Spacer;
 final class AppBarTest extends SmokeTestCase
 {
     /** @return list<RenderBox> */
-    private static function kidsOf(?RenderBox $box): array
+    private static function childrenOf(?RenderBox $box): array
     {
-        $kids = [];
-        $box?->visitChildren(static function (RenderObject $kid) use (&$kids): void {
-            if ($kid instanceof RenderBox) {
-                $kids[] = $kid;
+        $children = [];
+        $box?->visitChildren(static function (RenderObject $child) use (&$children): void {
+            if ($child instanceof RenderBox) {
+                $children[] = $child;
             }
         });
 
-        return $kids;
+        return $children;
     }
 
     /**
@@ -67,12 +67,12 @@ final class AppBarTest extends SmokeTestCase
 
         check('AppBar · 渲染盒是 RenderAppBar（RenderFlex 的 chrome 子类）', $box instanceof RenderAppBar);
 
-        $kids = self::kidsOf($box);
+        $children = self::childrenOf($box);
         check(
             'AppBar · 标题与按钮排成一行（按钮在标题右侧、不重叠）',
-            \count($kids) === 2
-                && $kids[1]->offsetX() >= $kids[0]->offsetX() + ($kids[0]->size()?->width ?? 0.0),
-            \sprintf('%d 个子盒', \count($kids))
+            \count($children) === 2
+                && $children[1]->offsetX() >= $children[0]->offsetX() + ($children[0]->size()?->width ?? 0.0),
+            \sprintf('%d 个子盒', \count($children))
         );
     }
 
@@ -126,17 +126,17 @@ final class AppBarTest extends SmokeTestCase
      * ★ 顺序固定（最小化 / 最大化 / 关闭 从左到右）—— 写反了用户会点到关闭。
      * ★ 必须是**最后三个**、前面紧跟 `Spacer`：漏了 `Spacer` 按钮就贴在标题右边
      *   而不是贴窗口右边。
-     * ★ 比 smoke 多验了 `$wbKids[3]`（最大化）：原来只验了 2 和 4，实现把中间那个
+     * ★ 比 smoke 多验了 `$wbChildren[3]`（最大化）：原来只验了 2 和 4，实现把中间那个
      *   换成别的控件类型时 `count === 5` 仍成立、判据照样绿。
      */
     public function testWindowButtonsContract(): void
     {
-        $kids = AppBar::make()->title('条')->windowButtons()->kidList(smokeContext());
+        $children = AppBar::make()->title('条')->windowButtons()->buildChildren(smokeContext());
 
         $names = [];
-        foreach ($kids as $kid) {
-            if ($kid instanceof Button) {
-                $names[] = $kid->commandName();
+        foreach ($children as $child) {
+            if ($child instanceof Button) {
+                $names[] = $child->commandName();
             }
         }
         check(
@@ -146,17 +146,17 @@ final class AppBarTest extends SmokeTestCase
         );
         check(
             'AppBar · windowButtons ⇒ 按钮贴右边（前面紧跟弹性占位，且是最后三个子项）',
-            \count($kids) === 5
-                && $kids[1] instanceof Spacer
-                && $kids[2] instanceof IconButton
-                && $kids[3] instanceof IconButton
-                && $kids[4] instanceof IconButton,
-            'kids=' . \count($kids)
+            \count($children) === 5
+                && $children[1] instanceof Spacer
+                && $children[2] instanceof IconButton
+                && $children[3] instanceof IconButton
+                && $children[4] instanceof IconButton,
+            'children=' . \count($children)
         );
         check(
             'AppBar · 不声明 windowButtons ⇒ 一个窗口按钮都不画（有原生标题栏的窗口不该有两排）',
             \array_filter(
-                AppBar::make()->title('条')->kidList(smokeContext()),
+                AppBar::make()->title('条')->buildChildren(smokeContext()),
                 static fn($k): bool => $k instanceof Button && \str_starts_with((string) $k->commandName(), 'window.'),
             ) === [],
             '意外画了窗口按钮'

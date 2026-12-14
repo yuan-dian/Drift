@@ -39,6 +39,8 @@ final class ApiSurface
         $unmatched = 0;
         $layer = self::layerOf($rel);
         $currentClass = null;
+        $currentClassApi = false;
+        $claimedLine = -1;   // attach 已归属的声明行号（避免主循环重复记工厂）
 
         $lines = explode("\n", $src);
         $docBuf = null;   // 待归属的 docblock 行
@@ -53,7 +55,7 @@ final class ApiSurface
                     continue;
                 }
                 $mentions += self::mentionsOf($docBuf);
-                [$newEntries, $newUnmatched] = self::attach($docBuf, $lines, $i, $rel, $layer, $docLine, $currentClass);
+                [$newEntries, $newUnmatched, $claimedLine] = self::attach($docBuf, $lines, $i, $rel, $layer, $docLine, $currentClass, $currentClassApi);
                 $entries = [...$entries, ...$newEntries];
                 $unmatched += $newUnmatched;
                 $docBuf = null;
@@ -68,7 +70,7 @@ final class ApiSurface
                 $docBuf = [$line];
                 $docLine = $lineno;
                 $mentions += self::mentionsOf($docBuf);
-                [$newEntries, $newUnmatched] = self::attach($docBuf, $lines, $i, $rel, $layer, $docLine, $currentClass);
+                [$newEntries, $newUnmatched, $claimedLine] = self::attach($docBuf, $lines, $i, $rel, $layer, $docLine, $currentClass, $currentClassApi);
                 $entries = [...$entries, ...$newEntries];
                 $unmatched += $newUnmatched;
                 $docBuf = null;
@@ -81,10 +83,21 @@ final class ApiSurface
                 continue;
             }
 
-            // 无 docblock 也要跟踪当前类（方法的 owner 靠它）
+            // 无 docblock 也要跟踪当前类（方法的 owner 靠它）；顺带补上"类级 @api
+            // 覆盖公开工厂"这条 —— 工厂多半没有自己的 docblock，走不到 attach。
+            // ★ `$lineno === $claimedLine` 的行 attach 已经处理过，这里再判会把它刚
+            //   定下的 `$currentClassApi` 冲成 false（类声明行会被走两遍）。
             $decl = self::parseDeclaration($trim);
-            if ($decl !== null && \in_array($decl['kind'], self::TYPE_KINDS, true)) {
-                $currentClass = $decl['symbol'];
+            if ($decl !== null && $lineno !== $claimedLine) {
+                if (\in_array($decl['kind'], self::TYPE_KINDS, true)) {
+                    $currentClass = $decl['symbol'];
+                    $currentClassApi = false;
+                } elseif ($currentClassApi && $decl['kind'] === 'method') {
+                    $entry = self::factoryEntry($lines, $i, $rel, $layer, $lineno, $currentClass);
+                    if ($entry !== null) {
+                        $entries[] = $entry;
+                    }
+                }
             }
         }
 
@@ -376,6 +389,32 @@ final class ApiSurface
         );
         self::assert($sigOf($r)['K::NAME'] === '', '常量不该取签名');
 
+        // 正例：类级 @api 覆盖公开静态工厂（参数名是冻结面，必须可机检）
+        $r = self::parseSource(
+            "/**\n * @api\n */\nclass L\n{\n    public static function make(int \$a, bool \$b = false): self { return new self(); }\n\n    public static function symmetric(float \$horizontal = 0.0, float \$vertical = 0.0): self { return new self(); }\n\n    public function other(int \$a): void {}\n}\n",
+            'src/Widget/L.php'
+        );
+        $syms = array_column($r['entries'], 'symbol');
+        self::assert(\in_array('L::make()', $syms, true), '类级 @api 没覆盖 make: ' . implode(',', $syms));
+        self::assert(\in_array('L::symmetric()', $syms, true), '类级 @api 没覆盖非 make 的静态工厂: ' . implode(',', $syms));
+        self::assert(!\in_array('L::other()', $syms, true), '实例方法不该继承类级 @api');
+        $mk = array_values(array_filter($r['entries'], static fn (array $e): bool => $e['symbol'] === 'L::make()'))[0];
+        self::assert($mk['visibility'] === 'api' && str_contains($mk['signature'], 'int $a'), 'make 签名不对: ' . $mk['signature']);
+
+        // 反例：类没有 @api ⇒ 它的 make 不进面
+        $r = self::parseSource(
+            "class M\n{\n    public static function make(): self { return new self(); }\n}\n",
+            'src/Widget/M.php'
+        );
+        self::assert($r['entries'] === [], '无 @api 的类不该产出条目');
+
+        // 反例：非 public static 的同名方法不继承（类级 @api 只覆盖公开工厂）
+        $r = self::parseSource(
+            "/**\n * @api\n */\nclass N\n{\n    private static function make(): self { return new self(); }\n}\n",
+            'src/Widget/N.php'
+        );
+        self::assert(array_column($r['entries'], 'symbol') === ['N'], '私有 make 不该进面');
+
         // snapshot / diff：三类差异都要分得开
         $snap = self::snapshot(['api' => [
             ['symbol' => 'B::x()', 'signature' => 'x'],
@@ -412,9 +451,9 @@ final class ApiSurface
      *
      * @param list<string> $docBuf docblock 全部行（含闭合行）
      * @param list<string> $lines  全文件行
-     * @return array{0: list<array<string, string|int>>, 1: int} [新 entries, unmatched 增量]
+     * @return array{0: list<array<string, string|int>>, 1: int, 2: int} [新 entries, unmatched 增量, 归属的声明行号]
      */
-    private static function attach(array $docBuf, array $lines, int $i, string $rel, string $layer, int $docLine, ?string &$currentClass): array
+    private static function attach(array $docBuf, array $lines, int $i, string $rel, string $layer, int $docLine, ?string &$currentClass, bool &$currentClassApi): array
     {
         $pending = self::annotationsOf($docBuf);
         $entries = [];
@@ -434,22 +473,67 @@ final class ApiSurface
             }
             if (\in_array($decl['kind'], self::TYPE_KINDS, true)) {
                 $currentClass = $decl['symbol'];
+                $currentClassApi = \in_array('api', $pending, true);
             }
+
+            $signature = self::signatureOf($lines, $j, $decl['kind']);
+            $symbol = self::symbolOf($decl, $currentClass);
+
             foreach ($pending as $vis) {
                 $entries[] = [
                     'file' => $rel,
                     'line' => $docLine,
                     'layer' => $layer,
-                    'symbol' => self::symbolOf($decl, $currentClass),
+                    'symbol' => $symbol,
                     'kind' => $decl['kind'],
                     'visibility' => $vis,
-                    'signature' => self::signatureOf($lines, $j, $decl['kind']),
+                    'signature' => $signature,
                 ];
             }
-            break;
+
+            // 类级 @api 覆盖它的公开静态工厂（`$pending === []`：自带 @api / @internal 时
+            // 上面已经记过，别记第二遍，也别把显式 @internal 覆盖成 api）。
+            if ($currentClassApi && $pending === [] && $decl['kind'] === 'method') {
+                $entry = self::factoryEntry($lines, $j, $rel, $layer, $docLine, $currentClass);
+                if ($entry !== null) {
+                    $entries[] = $entry;
+                }
+            }
+
+            return [$entries, $unmatched, $j + 1];
         }
 
-        return [$entries, $unmatched];
+        return [$entries, $unmatched, -1];
+    }
+
+    /**
+     * `@api` 类的**公开静态工厂**条目；不是公开静态方法就返回 null。
+     *
+     * 为什么单独收这一类：静态工厂是"怎么造这个值"的唯一入口，参数名就是下游写
+     * 命名实参时用的名字，而**参数名改了就断**（PHP 没有参数别名，也就没有
+     * deprecation 通道）。实例方法的参数名同样公开，但 `@api` 类的方法大多没有
+     * 独立标注行、被归进 `@internal` —— 那条更大的口子另有裁决，这里只守工厂。
+     *
+     * @return array<string, string|int>|null
+     */
+    private static function factoryEntry(array $lines, int $j, string $rel, string $layer, int $docLine, ?string $currentClass): ?array
+    {
+        $signature = self::signatureOf($lines, $j, 'method');
+        if (!str_starts_with($signature, 'public static function ') || $currentClass === null) {
+            return null;
+        }
+
+        $name = substr($signature, \strlen('public static function '), (int) strcspn(substr($signature, \strlen('public static function ')), '('));
+
+        return [
+            'file' => $rel,
+            'line' => $docLine,
+            'layer' => $layer,
+            'symbol' => $currentClass . '::' . $name . '()',
+            'kind' => 'method',
+            'visibility' => 'api',
+            'signature' => $signature,
+        ];
     }
 
     /**

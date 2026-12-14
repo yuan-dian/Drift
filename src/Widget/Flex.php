@@ -25,7 +25,7 @@ use Drift\Layout\RenderFlex;
 abstract class Flex extends MultiChildRenderObjectWidget
 {
     /** @var list<Widget> */
-    protected array $kids = [];
+    protected array $children = [];
     protected float $spacing = 0.0;
     protected EdgeInsets $padding;
     protected FlexAlign $cross = FlexAlign::Start;
@@ -53,13 +53,26 @@ abstract class Flex extends MultiChildRenderObjectWidget
     /** true = `Column`（主轴竖）；false = `Row`（主轴横） */
     abstract protected function isVertical(): bool;
 
-    /** @param list<Widget> $kids */
-    public function children(array $kids): static
+    /** @param list<Widget> $children */
+    public function children(array $children): static
     {
         $this->mutate();
-        $this->kids = $kids;
+        $this->children = $children;
 
         return $this;
+    }
+
+    /**
+     * `make` 的落地：构造入口与链式走**同一份**实现，抄两份必然漂移。
+     *
+     * 构造只收骨架（子 + 主轴间距）；对齐 / 内距 / 溢出留在链上 —— 那些是调参，
+     * 而且链上方法有 `@deprecated` 通道，参数名没有（PHP 不能给参数起别名）。
+     *
+     * @param list<Widget> $children
+     */
+    protected function configure(array $children, float $spacing): static
+    {
+        return $this->children($children)->spacing($spacing);
     }
 
     /** 主轴相邻子的间距（不含 padding） */
@@ -159,8 +172,8 @@ abstract class Flex extends MultiChildRenderObjectWidget
     }
 
     /** @return list<Widget> */
-    public function kidList(BuildContext $context): array
+    public function buildChildren(BuildContext $context): array
     {
-        return $this->kids;
+        return $this->children;
     }
 }

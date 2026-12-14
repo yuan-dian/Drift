@@ -492,15 +492,15 @@ final class BoxChildrenProbeState extends State
 
     public function build(BuildContext $context): Widget
     {
-        $kids = [
+        $children = [
             SizedBox::make()->size(10.0, 10.0),
             SizedBox::make()->size(20.0, 10.0),
             SizedBox::make()->size(30.0, 10.0),
         ];
         if ($this->dropOne) {
-            \array_pop($kids);   // 只删不加：unmount 不标脏，缺口全靠 adoptBoxes 兜
+            \array_pop($children);   // 只删不加：unmount 不标脏，缺口全靠 adoptBoxes 兜
         }
 
-        return Column::make()->children($kids);
+        return Column::make()->children($children);
     }
 }
