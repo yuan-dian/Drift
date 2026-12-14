@@ -139,6 +139,46 @@ final class OverlayEntry
     /** 关闭后焦点回到哪（`policy()->restoresFocusOnClose()` 为真时入栈快照，§6） */
     public ?Element $restoreFocus = null;
 
+    // ── 进出场（`OverlayManager::fade()` 开启；`fadeMs == 0` ⇒ 硬切，行为与之前逐字节相同）──
+
+    /** 本条目进出场时长（毫秒；入栈时从 manager 的默认值抄一份） */
+    public float $fadeMs = 0.0;
+
+    /** 进场剩余毫秒（框架每帧减到 0） */
+    public float $enterMs = 0.0;
+
+    /**
+     * 出场剩余毫秒；`> 0` = **正在关闭**。
+     *
+     * ★ 这个状态必须与"还在栈里"分开：`closing` 的条目仍要被布局与绘制（否则没有
+     *   淡出），但对交互、命中、焦点陷阱、`isMenuOpen()` 已经不存在了。
+     */
+    public float $exitMs = 0.0;
+
+    /** 当前不透明度（框架每帧写，渲染时经 `RenderBox::setCompose()` 消费） */
+    public float $opacity = 1.0;
+
+    /**
+     * 是否正在出场。
+     *
+     * ★ 独立布尔而不是 `exitMs > 0`：tick 把 `exitMs` 减到 0 之后还要**真摘**一次，
+     *   那一刻若靠 `exitMs` 判，就会重新进入"延迟摘除"分支 ⇒ 永远摘不掉。
+     */
+    public bool $closing = false;
+
+    /**
+     * 动画基准是否已对齐（框架写）。
+     *
+     * ★ 入栈时刻没有时间戳，而帧是事件驱动的 —— 隔 5 秒才弹的菜单若把"上一帧到
+     *   现在"的间隔整段记给淡入，进场会一帧跳完。所以第一次 tick 只记基准不走相位。
+     */
+    public bool $animStarted = false;
+
+    public function isClosing(): bool
+    {
+        return $this->closing;
+    }
+
     public function __construct(Widget $panel, OverlayPolicy $policy)
     {
         $this->id = self::$nextId++;

@@ -13,6 +13,8 @@ function drift_x11_set_title(int $hwnd, string $title): void {}
 function drift_x11_set_min_size(int $hwnd, int $w, int $h): void {}
 function drift_x11_place_window(int $hwnd, float $x, float $y, float $w, float $h, bool $maximized): void {}
 function drift_x11_maximize_toggle(int $hwnd): void {}
+function drift_x11_set_fullscreen(int $hwnd, bool $on): void {}
+function drift_x11_set_topmost(int $hwnd, bool $on): void {}
 function drift_x11_minimize(int $hwnd): void {}
 function drift_x11_window_position(int $hwnd): array {}
 function drift_x11_window_state(int $hwnd): array {}

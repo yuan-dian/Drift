@@ -186,6 +186,29 @@ final class MacosWindowHost implements WindowHost
         return (bool) ($state['maximized'] ?? false);
     }
 
+    /**
+     * 未接（M1）：`toggleFullScreen:` 会走系统自带的"进入全屏空间"动画，与
+     * 「泵消息由 PHP 驱动」的循环模型冲突 —— 那段动画期间 AppKit 会自己跑 runloop。
+     * 形状已定（`[window toggleFullScreen:nil]` + `NSWindowCollectionBehavior`），
+     * 等 macOS 真机验收时一起接。在此之前是 no-op，`isFullscreen()` 恒 `false`。
+     */
+    public function setFullscreen(int $windowHandle, bool $on): void
+    {
+    }
+
+    public function isFullscreen(int $windowHandle): bool
+    {
+        return false;
+    }
+
+    /**
+     * 未接（M1）：`[window setLevel:NSFloatingWindowLevel]`。
+     * 与 `setFullscreen()` 同批，等真机验收。
+     */
+    public function setAlwaysOnTop(int $windowHandle, bool $on): void
+    {
+    }
+
     public function setCursor(int $windowHandle, CursorShape $shape): void
     {
         // 枚举 value 即桥 ABI 编号；名字→NSCursor 的映射只在桥里一处。

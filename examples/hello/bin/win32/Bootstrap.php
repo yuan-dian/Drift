@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Hello;
 
 use Drift\App\AppEntry;
+use Drift\App\SingleInstance;
 use Drift\App\WindowSet;
 use Drift\Platform\Win32\Win32Platform;
 
@@ -43,6 +44,14 @@ final class Bootstrap extends AppEntry
     protected function start(): void
     {
         $platform = new Win32Platform();
+
+        // 单实例：第二次启动把已有窗口提到前台后退出。`hello` 是桌面应用，
+        // 多开没有意义（两份进程会各写一份 `window.state`，后写覆盖先写）。
+        // ★ 与 `DRIFT_TWO_WINDOWS` 不冲突：那是**同一进程**内开两窗。
+        if (!SingleInstance::claim($platform, self::APP_NAME)) {
+            return;
+        }
+
         $set = new WindowSet($platform, self::APP_NAME);
 
         $set->open(
@@ -53,6 +62,21 @@ final class Bootstrap extends AppEntry
                 return new HelloApplication();
             },
         )->setMinSize(self::MIN_WIDTH, self::MIN_HEIGHT);
+
+        // ★ **真机全屏探针**（`DRIFT_FULLSCREEN=1`）：启动即覆盖整块显示器。
+        //   验收点是"客户区 == 屏幕物理尺寸 + style 含 WS_POPUP"，只有真实壳能答。
+        //   与 `DRIFT_TWO_WINDOWS` 同性质：默认不设 ⇒ 行为与之前逐字节相同。
+        //   `2` = 进入后立刻退出：验**还原点**（原外框 + 原 style 都回来了）。
+        $fullscreenProbe = \getenv('DRIFT_FULLSCREEN');
+        if ($fullscreenProbe === '1' || $fullscreenProbe === '2') {
+            $main = $set->windows()[array_key_first($set->windows())] ?? null;
+            if ($main !== null) {
+                $main->host()->setFullscreen($main->handle(), true);
+                if ($fullscreenProbe === '2') {
+                    $main->host()->setFullscreen($main->handle(), false);
+                }
+            }
+        }
 
         // ★★ **真机多窗口探针**（`DRIFT_TWO_WINDOWS=1`）：再建一个窗口、装第二个
         //   `HelloApplication` 实例。验收点是"两个窗口各自收自己的事件、各自跑帧、

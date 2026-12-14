@@ -28,8 +28,8 @@ final class PlatformContractTest extends SmokeTestCase
 {
     private const EXPECTED = [
         'clipboard', 'configDir', 'consumeModalBlockedMs', 'dialog', 'fatalBox',
-        'hooks', 'imeCaret', 'input', 'launcher', 'now', 'pumpEvents', 'screen', 'surface', 'tray',
-        'uiLanguages', 'waitEvents', 'window',
+        'hooks', 'imeCaret', 'input', 'instanceLock', 'launcher', 'now', 'pumpEvents',
+        'screen', 'surface', 'tray', 'uiLanguages', 'waitEvents', 'window',
     ];
 
     public function testInterfaceShapeIsPinned(): void

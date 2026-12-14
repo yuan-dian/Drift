@@ -13,8 +13,10 @@ namespace Drift\App;
  */
 interface OverlayView
 {
+    /** 最上层**还活着**的条目（出场中的不算，见 A235） */
     public function top(): ?OverlayEntry;
 
+    /** 栈里实际有几层 —— **含出场中的**（它还要被画完） */
     public function count(): int;
 
     public function at(int $index): ?OverlayEntry;

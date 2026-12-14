@@ -574,6 +574,49 @@ void php_drift_x11_maximize_toggle(Int hwnd)
     XFlush(d);
 }
 
+/**
+ * 发一条 `_NET_WM_STATE` client message（EWMH 的标准开关）。
+ *
+ * ★ `action`：0 = remove / 1 = add / 2 = toggle。写操作一律用 add/remove，
+ *   不用 toggle —— 重复调用要幂等（toggle 会把"已经是全屏"关掉）。
+ * ★ `data[3] = 1` 是 source indication（1 = 应用）。缺这一项时部分 WM 会把请求
+ *   当成"用户操作"，在焦点策略上做出不同反应。
+ * ★ WM 不支持 EWMH ⇒ atom 为 0，直接 no-op（不是错误：纯 Xlib WM 确实没有这概念）。
+ */
+static void sendNetWmState(Int hwnd, const char *atomName, int action)
+{
+    Display *d = display();
+    if (d == nullptr || hwnd <= 0) return;
+    Atom state = XInternAtom(d, "_NET_WM_STATE", 0);
+    Atom target = XInternAtom(d, atomName, 0);
+    if (state == 0 || target == 0) return;
+    XEvent ev = {};
+    ev.client.type = CLIENT_MESSAGE;
+    ev.client.window = (Window)(uintptr_t)hwnd;
+    ev.client.message_type = state;
+    ev.client.format = 32;
+    ev.client.data[0] = action;
+    ev.client.data[1] = (long)target;
+    ev.client.data[2] = 0;
+    ev.client.data[3] = 1;
+    ev.client.data[4] = 0;
+    XSendEvent(d, XDefaultRootWindow(d), 0,
+               X11_SUBSTRUCTURE_REDIRECT | X11_SUBSTRUCTURE_NOTIFY, &ev);
+    XFlush(d);
+}
+
+void php_drift_x11_set_fullscreen(Int hwnd, Bool on)
+{
+    // 覆盖整块屏 + 压过任务栏由 WM 按 EWMH 处理；框架不自己算几何
+    // （多屏 / 面板位置 / 工作区都是 WM 的知识，照抄 Win32 的 rcMonitor 会分叉）。
+    sendNetWmState(hwnd, "_NET_WM_STATE_FULLSCREEN", (bool)on ? 1 : 0);
+}
+
+void php_drift_x11_set_topmost(Int hwnd, Bool on)
+{
+    sendNetWmState(hwnd, "_NET_WM_STATE_ABOVE", (bool)on ? 1 : 0);
+}
+
 void php_drift_x11_minimize(Int hwnd)
 {
     Display *d = display();
@@ -622,11 +665,12 @@ Array php_drift_x11_window_state(Int hwnd)
         out.set("h", (Int)h);
     }
 
-    // _NET_WM_STATE：atom 数组，含 MAXIMIZED_VERT/HORZ 即最大化。
+    // _NET_WM_STATE：atom 数组，含 MAXIMIZED_VERT/HORZ 即最大化、含 FULLSCREEN 即全屏。
     Atom state = XInternAtom(d, "_NET_WM_STATE", 0);
     Atom vert = XInternAtom(d, "_NET_WM_STATE_MAXIMIZED_VERT", 0);
     Atom horz = XInternAtom(d, "_NET_WM_STATE_MAXIMIZED_HORZ", 0);
-    bool maxV = false, maxH = false;
+    Atom full = XInternAtom(d, "_NET_WM_STATE_FULLSCREEN", 0);
+    bool maxV = false, maxH = false, isFull = false;
     if (state != 0) {
         Atom actual = 0;
         int fmt = 0;
@@ -638,12 +682,14 @@ Array php_drift_x11_window_state(Int hwnd)
             for (unsigned long i = 0; i < nitems; i++) {
                 if (atoms[i] == vert) maxV = true;
                 if (atoms[i] == horz) maxH = true;
+                if (atoms[i] == full) isFull = true;
             }
             XFree(prop);
         }
     }
     out.set("max_v", Bool(maxV));
     out.set("max_h", Bool(maxH));
+    out.set("fullscreen", Bool(isFull));
 
     // WM_STATE（ICCCM）：2×32-bit，第一个 long == 3 ⇒ IconicState。
     Atom wmState = XInternAtom(d, "WM_STATE", 0);

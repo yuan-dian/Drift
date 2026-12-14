@@ -119,6 +119,29 @@ interface WindowHost
     public function isMaximized(int $windowHandle): bool;
 
     /**
+     * 全屏：覆盖**整块显示器**（压过任务栏），无边框。
+     *
+     * ★ 桌面语义的全屏（Qt `showFullScreen` / Electron `setFullScreen`），不是独占全屏；
+     *   与 `setFrameless()` 正交（那条改的是"客户区要不要等于整窗"）。
+     * ★ 平台自己保存还原点（style / 外框 / 最大化态），退出时原样恢复；
+     *   **幂等**：重复设 `true` 不覆盖还原点。
+     * ★ **不持久化**（`WindowStateStore` 不记）：F11 是临时态，下次启动该回原样。
+     * 平台没接 ⇒ no-op（`isFullscreen()` 恒 `false`）。
+     */
+    public function setFullscreen(int $windowHandle, bool $on): void;
+
+    /** 当前是否全屏（读平台记的状态，不从样式反推） */
+    public function isFullscreen(int $windowHandle): bool;
+
+    /**
+     * 置顶（`WS_EX_TOPMOST` / `_NET_WM_STATE_ABOVE`）。
+     *
+     * 与全屏正交：全屏窗口也可以不置顶，置顶窗口也可以不全屏。不持久化。
+     * 平台没接 ⇒ no-op。
+     */
+    public function setAlwaysOnTop(int $windowHandle, bool $on): void;
+
+    /**
      * 设置鼠标指针形状。
      * 收 `CursorShape` 而非 `int`（避免把"IBeam 是哪个数字"泄漏到调用点）。不触发重绘（输入态）。
      *

@@ -22,13 +22,15 @@
 
 `SemanticsRole` 是 string backed，`value` 就是序列化形状（直接进 devtools 快照），不含平台编号，改 `value` 不改 ABI。加角色的判据是：人能指着说"这是一个 X"，且它承载内容、交互、集合、状态或壳之一。
 
-- 有声明者的角色：`button`（`Button` 及 `NavButton` / `Menu`）、`textfield`、`scroll`、`table`、`tree`、`treeitem`、`row`、`dialog`、`checkbox`、`radio`、`switch`、`progress`、`slider`。
+- 有声明者的角色：`button`（`Button` / `NavButton`）、`textfield`、`scroll`、`table`、`tree`、`treeitem`、`row`、`dialog`、`checkbox`、`radio`、`switch`、`progress`、`slider`、`menubar`、`menu`、`menuitem`、`separator`。
+- 菜单族（`MenuBar` / `Menu` / `MenuItem`）从前一律借 `button`：读屏念"文件，按钮"，用户以为点一下直接执行，而它其实只是展开；一列菜单项被念成"一堆按钮"，层级与位置全丢。分隔线（`MenuItem::separator()`）单独给 `separator`——它不该是个"没有名字的按钮"。
+- 每个角色都必须在 `cpp-src/win32/uia.cc` 的 `uiaControlTypeFor()` 里有一行：漏了不报错、不写日志，只是静默掉到 `Custom`，客户端认不出控件类型。`cppbridge` 判据双向对账（角色缺映射 / 映射缺角色都红）。
 - `Text` / `Icon` / `Image` **不给角色**：Drift 没有 Flutter 式语义合并，叶子嵌在交互控件内部，给了会让"按名字点按钮"变成选中里面的文字。要文本可被找到，用按钮的 `semName`。
 - `Padding` / `Row` / `Stack` / `Card` 等纯布局、装饰、动画包装一律不给角色——它们是结构不是语义。
 
 一个控件只声明**一个**角色。例如 `Table` 声明 `table` 而不是 `scroll`（滚动能力走 `Scrollable` 接口，与语义无关）；内部 `LazyColumn` 是子节点，自己贡献 `scroll` 节点，两者不抢。`TreeView` 同理：树本身声明 `tree`，滚动由内部的 `LazyColumn` 承担。
 
-行节点有两条不对称的规矩，别照抄：`TreeItem` 从 `Button` 借点击与焦点，但语义上不是按钮——换成行角色会连带掐掉 `InvokePattern`（按 ControlType 分派），改角色时两处条件必须同时改；`DataItem` / `Row` 不一样，`SelectionItemPattern` 按 `selectState != 0` 分派且与 ControlType 无关，`Select()` 复用 Invoke 消息合成点击，所以换角色不要求额外 Pattern。行角色只在"可选中且整行选择"的表里声明，纯展示表 / 格级选择不声明。
+行节点有两条不对称的规矩，别照抄：`TreeItem` 从 `Button` 借点击与焦点，但语义上不是按钮——换成行角色会连带掐掉 `InvokePattern`（按 ControlType 分派），改角色时两处条件必须同时改；`DataItem` / `Row` 不一样，`SelectionItemPattern` 按 `selectState != 0` 分派且与 ControlType 无关，`Select()` 复用 Invoke 消息合成点击，所以换角色不要求额外 Pattern。行角色只在"可选中且整行选择"的表里声明，纯展示表 / 格级选择不声明。菜单项（`MenuItem`）走的是前者：`menuitem` 的 Invoke 条件已和 `button` / `treeitem` 并列写进同一处判据。
 
 `SemanticsNode` 的状态字段用**三态**表达"有没有这个概念"，不是合成一个 bool：
 

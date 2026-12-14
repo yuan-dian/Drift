@@ -26,6 +26,10 @@ final class FakeWindowHost implements WindowHost
     /** @var list<array{0: Rect, 1: bool}> */
     public array $placed = [];
 
+    private bool $fullscreen = false;
+
+    private bool $alwaysOnTop = false;
+
     public function __construct(
         private ?Point $position = null,
         private Size $client = new Size(0.0, 0.0),
@@ -162,6 +166,27 @@ final class FakeWindowHost implements WindowHost
     public function isMaximized(int $windowHandle): bool
     {
         return $this->maximized;
+    }
+
+    /** 假窗口也记状态：全屏切换的**幂等性**要靠它验（重复设 true 不重抓还原点） */
+    public function setFullscreen(int $windowHandle, bool $on): void
+    {
+        $this->fullscreen = $on;
+    }
+
+    public function isFullscreen(int $windowHandle): bool
+    {
+        return $this->fullscreen;
+    }
+
+    public function setAlwaysOnTop(int $windowHandle, bool $on): void
+    {
+        $this->alwaysOnTop = $on;
+    }
+
+    public function alwaysOnTop(): bool
+    {
+        return $this->alwaysOnTop;
     }
 
     public function setCursor(int $windowHandle, CursorShape $shape): void

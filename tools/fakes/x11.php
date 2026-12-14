@@ -36,6 +36,14 @@ if (!function_exists('drift_x11_create')) {
         $GLOBALS['DRIFT_FAKE_X11_PLACE'][] = [$hwnd, $x, $y, $w, $h, $maximized];
     }
     function drift_x11_maximize_toggle(int $hwnd): void {}
+    function drift_x11_set_fullscreen(int $hwnd, bool $on): void
+    {
+        $GLOBALS['DRIFT_FAKE_X11_FULLSCREEN'][$hwnd] = $on;
+    }
+    function drift_x11_set_topmost(int $hwnd, bool $on): void
+    {
+        $GLOBALS['DRIFT_FAKE_X11_TOPMOST'][$hwnd] = $on;
+    }
     function drift_x11_minimize(int $hwnd): void {}
     function drift_x11_window_position(int $hwnd): array
     {
@@ -43,7 +51,7 @@ if (!function_exists('drift_x11_create')) {
     }
     function drift_x11_window_state(int $hwnd): array
     {
-        return ['max_v' => false, 'max_h' => false, 'iconic' => false];
+        return ['max_v' => false, 'max_h' => false, 'iconic' => false, 'fullscreen' => false];
     }
     function drift_x11_wait(float $timeout_ms): array { return ['type' => 'timeout']; }
     function drift_x11_present(int $hwnd, string $rgba, int $width, int $height): void {}

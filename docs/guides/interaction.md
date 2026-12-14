@@ -71,6 +71,14 @@
 
 菜单在**命令分发之后**才关，因为 handler 可能自己开另一个面板；模态不走这条，确认对话框在命令执行时必须还在。
 
+### 进出场
+
+`Application::overlayFade(140.0)` 打开淡入淡出（默认 `0` = 硬切，既有像素基线按硬切写）。时长是**全局默认值**，只影响之后入栈的条目——已经在显示的浮层不会突然开始淡入。
+
+关闭是两件事：`closing` 一置真，它立刻从命中、`isMenuOpen()`、焦点陷阱、`hasSnackbar()` 与 `top()` 里消失，但**仍被布局与绘制**直到退场结束才真摘。所以「淡出中途还能点到已经关掉的面板」这类事不会发生。焦点在置 `closing` 的那一刻就回锚，不等动画。
+
+不透明度经 `RenderBox::setCompose()` 写，不走 Widget 重建——否则每帧重建面板，滚动位置回顶、`Select` 面板重新拉数据。
+
 ## 语义事件
 
 控件用 `Widget::semantics(Role, name, value, enabled)` 声明语义，这是字段赋值不是虚方法覆写；不声明就不进语义树。`SemanticsBuilder` 遍历树收成语义树，`AppShell::pumpSemantics()` 在帧末把扁平快照推给 UIA sink，没有 sink 就不建、零开销。`Range` 类控件另用 `semanticsRange(float, float)`，与 `semantics()` 正交。

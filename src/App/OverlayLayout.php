@@ -6,6 +6,7 @@ namespace Drift\App;
 use Drift\Errors;
 use Drift\Geometry\BoxConstraints;
 use Drift\Layout\RenderBox;
+use Throwable;
 
 /**
  * 浮层**几何布局**：帧循环每帧一次的纯几何段（量 + 定位 + 夹取）。
@@ -25,8 +26,12 @@ final class OverlayLayout
      * 锚点被虚拟化回收 / 所在行被删 ⇒ 条目自动 pop，否则浮层悬在左上角。
      * 先清扫再定位：清扫在快照上做，避免边遍历边改栈。
      */
-    public function placeOverlays(BoxConstraints $constraints): void
+    public function placeOverlays(BoxConstraints $constraints, float $nowMs = 0.0): void
     {
+        // 进出场相位先推进：本帧的 `opacity` 要在下面写 `setCompose()` 之前就是新的
+        // （顺序反了会整体晚一帧，淡入看起来"卡一下才动"）。
+        $this->host->tick($nowMs);
+
         try {
             $this->syncPanelSignatures();
 
@@ -126,6 +131,7 @@ final class OverlayLayout
             $e->x = 0.0;
             $e->y = 0.0;
             $box->setBase(0.0, 0.0);
+            self::applyFade($e, $box);
 
             return;
         }
@@ -174,6 +180,20 @@ final class OverlayLayout
         $e->x = $x - $pad;
         $e->y = $y - $pad;
         $box->setBase($e->x, $e->y);
+
+        // ⑦ 进出场不透明度：走 `setCompose()`（动画量，不进 Widget 重建）。
+        self::applyFade($e, $box);
+    }
+
+    /**
+     * 把本帧不透明度写到盒上。
+     * ★ 只在真的开了动画时写：`fadeMs == 0` 的浮层不该为此多开一层合成。
+     */
+    private static function applyFade(OverlayEntry $e, RenderBox $box): void
+    {
+        if ($e->fadeMs > 0.0) {
+            $box->setCompose($e->opacity);
+        }
     }
 
     /**

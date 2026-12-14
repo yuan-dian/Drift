@@ -121,6 +121,17 @@ interface Platform
     public function uiLanguages(): array;
 
     /**
+     * 单实例锁（进程级互斥 + 唤起已有实例）；平台没接 ⇒ `null`。
+     *
+     * ★ `$id` 是**应用身份**（组合根给），不是框架名：多个第三方应用共用同一框架
+     *   时互不相撞 —— 与 `configDir()` 的两层模型同一条纪律。
+     * ★ 只有**进程级**事实才进本接口（同 `uiLanguages()`）；窗口级能力一律句柄参数化。
+     * ★ 平台没接时返回 `null` 而不是"永远拿得到的锁"：调用方据此跳过单实例检查
+     *   （多开），而不是被一把假锁挡住启动。
+     */
+    public function instanceLock(string $id): ?InstanceLock;
+
+    /**
      * 进程级静态钩子的装配端口（fatal box / resize pump）。
      * 由平台实现自己 new 并缓存，`WindowSet` 代管 install/release；
      * 组合根不直接碰，也不写平台判断。

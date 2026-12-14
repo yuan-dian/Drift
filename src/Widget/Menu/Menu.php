@@ -6,6 +6,7 @@ namespace Drift\Widget\Menu;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
 use Drift\Input\KeyResult;
+use Drift\Input\SemanticsRole;
 use Drift\Widget\ActivationContext;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Button;
@@ -54,6 +55,9 @@ final class Menu extends Button
     public function __construct(string $title)
     {
         parent::__construct($title);
+
+        // 覆盖 `Button` 构造器里给的 `button` 角色：点它不执行，只展开。
+        $this->semantics(SemanticsRole::Menu, $title);
 
         // 标题上按 ↓ = 打开并聚焦首项（菜单栏规范）；←→ 由几何导航处理，不抢。
         // ★ 没有 `onOpen` 时返回 `Declined`：占站 ⇔ 真按得动，吞掉就是"按了没反应"。

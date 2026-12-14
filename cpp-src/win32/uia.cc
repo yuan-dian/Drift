@@ -47,6 +47,13 @@ static long uiaControlTypeFor(const std::string &role) {
     // 表格行（§66）：DataItem 是 UIA 里"表里的一条记录"的标准 ControlType，
     //   不映射就掉到 Custom ⇒ 客户端认不出这是行。
     if (role == "row") return UIA_DataItemControlTypeId;
+    // 菜单族（A236）：从前整族借 `button`，读屏念"文件，按钮" —— 用户以为点一下
+    //   直接执行，而它其实只是展开。三个 ControlType 各司其职。
+    if (role == "menubar") return UIA_MenuBarControlTypeId;
+    if (role == "menu") return UIA_MenuControlTypeId;
+    if (role == "menuitem") return UIA_MenuItemControlTypeId;
+    // 菜单分隔线：无 Pattern，只是"这里断开了"这一条结构信息。
+    if (role == "separator") return UIA_SeparatorControlTypeId;
     return UIA_CustomControlTypeId;
 }
 
@@ -733,8 +740,12 @@ public:
             {UIA_InvokePatternId,
              [](const std::vector<UiaNode> &n, int i) {
                  long c = n[i].controlType;
-                 // TreeItem 换了角色仍要能 Invoke（§65）
-                 return c == UIA_ButtonControlTypeId || c == UIA_TreeItemControlTypeId;
+                 // TreeItem 换了角色仍要能 Invoke（§65）；MenuItem 同理（A236）——
+                 //   菜单项的"点一下"就是激活，丢了 Pattern 是"鼠标点得动、读屏点不动"。
+                 // `menu`（菜单标题）也留着：它的 Invoke 就是展开，而 `expandState`
+                 //   拿不到（开合由应用调 `showMenu()`）⇒ 不给 Invoke 就彻底点不动了。
+                 return c == UIA_ButtonControlTypeId || c == UIA_TreeItemControlTypeId
+                     || c == UIA_MenuItemControlTypeId || c == UIA_MenuControlTypeId;
              },
              [](WindowSlot &s, HWND h, int i) -> IUnknown * { return new InvokeAdapter(s, h, i); }},
             {UIA_ValuePatternId,
