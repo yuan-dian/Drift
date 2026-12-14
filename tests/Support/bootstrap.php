@@ -56,7 +56,23 @@ if ($root !== '') {
     \mkdir($root, 0700, true);
 }
 
-$removeTree = static function (string $path) use (&$removeTree): void {
+// 本次运行允许删除的边界：`$root` 解析后的真身。
+$rootReal = \realpath($root);
+if ($rootReal === false) {
+    $rootReal = $root;
+}
+
+$removeTree = static function (string $path) use (&$removeTree, $rootReal): void {
+    // ★ **逐路径**复核，不只在入口复核一次：Windows 的 junction 在 `is_link()`
+    //   眼里是普通目录，`is_dir()` 为真 ⇒ 递归会顺着它走进仓库。12-13 的四次事故
+    //   就是 `drift-composer-smoke/vendor/yuan-dian/drift → 仓库根` 这个形状；
+    //   入口守卫挡得住"根本身是 junction"，挡不住"根**下面**挂了一个 junction"。
+    $real = \realpath($path);
+    if ($real !== false && $real !== $rootReal
+        && !\str_starts_with($real, \rtrim($rootReal, '/\\') . \DIRECTORY_SEPARATOR)) {
+        return;
+    }
+
     if (\is_dir($path) && !\is_link($path)) {
         foreach (\scandir($path) ?: [] as $one) {
             if ($one !== '.' && $one !== '..') {
@@ -70,8 +86,15 @@ $removeTree = static function (string $path) use (&$removeTree): void {
     @\unlink($path);
 };
 
-\register_shutdown_function(static function () use ($root, $removeTree): void {
-    if (\is_dir($root)) {
+\register_shutdown_function(static function () use ($root, $removeTree, $base): void {
+    if (!\is_dir($root)) {
+        return;
+    }
+    // ★ 只删本进程自建根：解析后必须仍在 TMP/TEMP 之下，挡住 junction 指到仓库。
+    $baseReal = ($base !== false && $base !== '') ? \realpath($base) : \realpath(\sys_get_temp_dir());
+    $rootReal = \realpath($root);
+    if ($baseReal !== false && $rootReal !== false
+        && \str_starts_with($rootReal, \rtrim($baseReal, '/\\') . \DIRECTORY_SEPARATOR)) {
         $removeTree($root);
     }
 });
@@ -90,16 +113,9 @@ $startedAt = $_SERVER['REQUEST_TIME'] ?? \time();
     }
 });
 
-// 兜底：清掉历史遗留的 drift-*（24 小时前的）。给"以后又有人自己写临时文件、
-// 忘了清"准备的 —— 统一根管不住不听话的新代码。
-if ($base !== false && $base !== '') {
-    $cutoff = \time() - 86400;
-    foreach (\glob(\rtrim($base, '/\\') . '/drift-*', \GLOB_NOSORT) ?: [] as $stale) {
-        if (\realpath($stale) !== \realpath($root) && \filemtime($stale) <= $cutoff) {
-            $removeTree($stale);
-        }
-    }
-}
+// ★ 不做「扫 TEMP 下历史 drift-*」的兜底清理：那些目录里常有
+//   vendor/yuan-dian/drift → 仓库根的 junction，Windows 的 is_link() 认不出它，
+//   递归会横扫整个仓库（12-13 四次事故）。遗留临时文件宁可留着。
 
 // 测试进程的 cwd 是仓库根，默认日志路径会把 Errors.log 写在项目里。
 \Drift\Errors::setLogPath($root . \DIRECTORY_SEPARATOR . 'Errors.log');

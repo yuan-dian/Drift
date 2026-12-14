@@ -224,12 +224,18 @@ final class VerifyPlan
                 'label'   => 'PHPUnit feature 全量（最贵，也最不可替代）',
                 'command' => [...self::phpunitBase($root), '--testsuite=feature'],
             ],
+            // 整页像素基线。★ 从 `full` 升到 `pr`（2026-12-13）：这笔曾在
+            //   `full` 里红了 4 天没人看见——`65712496` 有意改了 Card 的边框/圆角
+            //   口径、`bf0d4496` 改了骨架，两笔都只跑了 fast/pr，于是 35 页里 5 页
+            //   的基线一路过期到下一轮才被发现。**"只有发版才跑"的判据等于没有
+            //   判据**：它的失效形态是"没人知道它红了"，不是"它没红"。
+            //   成本实测约 10s（35 页无头出图），低于 `feature` 全量（2min），进 pr 值。
             'pages' => [
                 'id'      => 'pages',
                 'layer'   => 'behavior',
-                'tier'    => 'full',
+                'tier'    => 'pr',
                 'class'   => 'pixel',
-                'label'   => '整页像素基线（独立把 RGBA 算出来）',
+                'label'   => '整页像素基线（35 页独立把 RGBA 算出来，逐字节比）',
                 'command' => [$php, $root . '/tools/golden-raster.php', '--check', '--pages', '--json'],
             ],
             'smoke' => [
