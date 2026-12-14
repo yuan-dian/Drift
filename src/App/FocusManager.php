@@ -747,7 +747,7 @@ final class FocusManager
 
     /**
      * @param bool $skipped 祖先（或自己）声明了 `skipFocus()` ⇒ 本子树不进 Tab 序
-     * @param bool $disabled 祖先（或自己）声明了 `disabled()` ⇒ 本子树**不可交互**
+     * @param bool $disabled 祖先（或自己）声明了 `disabled()` / `inert()` ⇒ 本子树**不可交互**
      */
     private function walk(Element $element, bool $skipped = false, bool $disabled = false): void
     {
@@ -758,7 +758,9 @@ final class FocusManager
         $skip = $skipped || ($node !== null && $node->skip);
 
         // `disabled()` 也是子树级，但动的是**另一张表**：`skipFocus()` 只挡 Tab 序，禁用连"点了能拿焦点"一起取消。
-        $off = $disabled || $widget->mods()->disabled();
+        // ★ `inert()` 同归这一支：焦点是语义的子集（`SemanticsBuilder` 的可聚焦位就是由本类填的），
+        //   所以"对辅助技术不存在"与"可聚焦"必须一起消失，否则读屏会念出一个 Tab 不进去的节点。
+        $off = $disabled || $widget->mods()->disabled() || $widget->mods()->inert();
 
         if (!$off && $widget->isFocusable()) {
             // `byId` = 可聚焦元素表（`focusHit()` 用），`order` = Tab 序（`skipFocus()` 唯一该动的）。

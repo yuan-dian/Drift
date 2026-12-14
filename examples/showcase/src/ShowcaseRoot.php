@@ -166,6 +166,10 @@ final class ShowcaseState extends State
                     PageHost::make()
                         ->current($this->selected)
                         ->table($this->pages->table())
+                        // 切页走 220ms 交叉淡化：两页叠放、旧页立刻惰性（点不到、
+                        // 念不到），收口才隐藏。`golden --pages` 直接渲染 Page 类、
+                        // 不经过本容器 ⇒ 整页基线不受转场影响。
+                        ->transition()
                         ->expanded()
                 ),
             ])

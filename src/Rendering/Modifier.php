@@ -112,6 +112,18 @@ final class Modifier
     private bool $disabled = false;
 
     /**
+     * 惰性（HTML `inert` 同义）：整棵子树**不接指针、不进焦点表、不进语义树**，
+     * 但**照常排版与绘制**。
+     *
+     * ★ 与 `disabled` 是两件事，别合并：禁用是"存在但不可用"—— 读屏要念"已禁用"，
+     *   点击被它**吸收**（不该穿透到它下面的东西）；惰性是"对交互完全透明"——
+     *   点击**穿透**到下层，读屏当它不存在。转场期退场的旧页正是后者：它还画着，
+     *   但已经是历史，点它、Tab 到它、念它都是错的。
+     * ★ 也不等于 `skipFocus()`：那只挡 Tab 序，指针照样点得动。
+     */
+    private bool $inert = false;
+
+    /**
      * 禁用时是否由框架统一变淡（RenderBox::DISABLED_ALPHA）。
      * 默认 true（多数控件无禁用态配色，整体变淡是唯一表达）。会自绘禁用外观的
      * 控件（ToggleBase/Slider/Segment 换 Muted 标签）须置 false，否则再叠 0.38
@@ -638,6 +650,7 @@ final class Modifier
             && !$this->clip
             && !$this->repaintBoundary
             && !$this->disabled
+            && !$this->inert
             && $this->dim
             && $this->transform === null
             && !$this->transformCentered;
@@ -713,6 +726,7 @@ final class Modifier
         if (!$sameStyle
             || $this->shadows != $other->shadows
             || $this->disabled !== $other->disabled
+            || $this->inert !== $other->inert
             || $this->dim !== $other->dim
             || $this->repaintBoundary !== $other->repaintBoundary
             || $this->clip !== $other->clip
@@ -927,6 +941,12 @@ final class Modifier
     public function disabled(): bool
     {
         return $this->disabled;
+    }
+
+    /** 惰性：子树照常排版绘制，但不接指针、不进焦点、不进语义（见字段注） */
+    public function inert(): bool
+    {
+        return $this->inert;
     }
 
     /** 禁用时是否由框架统一变淡（`false` = 控件自己画禁用外观，见字段注） */
@@ -1154,6 +1174,14 @@ final class Modifier
     {
         $c = clone $this;
         $c->disabled = $on;
+
+        return $c;
+    }
+
+    public function withInert(bool $on): self
+    {
+        $c = clone $this;
+        $c->inert = $on;
 
         return $c;
     }

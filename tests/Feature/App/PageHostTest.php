@@ -10,8 +10,11 @@ use Drift\Routing\NoPage;
 use Drift\Routing\PageHost;
 use Drift\Routing\RouteTable;
 use Drift\State\Cell;
+use Drift\Widget\Column;
 use Drift\Widget\Expanded;
 use Drift\Widget\OffstageElement;
+use Drift\Widget\Opacity;
+use Drift\Widget\Stack;
 use Drift\Widget\Text;
 use Drift\Widget\Widget;
 
@@ -160,20 +163,212 @@ final class PageHostTest extends SmokeTestCase
         $this->flushChecks();
     }
 
-    public function testExpandedModeCachesWrapperToo(): void
+    public function testExpandedModeStretchesPages(): void
     {
         $context = smokeContext();
         $table = RouteTable::make()->route('a', static fn (): Widget => Text::make('A'));
+
         $element = PageHost::make()->current('a')->table($table)->expanded()->createElement();
         $element->mount(null, $context);
-        $wrapper = $element->childAt(0)?->childAt(0)?->childAt(0)?->widget();
-        check('PageHost · expanded() 把页包进 Expanded', $wrapper instanceof Expanded);
+        // expanded() ⇒ Column > Expanded > Stack：靠 `Expanded` 拿紧的主轴约束
+        $column = $element->childAt(0);
+        $expanded = $column?->childAt(0);
+        $stack = $expanded?->childAt(0);
+        check(
+            'PageHost · expanded() ⇒ Column > Expanded > Stack（页拿紧的主轴约束）',
+            $column?->widget() instanceof Column
+                && $expanded?->widget() instanceof Expanded
+                && $stack?->widget() instanceof Stack,
+            \get_debug_type($column?->widget()) . ' > ' . \get_debug_type($expanded?->widget())
+                . ' > ' . \get_debug_type($stack?->widget()),
+        );
 
-        $element->update(PageHost::make()->current('a')->table($table)->expanded());
+        // 反证：不写 expanded() 就没有那一层，否则"按内容高"的用法会被悄悄改成撑满
+        $plain = PageHost::make()->current('a')->table($table)->createElement();
+        $plain->mount(null, smokeContext());
+        check(
+            'PageHost · 未声明 expanded() ⇒ 容器直接是 Stack（不擅自撑满）',
+            $plain->childAt(0)?->widget() instanceof Stack,
+            \get_debug_type($plain->childAt(0)?->widget()),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 转场：两页共存、旧页惰性、收口隐藏、打断不泄漏。
+     *
+     * 全部用**注入时间戳**驱动（`tickFrame($ms)`），不等真时间 —— 等真时间的判据
+     * 在 CI 上必飘，且"跑得快"与"没跑"长得一样。
+     */
+    public function testTransitionFadesBothPagesAndRetiresOldOne(): void
+    {
+        $context = smokeContext();
+        $page = Cell::of('a')->named('test.page.transition');
+        $table = RouteTable::make()
+            ->route('a', static fn (): Widget => Text::make('A'))
+            ->route('b', static fn (): Widget => Text::make('B'))
+            ->route('c', static fn (): Widget => Text::make('C'));
+
+        $host = PageHost::make()->from($page)->table($table)->transition(200.0);
+        $element = $host->createElement();
+        $element->mount(null, $context);
+        $state = $element->state();
+        check('转场 · 前提：拿到 PageHostState', $state instanceof \Drift\Routing\PageHostState);
+
+        // 首帧不转场：首页直接到位（没有"从 0 淡入"的入场效果）
+        $first = $element->childAt(0)?->childAt(0);
+        check(
+            '转场 · 首帧不播：首页 alpha 就是 1',
+            $first?->childAt(0)?->widget() instanceof Opacity
+                && $first->childAt(0)->widget()->mods()->composeOpacity() === 1.0,
+        );
+
+        $page->set('b');
+        $element->settle();
+        $stack = $element->childAt(0);
+        $slotA = $stack?->childAt(0);
+        $slotB = $stack?->childAt(1);
+        check(
+            '转场 · 旧页仍可见（正在淡出，不是立刻消失）',
+            $slotA instanceof OffstageElement && $slotA->childCount() === 1,
+        );
+        check(
+            '转场 · 新页已可见',
+            $slotB instanceof OffstageElement && $slotB->childCount() === 1,
+        );
+
+        // 旧页惰性：画着，但点不动、念不到、Tab 不进去
+        $old = $slotA?->childAt(0)?->widget();
+        $new = $slotB?->childAt(0)?->widget();
+        check(
+            '转场 · 旧页 inert、新页不 inert',
+            $old instanceof Opacity && $old->mods()->inert()
+                && $new instanceof Opacity && !$new->mods()->inert(),
+        );
+
+        // 推进到中点：两页各 0.5，和恒为 1（`easeInOutCubic` 中心对称）
+        $state?->tickFrame(1000.0);          // 钉起点帧
+        $element->settle();
+        $state?->tickFrame(1100.0);          // 半程
+        $element->settle();
+        $midA = $element->childAt(0)?->childAt(0)?->childAt(0)?->widget();
+        $midB = $element->childAt(0)?->childAt(1)?->childAt(0)?->widget();
+        $alphaA = $midA instanceof Opacity ? $midA->mods()->composeOpacity() : -1.0;
+        $alphaB = $midB instanceof Opacity ? $midB->mods()->composeOpacity() : -1.0;
+        check(
+            '转场 · 半程两页 alpha 各 0.5、和恒为 1（曲线中心对称）',
+            $alphaA > 0.49 && $alphaA < 0.51 && \abs($alphaA + $alphaB - 1.0) < 1e-9,
+            \sprintf('a=%.4f b=%.4f', $alphaA, $alphaB),
+        );
+
+        // 跑到终点：旧页收口隐藏，新页满
+        $state?->tickFrame(1200.0);
+        $element->settle();
+        $state?->tickFrame(1300.0);
+        $element->settle();
+        $doneA = $element->childAt(0)?->childAt(0);
+        $doneB = $element->childAt(0)?->childAt(1);
+        check(
+            '转场 · 收口后旧页隐藏、新页 alpha 到 1',
+            $doneA instanceof OffstageElement && $doneA->childCount() === 0
+                && $doneB instanceof OffstageElement && $doneB->childCount() === 1,
+        );
+
+        // 打断：b→c 转场到半程再切回 a，三条线都要收口，不许有页卡在中间
+        $page->set('c');
+        $element->settle();
+        $state?->tickFrame(2000.0);
+        $element->settle();
+        $state?->tickFrame(2100.0);
+        $element->settle();
+        $page->set('a');
+        $element->settle();
+        for ($t = 2200.0; $t <= 2800.0; $t += 100.0) {
+            $state?->tickFrame($t);
+            $element->settle();
+        }
+        $stack = $element->childAt(0);
+        $liveA = $stack?->childAt(0);
+        $liveB = $stack?->childAt(1);
+        $liveC = $stack?->childAt(2);
+        check(
+            '转场 · 打断后只有当前页留在场上（旧的两页都收口）',
+            $liveA instanceof OffstageElement && $liveA->childCount() === 1
+                && $liveB instanceof OffstageElement && $liveB->childCount() === 0
+                && $liveC instanceof OffstageElement && $liveC->childCount() === 0,
+        );
+        check('转场 · 当前页仍是同一批缓存实例（State 没被重建掉）', $state?->cachedCount() === 3);
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 空页名中转（`a → '' → a`）后，回到的那一页必须**可见**。
+     *
+     * ★ 这条判据守的是一个只有转场模式才存在的静默失效：`beginTransition()`
+     *   在 `$from === ''` 时提前返回（首帧不播入场），但那一页的控制器可能
+     *   上次是被淡出的、停在 0 ⇒ `slot()` 读到 alpha 0 ⇒ 整屏空白。
+     *   非转场模式不包 `Opacity`，同样的路径毫无症状 —— 所以必须单独立一条。
+     */
+    public function testEmptyDetourKeepsReturningPageVisible(): void
+    {
+        $context = smokeContext();
+        $page = Cell::of('a')->named('test.page.detour');
+        $table = RouteTable::make()
+            ->route('a', static fn (): Widget => Text::make('A'))
+            ->route('b', static fn (): Widget => Text::make('B'));
+
+        $host = PageHost::make()->from($page)->table($table)->transition(200.0);
+        $element = $host->createElement();
+        $element->mount(null, $context);
+        $state = $element->state();
+
+        // 先把 a→b 跑完：a 落到 0、b 落到 1
+        $page->set('b');
+        $element->settle();
+        $state?->tickFrame(1000.0);
+        $element->settle();
+        $state?->tickFrame(1300.0);
+        $element->settle();
+
+        $page->set('');
+        $element->settle();
+        $page->set('a');
+        $element->settle();
+
+        $opacity = $element->childAt(0)?->childAt(0)?->childAt(0)?->widget();
+        $alpha = $opacity instanceof Opacity ? $opacity->mods()->composeOpacity() : -1.0;
+        check(
+            '转场 · 空页名中转回到原页 ⇒ 该页 alpha 回到 1',
+            $alpha > 0.99,
+            \sprintf('alpha=%.4f', $alpha),
+        );
+
+        $this->flushChecks();
+    }
+
+    public function testTransitionOffKeepsInstantSwitch(): void
+    {
+        $context = smokeContext();
+        $page = Cell::of('a')->named('test.page.instant');
+        $table = RouteTable::make()
+            ->route('a', static fn (): Widget => Text::make('A'))
+            ->route('b', static fn (): Widget => Text::make('B'));
+
+        $element = PageHost::make()->from($page)->table($table)->createElement();
+        $element->mount(null, $context);
+
+        // 默认关 ⇒ 结构里没有 Opacity（不用的应用一分钱不付）
+        $slot = $element->childAt(0)?->childAt(0);
+        check('转场 · 默认关闭 ⇒ 不包 Opacity', !$slot?->childAt(0)?->widget() instanceof Opacity);
+
+        $page->set('b');
         $element->settle();
         check(
-            'PageHost · 包装实例也缓存（隐藏页不白跑 rebuild）',
-            $element->childAt(0)?->childAt(0)?->childAt(0)?->widget() === $wrapper
+            '转场 · 关闭时换页是瞬时的（旧页立刻隐藏）',
+            $element->childAt(0)?->childAt(0)?->childCount() === 0
+                && $element->childAt(0)?->childAt(1)?->childCount() === 1,
         );
 
         $this->flushChecks();

@@ -22,11 +22,21 @@ final class AnimationControllerTest extends SmokeTestCase
 {
     public function testCurveEndpointsStayFixed(): void
     {
-        $curveEnds = Curve::linear()->map(0.0) === 0.0 && Curve::linear()->map(1.0) === 1.0
-            && Curve::easeIn()->map(0.0) === 0.0 && Curve::easeIn()->map(1.0) === 1.0
-            && Curve::easeOut()->map(0.0) === 0.0 && Curve::easeOut()->map(1.0) === 1.0
-            && Curve::easeInOut()->map(0.0) === 0.0 && Curve::easeInOut()->map(1.0) === 1.0;
-        check('Curve · 四根曲线端点不动（0→0、1→1）', $curveEnds);
+        $all = [
+            Curve::linear(), Curve::easeIn(), Curve::easeOut(), Curve::easeInOut(),
+            Curve::easeInCubic(), Curve::easeOutCubic(), Curve::easeInOutCubic(), Curve::easeOutQuint(),
+        ];
+        $bad = [];
+        foreach ($all as $c) {
+            if ($c->map(0.0) !== 0.0 || $c->map(1.0) !== 1.0) {
+                $bad[] = 'kind=' . $c->kind() . ' map(0)=' . $c->map(0.0) . ' map(1)=' . $c->map(1.0);
+            }
+        }
+        check(
+            'Curve · 全部 8 根曲线端点不动（0→0、1→1）',
+            $bad === [],
+            implode('; ', $bad),
+        );
 
         $this->flushChecks();
     }
@@ -48,6 +58,49 @@ final class AnimationControllerTest extends SmokeTestCase
             Curve::easeOut()->map(0.5) === 0.75 && Curve::easeIn()->map(0.5) === 0.25,
             'easeOut=' . Curve::easeOut()->map(0.5) . ' easeIn=' . Curve::easeIn()->map(0.5),
         );
+
+        // ★ 中点真值写死（都是精确二进制分数），用 `===` 而非容差：这条同时钉住
+        //   "公式没被写歪"。拿公式算期望值会变成同义反复 —— 两边一起错照样过。
+        $exact = [
+            'easeInCubic' => [Curve::easeInCubic()->map(0.5), 0.125],
+            'easeOutCubic' => [Curve::easeOutCubic()->map(0.5), 0.875],
+            'easeInOutCubic' => [Curve::easeInOutCubic()->map(0.5), 0.5],
+            'easeOutQuint' => [Curve::easeOutQuint()->map(0.5), 0.96875],
+        ];
+        $bad = [];
+        foreach ($exact as $name => [$got, $want]) {
+            if ($got !== $want) {
+                $bad[] = $name . ' 期望 ' . $want . ' 实际 ' . $got;
+            }
+        }
+        check('Curve · 三次 / 五次中点真值（写死，=== 比较）', $bad === [], implode('; ', $bad));
+
+        $this->flushChecks();
+    }
+
+    public function testCurveMonotonic(): void
+    {
+        // ★ 单调是转场不"倒车"的前提：进度回退会让淡出的页闪回一帧。
+        //   采 2001 点穷举 —— 只验几个点是验不出分段曲线接缝处的回退的。
+        $all = [
+            'easeInCubic' => Curve::easeInCubic(),
+            'easeOutCubic' => Curve::easeOutCubic(),
+            'easeInOutCubic' => Curve::easeInOutCubic(),
+            'easeOutQuint' => Curve::easeOutQuint(),
+        ];
+        $bad = [];
+        foreach ($all as $name => $c) {
+            $prev = -1.0;
+            for ($i = 0; $i <= 2000; ++$i) {
+                $v = $c->map($i / 2000);
+                if ($v < $prev) {
+                    $bad[] = sprintf('%s 在 t=%.4f 回退（%.17g < %.17g）', $name, $i / 2000, $v, $prev);
+                    break;
+                }
+                $prev = $v;
+            }
+        }
+        check('Curve · 三次 / 五次全段单调（2001 点穷举）', $bad === [], implode('; ', $bad));
 
         $this->flushChecks();
     }

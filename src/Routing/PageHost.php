@@ -44,6 +44,9 @@ final class PageHost extends StatefulWidget
 
     private bool $expanded = false;
 
+    /** 切页转场时长（毫秒）。`0` = 关闭（默认） */
+    private float $transitionMs = 0.0;
+
     /** 页面子树是否默认套错误边界（A45；严格模式可关） */
     private bool $guarded = true;
 
@@ -116,6 +119,37 @@ final class PageHost extends StatefulWidget
         $this->expanded = $value;
 
         return $this;
+    }
+
+    /**
+     * 切页转场：新旧两页叠放交叉淡化，时长 `$durationMs`（`0` = 关闭，默认关）。
+     *
+     * 关闭时换页是**瞬时**的：旧页立刻 `Offstage` 化，新页直接出现。开启后两页
+     * 共存一段时间 —— 旧页仍绘制、但已 `inert()`（不接指针、不进焦点与语义），
+     * 收口才隐藏。
+     *
+     * ★ **默认关**：换页要不要过渡是产品决定，不是框架决定；且关掉时结构少一层
+     *   `Opacity`（每页一个代理盒），不用的应用一分钱不付。
+     * ★ 曲线固定 `easeInOutCubic`，不给选：两页各跑一条 `0..1`、旧页反向，只有
+     *   **中心对称**的曲线（`f(s) + f(1-s) === 1`）才能让两者之和恒为 1；换别的
+     *   会让整块画面在转场中途整体变亮或变暗，而那种闪变没人会归因到曲线。
+     * ★ 转场中再切页是安全的：每页一个控制器、各自朝自己的目标跑，打断只是
+     *   多起一段，不存在"全局进度被谁接管"的问题。
+     *
+     * @api
+     */
+    public function transition(float $durationMs = 220.0): self
+    {
+        $this->mutate();
+        $this->transitionMs = $durationMs > 0.0 ? $durationMs : 0.0;
+
+        return $this;
+    }
+
+    /** @internal PageHostState 读它 */
+    public function transitionMs(): float
+    {
+        return $this->transitionMs;
     }
 
     /**

@@ -12,7 +12,6 @@ use Drift\Widget\Element;
 use Drift\Widget\ErrorBoundary;
 use Drift\Widget\ErrorBoundaryElement;
 use Drift\Widget\ErrorPlaceholder;
-use Drift\Widget\Expanded;
 use Drift\Widget\Page;
 use Drift\Widget\Text;
 use Drift\Widget\Widget;
@@ -87,20 +86,19 @@ final class PageErrorBoundaryTest extends SmokeTestCase
         $this->flushChecks();
     }
 
-    public function testGuardInsideExpandedKeepsFlexConstraintChain(): void
+    public function testGuardSitsBetweenOffstageAndPage(): void
     {
         $table = RouteTable::make()->route('a', static fn (): Widget => Text::make('A'));
         $host = PageHost::make()->current('a')->table($table)->expanded()->createElement();
         $host->mount(null, \smokeContext());
 
-        $column = $host->childAt(0);
-        $offstage = $column?->childAt(0);
-        $expanded = $offstage?->childAt(0);
-        check('页面边界 · 前提：expanded() 产生 Expanded 外壳', $expanded?->widget() instanceof Expanded);
+        // expanded() ⇒ Column > Expanded > Stack > Offstage > [边界 > 页]
+        $stack = $host->childAt(0)?->childAt(0)?->childAt(0);
+        $offstage = $stack?->childAt(0);
         check(
-            '页面边界 · 边界在 Expanded 内层，不插进 Flex 与 Expanded 之间',
-            $expanded?->childAt(0)?->widget() instanceof ErrorBoundary,
-            \get_debug_type($expanded?->childAt(0)?->widget()),
+            '页面边界 · 边界包在页外层、Offstage 内层（页面生命周期的唯一漏斗）',
+            $offstage?->childAt(0)?->widget() instanceof ErrorBoundary,
+            \get_debug_type($offstage?->childAt(0)?->widget()),
         );
         $this->flushChecks();
     }
