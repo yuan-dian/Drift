@@ -57,15 +57,15 @@ final class AlignTest extends SmokeTestCase
         }
         $box->layout(BoxConstraints::loose($outer));
 
-        $kid = null;
-        $box->visitChildren(static function (RenderBox $child) use (&$kid): void {
-            $kid = $child;
+        $found = null;
+        $box->visitChildren(static function (RenderBox $child) use (&$found): void {
+            $found = $child;
         });
-        if ($kid === null) {
+        if ($found === null) {
             throw new \RuntimeException('盒没有子节点');
         }
 
-        return [$box->size() ?? new Size(), $kid->offsetX(), $kid->offsetY()];
+        return [$box->size() ?? new Size(), $found->offsetX(), $found->offsetY()];
     }
 
     /** 100×100 的盒、20×10 的子 ⇒ 自由空间 80×90 */
@@ -192,14 +192,14 @@ final class AlignTest extends SmokeTestCase
      */
     public function testCenterIsJustAnAnchor(): void
     {
-        $kid = static fn(): Widget => SizedBox::make()->size(20.0, 10.0);
+        $child = static fn(): Widget => SizedBox::make()->size(20.0, 10.0);
 
-        [, $cx, $cy] = self::offsets(Center::make($kid())->boxSize(100.0, 100.0));
+        [, $cx, $cy] = self::offsets(Center::make($child())->boxSize(100.0, 100.0));
         [, $ax, $ay] = self::offsets(
-            Align::make($kid(), Alignment::center())->boxSize(100.0, 100.0)
+            Align::make($child(), Alignment::center())->boxSize(100.0, 100.0)
         );
         [, $mx, $my] = self::offsets(
-            SizedBox::make($kid())->size(100.0, 100.0)->centerContent()
+            SizedBox::make($child())->size(100.0, 100.0)->centerContent()
         );
 
         check(

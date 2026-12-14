@@ -83,7 +83,7 @@ abstract class Widget
      * ★ 克隆 = 复制一份**可再配置的描述** ⇒ 封存位必须归零。
      * `$sealed` 是 `private int`，`clone` 会连它一起复制 ⇒ 克隆已挂载（已封存）的
      *   Widget，`->padding(...)` 里的 `mutate()` 会直接 Fatal。任何"**包一层**"的
-     *   包装器都要 `clone $kid` 再贴自己的东西，否则共享引用漏给另一处。
+     *   包装器都要 `clone $child` 再贴自己的东西，否则共享引用漏给另一处。
      * @internal
      */
     public function __clone()

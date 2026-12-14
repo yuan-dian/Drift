@@ -100,13 +100,13 @@ final class PageTree
                 'r' => $rect,
             ];
 
-            $kids = [];
-            $element->visitChildren(static function (Element $child) use (&$kids): void {
-                $kids[] = $child;
+            $children = [];
+            $element->visitChildren(static function (Element $child) use (&$children): void {
+                $children[] = $child;
             });
             // 逆序入栈 ⇒ 弹出顺序 = 文档顺序（确定性是比对的前提）
-            for ($i = count($kids) - 1; $i >= 0; $i--) {
-                $stack[] = [$kids[$i], $path . '.' . $i, $depth + 1];
+            for ($i = count($children) - 1; $i >= 0; $i--) {
+                $stack[] = [$children[$i], $path . '.' . $i, $depth + 1];
             }
         }
 

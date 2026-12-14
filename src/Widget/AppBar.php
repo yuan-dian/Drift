@@ -30,7 +30,7 @@ final class AppBar extends MultiChildRenderObjectWidget
     private string $title = '';
 
     /** @var list<Widget> 导航区（左） */
-    private array $kids = [];
+    private array $children = [];
 
     /** @var list<Widget> 动作区（右） */
     private array $actions = [];
@@ -71,20 +71,20 @@ final class AppBar extends MultiChildRenderObjectWidget
         return $this;
     }
 
-    /** @param list<Widget> $kids 导航区（左） */
-    public function children(array $kids): static
+    /** @param list<Widget> $children 导航区（左） */
+    public function children(array $children): static
     {
         $this->mutate();
-        $this->kids = $kids;
+        $this->children = $children;
 
         return $this;
     }
 
     /** 动作区（右）—— 通常是纯图标按钮。 */
-    public function actions(array $kids): static
+    public function actions(array $children): static
     {
         $this->mutate();
-        $this->actions = $kids;
+        $this->actions = $children;
 
         return $this;
     }
@@ -97,21 +97,21 @@ final class AppBar extends MultiChildRenderObjectWidget
      *
      * @internal
      */
-    public function kidList(BuildContext $context): array
+    public function buildChildren(BuildContext $context): array
     {
         $out = [];
 
         if ($this->title !== '') {
             $out[] = Text::make($this->title)->title();
         }
-        foreach ($this->kids as $kid) {
-            $out[] = $kid;
+        foreach ($this->children as $child) {
+            $out[] = $child;
         }
 
         if ($this->actions !== [] || $this->windowButtons) {
             $out[] = Spacer::make();
-            foreach ($this->actions as $kid) {
-                $out[] = $kid;
+            foreach ($this->actions as $child) {
+                $out[] = $child;
             }
         }
 

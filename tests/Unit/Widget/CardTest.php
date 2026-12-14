@@ -311,11 +311,11 @@ final class CardTest extends SmokeTestCase
             Column::make()->cross(FlexAlign::Stretch)->children([Text::make('卡片内容')]),
         ));
         $box?->layout(BoxConstraints::tight(new Size(300.0, 80.0)));
-        $kid = childBoxes($box)[0] ?? null;
+        $child = childBoxes($box)[0] ?? null;
         check(
             'Card · 紧宽约束 ⇒ 内容撑满（300 − 2×16 = 268，不是文字自然宽）',
-            $kid?->size() !== null && abs($kid->size()->width - 268.0) < 0.01,
-            sprintf('内容宽 %.6g', $kid?->size()?->width ?? -1.0),
+            $child?->size() !== null && abs($child->size()->width - 268.0) < 0.01,
+            sprintf('内容宽 %.6g', $child?->size()?->width ?? -1.0),
         );
     }
 
@@ -348,8 +348,8 @@ final class CardTest extends SmokeTestCase
         ];
 
         $wrong = [];
-        foreach ($cases as $name => $kid) {
-            $el = Card::make($kid)->createElement();
+        foreach ($cases as $name => $child) {
+            $el = Card::make($child)->createElement();
             $el->mount(null, smokeContext());
 
             $cardBox = $el->renderObject();
@@ -358,7 +358,7 @@ final class CardTest extends SmokeTestCase
             if (!$cardBox instanceof RenderProxy) {
                 $wrong[] = $name . '：卡片的盒是 ' . ($cardBox === null ? 'null' : $cardBox::class) . '（期望 RenderProxy）';
             }
-            if ($childWidget !== $kid) {
+            if ($childWidget !== $child) {
                 $wrong[] = $name . '：孩子被换了/套壳了（'
                     . ($childWidget === null ? 'null' : $childWidget::class) . '）';
             }
@@ -377,7 +377,7 @@ final class CardTest extends SmokeTestCase
     /**
      * ★ **卡片不再覆盖孩子的样式**（旧实现的真 bug，不是整洁问题）。
      *
-     * 旧 `build()` 会 `clone $kid` 再往克隆体上写卡片的底 ⇒ `Card(Button)->background(红)`
+     * 旧 `build()` 会 `clone $child` 再往克隆体上写卡片的底 ⇒ `Card(Button)->background(红)`
      * 让**按钮底色变成卡片底色**（按钮的 `resolveBoxStyle()` 把 `$mods` 当"用户设的样式"）。
      * 旧注释把这叫"诚实的边界"，其实是错的层：卡片的底该**垫在**按钮下面。
      *

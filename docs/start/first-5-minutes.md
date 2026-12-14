@@ -66,7 +66,7 @@ final class HelloApplication extends Application
 {
     public function buildRoot(): Widget
     {
-        return Center::make()->child(Text::make('Hello Drift')->title());
+        return Center::make(Text::make('Hello Drift')->title());
     }
 
     public function title(): string
@@ -130,7 +130,7 @@ final class HelloApplication extends Application
 
     public function buildRoot(): Widget
     {
-        return Center::make()->child(
+        return Center::make(
             Column::make()->spacing(12)->cross(FlexAlign::Center)->children([
                 Text::make('Hello Drift')->title(),
                 Button::primary('点我 +1')->onPressed($this->increment(...)),

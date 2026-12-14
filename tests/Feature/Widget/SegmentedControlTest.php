@@ -34,7 +34,7 @@ use Drift\Widget\SemanticsBuilder;
  * 分段控件（㊺，W8-2 第一个控件，2026-10-23）。
  *
  * 五条判据：
- * ① 结构 = 多子盒容器（`Stack` 形态：kidList + 自己的 Element）；
+ * ① 结构 = 多子盒容器（`Stack` 形态：buildChildren + 自己的 Element）；
  * ② 几何按**公式**推（等宽 = 最宽标签推进，不跑一次抄回来）；
  * ③ 墨迹/命令序：轨道 chrome 在段之前，选中块精确落在段内缩处；
  * ④ 激活走 Application 唯一入口，焦点落**段**（整组答不出"选了哪段"）；
@@ -102,11 +102,11 @@ final class SegmentedControlTest extends SmokeTestCase
             $box === null ? 'box=null' : \get_class($box),
         );
 
-        $kids = $box instanceof RenderSegmentedControl ? $box->children() : [];
-        $ok = \count($kids) === 3;
+        $children = $box instanceof RenderSegmentedControl ? $box->children() : [];
+        $ok = \count($children) === 3;
         if ($ok) {
-            foreach ($kids as $i => $kid) {
-                if (!$kid instanceof RenderSegment || $kid->isSelected() !== ($i === 1)) {
+            foreach ($children as $i => $child) {
+                if (!$child instanceof RenderSegment || $child->isSelected() !== ($i === 1)) {
                     $ok = false;
                     break;
                 }
@@ -115,7 +115,7 @@ final class SegmentedControlTest extends SmokeTestCase
         check(
             'Seg · 三个段各是 RenderSegment，只有中段选中',
             $ok,
-            'kids=' . \count($kids),
+            'children=' . \count($children),
         );
     }
 
@@ -144,12 +144,12 @@ final class SegmentedControlTest extends SmokeTestCase
         );
 
         // 段盒等宽 + offset 累积（内容盒坐标：0, equal+gap, 2*(equal+gap)）
-        $kids = $box instanceof RenderSegmentedControl ? $box->children() : [];
+        $children = $box instanceof RenderSegmentedControl ? $box->children() : [];
         $offsets = [];
         $widths = [];
-        foreach ($kids as $kid) {
-            $offsets[] = $kid->offsetX();
-            $widths[] = $kid->size()?->width ?? -1.0;
+        foreach ($children as $child) {
+            $offsets[] = $child->offsetX();
+            $widths[] = $child->size()?->width ?? -1.0;
         }
         $boxW = $this->m['boxW'];
         $gap = $this->m['gap'];
@@ -301,20 +301,20 @@ final class SegmentedControlTest extends SmokeTestCase
         );
     }
 
-    public function testKidListAstraySelectionAndEmptyLabels(): void
+    public function testChildListAstraySelectionAndEmptyLabels(): void
     {
-        // kidList 单元：selected() 在 make() 之后调也必须拿得到值（不能建构器里建一次缓存）
-        $fresh = SegmentedControl::make(self::LABELS)->selected(1)->kidList(smokeContext());
+        // buildChildren 单元：selected() 在 make() 之后调也必须拿得到值（不能建构器里建一次缓存）
+        $fresh = SegmentedControl::make(self::LABELS)->selected(1)->buildChildren(smokeContext());
         check(
-            'Seg · kidList 每次建新段：make() 之后调的 selected() 进得去',
+            'Seg · buildChildren 每次建新段：make() 之后调的 selected() 进得去',
             \count($fresh) === 3 && $fresh[1]->isSelected()
                 && !$fresh[0]->isSelected() && !$fresh[2]->isSelected()
         );
 
         $out = SegmentedControl::make(self::LABELS)->selected(5);
         $noneSelected = true;
-        foreach ($out->kidList(smokeContext()) as $kid) {
-            if ($kid->isSelected()) {
+        foreach ($out->buildChildren(smokeContext()) as $child) {
+            if ($child->isSelected()) {
                 $noneSelected = false;
             }
         }
@@ -325,7 +325,7 @@ final class SegmentedControlTest extends SmokeTestCase
         );
 
         $empty = SegmentedControl::make([]);
-        check('Seg · 空标签表 ⇒ kidList 空、不炸', $empty->kidList(smokeContext()) === []);
+        check('Seg · 空标签表 ⇒ buildChildren 空、不炸', $empty->buildChildren(smokeContext()) === []);
 
         $emptyEl = $empty->createElement();
         $emptyEl->mount(null, smokeContext());

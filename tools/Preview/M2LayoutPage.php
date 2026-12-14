@@ -59,7 +59,7 @@ final class M2LayoutPage extends StatelessPage
                                 ->radius(6.0)
                                 ->cursor(CursorShape::PointingHand),
                         ]),
-                    Center::make()->child(
+                    Center::make(
                         Text::make('居中文本 · 命中时变手型光标')
                             ->cursor(CursorShape::PointingHand),
                     ),

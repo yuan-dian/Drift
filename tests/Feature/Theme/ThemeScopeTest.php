@@ -123,7 +123,7 @@ final class ThemeScopeTest extends SmokeTestCase
             'ThemeScope · 切主题 ⇒ 容器的盒立即重算**且子盒已挂上**（§13.2 顺序）',
             $columnBox instanceof RenderFlex && count($columnBox->children()) === 2,
             sprintf(
-                'box=%s kids=%s',
+                'box=%s children=%s',
                 $columnBox === null ? 'null' : $columnBox::class,
                 $columnBox instanceof RenderFlex ? (string) count($columnBox->children()) : 'n/a',
             ),

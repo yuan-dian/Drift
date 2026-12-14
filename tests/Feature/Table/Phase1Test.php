@@ -74,14 +74,14 @@ final class Phase1Test extends SmokeTestCase
         );
 
         // ⑤ 未滚：行区紧贴表头下方（"表头 + 行区堆叠"的等价性 —— 阶段 5 的退路证明）
-        $kids = Fixtures::kidsOf($box);
+        $children = Fixtures::childrenOf($box);
         check(
             'Table · 未滚动时表头在 y=0、行区在 y=表头高（32）',
-            isset($kids[0], $kids[1])
-                && $kids[0]->offsetY() === 0.0
-                && $kids[1]->offsetY() === 32.0,
-            isset($kids[0], $kids[1])
-                ? \sprintf('%s / %s', (string) $kids[0]->offsetY(), (string) $kids[1]->offsetY())
+            isset($children[0], $children[1])
+                && $children[0]->offsetY() === 0.0
+                && $children[1]->offsetY() === 32.0,
+            isset($children[0], $children[1])
+                ? \sprintf('%s / %s', (string) $children[0]->offsetY(), (string) $children[1]->offsetY())
                 : '子盒缺失',
         );
 
@@ -94,11 +94,11 @@ final class Phase1Test extends SmokeTestCase
         //   或表头高被算进内容坐标，这个数就变。
         $state?->scrollBy(48.0);
         Fixtures::pump($big);
-        $scrolledKids = Fixtures::kidsOf(Fixtures::boxOf($big));
+        $scrolledChildren = Fixtures::childrenOf(Fixtures::boxOf($big));
         check(
             'Table · 竖向滚动后表头不动（offsetY 恒 0）',
-            isset($scrolledKids[0]) && $scrolledKids[0]->offsetY() === 0.0,
-            isset($scrolledKids[0]) ? (string) $scrolledKids[0]->offsetY() : '缺失',
+            isset($scrolledChildren[0]) && $scrolledChildren[0]->offsetY() === 0.0,
+            isset($scrolledChildren[0]) ? (string) $scrolledChildren[0]->offsetY() : '缺失',
         );
 
         $row1 = Fixtures::rowBoxOf($big, 1);

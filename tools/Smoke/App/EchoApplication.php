@@ -42,12 +42,12 @@ final class EchoApplication extends Application
     {
         $this->kerned = true;
 
-        $kids = [Text::make('第一行'), Text::make('第二行')];
+        $children = [Text::make('第一行'), Text::make('第二行')];
         if ($this->withCommandWidget) {
-            $kids[] = new CommandWidget();
+            $children[] = new CommandWidget();
         }
 
-        return Column::make()->children($kids);
+        return Column::make()->children($children);
     }
 
     public function title(): string

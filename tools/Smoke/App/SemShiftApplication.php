@@ -88,17 +88,17 @@ final class SemShiftState extends State
 
     public function build(BuildContext $ctx): Widget
     {
-        $kids = [];
+        $children = [];
         if ($this->extra) {
             // ★ 插**两个**：一个的话 id 恰好等于新下标，"按 id 当下标用"的实现会蒙对
             //   （首轮发号是 1,2,3，插一个之后 确定 的 id 2 正好落在下标 2）。
-            $kids[] = $this->button('插队甲', 'extra-a');
-            $kids[] = $this->button('插队乙', 'extra-b');
+            $children[] = $this->button('插队甲', 'extra-a');
+            $children[] = $this->button('插队乙', 'extra-b');
         }
-        $kids[] = $this->button('取消', 'cancel');
-        $kids[] = $this->button('确定', 'ok');
+        $children[] = $this->button('取消', 'cancel');
+        $children[] = $this->button('确定', 'ok');
 
-        return Column::make()->children($kids);
+        return Column::make()->children($children);
     }
 
     private function button(string $label, string $key): Button

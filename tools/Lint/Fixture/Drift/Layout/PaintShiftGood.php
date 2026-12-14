@@ -30,36 +30,36 @@ final class PaintShiftGood extends RenderBox
 
     public function visitChildren(callable $visitor): void
     {
-        $kid = $this->child;
-        if ($kid !== null) {
-            $visitor($kid);
+        $child = $this->child;
+        if ($child !== null) {
+            $visitor($child);
         }
     }
 
     protected function paintContent(Canvas $canvas): void
     {
-        $kid = $this->child;
-        if ($kid === null) {
+        $child = $this->child;
+        if ($child === null) {
             return;
         }
 
         // ① 规范写法
-        $this->paintChildAt($canvas, $kid);
+        $this->paintChildAt($canvas, $child);
 
         // ② 普通数值平移
         $canvas->save();
         $canvas->translate($this->dx, $this->dy);
-        $kid->paintComposed($canvas);
+        $child->paintComposed($canvas);
         $canvas->restore();
 
         // ③ 两个参数不同源
-        $other = $kid;
+        $other = $child;
         $canvas->save();
-        $canvas->translate($kid->offsetX(), $other->offsetY());
-        $kid->paintComposed($canvas);
+        $canvas->translate($child->offsetX(), $other->offsetY());
+        $child->paintComposed($canvas);
         $canvas->restore();
 
         // ④ offset 恒 0 ⇒ 不需要平移
-        $kid->paintComposed($canvas);
+        $child->paintComposed($canvas);
     }
 }

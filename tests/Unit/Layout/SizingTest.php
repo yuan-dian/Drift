@@ -73,16 +73,16 @@ final class SizingTest extends SmokeTestCase
         $box = $el->effectiveBox();
         $box?->layout(BoxConstraints::loose(new Size(940.0, 620.0)));
 
-        $kids = childBoxes($box);
+        $children = childBoxes($box);
         check(
             'SizedBox · 定宽 ⇒ 盒宽 200 且孩子被拉满 200（只定盒不定孩子 = 内容缩在左边）',
             $box?->size() !== null && \abs($box->size()->width - 200.0) < self::EPS
-                && ($kids[0] ?? null)?->size() !== null
-                && \abs($kids[0]->size()->width - 200.0) < self::EPS,
+                && ($children[0] ?? null)?->size() !== null
+                && \abs($children[0]->size()->width - 200.0) < self::EPS,
             \sprintf(
                 '盒 %.6g 孩子 %.6g 内容自然 %.6g',
                 $box?->size()?->width ?? -1.0,
-                $kids[0]?->size()?->width ?? -1.0,
+                $children[0]?->size()?->width ?? -1.0,
                 $natural->width,
             )
         );
@@ -125,13 +125,13 @@ final class SizingTest extends SmokeTestCase
         $box = $el->effectiveBox();
         $box?->layout(BoxConstraints::tight(new Size(100.0, 40.0)));
 
-        $kids = childBoxes($box);
+        $children = childBoxes($box);
         check(
             'SizedBox · 父更紧时听父（tight 100 里 width 200 ⇒ 盒 100 且孩子 100，不抛约束违规）',
             $box?->size() !== null && \abs($box->size()->width - 100.0) < self::EPS
-                && ($kids[0] ?? null)?->size() !== null
-                && \abs($kids[0]->size()->width - 100.0) < self::EPS,
-            \sprintf('盒 %.6g 孩子 %.6g', $box?->size()?->width ?? -1.0, $kids[0]?->size()?->width ?? -1.0)
+                && ($children[0] ?? null)?->size() !== null
+                && \abs($children[0]->size()->width - 100.0) < self::EPS,
+            \sprintf('盒 %.6g 孩子 %.6g', $box?->size()?->width ?? -1.0, $children[0]?->size()?->width ?? -1.0)
         );
     }
 

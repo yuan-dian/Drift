@@ -32,14 +32,14 @@ use Drift\Widget\NavButton;
 final class ButtonTest extends SmokeTestCase
 {
     /** @return list<RenderBox> */
-    private function kidsOf(?RenderBox $box): array
+    private function childrenOf(?RenderBox $box): array
     {
-        $kids = [];
-        $box?->visitChildren(static function (RenderBox $kid) use (&$kids): void {
-            $kids[] = $kid;
+        $children = [];
+        $box?->visitChildren(static function (RenderBox $child) use (&$children): void {
+            $children[] = $child;
         });
 
-        return $kids;
+        return $children;
     }
 
     public function testVariantAliasesAreThinShells(): void
@@ -151,10 +151,10 @@ final class ButtonTest extends SmokeTestCase
         $btnRoot->mount(null, $ctx);
         $btnBox = $btnRoot->renderObject();
         $btnBox?->layout(BoxConstraints::loose(new Size(200.0, 60.0)));
-        $btnKids = $this->kidsOf($btnBox);
+        $btnChildren = $this->childrenOf($btnBox);
         check(
             'Button · 标签是它的唯一孩子（RenderText）',
-            count($btnKids) === 1 && $btnKids[0] instanceof RenderText,
+            count($btnChildren) === 1 && $btnChildren[0] instanceof RenderText,
         );
         check(
             'Button · 盒尺寸 = 内边距 + 标签（不是 0，也不是填满约束）',
@@ -201,11 +201,11 @@ final class ButtonTest extends SmokeTestCase
         // ★ 回归：2026-10-25 之前 `setOffset()` 的偏移**从未被 `paintContent()` 使用**
         //   （那里只 `translate($insets)`）⇒ 文字永远贴内容区左上；加图标后表现为
         //   "图标压在首字上"。判据：标签的 offsetX 至少是一个图标宽。
-        $iconKids = $this->kidsOf($withIconBox);
+        $iconChildren = $this->childrenOf($withIconBox);
         check(
             'Button · 图标排在文字左侧（标签 offsetX ≥ 图标宽，不是 0）',
-            $iconKids !== [] && $iconKids[0]->offsetX() >= 18.0,
-            'offsetX=' . ($iconKids === [] ? 'no-child' : (string) $iconKids[0]->offsetX()),
+            $iconChildren !== [] && $iconChildren[0]->offsetX() >= 18.0,
+            'offsetX=' . ($iconChildren === [] ? 'no-child' : (string) $iconChildren[0]->offsetX()),
         );
 
         $this->flushChecks();
@@ -259,8 +259,8 @@ final class ButtonTest extends SmokeTestCase
         foreach (['布局 Layout', '日志 Log', '分段 Segmented'] as $navLabel) {
             $navBox = NavButton::make($navLabel)->icon(IconName::Grid)->createRenderObject($ctx);
             $navBox->layout(BoxConstraints::tight(new Size(180.0, 40.0)));
-            $navKids = $this->kidsOf($navBox);
-            $navXs[] = $navKids === [] ? -1.0 : $navKids[0]->offsetX();
+            $navChildren = $this->childrenOf($navBox);
+            $navXs[] = $navChildren === [] ? -1.0 : $navChildren[0]->offsetX();
         }
         check(
             'NavButton · 内容左对齐（三种长度标签的 offset 相同 —— 居中会各不相同）',
@@ -280,7 +280,7 @@ final class ButtonTest extends SmokeTestCase
         $iconOnlyBox->layout(BoxConstraints::loose(new Size(300.0, 60.0)));
         $iconOnlyW = $iconOnlyBox->size()?->width ?? 0.0;
         $iconOnlyH = $iconOnlyBox->size()?->height ?? 0.0;
-        $iconOnlyKids = $this->kidsOf($iconOnlyBox);
+        $iconOnlyChildren = $this->childrenOf($iconOnlyBox);
         check(
             'IconButton · 纯图标是正方形（横向内边距不翻倍）',
             $iconOnlyW > 0.0 && abs($iconOnlyW - $iconOnlyH) < 0.01,
@@ -288,7 +288,7 @@ final class ButtonTest extends SmokeTestCase
         );
         check(
             'IconButton · 不建 RenderText（空标签会占一行行高、把正方形撑成竖条）',
-            $iconOnlyKids === [],
+            $iconOnlyChildren === [],
         );
         check(
             'IconButton · 可访问名来自 label（纯图标没有可读文本，名必须有）',

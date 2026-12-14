@@ -83,7 +83,7 @@ final class CursorShapeTest extends SmokeTestCase
         );
 
         $root = $this->tight(
-            Center::make()->cursor(CursorShape::PointingHand)->child(Text::make('hit me'))
+            Center::make(Text::make('hit me'))->cursor(CursorShape::PointingHand)
         );
         check(
             '光标 · 声明落到了盒上（Element::syncBox 是唯一落点）',
@@ -98,7 +98,7 @@ final class CursorShapeTest extends SmokeTestCase
 
         // 内层声明盖过外层：Padding(Wait) > Center(PointingHand) > Text(无)
         $nest = $this->tight(
-            Padding::make(Center::make()->cursor(CursorShape::PointingHand)->child(Text::make('deep')))
+            Padding::make(Center::make(Text::make('deep'))->cursor(CursorShape::PointingHand))
                 ->cursor(CursorShape::Wait)
         );
         $nestHit = $nest->effectiveBox()?->hitTest(10.0, 10.0);
@@ -110,7 +110,7 @@ final class CursorShapeTest extends SmokeTestCase
 
         // 命中者自己没声明 ⇒ 沿父链上溯
         $outer = $this->tight(
-            Padding::make(Center::make()->child(Text::make('deep')))->cursor(CursorShape::Wait)
+            Padding::make(Center::make(Text::make('deep')))->cursor(CursorShape::Wait)
         );
         $outerHit = $outer->effectiveBox()?->hitTest(10.0, 10.0);
         check(
@@ -119,7 +119,7 @@ final class CursorShapeTest extends SmokeTestCase
             'resolved=' . $fm->cursorOf($outerHit)->name . '｜hit=' . ($outerHit === null ? 'null' : $outerHit::class),
         );
 
-        $bare = $this->tight(Center::make()->child(Text::make('bare')));
+        $bare = $this->tight(Center::make(Text::make('bare')));
         check(
             '光标 · 整条链没人声明 ⇒ Default（★ 不是 null：Default 是**明确决定**）',
             $fm->cursorOf($bare->effectiveBox()?->hitTest(10.0, 10.0)) === CursorShape::Default,

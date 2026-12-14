@@ -16,27 +16,27 @@ use Drift\Rendering\Canvas;
 final class PaintShiftBad extends RenderBox
 {
     /** @var list<RenderBox> */
-    private array $kids = [];
+    private array $children = [];
 
     public function addChild(RenderBox $child): void
     {
-        $this->kids[] = $child;
+        $this->children[] = $child;
         $this->adoptChild($child);
     }
 
     public function visitChildren(callable $visitor): void
     {
-        foreach ($this->kids as $kid) {
-            $visitor($kid);
+        foreach ($this->children as $child) {
+            $visitor($child);
         }
     }
 
     protected function paintContent(Canvas $canvas): void
     {
-        foreach ($this->kids as $kid) {
+        foreach ($this->children as $child) {
             $canvas->save();
-            $canvas->translate($kid->offsetX(), $kid->offsetY());
-            $kid->paintComposed($canvas);
+            $canvas->translate($child->offsetX(), $child->offsetY());
+            $child->paintComposed($canvas);
             $canvas->restore();
         }
     }

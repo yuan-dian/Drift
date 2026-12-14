@@ -104,8 +104,8 @@ final class ScrollViewScrollTest extends SmokeTestCase
         //   后，"SVG 变了"仍为真）。所以必须同时钉住**内容子盒的偏移**：
         //   那才是 `applyScrollOffsets()` 唯一的产物。
         $box = $root->effectiveBoxOf(RenderScrollView::class);
-        $kids = childBoxes($box);
-        $childY = isset($kids[0]) ? $kids[0]->offsetY() : null;
+        $children = childBoxes($box);
+        $childY = isset($children[0]) ? $children[0]->offsetY() : null;
 
         check(
             'ScrollView · 滚动后**下一帧画面真的变了**（偏移必须应用到子盒 offset，Frame 会跳过 layout）',

@@ -82,19 +82,19 @@ final class CountingElement extends StatelessElement
 /** @internal */
 final class Counting extends StatelessWidget
 {
-    public function __construct(private readonly Widget $kid)
+    public function __construct(private readonly Widget $child)
     {
         parent::__construct();
     }
 
-    public static function make(Widget $kid): self
+    public static function make(Widget $child): self
     {
-        return new self($kid);
+        return new self($child);
     }
 
     public function build(BuildContext $context): Widget
     {
-        return $this->kid;
+        return $this->child;
     }
 
     public function createElement(): Element

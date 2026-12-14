@@ -27,7 +27,7 @@ final class RenderSplitView extends RenderBox implements ChildContainer
     use MultiChildBox;
 
     /** @var list<RenderBox> */
-    private array $kids = [];
+    private array $children = [];
 
     /** 拖动期的临时比例；`null` = 不在拖动 */
     private ?float $dragFraction = null;
@@ -133,15 +133,15 @@ final class RenderSplitView extends RenderBox implements ChildContainer
 
     protected function performLayout(BoxConstraints $constraints): Size
     {
-        $count = \count($this->kids);
+        $count = \count($this->children);
         if ($count < 3) {
             // 子还没挂上（首帧 / 被跳过）：零尺寸占位，不猜
             return $constraints->constrain(new Size(0.0, 0.0));
         }
 
-        $first = $this->kids[0];
-        $handle = $this->kids[1];
-        $second = $this->kids[2];
+        $first = $this->children[0];
+        $handle = $this->children[1];
+        $second = $this->children[2];
 
         $bounded = $this->vertical
             ? $constraints->hasBoundedHeight()
@@ -217,8 +217,8 @@ final class RenderSplitView extends RenderBox implements ChildContainer
     private function maxCross(float $crossMax): float
     {
         $max = 0.0;
-        foreach ($this->kids as $kid) {
-            $value = $this->vertical ? $kid->size()->width : $kid->size()->height;
+        foreach ($this->children as $child) {
+            $value = $this->vertical ? $child->size()->width : $child->size()->height;
             if ($value > $max) {
                 $max = $value;
             }
@@ -244,39 +244,39 @@ final class RenderSplitView extends RenderBox implements ChildContainer
 
     protected function contentIntrinsicWidth(float $height): float
     {
-        $count = \count($this->kids);
+        $count = \count($this->children);
         if ($count < 3) {
             return 0.0;
         }
 
         if ($this->vertical) {
             return \max(
-                $this->kids[0]->intrinsicWidth($height),
-                $this->kids[2]->intrinsicWidth($height),
+                $this->children[0]->intrinsicWidth($height),
+                $this->children[2]->intrinsicWidth($height),
             );
         }
 
-        return $this->kids[0]->intrinsicWidth($height)
+        return $this->children[0]->intrinsicWidth($height)
             + $this->divider
-            + $this->kids[2]->intrinsicWidth($height);
+            + $this->children[2]->intrinsicWidth($height);
     }
 
     protected function contentIntrinsicHeight(float $width): float
     {
-        $count = \count($this->kids);
+        $count = \count($this->children);
         if ($count < 3) {
             return 0.0;
         }
 
         if (!$this->vertical) {
             return \max(
-                $this->kids[0]->intrinsicHeight($width),
-                $this->kids[2]->intrinsicHeight($width),
+                $this->children[0]->intrinsicHeight($width),
+                $this->children[2]->intrinsicHeight($width),
             );
         }
 
-        return $this->kids[0]->intrinsicHeight($width)
+        return $this->children[0]->intrinsicHeight($width)
             + $this->divider
-            + $this->kids[2]->intrinsicHeight($width);
+            + $this->children[2]->intrinsicHeight($width);
     }
 }

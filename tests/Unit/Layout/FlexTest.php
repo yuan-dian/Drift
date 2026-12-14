@@ -182,8 +182,8 @@ final class FlexTest extends SmokeTestCase
         $evenRow->addChild(self::flexIntent(0, 1, 100.0));
         $evenRow->layout(BoxConstraints::tight(new Size(240.0, 40.0)));
         $evenWidths = [];
-        foreach ($evenRow->children() as $kid) {
-            $evenWidths[] = $kid->size()?->width ?? -1.0;
+        foreach ($evenRow->children() as $child) {
+            $evenWidths[] = $child->size()?->width ?? -1.0;
         }
         check(
             'Layout · shrink 加权压缩（三个 basis 100 进 240 ⇒ 各 80）',
@@ -347,14 +347,14 @@ final class FlexTest extends SmokeTestCase
         );
 
         // 未设（null）⇒ 跟容器
-        $inheritKid = new SolidBox(new Size(30.0, 10.0), 30.0, 10.0);
+        $inheritChild = new SolidBox(new Size(30.0, 10.0), 30.0, 10.0);
         $inheritRow = new RenderFlex(false, 0.0, new EdgeInsets(), FlexAlign::End, Overflow::Clip);
-        $inheritRow->addChild($inheritKid);
+        $inheritRow->addChild($inheritChild);
         $inheritRow->layout(BoxConstraints::tight(new Size(100.0, 40.0)));
         check(
             'Layout · 未设 alignSelf ⇒ 跟容器的 crossAlign（End 容器 ⇒ 30）',
-            $inheritKid->offsetY() === 30.0,
-            '实际 ' . (string) $inheritKid->offsetY()
+            $inheritChild->offsetY() === 30.0,
+            '实际 ' . (string) $inheritChild->offsetY()
         );
 
         $this->flushChecks();
@@ -412,36 +412,36 @@ final class FlexTest extends SmokeTestCase
             300.0,
             120.0,
         );
-        $kids = childBoxes($row);
+        $children = childBoxes($row);
         check(
             'Flex · Row + cross(Stretch) ⇒ 子盒高拉满 120（交叉轴拉伸）',
-            ($kids[0] ?? null)?->size() !== null && abs($kids[0]->size()->height - 120.0) < 0.01,
-            sprintf('实际高 %.6g', $kids[0]?->size()?->height ?? -1.0),
+            ($children[0] ?? null)?->size() !== null && abs($children[0]->size()->height - 120.0) < 0.01,
+            sprintf('实际高 %.6g', $children[0]?->size()?->height ?? -1.0),
         );
         check(
             'Flex · Row + cross(Stretch) ⇒ 子盒宽仍自然（紧宽是旧缺陷的形态）',
-            ($kids[0] ?? null)?->size() !== null && $natural !== null
-                && abs($kids[0]->size()->width - $natural->width) < 0.01,
-            sprintf('实际宽 %.6g 自然 %.6g', $kids[0]?->size()?->width ?? -1.0, $natural?->width ?? -1.0),
+            ($children[0] ?? null)?->size() !== null && $natural !== null
+                && abs($children[0]->size()->width - $natural->width) < 0.01,
+            sprintf('实际宽 %.6g 自然 %.6g', $children[0]?->size()?->width ?? -1.0, $natural?->width ?? -1.0),
         );
 
-        $startKids = childBoxes(self::laidOut(Row::make()->children([Text::make('拉伸')]), 300.0, 120.0));
+        $startChildren = childBoxes(self::laidOut(Row::make()->children([Text::make('拉伸')]), 300.0, 120.0));
         check(
             'Flex · Row 默认 Start ⇒ 子盒高仍自然（不拉伸是默认语义）',
-            ($startKids[0] ?? null)?->size() !== null && $natural !== null
-                && abs($startKids[0]->size()->height - $natural->height) < 0.01,
-            sprintf('实际高 %.6g 自然 %.6g', $startKids[0]?->size()?->height ?? -1.0, $natural?->height ?? -1.0),
+            ($startChildren[0] ?? null)?->size() !== null && $natural !== null
+                && abs($startChildren[0]->size()->height - $natural->height) < 0.01,
+            sprintf('实际高 %.6g 自然 %.6g', $startChildren[0]?->size()?->height ?? -1.0, $natural?->height ?? -1.0),
         );
 
-        $colKids = childBoxes(self::laidOut(
+        $colChildren = childBoxes(self::laidOut(
             Column::make()->cross(FlexAlign::Stretch)->children([Text::make('拉伸')]),
             200.0,
             100.0,
         ));
         check(
             'Flex · Column + cross(Stretch) ⇒ 子盒宽拉满 200（交叉轴是宽）',
-            ($colKids[0] ?? null)?->size() !== null && abs($colKids[0]->size()->width - 200.0) < 0.01,
-            sprintf('实际宽 %.6g', $colKids[0]?->size()?->width ?? -1.0),
+            ($colChildren[0] ?? null)?->size() !== null && abs($colChildren[0]->size()->width - 200.0) < 0.01,
+            sprintf('实际宽 %.6g', $colChildren[0]?->size()?->width ?? -1.0),
         );
 
         // —— 弹性子也要拉满（第二遍 `tightMain` 的对称修正）——
@@ -449,9 +449,9 @@ final class FlexTest extends SmokeTestCase
             Text::make('自然'),
             Expanded::make(Text::make('弹性')),
         ]), 300.0, 120.0);
-        $flexKids = childBoxes($flexRow);
-        $expandedKid = $flexKids[1] ?? null;
-        $inner = $expandedKid === null ? null : childBoxes($expandedKid)[0] ?? null;
+        $flexChildren = childBoxes($flexRow);
+        $expandedChild = $flexChildren[1] ?? null;
+        $inner = $expandedChild === null ? null : childBoxes($expandedChild)[0] ?? null;
         check(
             'Flex · Row + Stretch ⇒ 弹性子也拉满高（否则同行高度参差）',
             $inner?->size() !== null && abs($inner->size()->height - 120.0) < 0.01,

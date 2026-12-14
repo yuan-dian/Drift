@@ -48,8 +48,8 @@ final class FieldTest extends SmokeTestCase
             $out[] = $box->content();
         }
 
-        $box->visitChildren(static function (RenderBox $kid) use (&$out): void {
-            self::collect($kid, $out);
+        $box->visitChildren(static function (RenderBox $child) use (&$out): void {
+            self::collect($child, $out);
         });
     }
 

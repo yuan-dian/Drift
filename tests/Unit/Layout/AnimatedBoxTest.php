@@ -252,9 +252,9 @@ final class AnimatedBoxTest extends SmokeTestCase
      */
     public function testComposeAnimatesWithoutRelayout(): void
     {
-        $kid = new LayoutCountWidget(new Size(20.0, 20.0));
+        $child = new LayoutCountWidget(new Size(20.0, 20.0));
 
-        [$element, $box] = self::mount(AnimatedBox::make($kid)->opacity(1.0));
+        [$element, $box] = self::mount(AnimatedBox::make($child)->opacity(1.0));
         $counter = $element->findBoxOf(LayoutCountBox::class);
         if ($counter === null) {
             self::fail('没挂出 LayoutCountBox（夹具坏了）');
@@ -263,7 +263,7 @@ final class AnimatedBoxTest extends SmokeTestCase
         $base = $counter->layoutCalls;
 
         // —— ① 透明度 1 → 0.5：每帧只改合成槽，布局一次都不该重跑 ——
-        $element->update(AnimatedBox::make($kid)->opacity(0.5));
+        $element->update(AnimatedBox::make($child)->opacity(0.5));
         for ($i = 0; $i <= 40; ++$i) {
             $box->tickAnimations(1000.0 + $i * 16.0);
             $box->layout(BoxConstraints::loose(new Size(200.0, 200.0)));
@@ -283,7 +283,7 @@ final class AnimatedBoxTest extends SmokeTestCase
 
         // —— ② 内距 0 → 12：几何维变了，必须重排（量具自证） ——
         $beforeGeometry = $counter->layoutCalls;
-        $element->update(AnimatedBox::make($kid)->paddingAll(12.0));
+        $element->update(AnimatedBox::make($child)->paddingAll(12.0));
         for ($i = 0; $i <= 10; ++$i) {
             $box->tickAnimations(2000.0 + $i * 16.0);
             $box->layout(BoxConstraints::loose(new Size(200.0, 200.0)));

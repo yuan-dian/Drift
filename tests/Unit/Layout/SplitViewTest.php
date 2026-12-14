@@ -36,13 +36,13 @@ final class SplitViewTest extends SmokeTestCase
     /** @return array{float, float, float} first / divider / second 的主轴尺寸 */
     private static function mains(RenderBox $box, bool $horizontal = true): array
     {
-        $kids = $box->children();
+        $children = $box->children();
 
-        $of = static fn (RenderBox $kid): float => $horizontal
-            ? $kid->size()->width
-            : $kid->size()->height;
+        $of = static fn (RenderBox $child): float => $horizontal
+            ? $child->size()->width
+            : $child->size()->height;
 
-        return [$of($kids[0]), $of($kids[1]), $of($kids[2])];
+        return [$of($children[0]), $of($children[1]), $of($children[2])];
     }
 
     private static function tight(float $w, float $h): BoxConstraints
@@ -58,8 +58,8 @@ final class SplitViewTest extends SmokeTestCase
         }
 
         for ($i = 0, $n = $el->childCount(); $i < $n; ++$i) {
-            $kid = $el->childAt($i);
-            if ($kid !== null && self::declaresCursor($kid, $shape)) {
+            $child = $el->childAt($i);
+            if ($child !== null && self::declaresCursor($child, $shape)) {
                 return true;
             }
         }
@@ -244,8 +244,8 @@ final class SplitViewTest extends SmokeTestCase
         );
 
         $heights = [];
-        foreach ($box->children() as $kid) {
-            $heights[] = $kid->size()->height;
+        foreach ($box->children() as $child) {
+            $heights[] = $child->size()->height;
         }
 
         check('SplitView · 三块同高', $heights === [400.0, 400.0, 400.0], 'heights=' . \implode(',', $heights));
@@ -311,7 +311,7 @@ final class SplitViewTest extends SmokeTestCase
         $bareEl = $bare->createElement();
         $bareEl->mount(null, smokeContext());
 
-        $handle = $bare->kidList(smokeContext())[1];
+        $handle = $bare->buildChildren(smokeContext())[1];
         check(
             'SplitView · 无 onChanged ⇒ 分隔条不接拖动',
             $handle instanceof SplitHandle && $handle->dragHandler() === null,
@@ -326,7 +326,7 @@ final class SplitViewTest extends SmokeTestCase
         $wiredEl = $wired->createElement();
         $wiredEl->mount(null, smokeContext());
 
-        $handle2 = $wired->kidList(smokeContext())[1];
+        $handle2 = $wired->buildChildren(smokeContext())[1];
         check(
             'SplitView · 有 onChanged ⇒ 分隔条接拖动',
             $handle2 instanceof SplitHandle && $handle2->dragHandler() !== null,

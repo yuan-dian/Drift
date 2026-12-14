@@ -42,9 +42,9 @@ final class BackdropFilter extends SingleChildRenderObjectWidget
 {
     private float $sigma;
 
-    private function __construct(Widget $kid)
+    private function __construct(Widget $child)
     {
-        parent::__construct($kid);
+        parent::__construct($child);
     }
 
     /**
@@ -53,9 +53,9 @@ final class BackdropFilter extends SingleChildRenderObjectWidget
      *
      * @api
      */
-    public static function make(Widget $kid, float $sigma = 12.0): self
+    public static function make(Widget $child, float $sigma = 12.0): self
     {
-        $filter = new self($kid);
+        $filter = new self($child);
         $filter->sigma = $sigma;
 
         return $filter;

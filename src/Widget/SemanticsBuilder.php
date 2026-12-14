@@ -50,7 +50,7 @@ final class SemanticsBuilder
         if ($root === null) {
             return $tree;
         }
-        self::descend($root, $tree, -1, 0, $focused, false, $focusable);
+        self::descend($root, $tree, -1, 0, $focused, false, false, $focusable);
 
         return $tree;
     }
@@ -68,13 +68,21 @@ final class SemanticsBuilder
         int $depth,
         ?Element $focused,
         bool $disabled,
+        bool $hidden,
         ?array $focusable
     ): void {
+        // ★ 惰性子树对辅助技术不存在：整棵跳过、一个节点都不建。转场期退场的旧页
+        //   还画着，但读屏去念它就是在念一份历史 —— 与 `FocusManager` 同一条判据。
+        if ($hidden) {
+            return;
+        }
+
         $spec = $el->widget()->semanticsSpec();
 
         // ★ `disabled()` 是**子树级**（与 `hitTest()` / `FocusManager::walk()` 同一条）：
         //   禁用容器里的按钮，语义上也是不可用的 —— 读屏必须念出来。
         $off = $disabled || $el->widget()->mods()->disabled();
+        $hide = $el->widget()->mods()->inert();
         $cur = $parentIdx;
         $nextDepth = $depth;
 
@@ -140,9 +148,9 @@ final class SemanticsBuilder
 
         $count = $el->childCount();
         for ($i = 0; $i < $count; $i++) {
-            $kid = $el->childAt($i);
-            if ($kid !== null) {
-                self::descend($kid, $tree, $cur, $nextDepth, $focused, $off, $focusable);
+            $child = $el->childAt($i);
+            if ($child !== null) {
+                self::descend($child, $tree, $cur, $nextDepth, $focused, $off, $hide, $focusable);
             }
         }
     }

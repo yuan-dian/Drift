@@ -73,7 +73,7 @@ final class ModalApplication extends Application
         $this->showModal(
             Modal::make()
                 ->title('确认删除')
-                ->child(
+                ->body(
                     Column::make()->spacing(8.0)->children([
                         Text::make('删除后不可恢复，确定吗？')->body(),
                         Button::make('确定')->command('modal.confirm'),

@@ -15,16 +15,16 @@ use Drift\Widget\Widget;
  */
 final class BranchWidget extends Widget
 {
-    /** @param list<Widget> $kidList */
-    public function __construct(private readonly array $kidList)
+    /** @param list<Widget> $buildChildren */
+    public function __construct(private readonly array $buildChildren)
     {
         parent::__construct();
     }
 
     /** @return list<Widget> */
-    public function kidList(BuildContext $context): array
+    public function buildChildren(BuildContext $context): array
     {
-        return $this->kidList;
+        return $this->buildChildren;
     }
 
     public function createElement(): Element

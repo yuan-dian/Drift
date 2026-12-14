@@ -68,7 +68,8 @@ final class Modal extends StatelessWidget
         return $this;
     }
 
-    public function child(Widget $body): static
+    /** 正文槽（`null` = 空面板；标题行 + 按钮行仍画） */
+    public function body(Widget $body): static
     {
         $this->mutate();
         $this->body = $body;
@@ -124,11 +125,6 @@ final class Modal extends StatelessWidget
         return $this->title;
     }
 
-    public function body(): ?Widget
-    {
-        return $this->body;
-    }
-
     /**
      * 注入关闭按钮的处理器（框架内部用）。
      *
@@ -147,21 +143,21 @@ final class Modal extends StatelessWidget
 
     public function build(BuildContext $ctx): Widget
     {
-        $kids = [];
+        $children = [];
 
         if ($this->title !== '') {
-            $kids[] = $this->buildTitleRow($ctx);
+            $children[] = $this->buildTitleRow($ctx);
         }
 
         if ($this->body !== null) {
-            $kids[] = $this->body;
+            $children[] = $this->body;
         }
 
         // 两者都没给 ⇒ 一个只有边框的空面板（不报错：形状合法，只是没内容）
         return ModalHost::make(
             Center::make(
                 PopupPanel::make(
-                    Column::make()->spacing(12.0)->children($kids),
+                    Column::make()->spacing(12.0)->children($children),
                 )
                     ->padding(EdgeInsets::all(20.0))
                     ->minWidth($this->minWidth),

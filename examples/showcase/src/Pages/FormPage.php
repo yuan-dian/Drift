@@ -274,13 +274,13 @@ final class FormPage extends ShowcasePage
     {
         // ★ 标题用 `Expanded` 占满剩余宽并换行（窄屏不再把 trailing 挤出去）；
         //   `Spacer` 在 `Expanded` 之后自然塌成 0，等价于"标题贴左 / trailing 贴右"。
-        $kids = [Expanded::make(Text::make($title)->heading())];
+        $children = [Expanded::make(Text::make($title)->heading())];
         if ($trailing !== null) {
-            $kids[] = Spacer::make();
-            $kids[] = $trailing;
+            $children[] = Spacer::make();
+            $children[] = $trailing;
         }
 
-        return Row::make()->spacing(8.0)->children($kids)->cross(FlexAlign::Center);
+        return Row::make()->spacing(8.0)->children($children)->cross(FlexAlign::Center);
     }
 
     /** LayUI 卡片右上角的 `</>` 按钮 */

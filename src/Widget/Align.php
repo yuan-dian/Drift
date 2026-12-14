@@ -19,7 +19,7 @@ use Drift\Layout\RenderProxy;
  *
  * 本类**不持有布局逻辑**：构造时 `alignContent($a)`，之后由 `RenderBox::layout()`
  * 的 ③（松下界）与 ⑦（平移直接子盒）施加。所以
- * `SizedBox::make(120, 80)->alignContent($a)->child($x)` 与
+ * `SizedBox::make($x)->alignContent($a)->boxSize(120, 80)` 与
  * `Align::make($x, $a)->boxSize(120, 80)` **完全等价** —— 两者走同一段代码。
  *
  * ★ **不"撑满有界轴"**（这是与 Flutter `Align` 的唯一语义差异，也是刻意的）：
@@ -51,11 +51,11 @@ class Align extends NullableChildRenderObjectWidget
         $this->alignContent($this->alignment);
     }
 
-    public static function make(?Widget $kid = null, ?Alignment $alignment = null): self
+    public static function make(?Widget $child = null, ?Alignment $alignment = null): self
     {
         $self = new self($alignment);
-        if ($kid !== null) {
-            $self->kid = $kid;
+        if ($child !== null) {
+            $self->child = $child;
         }
 
         return $self;
@@ -74,11 +74,6 @@ class Align extends NullableChildRenderObjectWidget
         $this->alignContent($alignment);
 
         return $this;
-    }
-
-    public function kid(): ?Widget
-    {
-        return $this->kid;
     }
 
     public function createRenderObject(BuildContext $context): RenderBox

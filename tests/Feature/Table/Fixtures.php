@@ -145,14 +145,14 @@ final class Fixtures
      *
      * @return list<RenderObject>
      */
-    public static function kidsOf(?RenderTable $box): array
+    public static function childrenOf(?RenderTable $box): array
     {
-        $kids = [];
-        $box?->visitChildren(static function (RenderObject $child) use (&$kids): void {
-            $kids[] = $child;
+        $children = [];
+        $box?->visitChildren(static function (RenderObject $child) use (&$children): void {
+            $children[] = $child;
         });
 
-        return $kids;
+        return $children;
     }
 
     /** 某个盒是否在指定祖先的子树下（命中断言的归属判定） */
@@ -194,8 +194,8 @@ final class Fixtures
         }
 
         $out = [];
-        foreach ($box->children() as $kid) {
-            $size = $kid->size();
+        foreach ($box->children() as $child) {
+            $size = $child->size();
             $out[] = $size === null ? -1.0 : \round($size->width, 2);
         }
 
@@ -394,9 +394,9 @@ final class Fixtures
      * 从表头格的 `Stack` 里按**谓词**取子。
      *
      * ★ 不用下标：叠层是 `[内容, 分割线, 手柄?]`，第三层只在可调列才有 ⇒
-     *   下标会随列配置漂移（按 `$kids[1]` 取手柄会取到分割线）。
+     *   下标会随列配置漂移（按 `$children[1]` 取手柄会取到分割线）。
      */
-    public static function stackKidOf(?Element $stackEl, callable $pick): ?Element
+    public static function stackChildOf(?Element $stackEl, callable $pick): ?Element
     {
         if ($stackEl === null || !$stackEl->widget() instanceof Stack) {
             return null;
@@ -415,7 +415,7 @@ final class Fixtures
     /** 手柄 = 光标变 `SizeWE` 的那个子 */
     public static function handleOf(?Element $el): ?Element
     {
-        return self::stackKidOf($el, static fn(Widget $w): bool => $w->cursorShape() === CursorShape::SizeWE);
+        return self::stackChildOf($el, static fn(Widget $w): bool => $w->cursorShape() === CursorShape::SizeWE);
     }
 
     /**
@@ -426,7 +426,7 @@ final class Fixtures
      */
     public static function dividerOf(?Element $el): ?Element
     {
-        return self::stackKidOf($el, static fn(Widget $w): bool => $w->mods()->boxSpec()?->background !== null);
+        return self::stackChildOf($el, static fn(Widget $w): bool => $w->mods()->boxSpec()?->background !== null);
     }
 
     /** 往手柄上打一个指针事件（走手柄声明的 pointer） */

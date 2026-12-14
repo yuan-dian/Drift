@@ -22,12 +22,12 @@ use PHPUnit\Framework\TestCase;
 final class TreeRowsTest extends TestCase
 {
     /**
-     * @param list<array<string, mixed>> $kids
+     * @param list<array<string, mixed>> $children
      * @param array<string, mixed>       $over
      *
      * @return array<string, mixed>
      */
-    private static function node(int $id, string $type, array $kids = [], array $over = []): array
+    private static function node(int $id, string $type, array $children = [], array $over = []): array
     {
         return \array_merge([
             'id' => $id,
@@ -37,7 +37,7 @@ final class TreeRowsTest extends TestCase
             'subtree' => 1,
             'site' => '',
             'detail' => '',
-            'children' => $kids,
+            'children' => $children,
             'omitted' => 0,
             'hidden' => 0,
             'cut' => false,

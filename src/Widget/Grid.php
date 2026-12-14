@@ -60,7 +60,7 @@ final class Grid extends StatelessWidget
     private ?float $cellHeight = null;
 
     /** @var list<Widget> */
-    private array $kids = [];
+    private array $children = [];
 
     private function __construct(private readonly int $columns)
     {
@@ -124,11 +124,11 @@ final class Grid extends StatelessWidget
         return $this;
     }
 
-    /** @param list<Widget> $kids */
-    public function children(array $kids): static
+    /** @param list<Widget> $children */
+    public function children(array $children): static
     {
         $this->mutate();
-        $this->kids = $kids;
+        $this->children = $children;
 
         return $this;
     }
@@ -141,7 +141,7 @@ final class Grid extends StatelessWidget
     public function build(BuildContext $ctx): Widget
     {
         $rows = [];
-        foreach (self::chunk($this->kids, $this->columns) as $cells) {
+        foreach (self::chunk($this->children, $this->columns) as $cells) {
             $rows[] = self::rowOf($cells, $this->columns, $this->columnSpacing, $this->cellHeight);
         }
 
@@ -164,18 +164,18 @@ final class Grid extends StatelessWidget
      */
     public static function rowOf(array $cells, int $columns, float $columnSpacing, ?float $cellHeight): Widget
     {
-        $kids = [];
+        $children = [];
         foreach ($cells as $cell) {
-            $kids[] = Expanded::make(self::cell($cell, $cellHeight));
+            $children[] = Expanded::make(self::cell($cell, $cellHeight));
         }
 
         $filled = \count($cells);
         while ($filled < $columns) {
-            $kids[] = Spacer::make();
+            $children[] = Spacer::make();
             $filled++;
         }
 
-        return Row::make()->spacing($columnSpacing)->children($kids);
+        return Row::make()->spacing($columnSpacing)->children($children);
     }
 
     /**
@@ -187,15 +187,15 @@ final class Grid extends StatelessWidget
      *
      * @internal
      *
-     * @param list<mixed> $kids
+     * @param list<mixed> $children
      * @return list<list<mixed>>
      */
-    public static function chunk(array $kids, int $columns): array
+    public static function chunk(array $children, int $columns): array
     {
         $rows = [];
         $current = [];
-        foreach ($kids as $kid) {
-            $current[] = $kid;
+        foreach ($children as $child) {
+            $current[] = $child;
             if (\count($current) === $columns) {
                 $rows[] = $current;
                 $current = [];

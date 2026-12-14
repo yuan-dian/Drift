@@ -55,21 +55,21 @@ final class ScrollBarTest extends SmokeTestCase
 
         // ★ 重建会换新盒（Widget 不可变）⇒ 必须重新取，拿旧盒读子偏移恒是上一帧的值
         $box = Fixtures::boxOf($root);
-        $kids = Fixtures::kidsOf($box);
+        $children = Fixtures::childrenOf($box);
 
         check(
             'Table · 横向：scrollByAxis(Horizontal) 只改 offsetX（120 ⇒ 表头与行区都平移 −120）',
             $state?->offsetX() === 120.0
                 && $state->offsetY() === 0.0
-                && ($kids[0] ?? null)?->offsetX() === -120.0
-                && ($kids[1] ?? null)?->offsetX() === -120.0,
+                && ($children[0] ?? null)?->offsetX() === -120.0
+                && ($children[1] ?? null)?->offsetX() === -120.0,
             'x=' . (string) ($state?->offsetX() ?? -1.0)
-                . ' header=' . (string) (($kids[0] ?? null)?->offsetX() ?? -9.0)
-                . ' body=' . (string) (($kids[1] ?? null)?->offsetX() ?? -9.0),
+                . ' header=' . (string) (($children[0] ?? null)?->offsetX() ?? -9.0)
+                . ' body=' . (string) (($children[1] ?? null)?->offsetX() ?? -9.0),
         );
         check(
             'Table · 横向：纵向偏移不受影响（scrollByAxis 不串轴）',
-            $state?->offsetY() === 0.0 && ($kids[1] ?? null)?->offsetY() === Fixtures::HEADER_H,
+            $state?->offsetY() === 0.0 && ($children[1] ?? null)?->offsetY() === Fixtures::HEADER_H,
             'offsetY=' . (string) ($state?->offsetY() ?? -1.0),
         );
 

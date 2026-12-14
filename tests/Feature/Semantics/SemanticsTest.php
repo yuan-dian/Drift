@@ -11,6 +11,7 @@ use Drift\Widget\Column;
 use Drift\Widget\Element;
 use Drift\Widget\LazyColumn;
 use Drift\Widget\Modal;
+use Drift\Widget\Opacity;
 use Drift\Widget\SemanticsBuilder;
 use Drift\Widget\Text;
 use Drift\Widget\TextField;
@@ -121,8 +122,8 @@ final class SemanticsTest extends SmokeTestCase
             Button::make('甲'),
             Button::make('乙'),
         ]));
-        $semFocusKid = $semFocusRoot->childAt(0);
-        $semFocus = SemanticsBuilder::build($semFocusRoot, $semFocusKid);
+        $semFocusChild = $semFocusRoot->childAt(0);
+        $semFocus = SemanticsBuilder::build($semFocusRoot, $semFocusChild);
         check(
             'Sem · build(root, focused) 只给焦点节点打 focused 标',
             $semFocus->count() === 2
@@ -172,7 +173,7 @@ final class SemanticsTest extends SmokeTestCase
     public function testModalDialog(): void
     {
         $semModal = SemanticsBuilder::build($this->lay(
-            Modal::make()->title('确认删除')->child(Column::make()->children([Button::make('删除')]))
+            Modal::make()->title('确认删除')->body(Column::make()->children([Button::make('删除')]))
         ));
         $dlgIdx = $semModal->findByRole(SemanticsRole::Dialog->value);
         check(
@@ -194,6 +195,22 @@ final class SemanticsTest extends SmokeTestCase
             'Sem · LazyColumn ⇒ scroll 角色（虚拟列表也是可滚动区域）',
             $semLazy->findByRole(SemanticsRole::Scroll->value) >= 0,
             'count=' . $semLazy->count(),
+        );
+        $this->flushChecks();
+    }
+
+    // ⑫ 惰性子树整棵不进语义树（转场退场的旧页还画着，但读屏不该念它）
+    public function testInertSubtreeIsAbsent(): void
+    {
+        $semInert = SemanticsBuilder::build($this->lay(Column::make()->children([
+            Button::make('保留'),
+            Opacity::make(1.0, Button::make('退场'))->inert(),
+        ])));
+        check(
+            'Sem · inert 子树整棵消失、兄弟照常在（转场旧页不该被念出来）',
+            $semInert->count() === 1
+                && $semInert->findByRoleAndName(SemanticsRole::Button->value, '保留') === 0,
+            'count=' . $semInert->count() . ' text=' . $semInert->text(),
         );
         $this->flushChecks();
     }

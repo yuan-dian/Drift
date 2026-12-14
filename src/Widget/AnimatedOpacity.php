@@ -70,12 +70,12 @@ final class AnimatedOpacity extends StatefulWidget
 
     private function __construct(
         private readonly float $target,
-        private readonly Widget $kid,
+        private readonly Widget $child,
     ) {
         parent::__construct();
     }
 
-    public static function make(float $target, Widget $kid): self
+    public static function make(float $target, Widget $child): self
     {
         // ★ 在这里校验而不是等 `Opacity::make()`：目标值可能在动画中被改成非法值，
         //   那时报错点会落在 `build()` 里，与"谁写错了"隔着一层。
@@ -83,7 +83,7 @@ final class AnimatedOpacity extends StatefulWidget
             Errors::report(\sprintf('AnimatedOpacity 目标应在 0.0..1.0，收到 %.3f', $target));
         }
 
-        return new self($target, $kid);
+        return new self($target, $child);
     }
 
     /** 目标不透明度（`State` 拿它判断"要不要开始追"） */
@@ -93,9 +93,9 @@ final class AnimatedOpacity extends StatefulWidget
     }
 
     /** 被包装的孩子 */
-    public function kid(): Widget
+    public function child(): Widget
     {
-        return $this->kid;
+        return $this->child;
     }
 
     public function createState(): State

@@ -40,25 +40,19 @@ use Drift\Layout\RenderProxy;
  */
 final class Opacity extends SingleChildRenderObjectWidget
 {
-    private function __construct(Widget $kid)
+    private function __construct(Widget $child)
     {
-        parent::__construct($kid);
+        parent::__construct($child);
     }
 
-    public static function make(float $alpha, Widget $kid): self
+    public static function make(float $alpha, Widget $child): self
     {
-        $self = new self($kid);
+        $self = new self($child);
         // ★ 写进 `mods`（不是字段）：`RenderBox::setMods()` 读一次去初始化盒上的
         //   合成参数 —— 与 `SizedBox::size()` 同一条路，不另开真相。
         $self->opacity($alpha);
 
         return $self;
-    }
-
-    /** 被包装的孩子（原样挂进 `RenderProxy`，不复制、不包装） */
-    public function kid(): Widget
-    {
-        return $this->kid;
     }
 
     public function createRenderObject(BuildContext $context): RenderBox

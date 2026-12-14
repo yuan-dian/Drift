@@ -38,19 +38,23 @@ use Drift\Layout\RenderErrorBoundary;
  */
 final class ErrorBoundary extends RenderBoxWidget
 {
-    public function __construct(private readonly Widget $kid)
+    private readonly Widget $child;
+
+    public function __construct(Widget $child)
     {
+        $this->child = $child;
+
         parent::__construct();
     }
 
-    public static function make(Widget $kid): self
+    public static function make(Widget $child): self
     {
-        return new self($kid);
+        return new self($child);
     }
 
     public function child(): Widget
     {
-        return $this->kid;
+        return $this->child;
     }
 
     #[\Override]

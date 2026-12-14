@@ -23,20 +23,15 @@ use Drift\Rendering\MetricToken;
  */
 final class Card extends NullableChildRenderObjectWidget
 {
-    public function __construct(?Widget $kid = null)
+    public function __construct(?Widget $child = null)
     {
-        parent::__construct($kid);
+        parent::__construct($child);
         $this->paddingAll(16.0);
     }
 
-    public static function make(?Widget $kid = null): self
+    public static function make(?Widget $child = null): self
     {
-        return new self($kid);
-    }
-
-    public function kid(): ?Widget
-    {
-        return $this->kid;
+        return new self($child);
     }
 
     /** 纯转发盒：尺寸与内容原点全由 `RenderBox::layout()` 的 ②⑤ 步按 `mods.padding` 施加 */

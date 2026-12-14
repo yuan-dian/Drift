@@ -26,15 +26,15 @@ final class DockElement extends StatelessElement
             return [];
         }
 
-        $kids = [];
+        $children = [];
         foreach (self::ORDER as $slot) {
-            $kid = $dock->slotKid($slot);
-            if ($kid !== null) {
-                $kids[] = $kid;
+            $child = $dock->slotChild($slot);
+            if ($child !== null) {
+                $children[] = $child;
             }
         }
 
-        return $kids;
+        return $children;
     }
 
     #[\Override]
@@ -47,7 +47,7 @@ final class DockElement extends StatelessElement
 
         $index = 0;
         foreach (self::ORDER as $slot) {
-            if ($this->widget instanceof Dock && $this->widget->slotKid($slot) !== null) {
+            if ($this->widget instanceof Dock && $this->widget->slotChild($slot) !== null) {
                 $childBox = $this->childAt($index)?->effectiveBox();
                 if ($childBox !== null) {
                     $box->setSlot($slot, $childBox);

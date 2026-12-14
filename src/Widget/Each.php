@@ -74,7 +74,7 @@ final class Each extends Flex
 
         /** @var array<string, true> $seen key 查重 */
         $seen = [];
-        $kids = [];
+        $children = [];
 
         foreach ($items as $item) {
             $key = ($this->keyFn)($item);
@@ -90,10 +90,10 @@ final class Each extends Flex
             }
             $seen[$tag] = true;
 
-            $kids[] = $builder($item)->key($key);
+            $children[] = $builder($item)->key($key);
         }
 
-        $this->kids = $kids;
+        $this->children = $children;
 
         return $this;
     }
@@ -101,7 +101,7 @@ final class Each extends Flex
     /** @return list<Widget> */
     public function itemWidgets(): array
     {
-        return $this->kids;
+        return $this->children;
     }
 
     protected function isVertical(): bool

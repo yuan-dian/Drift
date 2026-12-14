@@ -61,12 +61,12 @@ final class ScrollViewBoxTest extends SmokeTestCase
         if ($box === null) {
             return null;
         }
-        $kid = null;
-        $box->visitChildren(function (RenderObject $child) use (&$kid): void {
-            $kid = $child;
+        $found = null;
+        $box->visitChildren(function (RenderObject $child) use (&$found): void {
+            $found = $child;
         });
 
-        return $kid instanceof RenderBox ? $kid : null;
+        return $found instanceof RenderBox ? $found : null;
     }
 
     private static function raster(?RenderBox $box, int $w, int $h): RasterCanvas
@@ -152,11 +152,11 @@ final class ScrollViewBoxTest extends SmokeTestCase
     public function testHitTestUsesViewportAndFollowsOffset(): void
     {
         $box = self::tall(0.0);
-        $kid = self::childOf($box);
+        $child = self::childOf($box);
         check(
             'Scroll · 命中按视口判定：视口内的点进子树（内容超长仍命中）',
-            $box->hitTest(50.0, 250.0) === $kid,
-            $box->hitTest(50.0, 250.0) === $kid ? 'hit' : 'miss'
+            $box->hitTest(50.0, 250.0) === $child,
+            $box->hitTest(50.0, 250.0) === $child ? 'hit' : 'miss'
         );
         check(
             'Scroll · 视口外的点进不了子树（"裁掉的部分点不到"是结构保证）',
@@ -165,11 +165,11 @@ final class ScrollViewBoxTest extends SmokeTestCase
         );
 
         $shifted = self::tall(300.0);
-        $shiftedKid = self::childOf($shifted);
+        $shiftedChild = self::childOf($shifted);
         check(
             'Scroll · 滚动后命中跟随偏移：视口 (50,250) 命中内容第 550 行（局部坐标跟着偏移走）',
-            $shifted->hitTest(50.0, 250.0) === $shiftedKid,
-            $shifted->hitTest(50.0, 250.0) === $shiftedKid ? 'hit' : 'miss'
+            $shifted->hitTest(50.0, 250.0) === $shiftedChild,
+            $shifted->hitTest(50.0, 250.0) === $shiftedChild ? 'hit' : 'miss'
         );
     }
 

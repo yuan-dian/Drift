@@ -110,9 +110,9 @@ final class FrameworkTextTest extends TestCase
     private function appBarLabels(BuildContext $ctx): array
     {
         $labels = [];
-        foreach (AppBar::make()->title('条')->windowButtons()->kidList($ctx) as $kid) {
-            if ($kid instanceof Button) {
-                $labels[] = $kid->label();
+        foreach (AppBar::make()->title('条')->windowButtons()->buildChildren($ctx) as $child) {
+            if ($child instanceof Button) {
+                $labels[] = $child->label();
             }
         }
 

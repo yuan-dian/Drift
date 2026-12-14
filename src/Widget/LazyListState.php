@@ -421,13 +421,13 @@ final class LazyListState extends State implements Scrollable, ScrollMetrics, Co
             $cells[] = $this->sizedCell($view->buildItem($items[$i]), $extent, $vertical, $i);
         }
 
-        $kid = $this->stack($cells, $vertical);
+        $child = $this->stack($cells, $vertical);
 
         // 交叉轴内边距：每一格都要让开（纵向是左右、横向是上下）
         $crossStart = $vertical ? $insets->left : $insets->top;
         $crossEnd = $vertical ? $insets->right : $insets->bottom;
         if ($crossStart > 0.0 || $crossEnd > 0.0) {
-            $kid = Padding::make($kid)->padding(
+            $child = Padding::make($child)->padding(
                 $vertical
                     ? EdgeInsets::only($crossStart, 0.0, $crossEnd, 0.0)
                     : EdgeInsets::only(0.0, $crossStart, 0.0, $crossEnd)
@@ -437,7 +437,7 @@ final class LazyListState extends State implements Scrollable, ScrollMetrics, Co
         // 窗的起点 = 完整内容里"第 first 格"的主轴坐标
         $opacity = $this->lane()->fade()->opacity();
 
-        return ScrollViewBox::make($offset, $vertical, $kid, $total, $start + $first * $extent, $opacity);
+        return ScrollViewBox::make($offset, $vertical, $child, $total, $start + $first * $extent, $opacity);
     }
 
     /**
@@ -446,13 +446,13 @@ final class LazyListState extends State implements Scrollable, ScrollMetrics, Co
      *   "三元两支类型不同"会推成联合类型，而 `height()` / `width()` 各自返回 `static`。
      *   声明返回 `Widget` 后两支都只是子类型 ⇒ 只需一次向上转换。
      */
-    private function sizedCell(Widget $kid, float $extent, bool $vertical, int $index): Widget
+    private function sizedCell(Widget $child, float $extent, bool $vertical, int $index): Widget
     {
         if ($vertical) {
-            return SizedBox::make($kid)->height($extent)->key($index);
+            return SizedBox::make($child)->height($extent)->key($index);
         }
 
-        return SizedBox::make($kid)->width($extent)->key($index);
+        return SizedBox::make($child)->width($extent)->key($index);
     }
 
     /**

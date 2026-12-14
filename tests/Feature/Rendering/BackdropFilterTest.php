@@ -58,9 +58,9 @@ final class BackdropFilterTest extends SmokeTestCase
      *
      * @return array{0: RenderBox|null, 1: \Drift\Widget\Element}
      */
-    private static function mount(Widget $kid, float $sigma, ?EdgeInsets $pad = null): array
+    private static function mount(Widget $child, float $sigma, ?EdgeInsets $pad = null): array
     {
-        $widget = BackdropFilter::make($kid, $sigma);
+        $widget = BackdropFilter::make($child, $sigma);
         if ($pad !== null) {
             $widget = $widget->padding($pad);
         }
@@ -72,7 +72,7 @@ final class BackdropFilterTest extends SmokeTestCase
         return [$box, $element];
     }
 
-    private static function kid(float $w = 120.0, float $h = 80.0): SizedBox
+    private static function child(float $w = 120.0, float $h = 80.0): SizedBox
     {
         return SizedBox::make()->width($w)->height($h);
     }
@@ -107,7 +107,7 @@ final class BackdropFilterTest extends SmokeTestCase
 
     public function testMountsAsProxyAndSizesToChild(): void
     {
-        [$box] = self::mount(self::kid(), 16.0);
+        [$box] = self::mount(self::child(), 16.0);
 
         // ① 有态 + 有盒 + 无子 ⇒ 走 `createRenderObjectFromState()` 叶子路径，盒类必须对
         check(
@@ -126,7 +126,7 @@ final class BackdropFilterTest extends SmokeTestCase
 
     public function testBlurCommandCarriesSigmaAndContentBoxRect(): void
     {
-        [$box] = self::mount(self::kid(), 16.0);
+        [$box] = self::mount(self::child(), 16.0);
         $list = self::record($box);
 
         $blurAt = self::findOp($list, DisplayList::OP_BLUR_BACKDROP);
@@ -179,7 +179,7 @@ final class BackdropFilterTest extends SmokeTestCase
     public function testRecordingStackBalanced(): void
     {
         // ★ 一次性操作 ⇒ 栈必须仍然平衡（若哪天改成 push/pop 对，这条会立刻炸）
-        [$box] = self::mount(self::kid(), 16.0);
+        [$box] = self::mount(self::child(), 16.0);
         $list = self::record($box);
 
         $balanced = true;
@@ -289,7 +289,7 @@ final class BackdropFilterTest extends SmokeTestCase
         // ★ 反例自检：没有内边距时"内容盒 == 边框盒"，上面那条断言**证伪不了**
         //   "误用 $this->size()" 的实现。加 5 的内边距把它们分开：
         //   边框盒 130×90、内容盒 120×80 —— 模糊矩形必须跟着**内容盒**走。
-        [$box] = self::mount(self::kid(), 8.0, EdgeInsets::all(5.0));
+        [$box] = self::mount(self::child(), 8.0, EdgeInsets::all(5.0));
         $list = self::record($box);
         $blurAt = self::findOp($list, DisplayList::OP_BLUR_BACKDROP);
         $rect = $blurAt >= 0 ? $list->argAt($blurAt, 1) : null;
@@ -308,7 +308,7 @@ final class BackdropFilterTest extends SmokeTestCase
         // 反例：sigma(0) 语义上就是"不模糊"，不该被当成错误
         $ok = true;
         try {
-            BackdropFilter::make(self::kid(10.0, 10.0), 0.0);
+            BackdropFilter::make(self::child(10.0, 10.0), 0.0);
         } catch (\Throwable) {
             $ok = false;
         }

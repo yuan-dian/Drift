@@ -109,18 +109,18 @@ final class SemanticsStateTest extends SmokeTestCase
             Button::make('乙'),
         ]));
 
-        $kid = $el->findElement(
+        $child = $el->findElement(
             static fn (Element $e): bool => $e->widget() instanceof Button && $e->widget()->label() === '甲'
         );
-        check('语义状态 · 前置：拿得到子元素', $kid !== null, $kid === null ? 'null' : 'ok');
-        if ($kid === null) {
+        check('语义状态 · 前置：拿得到子元素', $child !== null, $child === null ? 'null' : 'ok');
+        if ($child === null) {
             $this->flushChecks();
 
             return;
         }
 
         // 没喂可聚焦表 ⇒ 全报 false（纯单测的降级，而不是"默认可信"）
-        $none = SemanticsBuilder::build($el, $kid);
+        $none = SemanticsBuilder::build($el, $child);
         $a = $this->pick($none, '甲');
         $b = $this->pick($none, '乙');
         check(
@@ -132,7 +132,7 @@ final class SemanticsStateTest extends SmokeTestCase
         );
 
         // 喂了 ⇒ 命中者 true
-        $table = [spl_object_id($kid) => 1];
+        $table = [spl_object_id($child) => 1];
         $some = SemanticsBuilder::build($el, null, $table);
         $a2 = $this->pick($some, '甲');
         $b2 = $this->pick($some, '乙');
@@ -192,10 +192,9 @@ final class SemanticsStateTest extends SmokeTestCase
             ]),
         ])->expanded(['project', 'src'])->selected('src');
 
-        $tree = SemanticsBuilder::build($this->lay(SizedBox::make()
+        $tree = SemanticsBuilder::build($this->lay(SizedBox::make($view)
             ->width(320.0)
-            ->height(240.0)
-            ->child($view)));
+            ->height(240.0)));
 
         $root = $this->pick($tree, 'drift');
         $src = $this->pick($tree, 'src');
@@ -343,7 +342,7 @@ final class SemanticsStateTest extends SmokeTestCase
                 return $this->testRoot;
             }
         };
-        $app->setRoot(SizedBox::make()->width(320.0)->height(240.0)->child(
+        $app->setRoot(SizedBox::make(
             TreeView::make([
                 TreeNode::branch('project', 'drift', [
                     TreeNode::branch('docs', 'docs', [TreeNode::make('readme', 'README.md')]),
@@ -351,7 +350,7 @@ final class SemanticsStateTest extends SmokeTestCase
             ])->expanded(['project'])->onToggle(static function (string $id, bool $open) use (&$calls): void {
                 $calls[] = [$id, $open];
             })
-        ));
+        )->width(320.0)->height(240.0));
         $tight = BoxConstraints::tight(new Size(320.0, 240.0));
         $probe = new \Drift\Dev\Smoke\Frame\SurfaceProbe();
         $probe->resize(320, 240, 1.0);
