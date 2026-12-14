@@ -59,10 +59,10 @@ final class LocalDateTime
         return $this->date->iso() . 'T' . $this->time->iso();
     }
 
-    /** 给人看的形态：`2026-10-29 09:05`（`$seconds` 为真时带秒） */
+    /** 给人看的形态：`2026-10-29 09:05`（`$seconds` 为真时带秒；不跟 locale，见 `LocalTime::label()`） */
     public function label(bool $seconds = false): string
     {
-        return $this->date->iso() . ' ' . $this->time->label($seconds);
+        return DateFormat::of(null)->dateTime($this, $seconds);
     }
 
     public function withDate(LocalDate $date): self

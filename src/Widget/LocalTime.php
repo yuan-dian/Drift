@@ -90,14 +90,16 @@ final class LocalTime
         return \sprintf('%02d:%02d:%02d', $this->hour, $this->minute, $this->second);
     }
 
-    /** 给人看的形态：默认 `HH:MM`，`$seconds` 为真时 `HH:MM:SS` */
+    /**
+     * 给人看的形态：默认 `HH:MM`，`$seconds` 为真时 `HH:MM:SS`。
+     *
+     * ★ **不跟 locale**（`:` 恒定、恒补零）—— 让它跟着语言变得"有时 `.`、有时 `:`"
+     *   会把一个纯值类型变成需要环境的类型。界面显示走 `BuildContext::dateFormat()`，
+     *   这里是"没有环境时"的根形态。
+     */
     public function label(bool $seconds = false): string
     {
-        if ($seconds) {
-            return $this->iso();
-        }
-
-        return \sprintf('%02d:%02d', $this->hour, $this->minute);
+        return DateFormat::of(null)->time($this, $seconds);
     }
 
     /**

@@ -62,6 +62,7 @@
 | 大量格 | `LazyGrid` | 少量 ⇒ `Grid` |
 | 树 | `TreeView` + `TreeNode` | 两层且不需要折叠 ⇒ `LazyColumn` |
 | 数据表格 | `Table` + `TableColumn` + `TableColumnWidth` | 纯排版表格 ⇒ `Grid` |
+| 数字列（千分位 / 小数符按语言，默认右对齐） | `TableColumn::numeric()` | 在 `cell()` 里自己 `sprintf`：那会把显示格式抄进每个应用，还拿不到 locale。`numeric()` 只对 `field()` 列生效 —— 声明在 `cell()` 列上会挂载期失败（分组要读原始数值） |
 | 排序 / 选择 / 列宽拖动 | `TableSort` / `TableSelection` / `TableColumnWidth` | 别自己在表头拼按钮做排序 |
 
 ### 布局

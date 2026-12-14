@@ -1850,7 +1850,7 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
             $cells = [];
             for ($j = $g->colFirst; $j < $g->colLast; $j++) {
                 $cells[] = $this->cellShell(
-                    $this->cellContent($row, $i, $columns[$j], $rowKey),
+                    $this->cellContent($ctx, $row, $i, $columns[$j], $rowKey),
                     $g->widths[$j],
                     $columns[$j],
                     // ★ 格级选中的底色按格加在这一层：`cellBuilder` 完全不知道
@@ -2207,7 +2207,7 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
      * 只换内容不换容器：宽度 / 内边距 / 对齐仍由 `cellShell()` 给，进编辑文字不动。
      * 判格用 row key + 列 key 而非下标：排序换行序后编辑器跟着数据走。
      */
-    private function cellContent(mixed $row, int $index, TableColumn $column, string|int|null $rowKey): Widget
+    private function cellContent(BuildContext $ctx, mixed $row, int $index, TableColumn $column, string|int|null $rowKey): Widget
     {
         $draft = $this->draft;
         $ref = $this->editingRef;
@@ -2223,7 +2223,7 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
             );
         }
 
-        return $column->buildCell($row, $index);
+        return $column->buildCell($row, $index, $ctx);
     }
 
     /**
