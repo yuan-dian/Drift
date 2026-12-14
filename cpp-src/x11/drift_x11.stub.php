@@ -18,6 +18,15 @@ function drift_x11_window_position(int $hwnd): array {}
 function drift_x11_window_state(int $hwnd): array {}
 function drift_x11_wait(float $timeout_ms): array {}
 function drift_x11_present(int $hwnd, string $rgba, int $width, int $height): void {}
+
+/**
+ * 直贴：直接从 Skia 位图取像素上屏，不经过 PHP 字符串。
+ *
+ * ★ Skia N32 在小端是 BGRA，XImage 的 32bpp `0xAARRGGBB` 在内存里也是 B,G,R,A
+ *   ⇒ 逐字节同布局，指针直接交给 `XCreateImage`，不复制、不打包。
+ * ★ `$canvas` 无效（0 或已释放）⇒ 这一帧不贴，不是错误。
+ */
+function drift_x11_present_skia(int $hwnd, int $canvas): void {}
 function drift_x11_now_ms(): float {}
 function drift_x11_config_dir(): string {}
 /** 用户想要的界面语言（BCP 47，最想要的在前；没设任何语言环境变量 ⇒ 空数组）。 */

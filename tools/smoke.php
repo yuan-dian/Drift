@@ -531,7 +531,7 @@ function countTree(Element $element): int
  * 盒的**直接孩子**盒列表（子类不是 RenderBox 的跳过）。
  *
  * ★ 与 `tests/Support/functions.php` 同名同实现。原先是卡片段里的局部闭包
- *   `$kidsOf`，却被 700 行后的「侧栏宽度」用例借去 —— 工具不留在断言段里。
+ *   `$childrenOf`，却被 700 行后的「侧栏宽度」用例借去 —— 工具不留在断言段里。
  */
 function childBoxes(?RenderBox $box): array
 {
@@ -1370,7 +1370,7 @@ check('Skia conformance · H 失败开关复位后创建恢复有效', $alive->i
 // 帧 = 半个 restore，偏移也归位；Skia 只复位裁剪）。那不是"已知差异"而是**活
 // 缺陷**：RenderTextField::paint 的生产序列 pushClip; save; translate(insets); 画;
 // restore; popClip 只有双栈语义下自洽 —— Raster 上 TextField 的 popClip 吃掉父盒
-// kid 循环的帧 ⇒ 后续兄弟丢容器偏移（同形状的完整用例见 E4）。
+// child 循环的帧 ⇒ 后续兄弟丢容器偏移（同形状的完整用例见 E4）。
 // 2026-10-17 已裁决并修复：RasterCanvas 加独立裁剪栈（结构与 SkiaCanvas 一致：
 // 变换栈只存偏移，裁剪独立成栈）。本断言翻正为**正确语义**。
 // ★ 判据可区分：弹通用帧（修复前）⇒ 第二块落 (0,0)，ink=8 且 (1,1) 有墨；
@@ -1410,28 +1410,28 @@ check(
 //   像素比例）、预览（RasterCanvas 像素转 SVG，自证）、W8（录制侧配平）对这一
 //   类全是结构性盲区 ⇒ 本节按"多子"构造。
 // 逐字镜像两个真实 paint：
-//   · RenderFlex::paint      —— save/translate(padding)/[per kid: save/translate(kidOffset)/画/restore]/restore
+//   · RenderFlex::paint      —— save/translate(padding)/[per child: save/translate(childOffset)/画/restore]/restore
 //   · RenderTextField::paint —— pushClip/save/translate(insets)/画/restore/popClip
-// 形状 = SignupPage 的 Column：padding 24；kid1 = TextField 形状；kid2 = 普通盒。
-// 判据：kid2 的 10×10 蓝块必须落在布局位置 (24, 24+40)=(24,64)。
-//   · 腐败（popClip 弹通用帧）：kid1 的 popClip 吃掉 kid 循环的帧 ⇒ kid2 落 (0,40)；
-//   · 正确（两条独立栈）：两后端都把 kid2 画在 (24,64)。
+// 形状 = SignupPage 的 Column：padding 24；child1 = TextField 形状；child2 = 普通盒。
+// 判据：child2 的 10×10 蓝块必须落在布局位置 (24, 24+40)=(24,64)。
+//   · 腐败（popClip 弹通用帧）：child1 的 popClip 吃掉 child 循环的帧 ⇒ child2 落 (0,40)；
+//   · 正确（两条独立栈）：两后端都把 child2 画在 (24,64)。
 skiaBridgeReset();
 $blue = Color::fromRgb(0, 0, 255);
 $listE4 = new DisplayList();
 $recE4 = new RecordingCanvas($listE4);
 $recE4->save();                                     // RenderFlex::paint
 $recE4->translate(24.0, 24.0);                      // column padding
-$recE4->save();                                     // kid 循环 · kid1
-$recE4->translate(0.0, 0.0);                        // kid1 offset
+$recE4->save();                                     // child 循环 · child1
+$recE4->translate(0.0, 0.0);                        // child1 offset
 $recE4->pushClip(new Rect(0.0, 0.0, 200.0, 28.0));  // RenderTextField::paint
 $recE4->save();
 $recE4->translate(4.0, 4.0);                        // TextField insets
 $recE4->drawRect(new Rect(0.0, 0.0, 10.0, 10.0), Paint::fill($red));
 $recE4->restore();
 $recE4->popClip();
-$recE4->restore();                                  // kid 循环 restore
-$recE4->save();                                     // kid 循环 · kid2（offsetY=28+12=40）
+$recE4->restore();                                  // child 循环 restore
+$recE4->save();                                     // child 循环 · child2（offsetY=28+12=40）
 $recE4->translate(0.0, 40.0);
 $recE4->drawRect(new Rect(0.0, 0.0, 10.0, 10.0), Paint::fill($blue));
 $recE4->restore();
@@ -1442,7 +1442,7 @@ $listE4->replay($rasterE4);
 $listE4->replay($skiaE4);
 $rectsE4 = skiaDrawRectCalls();
 check(
-    'Skia conformance · E4 兄弟干扰：TextField 自身落 (28,28)（kid1 不受帧腐败影响）',
+    'Skia conformance · E4 兄弟干扰：TextField 自身落 (28,28)（child1 不受帧腐败影响）',
     $rasterE4->pixelAt(29, 29)->equals($red),
     'p(29,29)=' . ($rasterE4->pixelAt(29, 29)->equals($red) ? 'red' : 'clear')
 );
@@ -2234,22 +2234,36 @@ check(
 );
 skiaBridgeReset();
 
-// 图像：RGBA 字节串长度必须等于 w*h*4（与 ImageHandle 构造期校验同判据）
+// 图像：首次 miss ⇒ upload + 重试；像素长度必须等于 w*h*4（与 ImageHandle 同判据）
 skiaBridgeReset();
 $imgBytes = str_repeat("\x80\x40\x20\xFF", 8 * 6); // 8×6 半透明橙
 $fimg = new SkiaCanvas(40, 40, null, Scale::of(1.0));
 $fimg->drawImage(ImageHandle::fromRgba($imgBytes, 8, 6), null, new Rect(1.0, 1.0, 8.0, 6.0));
 $opsI = skiaCallOps();
-$callI = $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][1];
+$uploadI = $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][2];
 check(
-    'P4 · Skia drawImage：桥收到 draw_image 且 rgba 长度 = w*h*4',
-    $opsI === ['create', 'draw_image'] && $callI[1] === 192 && $callI[2] === 8 && $callI[3] === 6,
-    var_export($callI, true)
+    'P4 · Skia drawImage：miss 时 upload 一次，像素长度 = w*h*4',
+    $opsI === ['create', 'draw_image', 'image_upload', 'draw_image']
+        && $uploadI[2] === 192 && $uploadI[3] === 8 && $uploadI[4] === 6,
+    var_export($GLOBALS['DRIFT_SMOKE_SKIA_CALLS'], true)
 );
+$callI = $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][3];
 check(
     'P4 · Skia drawImage 整幅缩放（hasSrc=false，dst 设备坐标命中 1,1,8,6）',
-    $callI[12] === false && $callI[8] === 1.0 && $callI[9] === 1.0 && $callI[10] === 8.0 && $callI[11] === 6.0,
+    $callI[11] === false && $callI[7] === 1.0 && $callI[8] === 1.0 && $callI[9] === 8.0 && $callI[10] === 6.0,
     var_export($callI, true)
+);
+
+// 同一 handle 第二次画：只过几何，不再上传像素（身份缓存的全部意义）
+skiaBridgeReset();
+$fimg2 = new SkiaCanvas(40, 40, null, Scale::of(1.0));
+$same = ImageHandle::fromRgba($imgBytes, 8, 6);
+$fimg2->drawImage($same, null, new Rect(0.0, 0.0, 8.0, 6.0));
+$fimg2->drawImage($same, null, new Rect(0.0, 0.0, 8.0, 6.0));
+check(
+    'P4 · Skia drawImage：同一 handle 跨画布只上传一次',
+    \count(skiaImageUploads()) === 1,
+    'uploads=' . \count(skiaImageUploads())
 );
 skiaBridgeReset();
 
@@ -2742,17 +2756,17 @@ $mountColumn = static function (Column $column): Element {
 };
 
 // 顺序不变 ⇒ 走前缀同步：200 子只做 200 次配对（旧实现是 20,100 次）
-$kidsOld = [];
-$kidsNew = [];
+$childrenOld = [];
+$childrenNew = [];
 for ($i = 0; $i < 200; $i++) {
-    $kidsOld[] = Text::make('n' . $i);
-    $kidsNew[] = Text::make('n' . $i);   // 新实例：真实 build 每帧都造新 Widget
+    $childrenOld[] = Text::make('n' . $i);
+    $childrenNew[] = Text::make('n' . $i);   // 新实例：真实 build 每帧都造新 Widget
 }
-$pairRoot = $mountColumn(Column::make()->children($kidsOld));
-$kidFirst = $pairRoot->childAt(0);
-$kidLast = $pairRoot->childAt(199);
+$pairRoot = $mountColumn(Column::make()->children($childrenOld));
+$childFirst = $pairRoot->childAt(0);
+$childLast = $pairRoot->childAt(199);
 $checksBefore = Pipeline::current()->pairChecks();
-$pairRoot->update(Column::make()->children($kidsNew));
+$pairRoot->update(Column::make()->children($childrenNew));
 $checksDelta = Pipeline::current()->pairChecks() - $checksBefore;
 check(
     'Element · 顺序不变的 200 子 ⇒ 配对次数 = 子数（不是平方）',
@@ -2761,7 +2775,7 @@ check(
 );
 check(
     'Element · 顺序不变的 200 子 ⇒ 元素全部复用（首尾同一实例）',
-    $pairRoot->childAt(0) === $kidFirst && $pairRoot->childAt(199) === $kidLast,
+    $pairRoot->childAt(0) === $childFirst && $pairRoot->childAt(199) === $childLast,
 );
 
 // 跨位置搬家（带 Key）⇒ 元素跟着 Key 走 —— 走的是第二段（建桶）
@@ -2769,15 +2783,15 @@ $pairRoot = $mountColumn(Column::make()->children([
     Text::make('a')->key(1),
     Text::make('b')->key(2),
 ]));
-$kidA = $pairRoot->childAt(0);
-$kidB = $pairRoot->childAt(1);
+$childA = $pairRoot->childAt(0);
+$childB = $pairRoot->childAt(1);
 $pairRoot->update(Column::make()->children([
     Text::make('b')->key(2),
     Text::make('a')->key(1),
 ]));
 check(
     'Element · 带 Key 换序 ⇒ 元素跟着 Key 走（0 号是原来的 1 号）',
-    $pairRoot->childAt(0) === $kidB && $pairRoot->childAt(1) === $kidA,
+    $pairRoot->childAt(0) === $childB && $pairRoot->childAt(1) === $childA,
 );
 
 // 中间删一个 ⇒ 前缀同步只覆盖前半段，后半段由桶接手
@@ -2786,8 +2800,8 @@ $pairRoot = $mountColumn(Column::make()->children([
     Text::make('b')->key(2),
     Text::make('c')->key(3),
 ]));
-$kidC = $pairRoot->childAt(2);
-$kidB = $pairRoot->childAt(1);
+$childC = $pairRoot->childAt(2);
+$childB = $pairRoot->childAt(1);
 $pairRoot->update(Column::make()->children([
     Text::make('a')->key(1),
     Text::make('c')->key(3),
@@ -2795,8 +2809,8 @@ $pairRoot->update(Column::make()->children([
 check(
     'Element · 中间删一个 ⇒ 后面的元素上移复用、被删的那个已卸载',
     $pairRoot->childCount() === 2
-        && $pairRoot->childAt(1) === $kidC
-        && !$kidB->isMounted(),
+        && $pairRoot->childAt(1) === $childC
+        && !$childB->isMounted(),
     'count=' . $pairRoot->childCount(),
 );
 
@@ -2807,8 +2821,8 @@ $pairRoot = $mountColumn(Column::make()->children([
     Text::make('a')->key(9),
     Text::make('b')->key(9),
 ]));
-$kid9a = $pairRoot->childAt(0);
-$kid9b = $pairRoot->childAt(1);
+$child9a = $pairRoot->childAt(0);
+$child9b = $pairRoot->childAt(1);
 $pairRoot->update(Column::make()->children([
     SizedBox::make(),
     Text::make('c')->key(9),
@@ -2816,26 +2830,26 @@ $pairRoot->update(Column::make()->children([
 ]));
 check(
     'Element · 重复 Key ⇒ 按旧表升序取槽位（前缀断了也升序）',
-    $pairRoot->childAt(1) === $kid9a && $pairRoot->childAt(2) === $kid9b,
-    'c1=' . ($pairRoot->childAt(1) === $kid9a ? 'a' : 'b') . ' c2=' . ($pairRoot->childAt(2) === $kid9b ? 'b' : 'a'),
+    $pairRoot->childAt(1) === $child9a && $pairRoot->childAt(2) === $child9b,
+    'c1=' . ($pairRoot->childAt(1) === $child9a ? 'a' : 'b') . ' c2=' . ($pairRoot->childAt(2) === $child9b ? 'b' : 'a'),
 );
 
 // Key 类型不互转：`1` 与 `'1'` 分属两个桶（桶键带类型前缀）
 $pairRoot = $mountColumn(Column::make()->children([Text::make('a')->key(1)]));
-$kidInt = $pairRoot->childAt(0);
+$childInt = $pairRoot->childAt(0);
 $pairRoot->update(Column::make()->children([Text::make('a')->key('1')]));
 check(
     'Element · Key 1 与 "1" 不同桶 ⇒ 不复用（元素换新）',
-    $pairRoot->childAt(0) !== $kidInt,
+    $pairRoot->childAt(0) !== $childInt,
 );
 
 // 类型变了 ⇒ 换新元素，旧元素卸载
 $pairRoot = $mountColumn(Column::make()->children([Text::make('a')]));
-$kidText = $pairRoot->childAt(0);
+$childText = $pairRoot->childAt(0);
 $pairRoot->update(Column::make()->children([SizedBox::make()]));
 check(
     'Element · 类型变了 ⇒ 换新元素且旧元素已卸载',
-    $pairRoot->childAt(0) !== $kidText && !$kidText->isMounted(),
+    $pairRoot->childAt(0) !== $childText && !$childText->isMounted(),
 );
 
 fresh($log);

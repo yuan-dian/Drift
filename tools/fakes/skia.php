@@ -190,16 +190,22 @@ if (!function_exists('drift_skia_canvas_create')) {
         return $count * 3;
     }
 
+    function drift_skia_image_upload(int $id, string $rgba, int $width, int $height): void
+    {
+        $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['image_upload', $id, strlen($rgba), $width, $height];
+        $GLOBALS['DRIFT_SMOKE_SKIA_IMAGES'][$id] = [$width, $height];
+    }
+
     function drift_skia_draw_image(
         int $canvas,
-        string $rgba,
-        int $w,
-        int $h,
+        int $id,
         float $sx, float $sy, float $sw, float $sh,
         float $dx, float $dy, float $dw, float $dh,
         bool $hasSrc,
-    ): void {
-        $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['draw_image', strlen($rgba), $w, $h, $sx, $sy, $sw, $sh, $dx, $dy, $dw, $dh, $hasSrc];
+    ): bool {
+        $hit = isset($GLOBALS['DRIFT_SMOKE_SKIA_IMAGES'][$id]);
+        $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['draw_image', $id, $hit, $sx, $sy, $sw, $sh, $dx, $dy, $dw, $dh, $hasSrc];
+        return $hit;
     }
 
     function drift_skia_draw_shadow(
@@ -258,6 +264,20 @@ if (!function_exists('drift_skia_canvas_create')) {
 function skiaBridgeReset(): void
 {
     $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'] = [];
+    // 图像身份缓存也随之清空：不清理的话上一用例上传过的 id 会让本用例"命中"。
+    $GLOBALS['DRIFT_SMOKE_SKIA_IMAGES'] = [];
+}
+
+/** @return list<array> 图像上传记录：[op, id, byteLen, width, height] */
+function skiaImageUploads(): array
+{
+    $out = [];
+    foreach ($GLOBALS['DRIFT_SMOKE_SKIA_CALLS'] ?? [] as $call) {
+        if ($call[0] === 'image_upload') {
+            $out[] = $call;
+        }
+    }
+    return $out;
 }
 
 /** @return list<string> 按序取出调用操作名（create / draw_rect / push_clip …） */

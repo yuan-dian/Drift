@@ -33,6 +33,9 @@ final class Surface implements RenderSurface
 
     public int $ends = 0;
 
+    /** 异常帧丢弃次数（`Frame` 的 catch 路径；用来区分"没画"与"画坏了"） */
+    public int $discards = 0;
+
     public ?RecordingCanvas $canvas = null;
 
     /** 上一帧的记录条数（给"命令数"这类诊断留的，不参与判据） */
@@ -76,5 +79,11 @@ final class Surface implements RenderSurface
     {
         $this->ends++;
         $this->lastOps = $this->canvas?->displayList()->count() ?? 0;
+    }
+
+    public function discardFrame(): void
+    {
+        $this->discards++;
+        $this->canvas = null;
     }
 }

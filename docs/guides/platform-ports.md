@@ -10,7 +10,7 @@
 |---|---|---|---|
 | Win32 x64 | 完整桌面实现 | `drift-build`（增量）+ `probe-window`；发版用 `--full` | 触控 / 笔未做；`tray()` 恒 `null`（与 X11 相反：X11 只要有托盘宿主就能用，Win32 是**这个服务没做**） |
 | Linux x64（X11） | 已过公开 CI 端到端门，桌面窗口能力齐全 | `bash probes/linux_x11/build.sh`（Xvfb + fluxbox + xclip + yad + Linux Skia `.a`） | 无 Wayland / AT-SPI / 完整 IME 组合输入 / per-monitor DPI（每屏一值）；系统色靠 HC 兜底配色；材质空实现；剪贴板仅 UTF-8 纯文本，对话框/托盘/打开地址分别依赖 zenity 或 yad、托盘宿主、xdg-open |
-| macOS arm64（AppKit） | 已过编译 + 真窗口探针门（**未做人工真机验收，不作为稳定平台承诺**） | `bash probes/macos_apple/build.sh`（clang + Objective-C++ + macOS Skia `.a`）+ `probes/macos_apple/app-gate.sh`（hello 编译可达性）；CI 见 `macos-build.yml` | 键位已收口 ⌘/⌃ 分离、方向键名（A172）、`⌘←/→` 行首行尾与 `⌥` 特殊字符（A174）、`⌃` Emacs 键（A175）、编辑动作走 `TextIntent`（A176，`⌘Backspace/Delete` 行级）；`⌃Y` 未接（kill ring）；菜单快捷键按平台显示（A173）；渲染已接 Skia CPU 光栅（`CanvasSurface` + `MacosPresenter` 整块 RGBA 过桥；不做 Metal 直贴，deps 包未开 Ganesh）；`dialog()` / `tray()` 恒 `null`（M1 不做原生模态，它要跑嵌套 runloop，与"泵消息由 PHP 驱动"冲突）；完整 IME 未接（`imeCaret()` 是显式空实现 —— 候选窗定位与组字都要 `NSTextInputClient` 全套）；`NSAccessibility` 未接；材质空实现；`Wait` 光标回落箭头（macOS 无公开的 busy 光标 API） |
+| macOS arm64（AppKit） | 已过编译 + 真窗口探针门（**未做人工真机验收，不作为稳定平台承诺**） | `bash probes/macos_apple/build.sh`（clang + Objective-C++ + macOS Skia `.a`）+ `probes/macos_apple/app-gate.sh`（hello 编译可达性）；CI 见 `macos-build.yml` | 键位已收口 ⌘/⌃ 分离、方向键名（A172）、`⌘←/→` 行首行尾与 `⌥` 特殊字符（A174）、`⌃` Emacs 键（A175）、编辑动作走 `TextIntent`（A176，`⌘Backspace/Delete` 行级）；`⌃Y` 未接（kill ring）；菜单快捷键按平台显示（A173）；渲染已接 Skia CPU 光栅（`CanvasSurface` + `MacosPresenter` 直读 Skia 位图指针，省掉逐像素 swizzle 与 PHP 字符串；`view.image` 仍需复制一份长期持有；不做 Metal 直贴，deps 包未开 Ganesh）；`dialog()` / `tray()` 恒 `null`（M1 不做原生模态，它要跑嵌套 runloop，与"泵消息由 PHP 驱动"冲突）；完整 IME 未接（`imeCaret()` 是显式空实现 —— 候选窗定位与组字都要 `NSTextInputClient` 全套）；`NSAccessibility` 未接；材质空实现；`Wait` 光标回落箭头（macOS 无公开的 busy 光标 API） |
 
 ## 光栅后端怎么选
 
@@ -22,7 +22,7 @@ new Win32Platform(RenderBackend::Soft);    // 确定性软光栅（golden / conf
 new Win32Platform(RenderBackend::Skia);    // 强制 Skia；无桥时降级 Soft
 ```
 
-`SurfaceProvider` 按平台装配 `CanvasSurface`（生命周期）+ `Win32Presenter` / `X11Presenter` / `MacosPresenter`（贴屏）。Win32 的 Skia 直贴是独立快路，软光栅与 X11 / macOS 走 RGBA。解析后的后端由 `CanvasSurface::backend()` 回答，供探针与诊断；它不是运行期配置。
+`SurfaceProvider` 按平台装配 `CanvasSurface`（生命周期）+ `Win32Presenter` / `X11Presenter` / `MacosPresenter`（贴屏）。三平台的 Skia 都走直读位图指针的快路，软光栅才走 RGBA。解析后的后端由 `CanvasSurface::backend()` 回答，供探针与诊断；它不是运行期配置。
 
 ## 端口集合与"没有"的三种写法
 

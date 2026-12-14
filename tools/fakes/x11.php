@@ -47,6 +47,10 @@ if (!function_exists('drift_x11_create')) {
     }
     function drift_x11_wait(float $timeout_ms): array { return ['type' => 'timeout']; }
     function drift_x11_present(int $hwnd, string $rgba, int $width, int $height): void {}
+    function drift_x11_present_skia(int $hwnd, int $canvas): void
+    {
+        $GLOBALS['DRIFT_FAKE_X11_PRESENT_SKIA'][] = [$hwnd, $canvas];
+    }
     function drift_x11_now_ms(): float { return 0.0; }
     function drift_x11_config_dir(): string { return ''; }
 }

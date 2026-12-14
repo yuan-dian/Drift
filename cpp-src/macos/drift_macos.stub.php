@@ -72,6 +72,15 @@ function drift_macos_wait(float $timeout_ms): array {}
 /** 贴一帧 RGBA（设备像素；桥内部按 backingScaleFactor 映射到点）。 */
 function drift_macos_present(int $hwnd, string $rgba, int $width, int $height): void {}
 
+/**
+ * 直贴：从 Skia 位图取像素，不经过 PHP 字符串。
+ *
+ * ★ 免掉 `read_pixels` 的逐像素 swizzle 与 4MB PHP 字符串；`view.image` 要长期持有
+ *   （系统重绘会再读），所以 C++ 侧仍复制一份，但源是 Skia 指针而不是 PHP 串。
+ * ★ Skia N32 是小端 BGRA premul ⇒ `kCGImageAlphaPremultipliedFirst | 32Little` 直接认。
+ */
+function drift_macos_present_skia(int $hwnd, int $canvas): void {}
+
 /** 单调毫秒时钟（帧时间戳唯一来源）。 */
 function drift_macos_now_ms(): float {}
 

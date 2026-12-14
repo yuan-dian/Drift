@@ -113,14 +113,16 @@ v7 的"一棵树"让孩子存在 `array` 里，遍历时 `toObject(Node::class)`
 
 ## M4：真机每帧分解（需要窗口）
 
-M3 的分母**不含 present**。M4 补上它 —— 真机一帧的实际链路是：
+M3 的分母**不含 present**。M4 补上它 —— 真机一帧的实际链路按后端分两条：
 
 ````
-Skia 画布 →(toRgba) PHP 字符串 4MB →(drift_win_present) 逐像素 swizzle → GDI
+Skia 后端：Skia 画布 →(直读位图指针) present 桥 → 屏幕
+软光栅：   RasterCanvas →(toRgba) PHP 字符串 4MB → 桥 → 屏幕
 ````
 
-每帧跨两次语言边界、搬两次 4 MB。**如果它占端到端大头，"拆 measure/place" 就是把
-2.9% 的份额再优化一遍。**
+Skia 那条不经过 PHP 字符串（像素指针在 C++ 侧直接从画布取），两次 4 MB 拷贝只在
+强制软光栅时才会出现 —— 这也是"后端可换"必须留下软光栅的原因：它是确定性基线，
+不是快路径。
 
 跑法：
 
@@ -145,6 +147,11 @@ rm build/m4.on              # 关掉，恢复无头三基准
 
 ★ 计时开关是 `Drift\Rendering\SurfaceProfile::$on`（默认关，关时每段只多一次静态读）。
 它在 `CanvasSurface` / 平台 presenter 里采样，不在 `App` 层 —— 那三段本来就属于 `RenderSurface`。
+
+`paint` 段内部再按 `op:*` 拆（`dev/bench` 的 `op:` 行），并给出 **`ms/Mpx`**：
+`op:shape` 的"每次 6.9µs"混着全窗背景（百万像素）与 16px 图标（几百像素），
+按次比较得不出动作；除以覆盖面积才知道这一笔是"像素多"还是"操作贵"。
+`op:clip` / `op:layer` 不是像素操作，该列显示 `—`。
 
 ---
 

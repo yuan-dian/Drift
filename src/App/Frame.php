@@ -290,6 +290,8 @@ final class Frame
             $this->surface->endFrame();
             $painted = true;
         } catch (Throwable $e) {
+            // 画布是原生资源，异常路径上没人贴屏也就没人释放 ⇒ 必须显式丢弃。
+            $this->surface->discardFrame();
             // 补回登记位：这一帧的像素不可信，下一帧必须重画。
             $this->pipeline->markNeedsPaint();
             $this->pipeline->markNeedsComposite();

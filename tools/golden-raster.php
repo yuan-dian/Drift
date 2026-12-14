@@ -651,6 +651,10 @@ foreach (PageScenes::names() as $pageName) {
             public function endFrame(): void
             {
             }
+
+            public function discardFrame(): void
+            {
+            }
         };
 
         /** @var Widget $page */

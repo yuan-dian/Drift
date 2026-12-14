@@ -792,6 +792,44 @@ void php_drift_x11_present(Int hwnd, String rgba, Int width, Int height)
     XFreeGC(d, gc);
 }
 
+// ───────────────────────────────────────── Skia 直贴（零拷贝取像素）──
+// ★ 像素指针由 `drift_skia.cc` 零拷取出；它不是 PHP ABI 函数（不进 stub），
+//   与 Win32 的 `php_drift_win_present_skia` 同一条约定。
+// ★ Skia N32 在小端是 BGRA premul，XImage 32bpp 的 `0xAARRGGBB` 在内存里也是
+//   B,G,R,A ⇒ **逐字节同布局**：指针直接交给 `XCreateImage`，不复制、不打包。
+//   旧路径的 RGBA→0xAARRGGBB 逐像素循环（百万次/帧）与 4MB PHP 字符串全省掉。
+extern "C" bool drift_skia_surface_pixels(
+    int canvas,
+    const unsigned char **data,
+    int *w,
+    int *h,
+    size_t *rowBytes);
+
+void php_drift_x11_present_skia(Int hwnd, Int canvas)
+{
+    Display *d = display();
+    if (d == nullptr || hwnd <= 0) return;
+
+    const unsigned char *src = nullptr;
+    int w = 0;
+    int h = 0;
+    size_t rowBytes = 0;
+    if (!drift_skia_surface_pixels((int)canvas, &src, &w, &h, &rowBytes)) return;
+    if (w <= 0 || h <= 0) return;
+
+    Window win = (Window)(uintptr_t)hwnd;
+    GC gc = XCreateGC(d, win, 0, nullptr);
+    XImage *img = XCreateImage(d, XDefaultVisual(d, 0), XDefaultDepth(d, 0), 2, 0,
+                               (char*)src, (unsigned int)w, (unsigned int)h, 32, (int)rowBytes);
+    if (img != nullptr) {
+        XPutImage(d, win, gc, img, 0, 0, 0, 0, (unsigned int)w, (unsigned int)h);
+        XFlush(d);
+        // 只释放结构体：`data` 指向 Skia 位图，归画布管（`XDestroyImage` 会 free 它）
+        free(img);
+    }
+    XFreeGC(d, gc);
+}
+
 Float php_drift_x11_now_ms()
 {
     struct timespec ts;

@@ -30,4 +30,12 @@ interface RenderSurface
 
     /** present */
     public function endFrame(): void;
+
+    /**
+     * 丢弃本帧：不贴屏，只释放画布资源。
+     *
+     * ★ 绘制途中抛异常时由帧循环调用。不能改调 `endFrame()` —— 那会把半帧贴出去。
+     * ★ 与 `endFrame()` 互斥且幂等：本帧没画过或已收尾 ⇒ 空操作。
+     */
+    public function discardFrame(): void;
 }

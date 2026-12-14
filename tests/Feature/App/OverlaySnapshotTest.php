@@ -240,6 +240,11 @@ final class PixelSurface implements RenderSurface
     {
     }
 
+    public function discardFrame(): void
+    {
+        $this->raster = null;
+    }
+
     public function raster(): ?RasterCanvas
     {
         return $this->raster;

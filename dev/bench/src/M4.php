@@ -229,7 +229,7 @@ final class M4
     private static function opLines(int $paintOwn, int $frames): array
     {
         $lines = [];
-        $lines[] = '   paint 段内部（每帧次数 / 每帧毫秒 / 占 paint 段）';
+        $lines[] = '   paint 段内部（每帧次数 / 每帧毫秒 / 占 paint 段 / 单位面积成本）';
         $lines[] = '   ' . \str_repeat('-', 56);
 
         // 已经是一个独立的桶（`SurfaceProfile::$ops`），不必再按前缀筛 ——
@@ -261,12 +261,20 @@ final class M4
         foreach ($rows as $row) {
             $v = (int) $row[1];
             $sum += $v;
+            // 单位面积成本：`op:shape 6.9µs/次` 混着全窗背景与图标，按次比不可行动；
+            //   除以覆盖面积才知道这一笔是"像素多"还是"操作贵"。没有面积的原语显示 —。
+            $area = SurfaceProfile::$opArea[(string) $row[0]] ?? 0;
+            $perFrameArea = $frames > 0 ? (float) $area / (float) $frames : 0.0;
+            $unit = $perFrameArea > 0.0
+                ? \number_format((float) $v / $perFrameArea, 3, '.', '') . ' ms/Mpx'
+                : '—';
             $lines[] = \sprintf(
-                '   %-16s %8s 次/帧 %9s ms/帧 %6s%%',
+                '   %-16s %8s 次/帧 %9s ms/帧 %6s%%  %14s',
                 (string) $row[0],
                 \number_format((float) ($calls[(string) $row[0]] ?? 0) / (float) \max(1, $frames), 1, '.', ''),
                 Stats::ms($v),
                 self::pct($v, $paintOwn),
+                $unit,
             );
         }
 

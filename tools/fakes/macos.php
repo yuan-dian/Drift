@@ -97,6 +97,11 @@ if (!function_exists('drift_macos_create')) {
         $GLOBALS['DRIFT_FAKE_MACOS_PRESENT'][] = [$hwnd, $width, $height];
     }
 
+    function drift_macos_present_skia(int $hwnd, int $canvas): void
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_PRESENT_SKIA'][] = [$hwnd, $canvas];
+    }
+
     function drift_macos_now_ms(): float
     {
         return 0.0;
