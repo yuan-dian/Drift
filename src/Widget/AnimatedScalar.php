@@ -47,10 +47,19 @@ final class AnimatedScalar
      *                          滚轮平滑 / 滚动条淡出要"一停就到位"。隐式动画
      *                          嫌它太快，自己传（见 `AnimatedOpacity::HALF_LIFE_MS`）。
      */
-    public function __construct(float $start = 0.0, float $halfLifeMs = 55.0)
+    public function __construct(float $start = 0.0, float $halfLifeMs = 55.0, ?object $owner = null)
     {
         $this->value = new AnimatedValue($start, $halfLifeMs);
+        if ($owner !== null) {
+            $this->value->bindOwner($owner);
+        }
         $this->lastApplied = $start;
+    }
+
+    /** 绑宿主元素（起飞直接入活跃表，不触发全树扫描） */
+    public function bindOwner(object $owner): void
+    {
+        $this->value->bindOwner($owner);
     }
 
     /** 改目标（从**当前值**出发趋近；中途改目标不跳变） */

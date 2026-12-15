@@ -93,6 +93,7 @@ final class ScrollLane
             return false;   // 已在边界：不推、不重排（省一帧）
         }
 
+        $this->bindAnimationOwner();
         $this->fade->noteScroll();
         $this->offset = $push($next);
         $this->wake();
@@ -111,6 +112,7 @@ final class ScrollLane
     {
         $this->cancelJourney();   // 滚轮接管 ⇒ 定时滚动让位
 
+        $this->bindAnimationOwner();
         $motion = $this->motion();
         if (!$motion->isAnimating()) {
             $motion->snapTo($this->offset);
@@ -139,8 +141,13 @@ final class ScrollLane
         $this->journeyFrom = $this->offset;
         $this->journeyTo = $target;
         $this->journey = new AnimationController($durationMs, $curve);
+        $element = $this->owner?->element();
+        if ($element !== null) {
+            $this->journey->bindOwner($element);
+        }
         $this->journey->forward();
 
+        $this->bindAnimationOwner();
         $this->fade->noteScroll();
         $this->wake();
     }
@@ -226,12 +233,24 @@ final class ScrollLane
         $this->owner?->requestFrame();
     }
 
+    /** 宿主元素绑到各动画节律：起飞直接入活跃表，不触发全树扫描 */
+    private function bindAnimationOwner(): void
+    {
+        $element = $this->owner?->element();
+        if ($element === null) {
+            return;
+        }
+        $this->fade->bindOwner($element);
+        $this->motion?->bindOwner($element);
+        $this->journey?->bindOwner($element);
+    }
+
     /** 滚动的动画节律（懒建：没被滚轮滚过的轴不建） */
     private function motion(): ScrollMotion
     {
         $motion = $this->motion;
         if ($motion === null) {
-            $motion = new ScrollMotion($this->offset);
+            $motion = new ScrollMotion($this->offset, $this->owner?->element());
             $this->motion = $motion;
         }
 

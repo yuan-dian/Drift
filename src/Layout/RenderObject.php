@@ -26,6 +26,25 @@ abstract class RenderObject
     /** 所属管线；由 `Element::syncBox()` 建盒后绑定 */
     private ?Pipeline $pipelineRef = null;
 
+    /** 宿主 Element（`object`：Layout 不依赖 Widget）；动画起飞直接入活跃表用 */
+    private ?object $elementRef = null;
+
+    /** @internal 建盒后由 `Element` 绑一次；悬停 / 按下动画直接入活跃表，不触发全树扫描 */
+    public function bindElement(object $element): void
+    {
+        $this->elementRef = $element;
+        $this->hoverAnim?->bindOwner($element);
+        $this->pressAnim?->bindOwner($element);
+    }
+
+    /** @internal 子类建 `AnimatedValue` 后绑定宿主（未挂载时无宿主，回落全树扫描） */
+    protected function bindAnimationOwner(AnimatedValue $anim): void
+    {
+        if ($this->elementRef !== null) {
+            $anim->bindOwner($this->elementRef);
+        }
+    }
+
     /** @internal 建盒后由 `Element` 绑一次；子盒随 attach 继承父盒 */
     public function bindPipeline(Pipeline $pipeline): void
     {
@@ -184,6 +203,9 @@ abstract class RenderObject
         $anim = $this->hoverAnim;
         if ($anim === null) {
             $anim = new AnimatedValue($this->hovered ? 1.0 : 0.0);
+            if ($this->elementRef !== null) {
+                $anim->bindOwner($this->elementRef);
+            }
             $this->hoverAnim = $anim;
         }
 
@@ -241,6 +263,9 @@ abstract class RenderObject
         $anim = $this->pressAnim;
         if ($anim === null) {
             $anim = new AnimatedValue($this->pressed ? 1.0 : 0.0);
+            if ($this->elementRef !== null) {
+                $anim->bindOwner($this->elementRef);
+            }
             $this->pressAnim = $anim;
         }
 

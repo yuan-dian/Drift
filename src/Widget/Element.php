@@ -292,6 +292,11 @@ abstract class Element
                 $this->box->inheritRuntimeState($previous);
             }
 
+            // 宿主回指：悬停 / 按下 / 隐式动画起飞时直接把本节点入活跃表（省全树扫描）
+            if ($this->box !== null) {
+                $this->box->bindElement($this);
+            }
+
             // 新盒 `size` 为 null ⇒ **立刻**把祖先标脏。不能留到 `settlePass()` 的后序：
             // `pump()` 这类"rebuild + layout"直推路径不经过 settle，根盒命中缓存就会
             // 把整棵新子树跳过去（新盒从不 `performLayout()`，子层留着上一轮的偏移）。

@@ -43,10 +43,22 @@ final class AnimationController
 
     private ?\Closure $completed = null;
 
+    /** 宿主元素（起飞直接入活跃表；`null` 回落全树扫描） */
+    private ?object $owner = null;
+
     public function __construct(float $durationMs = 200.0, ?Curve $curve = null)
     {
         $this->durationMs = $durationMs > 0.0 ? $durationMs : 0.0;
         $this->curve = $curve ?? Curve::linear();
+    }
+
+    /**
+     * 绑宿主元素（`State::element()`）：起飞时直接把该节点入活跃表。
+     * @internal 宿主在创建控制器后调；不绑也能跑（回落全树扫描）
+     */
+    public function bindOwner(object $owner): void
+    {
+        $this->owner = $owner;
     }
 
     /** @param float $durationMs 单程时长（毫秒，`<=0` 归零 = 立即完成） */
@@ -223,10 +235,15 @@ final class AnimationController
         $this->startPending = true;
         $this->pendingFinish = false;
 
-        // ★ 起飞必须请求一次全树发现：本类不持 State（纯驱动器，无 element()），
-        //   只能靠帧时钟那一帧把持有它的 State 收进活跃表，否则动画不会被推进。
-        //   放在 $span <= 0 的早退之后 ⇒ 只有真的起飞才请求。
-        Pipeline::current()->requestAnimationScan();
+        // ★ 起飞必须让帧时钟发现持有者：本类不持 State（纯驱动器，无 element()）。
+        //   宿主绑了元素 ⇒ 直接入活跃表（O(1)）；没绑才请求一次全树发现（兜底）。
+        //   放在 $span <= 0 的早退之后 ⇒ 只有真的起飞才登记。
+        $pipeline = Pipeline::current();
+        if ($this->owner !== null) {
+            $pipeline->noteActiveAnimation($this->owner);
+        } else {
+            $pipeline->requestAnimationScan();
+        }
     }
 
     /** @internal 收口 + 放一次性回调 */

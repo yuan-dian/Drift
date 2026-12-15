@@ -45,9 +45,14 @@ final class ScrollMotion
      */
     private AnimatedScalar $value;
 
-    public function __construct(float $start = 0.0)
+    public function __construct(float $start = 0.0, ?object $owner = null)
     {
-        $this->value = new AnimatedScalar($start);
+        $this->value = new AnimatedScalar($start, 55.0, $owner);
+    }
+
+    public function bindOwner(object $owner): void
+    {
+        $this->value->bindOwner($owner);
     }
 
     /**
