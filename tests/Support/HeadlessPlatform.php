@@ -37,7 +37,8 @@ final class HeadlessPlatform implements Platform
 
     private HeadlessPlatformHooks $hooks;
 
-    private float $clock = 0.0;
+    /** 起点取非零的开机量级：时基错位（拿 0 当初值）类缺陷在测试里就能咬红 */
+    private float $clock = 1_000_000.0;
 
     /** @var list<string> `uiLanguages()` 的回答；默认空（= 平台答不上来） */
     private array $languages = [];

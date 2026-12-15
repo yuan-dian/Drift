@@ -37,6 +37,9 @@ final class FramePhase
     /** 已断言帧数 */
     private static int $frames = 0;
 
+    /** 明确声明跳过若干段的帧数（如零视口帧） */
+    private static int $skippedFrames = 0;
+
     /** 违规次数（必须恒 0） */
     public static int $violations = 0;
 
@@ -58,11 +61,15 @@ final class FramePhase
 
     /**
      * @param list<string> $trace 本帧实际执行过的段名（含 `settle` 标记）
+     * @param list<string> $skipped 本帧明确跳过的段（如零视口帧）；跳过的段不得出现在 trace 里
      */
-    public static function end(array $trace): void
+    public static function end(array $trace, array $skipped = []): void
     {
         self::$frames++;
-        self::assertOrder($trace);
+        if ($skipped !== []) {
+            self::$skippedFrames++;
+        }
+        self::assertOrder($trace, $skipped);
         self::writeReport();
     }
 
@@ -78,6 +85,7 @@ final class FramePhase
         self::$on = false;
         self::$booted = false;
         self::$frames = 0;
+        self::$skippedFrames = 0;
         self::$violations = 0;
         self::$recent = [];
         self::$lastWrite = -1.0e9;
@@ -85,10 +93,41 @@ final class FramePhase
 
     /**
      * @param list<string> $trace
+     * @param list<string> $skipped 明确跳过的段
      */
-    public static function assertOrder(array $trace): void
+    public static function assertOrder(array $trace, array $skipped = []): void
     {
-        $settleIndex = array_search(FrameStage::SETTLE, $trace, true);
+        $all = FrameStage::all();
+        foreach ($skipped as $name) {
+            if (!\in_array($name, $all, true)) {
+                self::flag(\sprintf("帧阶段：跳过名单里的 %s 不是段名。", $name), '未知跳过段 ' . $name);
+            } elseif (\in_array($name, $trace, true)) {
+                self::flag(\sprintf(
+                    "帧阶段：%s 被声明跳过却出现在 trace 里。\n"
+                    . '修法：跳过名单与帧编排必须同源（同一分支决定跑不跑）。',
+                    $name,
+                ), $name . ' 声明跳过却跑了');
+            }
+        }
+
+        $effective = \array_values(\array_diff($all, $skipped));
+
+        if (!\in_array(FrameStage::SETTLE, $effective, true)) {
+            // 跳过 settle ⇒ 它之后的段也失去观察对象，必须一并跳过
+            foreach ($all as $name) {
+                if (!\in_array($name, $skipped, true) && !\in_array($name, FrameStage::beforeSettle(), true)) {
+                    self::flag(\sprintf(
+                        "帧阶段：跳过 settle 时 %s 必须一并跳过（没有 settle 就没有它要观察的新树）。",
+                        $name,
+                    ), '缺跳过声明 ' . $name);
+                }
+            }
+            self::assertPresent($trace, $effective);
+
+            return;
+        }
+
+        $settleIndex = \array_search(FrameStage::SETTLE, $trace, true);
         if ($settleIndex === false) {
             self::flag(
                 '帧阶段：本帧没有 settle 标记 —— Frame::run() 没被调用，'
@@ -133,11 +172,20 @@ final class FramePhase
             }
         }
 
-        foreach (FrameStage::all() as $name) {
-            if (!isset($index[$name])) {
+        self::assertPresent($trace, $effective);
+    }
+
+    /**
+     * @param list<string> $trace
+     * @param list<string> $effective 本帧应跑的段
+     */
+    private static function assertPresent(array $trace, array $effective): void
+    {
+        foreach ($effective as $name) {
+            if (!\in_array($name, $trace, true)) {
                 self::flag(\sprintf(
                     "帧阶段：本帧没跑 %s —— %s。\n"
-                    . '修法：确认 frame() 里那段没被条件跳过；若确实要跳过，把名字从 FrameStage::ORDERED 里删掉并写理由。',
+                    . '修法：确认 frame() 里那段没被条件跳过；若确实要跳过，把它进跳过名单（FramePhase::end 第二参）。',
                     $name,
                     self::why($name),
                 ), '缺 ' . $name);
@@ -191,6 +239,7 @@ final class FramePhase
         $lines = [
             'switch     build/frame.trace',
             'frames     ' . self::$frames,
+            'skipped    ' . self::$skippedFrames,
             'violations ' . self::$violations,
         ];
         foreach (self::$recent as $line) {

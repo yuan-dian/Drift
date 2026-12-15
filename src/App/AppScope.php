@@ -302,13 +302,20 @@ final class AppScope
      * 网络图缓存：目录 + 签名 URL 的稳定键回调，组合根一行配好。
      *
      * ★ 回调做纯文本变换（剥掉每次都变的签名 query），结果随 Job 参数进 worker；
-     *   worker 不用注册同一个回调。与 `setTaskHost()` 的调用顺序无关。
+     *   worker 不用注册同一个回调。必须与 `setTaskHost()` 一样在第一个窗口
+     *   `attach()` 之前调；两者顺序无关（装配时统一取 `taskHost()`）。
      */
     public function setImageCache(string $cacheDir = '', ?\Closure $cacheKey = null): self
     {
+        if ($this->windows > 0) {
+            throw new \LogicException(
+                'AppScope：图片缓存必须在第一个窗口 attach() 之前装配 —— 已挂载窗口的图片端口不会重建',
+            );
+        }
+
         $this->imageCacheDir = $cacheDir;
         $this->imageCacheKey = $cacheKey;
-        ImageAssets::install($this->taskHost, $cacheDir, $cacheKey);
+        ImageAssets::install($this->taskHost(), $cacheDir, $cacheKey);
 
         return $this;
     }

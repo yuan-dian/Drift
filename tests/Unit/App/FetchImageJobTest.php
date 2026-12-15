@@ -8,6 +8,10 @@ use Drift\App\CoreJobs;
 use Drift\App\FetchImageJob;
 use Drift\App\ImageAssets;
 use Drift\App\SyncTaskHost;
+use Drift\Dev\Smoke\App\EchoApplication;
+use Drift\Dev\Smoke\Frame\SurfaceProbe;
+use Drift\Geometry\BoxConstraints;
+use Drift\Geometry\Size;
 use Drift\Rendering\ImageLoader;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -107,6 +111,31 @@ final class FetchImageJobTest extends TestCase
             ImageAssets::current()->cachePath('https://cdn/a.png?sig=xyz'),
             'setTaskHost 重新装配时必须带着此前配置的稳定键'
         );
+    }
+
+    #[Test]
+    public function testImageCacheAloneUsesScopedTaskHost(): void
+    {
+        $scope = AppScope::make();
+        $scope->setImageCache('C:\\imgcache', static fn(string $url): string => 'stable-id');
+
+        self::assertNotNull(ImageAssets::current());
+        self::assertSame(
+            $scope->taskHost(),
+            ImageAssets::current()->host(),
+            '只调 setImageCache 也要接默认/已配的 TaskHost；装成 null 会让所有网络图静默 rejected'
+        );
+    }
+
+    #[Test]
+    public function testImageCacheAfterAttachIsRejected(): void
+    {
+        $scope = AppScope::make();
+        $app = new EchoApplication([], $scope);
+        $app->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(200.0, 100.0)));
+
+        $this->expectException(\LogicException::class);
+        $scope->setImageCache('C:\\imgcache');
     }
 
     #[Test]

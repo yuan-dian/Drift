@@ -322,12 +322,19 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
      * 挂载：建根 Element、整棵树挂上。
      *
      * @param BoxConstraints $constraints 根收到的约束（通常 = 窗口逻辑尺寸）
-     *
+     * @param float $timestampMs 首帧时间戳（与平台单调钟同一时基；不经平台的直接调用默认 0.0）
      */
-    public function attach(RenderSurface $surface, BoxConstraints $constraints, ?BuildContext $context = null): void
-    {
+    public function attach(
+        RenderSurface $surface,
+        BoxConstraints $constraints,
+        ?BuildContext $context = null,
+        float $timestampMs = 0.0,
+    ): void {
         // 之后的任何线程断言都以此为准。
         $this->uiThreadId = \drift_thread_id();
+
+        // 挂载期就可能排定时器 / 起动画 ⇒ 先记首帧时基，别让它们按 0 起算。
+        $this->lastTimestampMs = $timestampMs;
 
         // 挂载期就写这条管线：`createElement()` / `mount()` 会推结构版本号，不切会记到别的应用账上。
         Pipeline::enter($this->pipeline);
@@ -384,7 +391,8 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         // 首帧必须走 `frame()` 而非 `Frame::run()`：后者绕过 `tickAnimations()`，纯动画应用
         // 挂载后 `wantsFrame()` 仍为 false ⇒ 帧时钟不再上膛 ⇒ 转圈图一辈子不动。
         // 入口取应用的 `frame()` 而非壳自己的：覆写帧循环是既有扩展点，壳不能绕过它。
-        $this->app->frame(0.0, $constraints);
+        // 时间戳用挂载时给的那把尺子（0.0 会让真机首帧把动画钉到 0、下一帧直接跳终点）。
+        $this->app->frame($timestampMs, $constraints);
 
         // 焦点链要在挂载之后建（此刻才有树可走）。
         $this->focus = new FocusManager();
@@ -655,6 +663,11 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
             $this->continueFrame($settleSkipBefore, $paintSkipBefore);
             $this->pipeline->endFrame();
 
+            if ($this->frameTrace !== null) {
+                FramePhase::end($this->frameTrace, self::skippedWhenEmptyViewport());
+                $this->frameTrace = null;
+            }
+
             return;
         }
 
@@ -753,7 +766,24 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
 
         if ($this->frameTrace !== null) {
             FramePhase::end($this->frameTrace);
+            $this->frameTrace = null;
         }
+    }
+
+    /**
+     * 零视口帧跳过的段：泵段已跑（动画与定时器照常推进），没有像素可布局/绘制/观察。
+     *
+     * @return list<string>
+     */
+    private static function skippedWhenEmptyViewport(): array
+    {
+        return [
+            FrameStage::PLACE_OVERLAYS,
+            FrameStage::SETTLE,
+            FrameStage::TICK_LATE_MOUNT,
+            FrameStage::FOCUS_COLLECT,
+            FrameStage::PUMP_SEMANTICS,
+        ];
     }
 
     /**

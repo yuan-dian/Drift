@@ -302,10 +302,18 @@ abstract class Application implements ApplicationHost, FrameDriver
         return $this->shell->router();
     }
 
-    /** 挂载：建根 Element、整棵树挂上。 */
-    public function attach(RenderSurface $surface, BoxConstraints $constraints, ?BuildContext $context = null): void
-    {
-        $this->shell->attach($surface, $constraints, $context);
+    /**
+     * 挂载：建根 Element、整棵树挂上。
+     *
+     * @param float $timestampMs 首帧时间戳（平台单调毫秒）；首帧前起的动画与定时器以它为时基
+     */
+    public function attach(
+        RenderSurface $surface,
+        BoxConstraints $constraints,
+        ?BuildContext $context = null,
+        float $timestampMs = 0.0,
+    ): void {
+        $this->shell->attach($surface, $constraints, $context, $timestampMs);
     }
 
     /** 根 Element（挂载后才有）。 */

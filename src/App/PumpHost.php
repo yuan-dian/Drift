@@ -44,6 +44,17 @@ final class PumpHost
      */
     private array $timers = [];
 
+    /**
+     * 首帧之前排的定时器：此刻没有时基（平台单调钟原点未知），先存相对延时，
+     * 首帧 `pumpTimers()` 再按该帧时间戳落 `due` —— 按 0 起算会在真机首帧全部判过期。
+     *
+     * @var array<int, array{delay: float, cb: \Closure}>
+     */
+    private array $deferred = [];
+
+    /** 首帧的 `pumpTimers()` 是否已经跑过（`false` ⇒ `after()` 还不能算绝对 `due`） */
+    private bool $clockStarted = false;
+
     /** 下一个定时器 id（进程内自增，`cancelAfter()` 用它） */
     private int $nextTimerId = 1;
 
@@ -97,6 +108,7 @@ final class PumpHost
      * **交付时刻**（三个边界都说清，别只写"早一帧"）：
      * - 基准 = `max(上一帧时间戳, 上一次输入时刻)`，**不是**环境时钟 ⇒ 在帧外调用时
      *   基准最多早一帧，于是"现在 + N"可能比请求的 N 早（≤一帧）。
+     *   首帧之前（`attach()` 前）还没有时间基准 ⇒ 以**首帧时间戳**为起点。
      * - 到期**就唤醒消息泵**，不必等到帧边界对齐 —— `after(3)` 等 3ms，不是等 16.667ms
      *   （实测误差 = 常数唤醒开销 ~1–2ms，不随 N 放大；判据见 `AfterSchedulerTest`）。
      * - 回调在 `frame()` 内、`settle()` 之前跑 ⇒ 回调里 `setState()` 同帧生效。
@@ -113,11 +125,18 @@ final class PumpHost
     public function after(int $milliseconds, \Closure $callback): int
     {
         $id = $this->nextTimerId++;
+        $delay = (float) ($milliseconds < 0 ? 0 : $milliseconds);
+
+        if (!$this->clockStarted) {
+            $this->deferred[$id] = ['delay' => $delay, 'cb' => $callback];
+
+            return $id;
+        }
+
         $this->timers[$id] = [
             // 基准取"上一帧"与"上一次输入"的**较大者**（见 `PumpHostHost::lastInputMs()`）：
             //   输入回调里排的定时器必须以**输入那一刻**起算，否则空闲应用上的延时变"立刻"。
-            'due' => \max($this->host->lastTimestampMs(), $this->host->lastInputMs())
-                + (float) ($milliseconds < 0 ? 0 : $milliseconds),
+            'due' => \max($this->host->lastTimestampMs(), $this->host->lastInputMs()) + $delay,
             'cb' => $callback,
         ];
 
@@ -127,7 +146,7 @@ final class PumpHost
     /** 撤销一个延时回调（已触发 / id 不存在 ⇒ 无事发生，幂等） */
     public function cancelAfter(int $id): void
     {
-        unset($this->timers[$id]);
+        unset($this->timers[$id], $this->deferred[$id]);
     }
 
     /**
@@ -135,6 +154,7 @@ final class PumpHost
      * 存在的理由：让等待层能回答"**等多久**"—— 否则 `after(400)` 也要按帧节奏
      *   反复空唤醒（一个 400ms 停留 = 26 次空唤醒）。
      * 只算 `after()`：后台任务与 socket 可读没有到点时刻（它们是轮询，见 `hasPolledAsync()`）。
+     * 首帧之前排的定时器还没有绝对 `due`（见 `$deferred`）⇒ 这一段回答 `null`。
      */
     public function nextDeadlineMs(): ?float
     {
@@ -184,6 +204,17 @@ final class PumpHost
      */
     public function pumpTimers(float $timestampMs): void
     {
+        if (!$this->clockStarted) {
+            $this->clockStarted = true;
+            foreach ($this->deferred as $id => $timer) {
+                $this->timers[$id] = [
+                    'due' => $timestampMs + $timer['delay'],
+                    'cb' => $timer['cb'],
+                ];
+            }
+            $this->deferred = [];
+        }
+
         if ($this->timers === []) {
             return;
         }

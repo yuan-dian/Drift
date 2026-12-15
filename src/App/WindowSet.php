@@ -120,7 +120,7 @@ final class WindowSet
 
         $provider = $this->platform->surface($handle);
         if ($provider === null) {
-            Errors::report('Win32: 平台没给出渲染表面（窗口句柄无效）');
+            Errors::report('平台没给出渲染表面（窗口句柄无效）');
 
             return $window;   // 不可达：`report()` 走中止序列，不返回
         }
@@ -143,7 +143,9 @@ final class WindowSet
             $dpr,
         );
 
-        $app->attach($surface, $screen->viewport());
+        // 首帧时间戳必须取平台单调钟：套里只有一个时基，壳不能自己造一个 0 起点
+        // （attach 前的 `after()` 与首帧起手的动画都按它起算）。
+        $app->attach($surface, $screen->viewport(), null, $this->platform->now());
 
         // ★ **首帧之后才显示窗口**：建窗时窗口类 `hbrBackground = NULL`
         //   （自绘），客户区在第一次 present 之前是**未绘制**的 —— DWM 没有内容可合成，

@@ -90,6 +90,53 @@ final class FramePhaseTest extends SmokeTestCase
     }
 
     /**
+     * 零视口这类「明确跳过若干段」的帧：漏记会让量具的 frames 少计（每帧必检名义有口子）。
+     */
+    public function testSkippedStagesAreAllowedAndCounted(): void
+    {
+        $before = FramePhase::$report;
+        $path = \sys_get_temp_dir() . '/frame-skip-' . \getmypid() . '.out';
+        FramePhase::$report = $path;
+
+        $skip = ['placeOverlays', 'settle', 'tickLateMount', 'focusCollect', 'pumpSemantics'];
+        $trace = ['pumpIo', 'pumpTasks', 'pumpTimers', 'tickAnimations'];
+
+        try {
+            FramePhase::reset();
+            FramePhase::$on = true;
+
+            $nBefore = count(Errors::recentDiagnostics());
+            FramePhase::end($trace, $skip);
+            $nAfter = count(Errors::recentDiagnostics());
+            FramePhase::flush();
+            $report = (string) @\file_get_contents($path);
+
+            FramePhase::end([...$trace, 'settle'], $skip);
+            $nAppeared = count(Errors::recentDiagnostics());
+        } finally {
+            FramePhase::$report = $before;
+            @\unlink($path);
+            FramePhase::reset();
+        }
+
+        check(
+            '帧阶段 · 明确跳过的段不报违规，且报告计入 skipped',
+            $nAfter === $nBefore
+                && \str_contains($report, 'frames     1')
+                && \str_contains($report, 'skipped    1')
+                && \str_contains($report, 'violations 0'),
+            'diag=' . ($nAfter - $nBefore) . ' 报告=' . \str_replace("\n", ' | ', $report),
+        );
+        check(
+            '帧阶段 · 被声明跳过的段又出现在 trace 里 ⇒ 报违规',
+            $nAppeared > $nAfter,
+            '新增=' . ($nAppeared - $nAfter),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
      * 节流不能把"报告落后"变成"报告不动"：连续帧之间跳写，`flush()` 必须立刻补齐。
      */
     public function testReportIsThrottledButFlushIsNot(): void
