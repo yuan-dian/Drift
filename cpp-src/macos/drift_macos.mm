@@ -37,11 +37,13 @@
 #include "../core/io_pool.h"
 #include "io_wake.h"
 
+// ABI 入口 TU 必须自带本 TU 用到的 php::* 类型（漏 `Variant` 在 macOS 门才是硬错）。
 using php::Array;
 using php::Bool;
 using php::Float;
 using php::Int;
 using php::String;
+using php::Variant;
 
 // ── 事件结构 ───────────────────────────────────────────────────────────────
 
