@@ -20,6 +20,8 @@
 
 ## Unreleased
 
+- **`@api` 基线补上接口 / 抽象类的实例契约（A239）**：此前 `ApiSurface` 只收「独立 `@api` 标注的成员」和「类级 `@api` 的静态工厂」，接口的 public 方法、抽象类的 `abstract protected` 契约方法全部漏在基线外 —— 给 `Platform` / `WindowHost` / `RenderSurface` 加一个方法，`api-check` 一声不吭。现在这两类无条件进快照，自带 `@internal` 的方法仍排除；普通具体类维持只收工厂（避免基线暴涨）。基线一次性 +405 条、零删除 / 改签名。不是破坏性变更：没有改任何公开方法的签名，只是把本就存在的契约显式登记。
+
 - **组合框语义角色与展开态（A238，Breaking）**。`Select` 的触发框从前报 `button`、
   `ComboBox` 的可编辑框从前报 `textfield`；两者现在都报 `combobox`，`name` 取框上文字、
   `value` 取当前选项 / 字段文字（未选中为空串）。展开态由 State 在 `build()` 期用

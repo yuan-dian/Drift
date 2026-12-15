@@ -40,7 +40,9 @@ final class ApiSurface
         $layer = self::layerOf($rel);
         $currentClass = null;
         $currentClassApi = false;
-        $claimedLine = -1;   // attach 已归属的声明行号（避免主循环重复记工厂）
+        $currentTypeKind = null;
+        $currentTypeAbstract = false;
+        $claimedLine = -1;   // attach 已归属的声明行号（避免主循环重复记成员）
 
         $lines = explode("\n", $src);
         $docBuf = null;   // 待归属的 docblock 行
@@ -55,7 +57,7 @@ final class ApiSurface
                     continue;
                 }
                 $mentions += self::mentionsOf($docBuf);
-                [$newEntries, $newUnmatched, $claimedLine] = self::attach($docBuf, $lines, $i, $rel, $layer, $docLine, $currentClass, $currentClassApi);
+                [$newEntries, $newUnmatched, $claimedLine] = self::attach($docBuf, $lines, $i, $rel, $layer, $docLine, $currentClass, $currentClassApi, $currentTypeKind, $currentTypeAbstract);
                 $entries = [...$entries, ...$newEntries];
                 $unmatched += $newUnmatched;
                 $docBuf = null;
@@ -70,7 +72,7 @@ final class ApiSurface
                 $docBuf = [$line];
                 $docLine = $lineno;
                 $mentions += self::mentionsOf($docBuf);
-                [$newEntries, $newUnmatched, $claimedLine] = self::attach($docBuf, $lines, $i, $rel, $layer, $docLine, $currentClass, $currentClassApi);
+                [$newEntries, $newUnmatched, $claimedLine] = self::attach($docBuf, $lines, $i, $rel, $layer, $docLine, $currentClass, $currentClassApi, $currentTypeKind, $currentTypeAbstract);
                 $entries = [...$entries, ...$newEntries];
                 $unmatched += $newUnmatched;
                 $docBuf = null;
@@ -87,13 +89,15 @@ final class ApiSurface
             // 覆盖公开工厂"这条 —— 工厂多半没有自己的 docblock，走不到 attach。
             // ★ `$lineno === $claimedLine` 的行 attach 已经处理过，这里再判会把它刚
             //   定下的 `$currentClassApi` 冲成 false（类声明行会被走两遍）。
-            $decl = self::parseDeclaration($trim);
+            $decl = self::parseDeclaration($trim, $currentClass);
             if ($decl !== null && $lineno !== $claimedLine) {
                 if (\in_array($decl['kind'], self::TYPE_KINDS, true)) {
                     $currentClass = $decl['symbol'];
                     $currentClassApi = false;
+                    $currentTypeKind = $decl['kind'];
+                    $currentTypeAbstract = ($decl['abstract'] ?? false) === true;
                 } elseif ($currentClassApi && $decl['kind'] === 'method') {
-                    $entry = self::factoryEntry($lines, $i, $rel, $layer, $lineno, $currentClass);
+                    $entry = self::contractEntry($lines, $i, $rel, $layer, $lineno, $currentClass, $currentTypeKind, $currentTypeAbstract);
                     if ($entry !== null) {
                         $entries[] = $entry;
                     }
@@ -415,6 +419,39 @@ final class ApiSurface
         );
         self::assert(array_column($r['entries'], 'symbol') === ['N'], '私有 make 不该进面');
 
+        // 契约：接口的 public 实例方法无条件进基线（实现者签名变了就崩）；可省 public
+        $r = self::parseSource(
+            "/**\n * @api\n */\ninterface Sink\n{\n    public function write(string \$s): void;\n\n    function flush(): void;\n\n    /** @internal */\n    public function debugDump(): string;\n}\n",
+            'src/Io/Sink.php'
+        );
+        $syms = array_column($r['entries'], 'symbol');
+        self::assert(\in_array('Sink::write()', $syms, true), '接口 public 方法该进契约基线');
+        self::assert(\in_array('Sink::flush()', $syms, true), '接口省略 public 的方法该进契约基线');
+        $internal = array_values(array_filter($r['entries'], static fn (array $e): bool => $e['symbol'] === 'Sink::debugDump()'));
+        self::assert(\count($internal) === 1 && $internal[0]['visibility'] === 'internal', '接口里标 @internal 的方法不该进 api 面');
+
+        // 契约：抽象类的 public 实例方法（含 abstract public / abstract public static）与
+        // abstract protected 方法都进，普通 protected 不进
+        $r = self::parseSource(
+            "/**\n * @api\n */\nabstract class Base\n{\n    public function shared(): int { return 1; }\n\n    abstract public function must(): void;\n\n    abstract public static function create(): self;\n\n    abstract protected function build(): void;\n\n    protected abstract function hook(): void;\n\n    protected function helper(): void {}\n}\n",
+            'src/Layout/Base.php'
+        );
+        $syms = array_column($r['entries'], 'symbol');
+        self::assert(\in_array('Base::shared()', $syms, true), '抽象类 public 方法该进基线');
+        self::assert(\in_array('Base::must()', $syms, true), 'abstract public 契约方法该进基线');
+        self::assert(\in_array('Base::create()', $syms, true), 'abstract public static 契约方法该进基线');
+        self::assert(\in_array('Base::build()', $syms, true), 'abstract protected 契约方法该进基线');
+        self::assert(\in_array('Base::hook()', $syms, true), 'protected abstract 契约方法该进基线');
+        self::assert(!\in_array('Base::helper()', $syms, true), '非 abstract 的 protected 不该进基线');
+
+        // 反例：具体类的 public 实例方法不因类级 @api 自动进面（保持旧口径，避免基线暴涨）
+        $r = self::parseSource(
+            "/**\n * @api\n */\nclass Concrete\n{\n    public static function make(): self { return new self(); }\n\n    public function ordinary(): void {}\n}\n",
+            'src/Widget/Concrete.php'
+        );
+        $syms = array_column($r['entries'], 'symbol');
+        self::assert(\in_array('Concrete::make()', $syms, true) && !\in_array('Concrete::ordinary()', $syms, true), '具体类只该收静态工厂');
+
         // snapshot / diff：三类差异都要分得开
         $snap = self::snapshot(['api' => [
             ['symbol' => 'B::x()', 'signature' => 'x'],
@@ -453,7 +490,7 @@ final class ApiSurface
      * @param list<string> $lines  全文件行
      * @return array{0: list<array<string, string|int>>, 1: int, 2: int} [新 entries, unmatched 增量, 归属的声明行号]
      */
-    private static function attach(array $docBuf, array $lines, int $i, string $rel, string $layer, int $docLine, ?string &$currentClass, bool &$currentClassApi): array
+    private static function attach(array $docBuf, array $lines, int $i, string $rel, string $layer, int $docLine, ?string &$currentClass, bool &$currentClassApi, ?string &$currentTypeKind, bool &$currentTypeAbstract): array
     {
         $pending = self::annotationsOf($docBuf);
         $entries = [];
@@ -465,7 +502,7 @@ final class ApiSurface
             if ($t === '' || str_starts_with($t, '//') || str_starts_with($t, '/*') || str_starts_with($t, '*') || str_starts_with($t, '#[')) {
                 continue;
             }
-            $decl = self::parseDeclaration($t);
+            $decl = self::parseDeclaration($t, $currentClass);
             if ($decl === null) {
                 // 标注了却挂不上声明 ⇒ 记数不静默（selftest 断言全仓为 0）
                 $unmatched = $pending === [] ? 0 : 1;
@@ -474,6 +511,8 @@ final class ApiSurface
             if (\in_array($decl['kind'], self::TYPE_KINDS, true)) {
                 $currentClass = $decl['symbol'];
                 $currentClassApi = \in_array('api', $pending, true);
+                $currentTypeKind = $decl['kind'];
+                $currentTypeAbstract = ($decl['abstract'] ?? false) === true;
             }
 
             $signature = self::signatureOf($lines, $j, $decl['kind']);
@@ -491,10 +530,10 @@ final class ApiSurface
                 ];
             }
 
-            // 类级 @api 覆盖它的公开静态工厂（`$pending === []`：自带 @api / @internal 时
+            // 类级 @api 覆盖它的公开契约成员（`$pending === []`：自带 @api / @internal 时
             // 上面已经记过，别记第二遍，也别把显式 @internal 覆盖成 api）。
             if ($currentClassApi && $pending === [] && $decl['kind'] === 'method') {
-                $entry = self::factoryEntry($lines, $j, $rel, $layer, $docLine, $currentClass);
+                $entry = self::contractEntry($lines, $j, $rel, $layer, $docLine, $currentClass, $currentTypeKind, $currentTypeAbstract);
                 if ($entry !== null) {
                     $entries[] = $entry;
                 }
@@ -507,29 +546,49 @@ final class ApiSurface
     }
 
     /**
-     * `@api` 类的**公开静态工厂**条目；不是公开静态方法就返回 null。
+     * 类级 `@api` 覆盖的**契约成员**：静态工厂一律收；接口 / 抽象类的 public 实例
+     * 方法与 `abstract protected` 方法也收 —— 它们是下游要实现 / 继承的契约，加一个
+     * 方法或改签名就破坏所有实现者，与"改工厂参数名"同级。普通具体类的实例方法
+     * 只是调用面（加方法不破坏调用方），保持原口径不收，避免基线暴涨；那批方法若
+     * 有独立 `@api` 标注仍按 attach 收。
      *
-     * 为什么单独收这一类：静态工厂是"怎么造这个值"的唯一入口，参数名就是下游写
-     * 命名实参时用的名字，而**参数名改了就断**（PHP 没有参数别名，也就没有
-     * deprecation 通道）。实例方法的参数名同样公开，但 `@api` 类的方法大多没有
-     * 独立标注行、被归进 `@internal` —— 那条更大的口子另有裁决，这里只守工厂。
+     * ★ 按**修饰符集合**判，不匹配固定前缀：`abstract public` / `abstract public static`
+     *   与 `public abstract` 等价，精确前缀会静默漏掉它们（`Application::buildRoot()` /
+     *   `StatefulWidget::createState()` 这些核心契约）。接口方法可省 `public`（PHP 隐式公开）。
+     * ★ 标了 `@internal` 的成员自带标注行、走 attach 记为 internal，不进这里
+     *   （`$pending === []` 的调用点已保证）。
      *
      * @return array<string, string|int>|null
      */
-    private static function factoryEntry(array $lines, int $j, string $rel, string $layer, int $docLine, ?string $currentClass): ?array
+    private static function contractEntry(array $lines, int $j, string $rel, string $layer, int $docLine, ?string $currentClass, ?string $typeKind, bool $typeAbstract): ?array
     {
+        if ($currentClass === null) {
+            return null;
+        }
         $signature = self::signatureOf($lines, $j, 'method');
-        if (!str_starts_with($signature, 'public static function ') || $currentClass === null) {
+        if (preg_match('/^((?:(?:final|abstract|public|protected|private|static)\s+)*)function\s+&?(\w+)\s*\(/', $signature, $m) !== 1) {
             return null;
         }
 
-        $name = substr($signature, \strlen('public static function '), (int) strcspn(substr($signature, \strlen('public static function ')), '('));
+        $mods = preg_split('/\s+/', trim($m[1])) ?: [];
+        $isPublic = \in_array('public', $mods, true)
+            || ($typeKind === 'interface' && !\in_array('protected', $mods, true) && !\in_array('private', $mods, true));
+        $isStatic = \in_array('static', $mods, true);
+        $isAbstract = \in_array('abstract', $mods, true);
+        $isContractType = $typeKind === 'interface' || ($typeKind === 'class' && $typeAbstract);
+
+        $take = ($isPublic && $isStatic)
+            || ($isContractType && $isPublic)
+            || ($isContractType && $isAbstract && \in_array('protected', $mods, true));
+        if (!$take) {
+            return null;
+        }
 
         return [
             'file' => $rel,
             'line' => $docLine,
             'layer' => $layer,
-            'symbol' => $currentClass . '::' . $name . '()',
+            'symbol' => $currentClass . '::' . $m[2] . '()',
             'kind' => 'method',
             'visibility' => 'api',
             'signature' => $signature,
@@ -583,16 +642,18 @@ final class ApiSurface
     }
 
     /** @return array{kind: string, symbol: string}|null kind：class/method/function/const/property */
-    private static function parseDeclaration(string $trim): ?array
+    private static function parseDeclaration(string $trim, ?string $currentClass = null): ?array
     {
         if (preg_match('/^(?:final\s+|abstract\s+|readonly\s+)*(class|interface|trait|enum)\s+(\w+)/', $trim, $m) === 1) {
-            return ['kind' => $m[1], 'symbol' => $m[2]];
+            return ['kind' => $m[1], 'symbol' => $m[2], 'abstract' => str_contains($m[0], 'abstract ')];
         }
-        if (preg_match('/^(?:(?:final|abstract)\s+)?(?:public\s+|protected\s+|private\s+)?(?:static\s+)?function\s+(\w+)/', $trim, $m) === 1) {
-            return ['kind' => 'method', 'symbol' => $m[1] . '()'];
+        // 修饰符顺序不固定（`abstract public` / `protected abstract` / `static public` …）
+        if (preg_match('/^((?:(?:final|abstract|public|protected|private|static)\s+)+)function\s+&?(\w+)/', $trim, $m) === 1) {
+            return ['kind' => 'method', 'symbol' => $m[2] . '()'];
         }
-        if (preg_match('/^function\s+(\w+)/', $trim, $m) === 1) {
-            return ['kind' => 'function', 'symbol' => $m[1] . '()'];
+        // 无修饰符的 `function foo()`：接口方法（隐式 public）归 method，顶层函数归 function
+        if (preg_match('/^function\s+&?(\w+)/', $trim, $m) === 1) {
+            return ['kind' => $currentClass !== null ? 'method' : 'function', 'symbol' => $m[1] . '()'];
         }
         // const：PHP 8.3 起可带类型（`const array FIELDS = [...]`，本仓已在用）⇒
         //   第一个词后面还有词时，第一个是类型、第二个是名字。
