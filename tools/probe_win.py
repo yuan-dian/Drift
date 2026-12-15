@@ -451,6 +451,20 @@ def key(hwnd, vk, settle=0.0):
         time.sleep(settle)
 
 
+def click_screen(sx, sy, right=False, settle=0.0):
+    """真点击**屏幕坐标**（通知区图标 / 系统原生菜单这类不属于被测窗口的元素）。
+
+    ★ 不验前台：目标不是被测窗口 —— 通知区与系统菜单按真实输入自会路由。
+    """
+    user32.SetCursorPos(int(sx), int(sy))
+    time.sleep(0.05)
+    user32.mouse_event(MOUSEEVENTF_RIGHTDOWN if right else MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+    time.sleep(0.05)
+    user32.mouse_event(MOUSEEVENTF_RIGHTUP if right else MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+    if settle > 0:
+        time.sleep(settle)
+
+
 def _uia():
     """延迟加载 `probe-uia.py`（文件名带横线只能走 importlib）。
 

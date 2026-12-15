@@ -83,7 +83,8 @@ final class Bootstrap extends AppEntry
         // ★ 对话框 / 剪贴板端口装进作用域（框架不持平台，§5.1）：
         //   示例台是 `Ctrl+C/X/V` 与「对话框」页的唯一消费者。
         //   递的是**端口**不是平台实例 —— Win32 实现仍只出现在本文件。
-        $scope->setDialog($platform->dialog())->setClipboard($platform->clipboard());
+        $scope->setDialog($platform->dialog())->setClipboard($platform->clipboard())
+            ->setTray($platform->tray())->setNotifier($platform->notifier());
 
         $main = $set->open(
             'main',

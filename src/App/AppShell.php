@@ -17,6 +17,9 @@ use Drift\Input\AcceleratorTable;
 use Drift\Input\CursorShape;
 use Drift\Input\InputEvent;
 use Drift\Input\ThemeChangedEvent;
+use Drift\Input\TrayActivatedEvent;
+use Drift\Input\TrayActivation;
+use Drift\Input\TrayMenuItemActivatedEvent;
 use Drift\Input\WindowDeactivatedEvent;
 use Drift\Platform\Clipboard;
 use Drift\Layout\RenderBox;
@@ -169,12 +172,14 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
     /**
      * @param iterable<string, CommandHandler> $handlers 构造期注册的本窗 handler
      * @param \Closure(): void $onSystemThemeChanged 应用钩子；主题事件在帧内到达时调用
+     * @param \Closure(TrayActivation): void $onTrayActivated 应用钩子；托盘激活事件到达时调用
      */
     public function __construct(
         private readonly ApplicationHost $app,
         ?AppScope $scope,
         iterable $handlers,
         private readonly \Closure $onSystemThemeChanged,
+        private readonly \Closure $onTrayActivated,
     ) {
         // 先建：下面每个片在构造期就可能经版本号问这条管线。
         $this->pipeline = new Pipeline();
@@ -1311,6 +1316,38 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
             }
 
             $this->applyNewContext();
+
+            return true;
+        }
+
+        if ($event instanceof TrayActivatedEvent) {
+            Trace::input($event, $timestampMs);
+
+            if ($this->root !== null) {
+                ($this->onTrayActivated)($event->action);
+            }
+
+            return true;
+        }
+
+        if ($event instanceof TrayMenuItemActivatedEvent) {
+            Trace::input($event, $timestampMs);
+
+            if ($this->root !== null) {
+                $handlers = $this->scope->trayMenuHandlers();
+                if (!array_key_exists($event->index, $handlers)) {
+                    Errors::report(
+                        sprintf('托盘菜单下标越界：index=%d（菜单与回调表不同步）', $event->index),
+                        Errors::DIAGNOSTIC,
+                    );
+                } else {
+                    // 表内为 null = 该项没绑回调（含分隔线）：点击无动作，不是不同步
+                    $handler = $handlers[$event->index];
+                    if ($handler !== null) {
+                        $handler();
+                    }
+                }
+            }
 
             return true;
         }

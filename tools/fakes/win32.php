@@ -633,9 +633,54 @@ if (!function_exists('drift_win_instance_release')) {
     }
 }
 
+// ── 托盘与系统通知（A240 / A241）────────────────────────────────────────
+
+if (!function_exists('drift_win_tray_install')) {
+    function drift_win_tray_install(string $tooltip, string $icon = 'app'): bool
+    {
+        $GLOBALS['DRIFT_SMOKE_TRAY_INSTALLS'][] = [$tooltip, $icon];
+
+        return (bool) ($GLOBALS['DRIFT_SMOKE_TRAY_RESULT'] ?? true);
+    }
+}
+
+if (!function_exists('drift_win_tray_remove')) {
+    function drift_win_tray_remove(): void
+    {
+        $GLOBALS['DRIFT_SMOKE_TRAY_REMOVALS'] = ($GLOBALS['DRIFT_SMOKE_TRAY_REMOVALS'] ?? 0) + 1;
+    }
+}
+
+if (!function_exists('drift_win_tray_set_menu')) {
+    function drift_win_tray_set_menu(array $items): bool
+    {
+        $GLOBALS['DRIFT_SMOKE_TRAY_MENUS'][] = $items;
+
+        return (bool) ($GLOBALS['DRIFT_SMOKE_TRAY_MENU_RESULT'] ?? true);
+    }
+}
+
+if (!function_exists('drift_win_notify')) {
+    function drift_win_notify(string $title, string $body, string $icon = 'info'): bool
+    {
+        $GLOBALS['DRIFT_SMOKE_NOTIFICATIONS'][] = [$title, $body, $icon];
+
+        return (bool) ($GLOBALS['DRIFT_SMOKE_NOTIFY_RESULT'] ?? true);
+    }
+}
+
 /** 清空泵剧本 / 等待 / 光标 / IME 记录（每个用例前必调） */
 function winLoopReset(): void
 {
+    $GLOBALS['DRIFT_SMOKE_TRAY_INSTALLS'] = [];
+    $GLOBALS['DRIFT_SMOKE_TRAY_REMOVALS'] = 0;
+    $GLOBALS['DRIFT_SMOKE_TRAY_MENUS'] = [];
+    $GLOBALS['DRIFT_SMOKE_NOTIFICATIONS'] = [];
+    unset(
+        $GLOBALS['DRIFT_SMOKE_TRAY_RESULT'],
+        $GLOBALS['DRIFT_SMOKE_TRAY_MENU_RESULT'],
+        $GLOBALS['DRIFT_SMOKE_NOTIFY_RESULT'],
+    );
     $GLOBALS['DRIFT_SMOKE_PUMP'] = [];
     $GLOBALS['DRIFT_SMOKE_WAITS'] = [];
     $GLOBALS['DRIFT_SMOKE_CURSOR'] = [];

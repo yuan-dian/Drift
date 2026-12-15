@@ -48,5 +48,6 @@ final class RouteManifest
         \App\Showcase\Pages\AsyncTablePage::class,
         \App\Showcase\Pages\LoadMorePage::class,
         \App\Showcase\Pages\ConcurrentFetchPage::class,
+        \App\Showcase\Pages\TrayPage::class,
     ];
 }

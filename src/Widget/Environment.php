@@ -117,6 +117,37 @@ interface Environment
      */
     public function openUrl(string $url): bool;
 
+    /**
+     * 安装 / 更新托盘图标（应用级一个）。平台没有托盘服务 ⇒ false 并留一条 Diagnostic。
+     *
+     * @param string $icon 内置图标名（`app` / `info` / `warn` / `error`）
+     */
+    public function installTray(string $tooltip, string $icon = 'app'): bool;
+
+    /** 移除托盘图标；未装过不是错误（幂等）。平台没有托盘服务 ⇒ 无事发生。 */
+    public function removeTray(): void;
+
+    /**
+     * 发一条**系统通知**（OS 级；应用内底部消息请用 `showSnackbar()`）。
+     * 平台没有通知服务 / 系统未受理 ⇒ false 并留一条 Diagnostic。
+     *
+     * @param string $icon 内置图标名（`app` / `info` / `warn` / `error`）
+     */
+    public function notify(string $title, string $body, string $icon = 'info'): bool;
+
+    /**
+     * 设置托盘右键菜单（应用级一份；**空数组 = 清除菜单**）。
+     *
+     * ★ 设了菜单后右键直接弹**系统原生菜单**，选中项调对应 `onSelect`，
+     *   此时不再收到 `TrayActivatedEvent(TrayActivation::Context)`；清空后回到 `context`。
+     *   没绑 `onSelect` 的项照常显示（可作勾选指示 / 纯展示），点击无动作。
+     * ★ 平台没有菜单能力（X11 目前）或系统拒绝 ⇒ false 并留一条 Diagnostic；
+     *   此时菜单与已登记的回调都不变。
+     *
+     * @param list<TrayMenuItem> $items
+     */
+    public function setTrayMenu(array $items): bool;
+
     // ── 窗口（无边框窗才支持；顶条要能拖、能自绘按钮）─────────────────
 
     /**

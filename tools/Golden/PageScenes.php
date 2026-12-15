@@ -54,6 +54,7 @@ final class PageScenes
             'TextPage',
             'TooltipPage',
             'TransformPage',
+            'TrayPage',
             'TreePage',
         ];
     }

@@ -19,6 +19,7 @@ use Drift\Input\AcceleratorTable;
 use Drift\Input\CursorShape;
 use Drift\Input\InputEvent;
 use Drift\Input\SemanticsTree;
+use Drift\Input\TrayActivation;
 use Drift\Layout\RenderBox;
 use Drift\Platform\Clipboard;
 use Drift\Rendering\RenderSurface;
@@ -72,6 +73,9 @@ abstract class Application implements ApplicationHost, FrameDriver
             function (): void {
                 $this->onSystemThemeChanged();
             },
+            function (TrayActivation $action): void {
+                $this->onTrayActivated($action);
+            },
         );
     }
 
@@ -116,6 +120,15 @@ abstract class Application implements ApplicationHost, FrameDriver
      * @api
      */
     protected function onSystemThemeChanged(): void
+    {
+    }
+
+    /**
+     * 托盘图标被激活（左键 / 双击 / 右键）。托盘是应用级，默认无事发生。
+     *
+     * @api
+     */
+    protected function onTrayActivated(TrayActivation $action): void
     {
     }
 

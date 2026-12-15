@@ -11,6 +11,7 @@ use App\Showcase\Pages\DialogPage;
 use App\Showcase\Pages\FeedbackPage;
 use App\Showcase\Pages\LoadMorePage;
 use App\Showcase\Pages\SnackbarPage;
+use App\Showcase\Pages\TrayPage;
 use App\Showcase\Stores\ButtonsStore;
 use Drift\Async\Future;
 use Drift\Widget\Page;
@@ -49,6 +50,7 @@ final class ShowcasePageWiring
             FeedbackPage::class => static fn(): Widget|Page => new FeedbackPage($env),
             LoadMorePage::class => static fn(): Widget|Page => new LoadMorePage($rows),
             SnackbarPage::class => static fn(): Widget|Page => new SnackbarPage($env),
+            TrayPage::class => static fn(): Widget|Page => new TrayPage($env),
         ];
     }
 }

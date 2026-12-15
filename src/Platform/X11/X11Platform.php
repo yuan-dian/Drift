@@ -16,6 +16,7 @@ use Drift\Platform\Dialog;
 use Drift\Platform\InputSource;
 use Drift\Platform\InstanceLock;
 use Drift\Platform\Launcher;
+use Drift\Platform\Notifier;
 use Drift\Platform\Platform;
 use Drift\Platform\PlatformHooks;
 use Drift\Platform\Screen;
@@ -56,6 +57,8 @@ final class X11Platform implements Platform
     private ?X11Dialog $dialog = null;
 
     private ?X11Tray $tray = null;
+
+    private ?X11Notifier $notifier = null;
 
     private ?X11Launcher $launcher = null;
 
@@ -148,6 +151,15 @@ final class X11Platform implements Platform
         }
 
         return $this->tray ??= new X11Tray();
+    }
+
+    public function notifier(): ?Notifier
+    {
+        if (!X11Notifier::available()) {
+            return null;
+        }
+
+        return $this->notifier ??= new X11Notifier();
     }
 
     public function launcher(): ?Launcher

@@ -12,6 +12,8 @@ use Drift\Input\AcceleratorTable;
 use Drift\Platform\Clipboard;
 use Drift\Platform\Dialog;
 use Drift\Platform\Launcher;
+use Drift\Platform\Notifier;
+use Drift\Platform\Tray;
 use Drift\Text\DeterministicFontManager;
 use Drift\Text\DeterministicMetricsProvider;
 use Drift\Text\DeterministicShaper;
@@ -61,6 +63,20 @@ final class AppScope
 
     /** 外部地址打开端口（同上） */
     private ?Launcher $launcher = null;
+
+    /** 托盘图标端口（同上；应用级一份） */
+    private ?Tray $tray = null;
+
+    /** 系统通知端口（同上） */
+    private ?Notifier $notifier = null;
+
+    /**
+     * 托盘菜单项回调（索引 = 菜单项下标，与下发给端口的列表同序；应用级一份）。
+     *
+     * ★ 端口只收纯数据，闭包留在这里 —— 壳回灌下标后由 `AppShell` 查表调用。
+     * @var list<\Closure|null>
+     */
+    private array $trayMenuHandlers = [];
 
     private ?IoPoller $io = null;
 
@@ -342,6 +358,46 @@ final class AppScope
     public function setLauncher(?Launcher $launcher): self
     {
         $this->launcher = $launcher;
+
+        return $this;
+    }
+
+    /** 托盘图标端口 —— 一个进程一份（应用级图标，不是每窗口一个） */
+    public function tray(): ?Tray
+    {
+        return $this->tray;
+    }
+
+    public function setTray(?Tray $tray): self
+    {
+        $this->tray = $tray;
+
+        return $this;
+    }
+
+    /** 系统通知端口 —— 一个进程一份 */
+    public function notifier(): ?Notifier
+    {
+        return $this->notifier;
+    }
+
+    public function setNotifier(?Notifier $notifier): self
+    {
+        $this->notifier = $notifier;
+
+        return $this;
+    }
+
+    /** @return list<\Closure|null> 托盘菜单项回调（与 `setMenu()` 列表同序） */
+    public function trayMenuHandlers(): array
+    {
+        return $this->trayMenuHandlers;
+    }
+
+    /** @param list<\Closure|null> $handlers */
+    public function setTrayMenuHandlers(array $handlers): self
+    {
+        $this->trayMenuHandlers = $handlers;
 
         return $this;
     }

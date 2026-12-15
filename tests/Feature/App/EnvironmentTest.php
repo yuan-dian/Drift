@@ -12,7 +12,10 @@ use Drift\Dev\Smoke\App\FakeDialog;
 use PHPUnit\Framework\TestCase;
 use Drift\Errors;
 use Drift\Platform\Launcher;
+use Drift\Platform\Notifier;
+use Drift\Platform\Tray;
 use Drift\Widget\Environment;
+use Drift\Widget\TrayMenuItem;
 
 /**
  * `Environment` 在真实 `Application` 上的接线（2026-11-22）。
@@ -145,6 +148,176 @@ final class EnvironmentTest extends TestCase
 
         $launcher->result = false;
         self::assertFalse($env->openUrl('http://example.test/fail'), '系统拒绝必须原样返回 false');
+    }
+
+    public function testTrayAndNotifyWithoutPortsAnswerFalseAndSaySoOnce(): void
+    {
+        Errors::reset();
+        $env = self::app()->environment();
+
+        $env->removeTray();
+        self::assertSame([], Errors::recentDiagnostics(), '缺托盘端口时 removeTray 静默（doc：无事发生）');
+
+        self::assertFalse($env->installTray('Drift'));
+        self::assertFalse($env->setTrayMenu([]));
+        self::assertFalse($env->notify('标题', '正文'));
+        $env->notify('标题', '正文');
+
+        $trayHits = array_filter(
+            Errors::recentDiagnostics(),
+            static fn(string $line): bool => str_contains($line, '没有托盘实现'),
+        );
+        $notifyHits = array_filter(
+            Errors::recentDiagnostics(),
+            static fn(string $line): bool => str_contains($line, '没有系统通知实现'),
+        );
+        self::assertCount(1, $trayHits, '缺托盘端口留一条诊断，且只在第一次留');
+        self::assertCount(1, $notifyHits, '缺通知端口留一条诊断，且只在第一次留');
+    }
+
+    public function testTrayAndNotifyForwardToScopePorts(): void
+    {
+        $tray = new class implements Tray {
+            /** @var list<array{string, string}> */
+            public array $installs = [];
+
+            public int $removals = 0;
+
+            public bool $result = true;
+
+            /** @var list<list<array{label: string, enabled: bool, checked: bool, separator: bool}>> */
+            public array $menus = [];
+
+            public bool $menuResult = true;
+
+            public function install(string $tooltip, string $icon = 'app'): bool
+            {
+                $this->installs[] = [$tooltip, $icon];
+
+                return $this->result;
+            }
+
+            public function remove(): void
+            {
+                $this->removals++;
+            }
+
+            public function setMenu(array $items): bool
+            {
+                $this->menus[] = $items;
+
+                return $this->menuResult;
+            }
+        };
+        $notifier = new class implements Notifier {
+            /** @var list<array{string, string, string}> */
+            public array $sent = [];
+
+            public bool $result = true;
+
+            public function notify(string $title, string $body, string $icon = 'info'): bool
+            {
+                $this->sent[] = [$title, $body, $icon];
+
+                return $this->result;
+            }
+        };
+        $env = self::app(AppScope::make()->setTray($tray)->setNotifier($notifier))->environment();
+
+        self::assertTrue($env->installTray('Drift 示例台', 'warn'));
+        $env->removeTray();
+        self::assertSame([['Drift 示例台', 'warn']], $tray->installs);
+        self::assertSame(1, $tray->removals, '门面必须转发到作用域里那个托盘端口');
+
+        self::assertTrue($env->notify('标题', '正文', 'error'));
+        self::assertSame([['标题', '正文', 'error']], $notifier->sent, '门面必须转发到作用域里那个通知端口');
+
+        $tray->result = false;
+        $notifier->result = false;
+        self::assertFalse($env->installTray('Drift 示例台'));
+
+        Errors::reset();
+        self::assertFalse($env->notify('标题', '正文'), '端口拒绝必须原样返回 false');
+        self::assertFalse($env->notify('标题', '正文'));
+        $rejected = array_filter(
+            Errors::recentDiagnostics(),
+            static fn(string $line): bool => str_contains($line, '系统未受理'),
+        );
+        self::assertCount(1, $rejected, '系统未受理留一条 Diagnostic，且只在第一次留');
+    }
+
+    public function testSetTrayMenuForwardsItemsAndRegistersHandlers(): void
+    {
+        $tray = new class implements Tray {
+            /** @var list<list<array{label: string, enabled: bool, checked: bool, separator: bool}>> */
+            public array $menus = [];
+
+            public bool $menuResult = true;
+
+            public function install(string $tooltip, string $icon = 'app'): bool
+            {
+                return true;
+            }
+
+            public function remove(): void
+            {
+            }
+
+            public function setMenu(array $items): bool
+            {
+                $this->menus[] = $items;
+
+                return $this->menuResult;
+            }
+        };
+        $scope = AppScope::make()->setTray($tray);
+        $env = self::app($scope)->environment();
+
+        $hits = [];
+        $items = [
+            TrayMenuItem::make('显示')->onSelect(static function () use (&$hits): void {
+                $hits[] = 'show';
+            }),
+            TrayMenuItem::separator(),
+            TrayMenuItem::make('静音')->checked(true)->enabled(false)->onSelect(static function () use (&$hits): void {
+                $hits[] = 'mute';
+            }),
+        ];
+
+        self::assertTrue($env->setTrayMenu($items));
+        self::assertCount(1, $tray->menus);
+        self::assertCount(3, $tray->menus[0], '分隔线也是占位项（下标对齐）');
+        self::assertSame([
+            ['label' => '显示', 'enabled' => true, 'checked' => false, 'separator' => false],
+            ['label' => '', 'enabled' => true, 'checked' => false, 'separator' => true],
+            ['label' => '静音', 'enabled' => false, 'checked' => true, 'separator' => false],
+        ], $tray->menus[0], '端口收到标量数组（四键都给）；enabled/checked 是正向语义');
+
+        $handlers = $scope->trayMenuHandlers();
+        self::assertCount(3, $handlers, '回调表与下发列表同序');
+        self::assertNull($handlers[1], '分隔线没有回调');
+        self::assertNotNull($handlers[0]);
+        self::assertNotNull($handlers[2]);
+        $handlers[0]();
+        $handlers[2]();
+        self::assertSame(['show', 'mute'], $hits);
+
+        // 端口拒绝 ⇒ false，且回调表不动（壳里仍是旧菜单，下标不能落到新闭包）
+        Errors::reset();
+        $tray->menuResult = false;
+        self::assertFalse($env->setTrayMenu([TrayMenuItem::make('别的')]));
+        self::assertFalse($env->setTrayMenu([TrayMenuItem::make('再试')]));
+        self::assertCount(3, $tray->menus, '端口确实被调用了（只是拒绝）');
+        self::assertCount(3, $scope->trayMenuHandlers(), '拒绝时回调表不变');
+        $diags = Errors::recentDiagnostics();
+        self::assertCount(1, $diags, '缺菜单能力只报一次 Diagnostic');
+        self::assertStringContainsString('不支持右键菜单', $diags[0] ?? '');
+
+        // 空数组 = 清除菜单（回调表跟着清空）
+        $tray->menuResult = true;
+        self::assertTrue($env->setTrayMenu([]));
+        self::assertSame([], $tray->menus[3]);
+        self::assertSame([], $scope->trayMenuHandlers());
     }
 
     /** 门面不暴露帧内方法 —— Store 拿它也摸不到 `frame()` / `attach()` */

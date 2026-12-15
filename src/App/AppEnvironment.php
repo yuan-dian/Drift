@@ -50,6 +50,14 @@ final class AppEnvironment implements Environment
 
     private bool $launcherMissingReported = false;
 
+    private bool $trayMissingReported = false;
+
+    private bool $notifierMissingReported = false;
+
+    private bool $trayMenuMissingReported = false;
+
+    private bool $notifyRejectedReported = false;
+
     public function __construct(
         private readonly OverlayManager $overlay,
         private readonly PumpHost $pumps,
@@ -189,6 +197,71 @@ final class AppEnvironment implements Environment
         return $this->launcher()?->openUrl($url) ?? false;
     }
 
+    public function installTray(string $tooltip, string $icon = 'app'): bool
+    {
+        return $this->tray()?->install($tooltip, $icon) ?? false;
+    }
+
+    public function removeTray(): void
+    {
+        // 没装过 / 平台没托盘都是静默无操作（doc：无事发生）
+        $this->scope->tray()?->remove();
+    }
+
+    public function notify(string $title, string $body, string $icon = 'info'): bool
+    {
+        $notifier = $this->notifier();
+        if ($notifier === null) {
+            return false;
+        }
+        if ($notifier->notify($title, $body, $icon)) {
+            return true;
+        }
+        if (!$this->notifyRejectedReported) {
+            $this->notifyRejectedReported = true;
+            Errors::report('系统未受理：Environment::notify 返回 false', Errors::DIAGNOSTIC);
+        }
+
+        return false;
+    }
+
+    public function setTrayMenu(array $items): bool
+    {
+        $tray = $this->tray();
+        if ($tray === null) {
+            return false;
+        }
+
+        $wire = [];
+        $handlers = [];
+        foreach ($items as $item) {
+            $wire[] = [
+                'label' => $item->labelValue(),
+                'enabled' => $item->enabledValue(),
+                'checked' => $item->checkedValue(),
+                'separator' => $item->separatorValue(),
+            ];
+            $handlers[] = $item->handlerValue();
+        }
+
+        // 失败时菜单没变 ⇒ 回调表也不动（否则壳里还是旧菜单、回灌下标落到新闭包上）
+        if (!$tray->setMenu($wire)) {
+            if (!$this->trayMenuMissingReported) {
+                $this->trayMenuMissingReported = true;
+                Errors::report(
+                    '本平台托盘不支持右键菜单：Environment::setTrayMenu 返回 false',
+                    Errors::DIAGNOSTIC,
+                );
+            }
+
+            return false;
+        }
+
+        $this->scope->setTrayMenuHandlers($handlers);
+
+        return true;
+    }
+
     // ── 窗口 ────────────────────────────────────────────────────────────
 
     public function supportsWindowDrag(): bool
@@ -248,6 +321,36 @@ final class AppEnvironment implements Environment
         }
 
         return $launcher;
+    }
+
+    private function tray(): ?\Drift\Platform\Tray
+    {
+        $tray = $this->scope->tray();
+
+        if ($tray === null && !$this->trayMissingReported) {
+            $this->trayMissingReported = true;
+            Errors::report(
+                '本平台没有托盘实现：托盘相关调用返回 false',
+                Errors::DIAGNOSTIC,
+            );
+        }
+
+        return $tray;
+    }
+
+    private function notifier(): ?\Drift\Platform\Notifier
+    {
+        $notifier = $this->scope->notifier();
+
+        if ($notifier === null && !$this->notifierMissingReported) {
+            $this->notifierMissingReported = true;
+            Errors::report(
+                '本平台没有系统通知实现：Environment::notify 返回 false',
+                Errors::DIAGNOSTIC,
+            );
+        }
+
+        return $notifier;
     }
 
     private static function isHttpUrl(string $url): bool
