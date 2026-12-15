@@ -144,4 +144,59 @@ final class IconTest extends SmokeTestCase
 
         $this->flushChecks();
     }
+
+    /**
+     * `Icon::svg()`：标准 SVG 图标数据（viewBox 方格）按 size 缩放并画出墨。
+     */
+    public function testSvgIconScalesViewBoxToSizeAndDrawsInk(): void
+    {
+        // 24 方格里 y=12 的一条横线（x 从 4 到 20）⇒ 16px 图标上落在 y≈8、横向 2.7..13.3
+        $widget = Icon::svg('M 4 12 L 20 12', 16.0, 24.0);
+        $root = $widget->createElement();
+        $root->mount(null, smokeContext());
+        $box = $root->effectiveBox();
+        check('Icon · SVG 数据挂载即建出 RenderIcon', $box instanceof RenderIcon);
+        $box?->layout(BoxConstraints::loose(new Size(80.0, 80.0)));
+        check(
+            'Icon · SVG 数据固定 16×16（viewBox 24 换算成 0..1 再乘 size）',
+            $box?->size()?->width === 16.0 && $box?->size()?->height === 16.0,
+        );
+
+        $canvas = spinCanvas($box, 16, 16);
+        $ink = 0;
+        for ($yy = 0; $yy < 16; $yy++) {
+            for ($xx = 0; $xx < 16; $xx++) {
+                if (!$canvas->pixelAt($xx, $yy)->equals(Color::white())) {
+                    $ink++;
+                }
+            }
+        }
+        check('Icon · SVG 数据按 size 画出墨（横线）', $ink >= 15, 'ink=' . $ink);
+        check('Icon · SVG 数据没有内置图标名', $widget->iconName() === null);
+
+        $threw = false;
+        try {
+            Icon::svg('M 4 12 L 20 12', 16.0, 0.0);
+        } catch (\InvalidArgumentException) {
+            $threw = true;
+        }
+        check('Icon · SVG viewBox 非正抛 InvalidArgumentException', $threw);
+
+        $this->flushChecks();
+    }
+
+    /**
+     * `IconSet::path()` 缓存的是 0..1 基准路径；返回给调用方的是副本 ——
+     * `Path::scaled()` 就地改，共享同一实例会让一次缩放污染后续所有图标。
+     */
+    public function testBuiltinIconCacheIsNotSharedAcrossCallers(): void
+    {
+        $first = IconSet::path(IconName::Info, 16.0);
+        $expected = $first->commands();
+        $first->scaled(2.0);
+        $second = IconSet::path(IconName::Info, 16.0);
+        check('IconSet · 缓存基准不被调用方 scaled() 污染', $second->commands() === $expected);
+
+        $this->flushChecks();
+    }
 }

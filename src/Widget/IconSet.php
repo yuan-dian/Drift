@@ -6,8 +6,11 @@ namespace Drift\Widget;
 use Drift\Rendering\Path;
 
 /**
- * 内置图标的**图形数据**：归一化（0..1 方格）→ 目标尺寸的 `Path`。
+ * 内置图标的**图形数据**：SVG path `d` 串（0..1 方格）→ 目标尺寸的 `Path`。
  *
+ * ★ 为什么数据是 SVG 串：图标的事实标准就是一段 `d`（Lucide / Feather / Material …），
+ *   新增或替换图标只改字符串，不再写 `moveTo()` / `quadTo()` 构造链；解析走
+ *   `Path::fromSvg()`，产出与手写构造同一张命令表。
  * ★ 为什么是 `Path` 而不是一堆 `drawLine`：一个图标 = **一个** `DisplayList` op；
  *   且曲线（`Search` 的圆）`drawLine` 表达不了。
  * ★ 为什么坐标在这里乘 `$size` 而不是用画布缩放：`Canvas` **没有 `scale`**
@@ -23,185 +26,53 @@ use Drift\Rendering\Path;
  */
 final class IconSet
 {
-    /** 圆的二次贝塞尔近似系数（`4/3·(√2−1)`，四段逼近误差 < 0.03%） */
-    private const float KAPPA = 0.5523;
+    /**
+     * 图标名（`IconName` 的 value）→ SVG path `d`（0..1 方格）。
+     *
+     * ★ 圆（`Info` / `Search`）是四段二次贝塞尔，系数 `4/3·(√2−1)` 取 0.5523
+     *   （逼近误差 < 0.03%）。
+     * ★ `More` 的三个点与 `ListBullets` 的圆点画成极短横线（`Path` 无法画"零长描边"）。
+     */
+    private const array DATA = [
+        'menu' => 'M 0.2 0.28 L 0.8 0.28 M 0.2 0.5 L 0.8 0.5 M 0.2 0.72 L 0.8 0.72',
+        'close' => 'M 0.26 0.26 L 0.74 0.74 M 0.74 0.26 L 0.26 0.74',
+        'check' => 'M 0.22 0.52 L 0.42 0.72 L 0.78 0.3',
+        'arrow-left' => 'M 0.62 0.22 L 0.36 0.5 L 0.62 0.78',
+        'arrow-right' => 'M 0.38 0.22 L 0.64 0.5 L 0.38 0.78',
+        'arrow-up' => 'M 0.5 0.78 L 0.5 0.22 M 0.26 0.46 L 0.5 0.22 L 0.74 0.46',
+        'arrow-down' => 'M 0.5 0.22 L 0.5 0.78 M 0.26 0.54 L 0.5 0.78 L 0.74 0.54',
+        'chevron-down' => 'M 0.24 0.4 L 0.5 0.64 L 0.76 0.4',
+        'plus' => 'M 0.5 0.2 L 0.5 0.8 M 0.2 0.5 L 0.8 0.5',
+        'minus' => 'M 0.2 0.5 L 0.8 0.5',
+        'search' => 'M 0.43 0.22 Q 0.545983 0.22 0.64 0.43 Q 0.64 0.545983 0.43 0.64 Q 0.314017 0.64 0.22 0.43 Q 0.22 0.314017 0.43 0.22 M 0.58 0.58 L 0.82 0.82',
+        'more' => 'M 0.23 0.5 L 0.33 0.5 M 0.45 0.5 L 0.55 0.5 M 0.67 0.5 L 0.77 0.5',
+        'grid' => 'M 0.22 0.22 L 0.78 0.22 L 0.78 0.78 L 0.22 0.78 L 0.22 0.22 M 0.5 0.22 L 0.5 0.78 M 0.22 0.5 L 0.78 0.5',
+        'text-lines' => 'M 0.24 0.3 L 0.76 0.3 M 0.24 0.5 L 0.76 0.5 M 0.24 0.7 L 0.56 0.7',
+        'square' => 'M 0.26 0.28 L 0.74 0.28 L 0.74 0.72 L 0.26 0.72 L 0.26 0.28',
+        'list-bullets' => 'M 0.22 0.3 L 0.3 0.3 M 0.4 0.3 L 0.78 0.3 M 0.22 0.5 L 0.3 0.5 M 0.4 0.5 L 0.78 0.5 M 0.22 0.7 L 0.3 0.7 M 0.4 0.7 L 0.78 0.7',
+        'bell' => 'M 0.28 0.66 L 0.28 0.46 Q 0.28 0.2 0.5 0.2 Q 0.72 0.2 0.72 0.46 L 0.72 0.66 M 0.22 0.66 L 0.78 0.66 M 0.44 0.76 L 0.56 0.76',
+        'play' => 'M 0.34 0.24 L 0.74 0.5 L 0.34 0.76 L 0.34 0.24',
+        'image' => 'M 0.22 0.3 L 0.78 0.3 L 0.78 0.72 L 0.22 0.72 L 0.22 0.3 M 0.28 0.66 L 0.44 0.48 L 0.56 0.6 L 0.64 0.52 L 0.74 0.64',
+        'sliders' => 'M 0.22 0.36 L 0.78 0.36 M 0.4 0.28 L 0.4 0.44 M 0.22 0.64 L 0.78 0.64 M 0.62 0.56 L 0.62 0.72',
+        'info' => 'M 0.5 0.22 Q 0.654644 0.22 0.78 0.5 Q 0.78 0.654644 0.5 0.78 Q 0.345356 0.78 0.22 0.5 Q 0.22 0.345356 0.5 0.22 M 0.5 0.34 L 0.5 0.36 M 0.5 0.44 L 0.5 0.66',
+        'brush' => 'M 0.6 0.26 L 0.74 0.4 L 0.36 0.78 L 0.22 0.78 L 0.22 0.64 L 0.6 0.26',
+    ];
+
+    /**
+     * 解析后的归一化基准路径缓存（按图标名）。SVG 解析一次约 0.03 ms，图标挂载
+     * 每次都重解析不划算；`scaled()` 就地改 ⇒ 返回前必须 `clone`。
+     *
+     * @var array<string, Path>
+     */
+    private static array $base = [];
 
     public static function path(IconName $name, float $size): Path
     {
-        $p = Path::create();
-        $x = static fn (float $v): float => $v * $size;
-        $y = $x;
-
-        if ($name === IconName::Menu) {
-            foreach ([0.28, 0.5, 0.72] as $v) {
-                $p->moveTo($x(0.2), $y($v))->lineTo($x(0.8), $y($v));
-            }
-
-            return $p;
+        $key = $name->value;
+        if (!isset(self::$base[$key])) {
+            self::$base[$key] = Path::fromSvg(self::DATA[$key]);
         }
 
-        if ($name === IconName::Close) {
-            return $p
-                ->moveTo($x(0.26), $y(0.26))->lineTo($x(0.74), $y(0.74))
-                ->moveTo($x(0.74), $y(0.26))->lineTo($x(0.26), $y(0.74));
-        }
-
-        if ($name === IconName::Check) {
-            return $p
-                ->moveTo($x(0.22), $y(0.52))->lineTo($x(0.42), $y(0.72))->lineTo($x(0.78), $y(0.3));
-        }
-
-        if ($name === IconName::ArrowLeft) {
-            return $p
-                ->moveTo($x(0.62), $y(0.22))->lineTo($x(0.36), $y(0.5))->lineTo($x(0.62), $y(0.78));
-        }
-
-        if ($name === IconName::ArrowRight) {
-            return $p
-                ->moveTo($x(0.38), $y(0.22))->lineTo($x(0.64), $y(0.5))->lineTo($x(0.38), $y(0.78));
-        }
-
-        if ($name === IconName::ArrowUp) {
-            return $p
-                ->moveTo($x(0.5), $y(0.78))->lineTo($x(0.5), $y(0.22))
-                ->moveTo($x(0.26), $y(0.46))->lineTo($x(0.5), $y(0.22))->lineTo($x(0.74), $y(0.46));
-        }
-
-        if ($name === IconName::ArrowDown) {
-            return $p
-                ->moveTo($x(0.5), $y(0.22))->lineTo($x(0.5), $y(0.78))
-                ->moveTo($x(0.26), $y(0.54))->lineTo($x(0.5), $y(0.78))->lineTo($x(0.74), $y(0.54));
-        }
-
-        if ($name === IconName::ChevronDown) {
-            return $p
-                ->moveTo($x(0.24), $y(0.4))->lineTo($x(0.5), $y(0.64))->lineTo($x(0.76), $y(0.4));
-        }
-
-        if ($name === IconName::Plus) {
-            return $p
-                ->moveTo($x(0.5), $y(0.2))->lineTo($x(0.5), $y(0.8))
-                ->moveTo($x(0.2), $y(0.5))->lineTo($x(0.8), $y(0.5));
-        }
-
-        if ($name === IconName::Minus) {
-            return $p->moveTo($x(0.2), $y(0.5))->lineTo($x(0.8), $y(0.5));
-        }
-
-        if ($name === IconName::More) {
-            // 三个点画成极短横线（`Path` 无法画"零长描边"的点）
-            foreach ([0.28, 0.5, 0.72] as $v) {
-                $p->moveTo($x($v - 0.05), $y(0.5))->lineTo($x($v + 0.05), $y(0.5));
-            }
-
-            return $p;
-        }
-
-        // ── 导航 / 分类用────────────────────────────────
-
-        if ($name === IconName::Grid) {
-            return $p
-                ->moveTo($x(0.22), $y(0.22))->lineTo($x(0.78), $y(0.22))
-                ->lineTo($x(0.78), $y(0.78))->lineTo($x(0.22), $y(0.78))
-                ->lineTo($x(0.22), $y(0.22))
-                ->moveTo($x(0.5), $y(0.22))->lineTo($x(0.5), $y(0.78))
-                ->moveTo($x(0.22), $y(0.5))->lineTo($x(0.78), $y(0.5));
-        }
-
-        if ($name === IconName::TextLines) {
-            return $p
-                ->moveTo($x(0.24), $y(0.3))->lineTo($x(0.76), $y(0.3))
-                ->moveTo($x(0.24), $y(0.5))->lineTo($x(0.76), $y(0.5))
-                ->moveTo($x(0.24), $y(0.7))->lineTo($x(0.56), $y(0.7));
-        }
-
-        if ($name === IconName::Square) {
-            return $p
-                ->moveTo($x(0.26), $y(0.28))->lineTo($x(0.74), $y(0.28))
-                ->lineTo($x(0.74), $y(0.72))->lineTo($x(0.26), $y(0.72))
-                ->lineTo($x(0.26), $y(0.28));
-        }
-
-        if ($name === IconName::ListBullets) {
-            // 左侧圆点用极短横线代替（`Path` 画不出"零长描边"的点，同 `More`）
-            foreach ([0.3, 0.5, 0.7] as $v) {
-                $p->moveTo($x(0.22), $y($v))->lineTo($x(0.3), $y($v))
-                    ->moveTo($x(0.4), $y($v))->lineTo($x(0.78), $y($v));
-            }
-
-            return $p;
-        }
-
-        if ($name === IconName::Bell) {
-            return $p
-                ->moveTo($x(0.28), $y(0.66))->lineTo($x(0.28), $y(0.46))
-                ->quadTo($x(0.28), $y(0.2), $x(0.5), $y(0.2))
-                ->quadTo($x(0.72), $y(0.2), $x(0.72), $y(0.46))
-                ->lineTo($x(0.72), $y(0.66))
-                ->moveTo($x(0.22), $y(0.66))->lineTo($x(0.78), $y(0.66))
-                ->moveTo($x(0.44), $y(0.76))->lineTo($x(0.56), $y(0.76));
-        }
-
-        if ($name === IconName::Play) {
-            return $p
-                ->moveTo($x(0.34), $y(0.24))->lineTo($x(0.74), $y(0.5))
-                ->lineTo($x(0.34), $y(0.76))->lineTo($x(0.34), $y(0.24));
-        }
-
-        if ($name === IconName::Image) {
-            return $p
-                ->moveTo($x(0.22), $y(0.3))->lineTo($x(0.78), $y(0.3))
-                ->lineTo($x(0.78), $y(0.72))->lineTo($x(0.22), $y(0.72))
-                ->lineTo($x(0.22), $y(0.3))
-                ->moveTo($x(0.28), $y(0.66))->lineTo($x(0.44), $y(0.48))
-                ->lineTo($x(0.56), $y(0.6))->lineTo($x(0.64), $y(0.52))
-                ->lineTo($x(0.74), $y(0.64));
-        }
-
-        if ($name === IconName::Sliders) {
-            return $p
-                ->moveTo($x(0.22), $y(0.36))->lineTo($x(0.78), $y(0.36))
-                ->moveTo($x(0.4), $y(0.28))->lineTo($x(0.4), $y(0.44))
-                ->moveTo($x(0.22), $y(0.64))->lineTo($x(0.78), $y(0.64))
-                ->moveTo($x(0.62), $y(0.56))->lineTo($x(0.62), $y(0.72));
-        }
-
-        if ($name === IconName::Info) {
-            $cx = 0.5;
-            $cy = 0.5;
-            $r = 0.28;
-            $k = self::KAPPA * $r;
-            $p->moveTo($x($cx), $y($cy - $r))
-                ->quadTo($x($cx + $k), $y($cy - $r), $x($cx + $r), $y($cy))
-                ->quadTo($x($cx + $r), $y($cy + $k), $x($cx), $y($cy + $r))
-                ->quadTo($x($cx - $k), $y($cy + $r), $x($cx - $r), $y($cy))
-                ->quadTo($x($cx - $r), $y($cy - $k), $x($cx), $y($cy - $r))
-                ->moveTo($x(0.5), $y(0.34))->lineTo($x(0.5), $y(0.36))
-                ->moveTo($x(0.5), $y(0.44))->lineTo($x(0.5), $y(0.66));
-
-            return $p;
-        }
-
-        if ($name === IconName::Brush) {
-            // 斜置的笔：笔身（方头）+ 笔尖（两条收束到左下角）
-            return $p
-                ->moveTo($x(0.6), $y(0.26))->lineTo($x(0.74), $y(0.4))
-                ->lineTo($x(0.36), $y(0.78))->lineTo($x(0.22), $y(0.78))
-                ->lineTo($x(0.22), $y(0.64))->lineTo($x(0.6), $y(0.26));
-        }
-
-        // Search：圆（四段 quadTo）+ 柄
-        $cx = 0.43;
-        $cy = 0.43;
-        $r = 0.21;
-        $k = self::KAPPA * $r;
-        $p->moveTo($x($cx), $y($cy - $r))
-            ->quadTo($x($cx + $k), $y($cy - $r), $x($cx + $r), $y($cy))
-            ->quadTo($x($cx + $r), $y($cy + $k), $x($cx), $y($cy + $r))
-            ->quadTo($x($cx - $k), $y($cy + $r), $x($cx - $r), $y($cy))
-            ->quadTo($x($cx - $r), $y($cy - $k), $x($cx), $y($cy - $r))
-            ->moveTo($x(0.58), $y(0.58))->lineTo($x(0.82), $y(0.82));
-
-        return $p;
+        return (clone self::$base[$key])->scaled($size);
     }
 }

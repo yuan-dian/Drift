@@ -20,6 +20,8 @@
 
 ## Unreleased
 
+- **SVG path 子集与图标数据源（A244）**：`Path` 新增三次贝塞尔 `cubicTo()`（`CMD_CUBIC`）与 `Path::fromSvg(string $d): self`——支持 SVG path `d` 子集 `M/m L/l H/h V/v C/c S/s Q/q T/t A/a Z/z`（隐式参数重复、相对 / 紧贴 / 指数数字；椭圆弧按 SVG 1.1 转 ≤ 90° 三次贝塞尔；语法错抛带字节位置的 `InvalidArgumentException`）。命令表由 5 槽扩为 7 槽 `[cmd, x1, y1, x2, y2, x3, y3]`（**破坏 `Path::commands()` 返回形状**，短命令尾部补 0）；Skia 桥 `coords` 每命令由 4 个 float 改 6 个（24 字节步长，C++ `buildSkPath` 认 `CUBIC`），Raster 三次曲线按 24 段扁平化。`IconSet` 22 个内置图标的图形数据改为 SVG `d` 串（几何等价，页面基线不变），`Icon` 新增 `svg(string $d, float $size = 16.0, float $viewBox = 24.0)`（标准 24 方格图标数据的直接入口，`viewBox` 非正抛异常）。
+
 - **`@api` 基线补上接口 / 抽象类的实例契约（A239）**：此前 `ApiSurface` 只收「独立 `@api` 标注的成员」和「类级 `@api` 的静态工厂」，接口的 public 方法、抽象类的 `abstract protected` 契约方法全部漏在基线外 —— 给 `Platform` / `WindowHost` / `RenderSurface` 加一个方法，`api-check` 一声不吭。现在这两类无条件进快照，自带 `@internal` 的方法仍排除；普通具体类维持只收工厂（避免基线暴涨）。基线一次性 +405 条、零删除 / 改签名。不是破坏性变更：没有改任何公开方法的签名，只是把本就存在的契约显式登记。
 
 - **组合框语义角色与展开态（A238，Breaking）**。`Select` 的触发框从前报 `button`、

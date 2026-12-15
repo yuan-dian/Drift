@@ -662,8 +662,9 @@ final class SkiaCanvas implements Canvas
 
     /**
      * P4 · 把 Path 的扁平命令表打包成过桥字节流（与 `drift_skia.stub.php` 约定一致）：
-     * `verbs` 每命令 1 字节（MOVE/LINE/QUAD/CLOSE），`coords` 每命令 4 个
-     * little-endian IEEE754 float（x1,y1,x2,y2）。桥 ABI 只认标量 + string，不引数组。
+     * `verbs` 每命令 1 字节（MOVE/LINE/QUAD/CLOSE/CUBIC），`coords` 每命令 6 个
+     * little-endian IEEE754 float（x1,y1,x2,y2,x3,y3，24 字节）—— 固定步长，
+     * 短命令空槽补 0；桥 ABI 只认标量 + string，不引数组。
      * ★ 坐标在这里一次施加 `(逻辑 + 偏移) × dpr` 再量化 —— 与 `drawLine` 同口径。
      *   漏了这一步路径会落在画布原点（被盒裁掉 ⇒ 无墨），不是"位置偏一点"。
      * ★ 必须"数组攒 + implode"，不能 `$verbs .= …`：这两串是二进制（含 \0 与
@@ -684,23 +685,37 @@ final class SkiaCanvas implements Canvas
             //   `(float)` 是 AOT 纪律：数组元素是 `Var`，直接喂标量形参会 C2664。
             if ($verb === Path::CMD_QUAD) {
                 $coordParts[] = \pack(
-                    'f4',
+                    'f6',
                     round($this->scale->deviceX((float) $c[1], $ox)),
                     round($this->scale->deviceY((float) $c[2], $oy)),
                     round($this->scale->deviceX((float) $c[3], $ox)),
                     round($this->scale->deviceY((float) $c[4], $oy)),
+                    0.0,
+                    0.0,
+                );
+            } elseif ($verb === Path::CMD_CUBIC) {
+                $coordParts[] = \pack(
+                    'f6',
+                    round($this->scale->deviceX((float) $c[1], $ox)),
+                    round($this->scale->deviceY((float) $c[2], $oy)),
+                    round($this->scale->deviceX((float) $c[3], $ox)),
+                    round($this->scale->deviceY((float) $c[4], $oy)),
+                    round($this->scale->deviceX((float) $c[5], $ox)),
+                    round($this->scale->deviceY((float) $c[6], $oy)),
                 );
             } elseif ($verb === Path::CMD_MOVE || $verb === Path::CMD_LINE) {
                 $coordParts[] = \pack(
-                    'f4',
+                    'f6',
                     round($this->scale->deviceX((float) $c[1], $ox)),
                     round($this->scale->deviceY((float) $c[2], $oy)),
                     0.0,
                     0.0,
+                    0.0,
+                    0.0,
                 );
             } else {
-                // CLOSE 不带参数（四槽留 0，与 `Path` 的命令表格式一致）
-                $coordParts[] = \pack('f4', 0.0, 0.0, 0.0, 0.0);
+                // CLOSE 不带参数（六槽留 0，与 `Path` 的命令表格式一致）
+                $coordParts[] = \pack('f6', 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
             }
         }
         return [\count($cmds), \implode('', $verbParts), \implode('', $coordParts)];

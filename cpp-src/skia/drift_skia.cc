@@ -779,9 +779,10 @@ void php_drift_skia_draw_line(
  * 从 PHP 打包的字节流重建一条 SkPath。
  *
  * ★ 打包格式（PHP 侧 `SkiaCanvas::packPath` 约定）：`verbs` 每命令 1 字节
- *   （MOVE=1 / LINE=2 / QUAD=3 / CLOSE=4），`coords` 每命令 4 个 little-endian
- *   IEEE754 float（x1,y1,x2,y2，16 字节）—— 与 x64 原生 float 同字节序，memcpy 即可。
- *   不引数组参数进 ABI（本桥 ABI 只认标量 + string，见 stub 头）。
+ *   （MOVE=1 / LINE=2 / QUAD=3 / CLOSE=4 / CUBIC=5），`coords` 每命令 6 个
+ *   little-endian IEEE754 float（x1,y1,x2,y2,x3,y3，24 字节；短命令空槽为 0）
+ *   —— 与 x64 原生 float 同字节序，memcpy 即可。不引数组参数进 ABI
+ *   （本桥 ABI 只认标量 + string，见 stub 头）。
  * ★ 本仓 Skia 剥掉了 `SkPath` 的构造方法，路径必须用 `SkPathBuilder` 拼，再
  *   `detach()` 成 `SkPath`（Skia 新版的硬约束，不是我们加的）。
  */
@@ -789,13 +790,14 @@ static SkPath buildSkPath(const char *verbs, const char *coords, int count) {
     SkPathBuilder builder;
     for (int i = 0; i < count; i++) {
         unsigned char verb = (unsigned char)verbs[i];
-        float f[4];
-        memcpy(f, coords + (size_t)i * 16u, 16u);
+        float f[6];
+        memcpy(f, coords + (size_t)i * 24u, 24u);
         switch (verb) {
             case 1: builder.moveTo((SkScalar)f[0], (SkScalar)f[1]); break;
             case 2: builder.lineTo((SkScalar)f[0], (SkScalar)f[1]); break;
             case 3: builder.quadTo((SkScalar)f[0], (SkScalar)f[1], (SkScalar)f[2], (SkScalar)f[3]); break;
             case 4: builder.close(); break;
+            case 5: builder.cubicTo((SkScalar)f[0], (SkScalar)f[1], (SkScalar)f[2], (SkScalar)f[3], (SkScalar)f[4], (SkScalar)f[5]); break;
             default: break;
         }
     }

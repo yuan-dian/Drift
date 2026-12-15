@@ -138,8 +138,9 @@ function drift_skia_clear_source(int $canvas): void {}
 
 /**
  * P4 · 矢量路径填充 / 描边（设备像素）。`$count` 命令数；`$verbs` 每命令 1 字节
- * （MOVE=1 / LINE=2 / QUAD=3 / CLOSE=4）；`$coords` 每命令 4 个 little-endian
- * IEEE754 float（x1,y1,x2,y2）共 16 字节 —— 与 x64 原生 float 同字节序。
+ * （MOVE=1 / LINE=2 / QUAD=3 / CLOSE=4 / CUBIC=5）；`$coords` 每命令 6 个
+ * little-endian IEEE754 float（x1,y1,x2,y2,x3,y3）共 24 字节（短命令空槽补 0）
+ * —— 与 x64 原生 float 同字节序。
  * 渐变 / 虚线走画布级 source（与 draw_rect 同纪律）。
  */
 function drift_skia_draw_path(
