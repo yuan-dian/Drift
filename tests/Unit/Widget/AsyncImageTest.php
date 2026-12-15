@@ -5,10 +5,12 @@ namespace Drift\Dev\Tests\Unit\Widget;
 
 use Drift\App\FetchImageJob;
 use Drift\App\ImageAssets;
+use Drift\Core\Pipeline;
 use Drift\Dev\Tests\Support\RecordingTaskHost;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Layout\RenderImage;
 use Drift\Rendering\ImageLoader;
+use Drift\Widget\Element;
 use Drift\Widget\Image;
 
 /**
@@ -21,26 +23,40 @@ final class AsyncImageTest extends SmokeTestCase
 {
     private RecordingTaskHost $host;
 
+    private Pipeline $pipeline;
+
+    private ImageAssets $assets;
+
     protected function setUp(): void
     {
         parent::setUp();
         ImageLoader::clearCache();
         $this->host = new RecordingTaskHost([FetchImageJob::class => '/tmp/does-not-exist.png']);
-        ImageAssets::install($this->host);
+        $this->assets = new ImageAssets($this->host);
+        $this->pipeline = new Pipeline();
+        $this->pipeline->bindImageSource($this->assets);
     }
 
     protected function tearDown(): void
     {
-        ImageAssets::reset();
         ImageLoader::clearCache();
 
         parent::tearDown();
     }
 
+    /** 挂到显式管线上：图片源经本窗管线取（不再是进程静态） */
+    private function mountImage(Image $widget): Element
+    {
+        $root = $widget->createElement();
+        $root->bindPipeline($this->pipeline);
+        $root->mount(null, smokeContext());
+
+        return $root;
+    }
+
     public function testLocalSourceGoesThroughLoaderWithoutJob(): void
     {
-        $root = Image::make()->asset('demo/strip.png')->width(48.0)->createElement();
-        $root->mount(null, smokeContext());
+        $root = $this->mountImage(Image::make()->asset('demo/strip.png')->width(48.0));
 
         check('本地图 · 挂载即得 RenderImage', $root->effectiveBox() instanceof RenderImage);
         check('本地图 · 不提交下载 Job', $this->host->ofClass(FetchImageJob::class) === []);
@@ -49,8 +65,7 @@ final class AsyncImageTest extends SmokeTestCase
 
     public function testNetworkSourceSubmitsCoreJob(): void
     {
-        $root = Image::make()->asset('https://cdn.example.com/a.png')->width(48.0)->createElement();
-        $root->mount(null, smokeContext());
+        $root = $this->mountImage(Image::make()->asset('https://cdn.example.com/a.png')->width(48.0));
 
         $jobs = $this->host->ofClass(FetchImageJob::class);
         check('网络图 · 提交一条核心下载任务', \count($jobs) === 1, 'count=' . \count($jobs));
@@ -74,8 +89,7 @@ final class AsyncImageTest extends SmokeTestCase
         $cached = FetchImageJob::cachePath($url, \sys_get_temp_dir());
         \copy($source, $cached);
         try {
-            $root = Image::make()->asset($url)->width(48.0)->createElement();
-            $root->mount(null, smokeContext());
+            $root = $this->mountImage(Image::make()->asset($url)->width(48.0));
 
             check(
                 '磁盘命中 · 不再提交 Job（否则每次都重新下载）',
@@ -90,9 +104,10 @@ final class AsyncImageTest extends SmokeTestCase
 
     public function testCacheKeyCallbackReachesJob(): void
     {
-        ImageAssets::install($this->host, 'C:\\cache', static fn(string $url): string => 'stable-id');
-        $root = Image::make()->asset('https://cdn.example.com/a.png?sig=abc')->width(48.0)->createElement();
-        $root->mount(null, smokeContext());
+        $this->pipeline->bindImageSource(
+            new ImageAssets($this->host, 'C:\\cache', static fn(string $url): string => 'stable-id'),
+        );
+        $root = $this->mountImage(Image::make()->asset('https://cdn.example.com/a.png?sig=abc')->width(48.0));
 
         $jobs = $this->host->ofClass(FetchImageJob::class);
         check(
@@ -110,7 +125,7 @@ final class AsyncImageTest extends SmokeTestCase
         \file_put_contents($cached, \str_repeat('x', 64)); // 够长，但解不出
 
         try {
-            $source = ImageAssets::current();
+            $source = $this->assets;
             check('损坏缓存 · 端口已装配', $source !== null);
             if ($source !== null) {
                 check('损坏缓存 · 解不出时返回 null', $source->cached($url, 48) === null);
@@ -124,8 +139,7 @@ final class AsyncImageTest extends SmokeTestCase
 
     public function testUnknownSchemeIsRejectedWithoutJob(): void
     {
-        $root = Image::make()->asset('data:image/png;base64,AAAA')->width(48.0)->createElement();
-        $root->mount(null, smokeContext());
+        $root = $this->mountImage(Image::make()->asset('data:image/png;base64,AAAA')->width(48.0));
 
         check('未知 scheme · 不当本地路径发出去', $this->host->ofClass(FetchImageJob::class) === []);
         check('未知 scheme · 仍产出占位盒（不崩）', $root->effectiveBox() instanceof RenderImage);
@@ -134,9 +148,8 @@ final class AsyncImageTest extends SmokeTestCase
 
     public function testMissingServiceFallsBackToPlaceholder(): void
     {
-        ImageAssets::install(null);
-        $root = Image::make()->asset('https://cdn.example.com/a.png')->width(48.0)->createElement();
-        $root->mount(null, smokeContext());
+        $this->pipeline->bindImageSource(null);
+        $root = $this->mountImage(Image::make()->asset('https://cdn.example.com/a.png')->width(48.0));
 
         check('没装配服务 · 降级为占位而不是崩', $root->effectiveBox() instanceof RenderImage);
         $this->flushChecks();

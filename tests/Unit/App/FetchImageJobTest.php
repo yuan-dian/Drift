@@ -24,13 +24,6 @@ use PHPUnit\Framework\TestCase;
  */
 final class FetchImageJobTest extends TestCase
 {
-    protected function tearDown(): void
-    {
-        ImageAssets::reset();
-
-        parent::tearDown();
-    }
-
     #[Test]
     public function testSourceHasThreeCategories(): void
     {
@@ -105,10 +98,10 @@ final class FetchImageJobTest extends TestCase
         $scope->setImageCache('C:\\imgcache', static fn(string $url): string => 'stable-id');
         $scope->setTaskHost(new SyncTaskHost());
 
-        self::assertNotNull(ImageAssets::current());
+        self::assertNotNull($scope->imageAssets());
         self::assertSame(
             FetchImageJob::cachePath('https://cdn/a.png?sig=xyz', 'C:\\imgcache', 'stable-id'),
-            ImageAssets::current()->cachePath('https://cdn/a.png?sig=xyz'),
+            $scope->imageAssets()->cachePath('https://cdn/a.png?sig=xyz'),
             'setTaskHost 重新装配时必须带着此前配置的稳定键'
         );
     }
@@ -119,10 +112,10 @@ final class FetchImageJobTest extends TestCase
         $scope = AppScope::make();
         $scope->setImageCache('C:\\imgcache', static fn(string $url): string => 'stable-id');
 
-        self::assertNotNull(ImageAssets::current());
+        self::assertNotNull($scope->imageAssets());
         self::assertSame(
             $scope->taskHost(),
-            ImageAssets::current()->host(),
+            $scope->imageAssets()->host(),
             '只调 setImageCache 也要接默认/已配的 TaskHost；装成 null 会让所有网络图静默 rejected'
         );
     }
@@ -169,11 +162,26 @@ final class FetchImageJobTest extends TestCase
     #[Test]
     public function testImageServiceInstalledWithBackgroundPort(): void
     {
-        self::assertNull(ImageAssets::current());
+        self::assertNull(AppScope::make()->imageAssets());
 
-        AppScope::make()->setTaskHost(new SyncTaskHost());
-        self::assertNotNull(ImageAssets::current());
-        self::assertStringContainsString('drift-image-', ImageAssets::current()->cachePath('https://cdn/a.png'));
+        $scope = AppScope::make()->setTaskHost(new SyncTaskHost());
+        self::assertNotNull($scope->imageAssets());
+        self::assertStringContainsString('drift-image-', $scope->imageAssets()->cachePath('https://cdn/a.png'));
+    }
+
+    #[Test]
+    public function testScopesKeepIndependentImageAssets(): void
+    {
+        $a = AppScope::make()->setTaskHost(new SyncTaskHost());
+        $b = AppScope::make()->setImageCache('C:\\other');
+
+        self::assertNotNull($a->imageAssets());
+        self::assertNotNull($b->imageAssets());
+        self::assertNotSame($a->imageAssets(), $b->imageAssets(), '两个 scope 各持自己的图片端口，不再进程静态覆盖');
+        self::assertNotSame(
+            $a->imageAssets()->cachePath('https://cdn/a.png'),
+            $b->imageAssets()->cachePath('https://cdn/a.png'),
+        );
     }
 
     #[Test]
@@ -211,8 +219,8 @@ final class FetchImageJobTest extends TestCase
     #[Test]
     public function testNoNetworkRequestWithoutBackgroundPort(): void
     {
-        ImageAssets::install(null);
-        $future = ImageAssets::current()->fetch('https://cdn/a.png', 0, static function (): void {
+        $assets = new ImageAssets(null);
+        $future = $assets->fetch('https://cdn/a.png', 0, static function (): void {
         });
 
         // 同步结算成失败（rejected）；不能退回同步下载把 UI 线程占住。

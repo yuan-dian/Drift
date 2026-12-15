@@ -38,6 +38,21 @@ use Drift\Widget\Widget;
  * 每窗口的根树、帧循环、焦点、输入与浮层住 {@see AppShell}；本类保留原有
  * 公共入口，应用、组合根与测试的调用方式不变。
  *
+ * ## 能力域索引（public 面按域读，不按声明顺序）
+ *
+ * | 域 | 入口 |
+ * |---|---|
+ * | 内容与结构 | `buildRoot()` · `title()` · `root()` · `rootBox()` · `treeRoots()` · `treeRootOrigins()` |
+ * | 生命周期与帧 | `attach()` · `frame()` · `repaintForResize()` · `willDestroy()` · `closeRequested()` · `wantsFrame()` · `needsFrameImmediately()` · `nextDeadlineMs()` · `frameStats()` · `noteFrameCost()` · `lastTimestampMs()` · `lastInputMs()` |
+ * | 命令与输入 | `commands()` · `commandGates()` · `router()` · `register()` · `dispatch()` · `dispatchInput()` · `handleSystemEvent()` · `input()` · `accelerators()` · `drag()` · `focus()` · `requestFocus()` |
+ * | 主题与环境 | `theme()` · `environment()` · `environmentValues()` · `setEnvironment()` · `clipboard()` · `metrics()` · `scope()` |
+ * | 异步与定时 | `after()` · `cancelAfter()` · `taskHost()` · `submit()` · `submitWith()` · `http()` · `io()` |
+ * | 浮层与提示 | `showMenu()` · `closeMenu()` · `showModal()` · `closeModal()` · `dismissOverlay()` · `overlays()` · `closeAllOverlays()` · `overlayFade()` · `showSnackbar()` · `dismissSnackbar()` · `toggleWidgetPanel()` |
+ * | 语义与无障碍 | `semanticsTree()` · `invokeSemanticsNode()` · `setSemanticsValue()` · `setSemanticsExpanded()` · `setSemanticsScroll()` · `setSemanticsSink()` · `semanticsMode()` |
+ * | 调试与量具 | `setTraceSink()` · `traceSink()` · `setFrameObserver()` · `setDebugOverlay()` · `setDebugHighlight()` · `setDebugPickArmed()` · `debugPickArmed()` · `requestOverlayRepaint()` · `requestPaint()` · `pipeline()` |
+ * | 线程与 IME | `uiThreadId()` · `assertUiThread()` · `imeCaretRect()` |
+ * | 子类扩展点 | `buildRoot()`（抽象） · `onCloseRequested()` · `onSystemThemeChanged()` · `onTrayActivated()` |
+ *
  * @api
  */
 abstract class Application implements ApplicationHost, FrameDriver

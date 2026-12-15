@@ -16,6 +16,12 @@ use Drift\App\OverlayHost;
 use Drift\App\PumpHostHost;
 use Drift\App\SemanticsHost;
 use Drift\App\SemanticsRuntime;
+use Drift\App\ShellFocusHost;
+use Drift\App\ShellInputHost;
+use Drift\App\ShellOverlayHost;
+use Drift\App\ShellPumpHostHost;
+use Drift\App\ShellSemanticsHost;
+use Drift\App\ShellTextEditingHost;
 use Drift\App\TextEditingHost;
 use Drift\Dev\Smoke\App\ThemeApplication;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
@@ -44,13 +50,17 @@ final class ApplicationShellSplitTest extends TestCase
 
         self::assertTrue($shell->isFinal());
         foreach ([
-            TextEditingHost::class,
-            InputHost::class,
-            OverlayHost::class,
-            PumpHostHost::class,
-            FocusHost::class,
-        ] as $interface) {
-            self::assertTrue($shell->implementsInterface($interface), $interface);
+            TextEditingHost::class => ShellTextEditingHost::class,
+            InputHost::class => ShellInputHost::class,
+            OverlayHost::class => ShellOverlayHost::class,
+            PumpHostHost::class => ShellPumpHostHost::class,
+            FocusHost::class => ShellFocusHost::class,
+        ] as $interface => $adapter) {
+            self::assertTrue((new \ReflectionClass($adapter))->implementsInterface($interface), $adapter);
+            self::assertFalse(
+                $shell->implementsInterface($interface),
+                '窄适配器代壳实现 ' . $interface . '（片只该握接口，不握整个 AppShell）',
+            );
             self::assertFalse($app->implementsInterface($interface), $interface);
         }
 
@@ -107,7 +117,10 @@ final class ApplicationShellSplitTest extends TestCase
         }
 
         self::assertTrue((new \ReflectionClass(SemanticsRuntime::class))->isFinal());
-        self::assertTrue($shell->implementsInterface(SemanticsHost::class));
+        self::assertFalse($shell->implementsInterface(SemanticsHost::class));
+        self::assertTrue(
+            (new \ReflectionClass(ShellSemanticsHost::class))->implementsInterface(SemanticsHost::class),
+        );
     }
 
     #[Test]

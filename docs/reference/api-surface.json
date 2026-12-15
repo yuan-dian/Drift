@@ -619,7 +619,6 @@
         "IconSet::path()": "public static function path(IconName $name, float $size): Path",
         "Image": "",
         "Image::make()": "public static function make(): self",
-        "Image::setSource()": "public static function setSource(?ImageSource $source): void",
         "ImageDecoder": "",
         "ImageDecoder::available()": "public static function available(): bool",
         "ImageDecoder::decode()": "public static function decode(string $path, int $maxWidth = 0): ?ImageHandle",

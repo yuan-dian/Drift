@@ -55,6 +55,9 @@ final class AppScope
 
     private ?\Closure $imageCacheKey = null;
 
+    /** 图片端口实例（本 scope 持有；随 taskHost / 缓存配置重新装配，attach 时绑到本窗管线） */
+    private ?ImageAssets $imageAssets = null;
+
     /** 对话框端口（`null` = 本平台没实现；`Environment` 会据此报 Diagnostic） */
     private ?Dialog $dialog = null;
 
@@ -251,7 +254,7 @@ final class AppScope
         $this->taskHostDecided = true;
 
         // 异步图片跟着后台端口一起装配 —— 组合根不用多写一行，业务也不用注入服务。
-        ImageAssets::install($taskHost, $this->imageCacheDir, $this->imageCacheKey);
+        $this->imageAssets = new ImageAssets($this->taskHost(), $this->imageCacheDir, $this->imageCacheKey);
 
         // 门面若已惰性建好，更新同一个实例：它持有 host 的快照，不更新会让大请求
         // 继续走旧的 SyncTaskHost（在 UI 线程同步跑阻塞 HTTP）。不换实例 ⇒
@@ -315,9 +318,19 @@ final class AppScope
 
         $this->imageCacheDir = $cacheDir;
         $this->imageCacheKey = $cacheKey;
-        ImageAssets::install($this->taskHost(), $cacheDir, $cacheKey);
+        $this->imageAssets = new ImageAssets($this->taskHost(), $cacheDir, $cacheKey);
 
         return $this;
+    }
+
+    /**
+     * 本 scope 的图片端口（`null` = 还没装配）。
+     *
+     * @internal `AppShell::attach()` 把它绑到本窗 `Pipeline`；业务用 `Image::make()->asset()`
+     */
+    public function imageAssets(): ?ImageAssets
+    {
+        return $this->imageAssets;
     }
 
     // ── 平台端口 ────────────────────────────────────────────────────────
