@@ -9,7 +9,6 @@ use Drift\Layout\RenderBox;
 use Drift\Layout\RenderImage;
 use Drift\Rendering\ImageHandle;
 use Drift\Rendering\ImageLoader;
-use Drift\Rendering\ImageSource;
 
 /**
  * 图片 —— `Image::make()->asset('demo/logo.png')`。
@@ -36,13 +35,6 @@ use Drift\Rendering\ImageSource;
  */
 final class Image extends StatefulWidget
 {
-    /**
-     * 组合根装配的获取端口（`ImageSource` 住在 Rendering 层，Widget 可依赖）。
-     *
-     * ★ 静态但不在控件里 new：App 侧 install 时推入，测试 reset 时清空。
-     */
-    private static ?ImageSource $source = null;
-
     /** 解码宽度相对逻辑宽度的倍数（覆盖到 200% DPI 缩放） */
     private const float SUPERSAMPLE = 2.0;
 
@@ -70,18 +62,6 @@ final class Image extends StatefulWidget
     public static function make(): self
     {
         return new self();
-    }
-
-    /** 由组合根调用（`ImageAssets::install()`），业务不接触 */
-    public static function setSource(?ImageSource $source): void
-    {
-        self::$source = $source;
-    }
-
-    /** @internal 给 ImageState 取端口 */
-    public static function imageSource(): ?ImageSource
-    {
-        return self::$source;
     }
 
     /**

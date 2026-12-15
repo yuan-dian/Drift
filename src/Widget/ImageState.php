@@ -6,6 +6,7 @@ namespace Drift\Widget;
 use Drift\Errors;
 use Drift\Rendering\ImageHandle;
 use Drift\Rendering\ImageLoader;
+use Drift\Rendering\ImageSource;
 use Drift\State\AsyncCommand;
 
 /**
@@ -42,7 +43,7 @@ final class ImageState extends State
                 return;
             }
 
-            $source = Image::imageSource();
+            $source = $this->imageSource();
 
             return $source?->fetch($src, $width, function (ImageHandle $handle): void {
                 $this->apply($handle);
@@ -97,7 +98,7 @@ final class ImageState extends State
             return;
         }
 
-        $source = Image::imageSource();
+        $source = $this->imageSource();
         if ($source === null) {
             Errors::report(
                 'Image：网络图 ' . $src . ' 没有装配图片服务 —— 已降级为占位',
@@ -129,6 +130,14 @@ final class ImageState extends State
         if ($command !== null) {
             $command->run(['src' => $src, 'width' => $width]);
         }
+    }
+
+    /** 本树所属应用的图片端口（AppScope 持有 → AppShell::attach 绑进本窗管线） */
+    private function imageSource(): ?ImageSource
+    {
+        $source = $this->pipeline()->imageSource();
+
+        return $source instanceof ImageSource ? $source : null;
     }
 
     /** 当前 handle（永远是真 `ImageHandle`，RenderImage 字段不必可空） */

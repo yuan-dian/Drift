@@ -187,7 +187,7 @@ AsyncView::of($command, $dataBuilder)
 - `AppScope::setTaskHost($host)` 定后台后端；`AppScope::dispatch()` 把三态翻成 `TaskDispatch`。`Application::submit()` 是默认提交入口，`submitWith()` 可显式覆盖策略。
 - `Application::after(int $ms, \Closure $cb)` 的回调在 `frame()` 内、结算前跑，里面的 `setState()` 同帧生效。把 `[$app, 'after']` 作为第二参传给 `AsyncScope::task()`，作用域就获得 `sleep()` 能力。
 - `State::asyncCommand($task, $combine)` 在 `initState()` 里造命令：它把命令的广播接成 `markDirty()`，并在 `onDispose()` 里统一 `dispose()`。
-- 图片等资源走 `ImageAssets::install()`，业务只用 `Image::make()->asset($src)`，见[异步资源](./async-assets.md)。
+- 图片等资源由 `AppScope` 持有图片端口（`AppShell::attach()` 绑进本窗管线），业务只用 `Image::make()->asset($src)`，见[异步资源](./async-assets.md)。
 
 ## UI 线程发 HTTP：AsyncHttp
 

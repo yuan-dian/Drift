@@ -53,7 +53,7 @@ use Drift\Widget\WindowSize;
  *
  * @internal 由 `Application` 持有；应用代码不应直接引用。
  */
-final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHostHost, FocusHost, SemanticsHost
+final class AppShell
 {
     private ?Element $root = null;
 
@@ -190,17 +190,19 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
         // 绝不能串到别的窗口去。
         $this->router = CommandRouter::make($this->scope->commands());
 
-        // host = $this，片只经 TextEditingHost 摸焦点与剪贴板。
-        $this->textEditing = new TextEditingBridge($this);
+        // 各片只经对应的窄适配器摸壳（接口契约在片那侧），不把整个 AppShell 递出去。
+        $textHost = new ShellTextEditingHost($this);
+        $this->textEditing = new TextEditingBridge($textHost);
 
-        $this->scrollInput = new ScrollInputRouter($this);
+        $this->scrollInput = new ScrollInputRouter($textHost);
 
         // 建在 input 之前（它收本片做片间组合），也建在 overlayLayout 之前（布局片经它读栈）。
-        $this->overlayHost = new OverlayManager($this);
+        $this->overlayHost = new OverlayManager(new ShellOverlayHost($this));
 
+        $inputHost = new ShellInputHost($this);
         // 后建：收 scrollInput / textEditing / overlayHost 做片间组合。
         $this->input = new InputRouter(
-            $this,
+            $inputHost,
             $this->scrollInput,
             $this->textEditing,
             $this->overlayHost,
@@ -208,9 +210,9 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
 
         $this->overlayLayout = new OverlayLayout($this->overlayHost);
 
-        // host = $this，片只经 PumpHostHost 摸时间基准；管线与归属队列显式传
+        // 片只经 PumpHostHost 摸时间基准；管线与归属队列显式传
         //   （判"这条完成事件是不是我的"要用本窗那条，不能读进程级 current）。
-        $this->pumps = new PumpHost($this, $this->pipeline, $this->scope->settles());
+        $this->pumps = new PumpHost(new ShellPumpHostHost($this), $this->pipeline, $this->scope->settles());
 
         // 剪贴板传覆写点的闭包，不直连 scope：编辑命令环也走 app->clipboard()，
         // 门面走同一处才不会在应用覆写后读到一个不同的端口。
@@ -221,10 +223,10 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
             fn(): ?Clipboard => $this->app->clipboard(),
         );
         // 只存宿主引用，构造期不回调（`$this` 此时字段还没齐）。
-        $this->semantics = new SemanticsRuntime($this);
+        $this->semantics = new SemanticsRuntime(new ShellSemanticsHost($this));
 
         // 后建：收 input / semantics 做片间组合（语义事件在输入链内分派）。
-        $this->interaction = new InteractionRuntime($this, $this->input, $this->semantics, $this->pipeline);
+        $this->interaction = new InteractionRuntime($inputHost, $this->input, $this->semantics, $this->pipeline);
 
         // 调试装饰片只要两样：渲染环境（取高亮色）与排帧口。不为一片新开 `*Host`。
         $this->debug = new DebugRuntime($this->app, $this->pipeline);
@@ -250,7 +252,7 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
      * `FocusHost` 的实现：控件层 `Element::requestFocus()` 唯一落到的地方。
      *
      * 守卫是必需的：`attach()` 里 `FocusManager` 在 `mount()` **之后**才建，
-     * 而 `setFocusHost($this)` 在之前 ⇒ 首帧挂载期间真要是有请求，这里是 null。
+     * 而 `setFocusHost(new ShellFocusHost($this))` 在之前 ⇒ 首帧挂载期间真要是有请求，这里是 null。
      */
     public function requestFocus(Element $target): void
     {
@@ -341,7 +343,10 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
 
         // 焦点宿主记在**管线**上（不是 `Element` 的字段）⇒ 顺序无关，且浮层那棵
         //   独立的根自动共用同一份 ⇒ 不需要在 `OverlayManager` 里再设一次。
-        $this->pipeline->setFocusHost($this);
+        $this->pipeline->setFocusHost(new ShellFocusHost($this));
+
+        // 图片源同样绑在管线上：`AppScope` 持有实例，本窗只取引用（不再有进程静态覆盖）
+        $this->pipeline->bindImageSource($this->scope->imageAssets());
 
         // 第一个窗口把主题灌进 scope，后续窗口必须一致（不一致 ⇒ DIAGNOSTIC）。
         // `attach()` 可重入 ⇒ 同一实例只登记一次，否则第二次 attach 会误报"第 2 个窗口"。

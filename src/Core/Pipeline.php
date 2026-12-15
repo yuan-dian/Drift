@@ -592,6 +592,25 @@ final class Pipeline
     }
 
     // ─────────────────────────────────────────────────────────────────
+    // ②e 图片取源（本窗的异步图片端口；`AppShell::attach()` 从 `AppScope` 绑）
+    // ─────────────────────────────────────────────────────────────────
+
+    /** `object` 同 focusHost：Core 不依赖 Rendering，`ImageState` 侧做 `instanceof ImageSource`。 */
+    private ?object $imageSource = null;
+
+    /** @internal `AppShell::attach()` 调一次（AppScope 持有 ImageAssets） */
+    public function bindImageSource(?object $source): void
+    {
+        $this->imageSource = $source;
+    }
+
+    /** @internal `ImageState` 读 */
+    public function imageSource(): ?object
+    {
+        return $this->imageSource;
+    }
+
+    // ─────────────────────────────────────────────────────────────────
     // ③ 两个换代序号（`Frame` 的"整段跳过"判据）
     // ─────────────────────────────────────────────────────────────────
 
