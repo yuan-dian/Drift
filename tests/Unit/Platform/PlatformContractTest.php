@@ -8,6 +8,7 @@ use Drift\App\WindowSet;
 use Drift\Dev\Tests\Support\HeadlessPlatform;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Platform\InputSource;
+use Drift\Platform\Macos\MacosPlatform;
 use Drift\Platform\Platform;
 use Drift\Platform\PlatformHooks;
 use Drift\Platform\Screen;
@@ -63,6 +64,25 @@ final class PlatformContractTest extends SmokeTestCase
         check(
             'Platform · Win32Platform 实现全部端口（新增方法漏实现即红）',
             $missing === [],
+            'missing=' . implode(',', $missing),
+        );
+
+        $this->flushChecks();
+    }
+
+    public function testMacosImplementsEveryPort(): void
+    {
+        $reflection = new \ReflectionClass(MacosPlatform::class);
+        $missing = [];
+        foreach (self::EXPECTED as $name) {
+            if (!$reflection->hasMethod($name) || $reflection->getMethod($name)->isAbstract()) {
+                $missing[] = $name;
+            }
+        }
+
+        check(
+            'Platform · MacosPlatform 实现全部端口（跨平台漏实现即红）',
+            $reflection->implementsInterface(Platform::class) && $missing === [],
             'missing=' . implode(',', $missing),
         );
 

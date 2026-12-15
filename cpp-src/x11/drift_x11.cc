@@ -1,11 +1,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include <stdint.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/select.h>
 #include <sys/time.h>
 #include <time.h>
+#include <deque>
 #include <string>
 #include <unordered_map>
 #include <phpx.h>
@@ -202,6 +206,14 @@ static char g_pendingChar[8] = {0};
 // 唤醒管道叫醒 ⇒ 真事件优先，唤醒先记在这里，下一轮 wait 吐（与 Win32 的
 // consumeWake「真事件 > 唤醒」同序）。管道字节已 drain，标记是唯一的暂存处。
 static bool g_wakePending = false;
+
+// 托盘助手（yad）的事件 FIFO：读端进 select，写端只用于挡住 EOF（没有写端时
+// select 会一直报可读，泵会空转）。事件行在桥内排队，wait() 逐条吐给 PHP。
+static int g_trayFd = -1;
+static int g_trayKeepFd = -1;
+static std::string g_trayPath;
+static std::string g_trayPartial;
+static std::deque<std::string> g_trayLines;
 
 // X11 默认错误处理是 abort；死句柄在关窗竞态里是正常路径，必须吞掉。
 static int xErrorHandler(Display *d, XErrorEvent *e)
@@ -710,6 +722,63 @@ Array php_drift_x11_window_state(Int hwnd)
     return out;
 }
 
+static void drainTrayFifo()
+{
+    if (g_trayFd < 0) {
+        return;
+    }
+    char buf[4096];
+    for (;;) {
+        ssize_t n = read(g_trayFd, buf, sizeof(buf));
+        if (n > 0) {
+            g_trayPartial.append(buf, (size_t)n);
+            for (;;) {
+                size_t at = g_trayPartial.find('\n');
+                if (at == std::string::npos) {
+                    break;
+                }
+                std::string line = g_trayPartial.substr(0, at);
+                g_trayPartial.erase(0, at + 1);
+                if (!line.empty()) {
+                    g_trayLines.push_back(line);
+                }
+            }
+            continue;
+        }
+        if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+            return;
+        }
+        if (errno == EINTR) {
+            continue;
+        }
+        return;
+    }
+}
+
+static bool popTrayLine(Array &out)
+{
+    while (!g_trayLines.empty()) {
+        std::string line = g_trayLines.front();
+        g_trayLines.pop_front();
+        if (line == "click") {
+            out.set("type", String("tray"));
+            out.set("action", String("click"));
+            return true;
+        }
+        if (line.compare(0, 5, "menu:") == 0) {
+            char *end = nullptr;
+            long id = strtol(line.c_str() + 5, &end, 10);
+            if (end != line.c_str() + 5 && *end == '\0' && id >= 0) {
+                out.set("type", String("tray-menu"));
+                out.set("id", (Int)id);
+                return true;
+            }
+        }
+        // 非法行不进应用层：助手协议漂移不能变成野事件。
+    }
+    return false;
+}
+
 Array php_drift_x11_wait(Float timeoutMs)
 {
     // XSettings 快照轮询：主题变化先于输入事件吐出，让下一帧就能用新配色。
@@ -730,15 +799,26 @@ Array php_drift_x11_wait(Float timeoutMs)
         return out;
     }
 
+    drainTrayFifo();
+    Array trayOut;
+    if (popTrayLine(trayOut)) {
+        return trayOut;
+    }
+
     Display *d = display();
     int wakeFd = drift::x11::ioWakeReadFd();
-    if (d == nullptr && wakeFd < 0) {
+    if (d == nullptr && wakeFd < 0 && g_trayFd < 0) {
         Array out;
         out.set("type", "quit");
         return out;
     }
 
     for (;;) {
+        drainTrayFifo();
+        if (popTrayLine(trayOut)) {
+            return trayOut;
+        }
+
         // ★ 真事件优先（与 Win32 的「真事件 > 唤醒」同序）：先看 X 队列。
         //   XPending 存在的窗口事件（含注入的键鼠 / 关窗）比 IO 完成更紧急。
         if (d != nullptr && XPending(d) > 0) {
@@ -772,8 +852,16 @@ Array php_drift_x11_wait(Float timeoutMs)
             }
             fd_set fds;
             FD_ZERO(&fds);
-            FD_SET(wakeFd, &fds);
-            if (select(wakeFd + 1, &fds, nullptr, nullptr, ptv) <= 0) {
+            int maxfd = -1;
+            if (wakeFd >= 0) {
+                FD_SET(wakeFd, &fds);
+                maxfd = wakeFd;
+            }
+            if (g_trayFd >= 0) {
+                FD_SET(g_trayFd, &fds);
+                if (g_trayFd > maxfd) maxfd = g_trayFd;
+            }
+            if (select(maxfd + 1, &fds, nullptr, nullptr, ptv) <= 0) {
                 Array out;
                 out.set("type", "timeout");
                 return out;
@@ -799,6 +887,10 @@ Array php_drift_x11_wait(Float timeoutMs)
             FD_SET(wakeFd, &fds);
             if (wakeFd > maxfd) maxfd = wakeFd;
         }
+        if (g_trayFd >= 0) {
+            FD_SET(g_trayFd, &fds);
+            if (g_trayFd > maxfd) maxfd = g_trayFd;
+        }
         if (select(maxfd + 1, &fds, nullptr, nullptr, ptv) <= 0) {
             Array out;
             out.set("type", "timeout");
@@ -806,6 +898,57 @@ Array php_drift_x11_wait(Float timeoutMs)
         }
         // 回循环顶：XPending 优先，其次 drain 管道。
     }
+}
+
+void php_drift_x11_tray_unwatch()
+{
+    if (g_trayFd >= 0) {
+        ::close(g_trayFd);
+        g_trayFd = -1;
+    }
+    if (g_trayKeepFd >= 0) {
+        ::close(g_trayKeepFd);
+        g_trayKeepFd = -1;
+    }
+    if (!g_trayPath.empty()) {
+        ::unlink(g_trayPath.c_str());
+        g_trayPath.clear();
+    }
+    g_trayPartial.clear();
+    g_trayLines.clear();
+}
+
+Bool php_drift_x11_tray_watch(String path)
+{
+    std::string p(path.data(), path.length());
+    if (p.empty()) {
+        return Bool(false);
+    }
+
+    php_drift_x11_tray_unwatch();
+    ::unlink(p.c_str());   // 崩溃残留的旧 FIFO 不能复用
+    if (::mkfifo(p.c_str(), 0600) != 0) {
+        return Bool(false);
+    }
+    int fd = ::open(p.c_str(), O_RDONLY | O_NONBLOCK);
+    if (fd < 0) {
+        ::unlink(p.c_str());
+        return Bool(false);
+    }
+    // 保持只写端：没有写端时 select 会把读端一直报成可读，泵会空转。
+    int keep = ::open(p.c_str(), O_WRONLY | O_NONBLOCK);
+    if (keep < 0) {
+        ::close(fd);
+        ::unlink(p.c_str());
+        return Bool(false);
+    }
+
+    g_trayFd = fd;
+    g_trayKeepFd = keep;
+    g_trayPath = p;
+    g_trayPartial.clear();
+    g_trayLines.clear();
+    return Bool(true);
 }
 
 void php_drift_x11_present(Int hwnd, String rgba, Int width, Int height)

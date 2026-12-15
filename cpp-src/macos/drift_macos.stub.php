@@ -13,9 +13,10 @@
  *
  * ★ 坐标口径：**ABI 边界一律物理像素**（与 win32 / x11 同口径），点换算只在桥内
  *   按 `backingScaleFactor` 做一次；PHP 侧照 Win32Platform 的做法除 dpr。
- * ★ 第一里程碑（M1）范围：窗口 / 事件 / 贴帧 / DPI / 主题 / 剪贴板 / 外部打开 / 错误框。
- *   原生对话框、托盘、完整 IME、无障碍（NSAccessibility）尚未接，
- *   PHP 侧对应端口返回 `null` —— 契约里"平台没接"的合法写法，不是静默降级。
+ * ★ 第一里程碑（M1）范围：窗口 / 事件 / 贴帧 / DPI / 主题 / 剪贴板 / 外部打开 / 错误框，
+ *   外加 `NSStatusItem` 托盘与原生右键菜单。原生对话框、通知、完整 IME、
+ *   无障碍（NSAccessibility）尚未接，PHP 侧对应端口返回 `null` —— 契约里
+ *   "平台没接"的合法写法，不是静默降级。
  */
 
 // ---- 窗口生命周期 ----
@@ -123,6 +124,20 @@ function drift_macos_clipboard_has_text(): bool {}
  * 不是"没实现"——与 X11 的 `xdg-open` 后台派发同职责，差别是这里拿得到拒绝。
  */
 function drift_macos_open_url(string $url): bool {}
+
+// ---- 托盘（NSStatusItem / NSMenu） ----
+
+/** 装上（或更新）托盘图标；`false` = 系统没有状态栏。菜单已设则一并挂上。 */
+function drift_macos_tray_install(string $tooltip, string $icon): bool {}
+
+/** 移除图标；幂等。已设菜单保留，下次 install 仍挂（同 Win32 / Qt）。 */
+function drift_macos_tray_remove(): void {}
+
+/**
+ * 设置右键菜单；空数组 = 清除（右键回到 `context` 事件）。
+ * 项形状与 Win32 相同：`label / enabled / checked / separator` 四键。
+ */
+function drift_macos_tray_set_menu(array $items): bool {}
 
 // ---- 平台无关核心（与 win32/x11 同名同契约） ----
 

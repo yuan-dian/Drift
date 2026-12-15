@@ -3,12 +3,16 @@ declare(strict_types=1);
 
 namespace Drift\Platform\Macos;
 
+use Drift\Errors;
 use Drift\Geometry\Axis;
 use Drift\Input\CloseRequestedEvent;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
 use Drift\Input\PointerEvent;
 use Drift\Input\ScrollEvent;
+use Drift\Input\TrayActivatedEvent;
+use Drift\Input\TrayActivation;
+use Drift\Input\TrayMenuItemActivatedEvent;
 use Drift\Input\ThemeChangedEvent;
 use Drift\Input\WindowDeactivatedEvent;
 use Drift\Platform\Clipboard;
@@ -37,8 +41,8 @@ use function drift_macos_wait;
  *
  * ★ 与 Win32Platform 同构：桥 ABI 一律物理像素，指针 / 滚轮坐标在这里除 dpr
  *   转逻辑单位，窗口几何的换算留在 {@see MacosWindowHost}（那里每个方法都要用）。
- * ★ 壳服务现状：clipboard 与 launcher 是真实现；dialog / tray 在 M1 返回 null
- *   —— 「平台没接」的合法写法，不是"支持但没生效"。
+ * ★ 壳服务现状：clipboard / launcher / tray（`NSStatusItem + NSMenu`）是真实现；
+ *   dialog / notifier 返回 null —— 「平台没接」的合法写法，不是"支持但没生效"。
  * ★ 关闭链与 Win32 一致：`windowShouldClose:` 只在守卫置位时上报，销毁走
  *   `windowWillClose:` → `quit` 事件；X11 那条 `WM_DELETE_WINDOW` 恒上报的差异
  *   不搬过来。
@@ -61,6 +65,8 @@ final class MacosPlatform implements Platform
     private ?MacosClipboard $clipboard = null;
 
     private ?MacosLauncher $launcher = null;
+
+    private ?MacosTray $tray = null;
 
     /** @var list<array<string, mixed>> */
     private array $pending = [];
@@ -149,8 +155,12 @@ final class MacosPlatform implements Platform
 
     public function tray(): ?Tray
     {
-        // NSStatusItem 未接：同上，null 是合法回答。
-        return null;
+        // 桥函数缺失 = 纯 PHP 单测（没有 AOT 产物），退回 null 让调用方走降级。
+        if (!\function_exists('drift_macos_tray_install')) {
+            return null;
+        }
+
+        return $this->tray ??= new MacosTray();
     }
 
     public function notifier(): ?Notifier
@@ -244,6 +254,33 @@ final class MacosPlatform implements Platform
             }
 
             return 0;
+        }
+
+        if ($type === 'tray') {
+            // 与 Win32 同一 wire：bridge 的 action 字符串在此唯一解析点收敛成 enum。
+            $wire = $event['action'] ?? null;
+            $action = \is_string($wire) ? TrayActivation::tryFrom($wire) : null;
+            if ($action === null) {
+                $shown = \is_string($wire) ? $wire : '(缺失)';
+                Errors::report('未知托盘 action：' . $shown . '（桥与 TrayActivation 不同步）', Errors::DIAGNOSTIC);
+
+                return 0;
+            }
+            $this->inputOf($handle)->push(new TrayActivatedEvent($action));
+
+            return 1;
+        }
+
+        if ($type === 'tray-menu') {
+            $id = $event['id'] ?? null;
+            if (!\is_int($id) || $id < 0) {
+                Errors::report('托盘菜单事件缺少合法 id（桥与平台不同步）', Errors::DIAGNOSTIC);
+
+                return 0;
+            }
+            $this->inputOf($handle)->push(new TrayMenuItemActivatedEvent($id));
+
+            return 1;
         }
 
         if ($type === 'close-requested') {

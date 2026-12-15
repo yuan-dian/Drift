@@ -53,7 +53,14 @@ if (!function_exists('drift_x11_create')) {
     {
         return ['max_v' => false, 'max_h' => false, 'iconic' => false, 'fullscreen' => false];
     }
-    function drift_x11_wait(float $timeout_ms): array { return ['type' => 'timeout']; }
+    function drift_x11_wait(float $timeout_ms): array
+    {
+        if (!empty($GLOBALS['DRIFT_FAKE_X11_EVENTS'])) {
+            return array_shift($GLOBALS['DRIFT_FAKE_X11_EVENTS']);
+        }
+
+        return ['type' => 'timeout'];
+    }
     function drift_x11_present(int $hwnd, string $rgba, int $width, int $height): void {}
     function drift_x11_present_skia(int $hwnd, int $canvas): void
     {
@@ -61,6 +68,16 @@ if (!function_exists('drift_x11_create')) {
     }
     function drift_x11_now_ms(): float { return 0.0; }
     function drift_x11_config_dir(): string { return ''; }
+    function drift_x11_tray_watch(string $path): bool
+    {
+        $GLOBALS['DRIFT_FAKE_X11_TRAY'][] = ['watch', $path];
+
+        return (bool) ($GLOBALS['DRIFT_FAKE_X11_TRAY_OK'] ?? true);
+    }
+    function drift_x11_tray_unwatch(): void
+    {
+        $GLOBALS['DRIFT_FAKE_X11_TRAY'][] = ['unwatch'];
+    }
 }
 
 if (!function_exists('drift_x11_set_cursor')) {
@@ -82,6 +99,18 @@ if (!function_exists('drift_x11_begin_drag')) {
     {
         $GLOBALS['DRIFT_FAKE_X11_DRAG'][] = $hwnd;
     }
+}
+
+/** @return list<array> */
+function x11TrayCalls(): array
+{
+    return $GLOBALS['DRIFT_FAKE_X11_TRAY'] ?? [];
+}
+
+/** @param list<array<string, mixed>> $events */
+function x11FakeEvents(array $events): void
+{
+    $GLOBALS['DRIFT_FAKE_X11_EVENTS'] = $events;
 }
 
 /** @return list<array{int, int}> */
@@ -128,5 +157,8 @@ function x11FakeReset(): void
         $GLOBALS['DRIFT_FAKE_X11_H'],
         $GLOBALS['DRIFT_FAKE_X11_X'],
         $GLOBALS['DRIFT_FAKE_X11_Y'],
+        $GLOBALS['DRIFT_FAKE_X11_TRAY'],
+        $GLOBALS['DRIFT_FAKE_X11_TRAY_OK'],
+        $GLOBALS['DRIFT_FAKE_X11_EVENTS'],
     );
 }

@@ -3,12 +3,16 @@ declare(strict_types=1);
 
 namespace Drift\Platform\X11;
 
+use Drift\Errors;
 use Drift\Geometry\Axis;
 use Drift\Input\CloseRequestedEvent;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
 use Drift\Input\PointerEvent;
 use Drift\Input\ScrollEvent;
+use Drift\Input\TrayActivatedEvent;
+use Drift\Input\TrayActivation;
+use Drift\Input\TrayMenuItemActivatedEvent;
 use Drift\Input\ThemeChangedEvent;
 use Drift\Input\WindowDeactivatedEvent;
 use Drift\Platform\Clipboard;
@@ -146,7 +150,7 @@ final class X11Platform implements Platform
 
     public function tray(): ?Tray
     {
-        if (!X11Tray::available()) {
+        if (!\function_exists('drift_x11_tray_watch') || !X11Tray::available()) {
             return null;
         }
 
@@ -245,6 +249,34 @@ final class X11Platform implements Platform
             }
 
             return 0;
+        }
+
+        if ($type === 'tray') {
+            // Linux 的 activation 语义由桌面环境决定（Electron 也这么收口）：
+            // yad 只给一种激活，统一落 click，不冒充 double-click / context。
+            $wire = $event['action'] ?? null;
+            $action = \is_string($wire) ? TrayActivation::tryFrom($wire) : null;
+            if ($action === null) {
+                $shown = \is_string($wire) ? $wire : '(缺失)';
+                Errors::report('未知托盘 action：' . $shown . '（桥与 TrayActivation 不同步）', Errors::DIAGNOSTIC);
+
+                return 0;
+            }
+            $this->inputOf($handle)->push(new TrayActivatedEvent($action));
+
+            return 1;
+        }
+
+        if ($type === 'tray-menu') {
+            $id = $event['id'] ?? null;
+            if (!\is_int($id) || $id < 0) {
+                Errors::report('托盘菜单事件缺少合法 id（桥与平台不同步）', Errors::DIAGNOSTIC);
+
+                return 0;
+            }
+            $this->inputOf($handle)->push(new TrayMenuItemActivatedEvent($id));
+
+            return 1;
         }
 
         if ($type === 'close-requested') {

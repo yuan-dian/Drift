@@ -89,6 +89,10 @@ if (!function_exists('drift_macos_create')) {
 
     function drift_macos_wait(float $timeout_ms): array
     {
+        if (!empty($GLOBALS['DRIFT_FAKE_MACOS_EVENTS'])) {
+            return array_shift($GLOBALS['DRIFT_FAKE_MACOS_EVENTS']);
+        }
+
         return ['type' => 'timeout'];
     }
 
@@ -174,6 +178,37 @@ if (!function_exists('drift_macos_clipboard_read_text')) {
 
         return (bool) ($GLOBALS['DRIFT_FAKE_MACOS_URL_OK'] ?? true);
     }
+
+    function drift_macos_tray_install(string $tooltip, string $icon): bool
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_TRAY'][] = ['install', $tooltip, $icon];
+
+        return (bool) ($GLOBALS['DRIFT_FAKE_MACOS_TRAY_OK'] ?? true);
+    }
+
+    function drift_macos_tray_remove(): void
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_TRAY'][] = ['remove'];
+    }
+
+    function drift_macos_tray_set_menu(array $items): bool
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_TRAY'][] = ['set-menu', $items];
+
+        return (bool) ($GLOBALS['DRIFT_FAKE_MACOS_TRAY_OK'] ?? true);
+    }
+}
+
+/** @return list<array> */
+function macosTrayCalls(): array
+{
+    return $GLOBALS['DRIFT_FAKE_MACOS_TRAY'] ?? [];
+}
+
+/** @param list<array<string, mixed>> $events */
+function macosFakeEvents(array $events): void
+{
+    $GLOBALS['DRIFT_FAKE_MACOS_EVENTS'] = $events;
 }
 
 /** @return list<int> */
@@ -225,6 +260,9 @@ function macosFakeReset(): void
         $GLOBALS['DRIFT_FAKE_MACOS_CLIPBOARD'],
         $GLOBALS['DRIFT_FAKE_MACOS_URL'],
         $GLOBALS['DRIFT_FAKE_MACOS_URL_OK'],
+        $GLOBALS['DRIFT_FAKE_MACOS_TRAY'],
+        $GLOBALS['DRIFT_FAKE_MACOS_TRAY_OK'],
+        $GLOBALS['DRIFT_FAKE_MACOS_EVENTS'],
         $GLOBALS['DRIFT_FAKE_MACOS_DPR'],
         $GLOBALS['DRIFT_FAKE_MACOS_W'],
         $GLOBALS['DRIFT_FAKE_MACOS_H'],
