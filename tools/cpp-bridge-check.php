@@ -34,7 +34,7 @@ function cpp_bridge_sources(string $root): array
     );
     /** @var \SplFileInfo $f */
     foreach ($it as $f) {
-        if (!$f->isFile() || !\in_array($f->getExtension(), ['cc', 'h'], true)) {
+        if (!$f->isFile() || !\in_array($f->getExtension(), ['cc', 'h', 'mm'], true)) {
             continue;
         }
         $abs = \str_replace('\\', '/', $f->getPathname());
@@ -105,18 +105,35 @@ function cpp_bridge_missing(array $sources): array
         }
     }
 
-    // ③ 拆 TU 首轮实测：`String` / `Int` / `Bool` 是 php::*，不是全局名。
-    //    主体靠 `using namespace php;`，新 TU 漏这一句 ⇒ T1 全绿、AOT 编译期才炸。
+    // ③ ABI 入口 TU（.cc / .mm）用到的每个 php::* 类型都要有引入：
+    //    要么 `using namespace php;`，要么逐个 `using php::X;`。
+    //    只查「文件里有 php::」会漏掉本次 macOS 门的真错：
+    //    文件已有 using php::String 等，但新代码用 Variant 未引入 ⇒ clang 硬错。
+    $phpTypes = ['Array', 'Bool', 'Float', 'Int', 'String', 'Variant'];
     foreach ($sources as $path => $src) {
-        if (!\str_ends_with($path, '.cc')) {
+        if (!\str_ends_with($path, '.cc') && !\str_ends_with($path, '.mm')) {
             continue;
         }
         $code = cpp_bridge_code($src);
         if (!\str_contains($code, 'php_drift_')) {
             continue;
         }
-        if (!\str_contains($code, 'using namespace php;') && !\str_contains($code, 'php::')) {
-            $missing[] = $path . ' 是 ABI 入口 TU 却没引入 php::* 类型（拆 TU 后 AOT 编译期才炸）';
+        if (\str_contains($code, 'using namespace php;')) {
+            continue;
+        }
+        $unimported = [];
+        foreach ($phpTypes as $type) {
+            $quoted = \preg_quote($type, '~');
+            if (!\preg_match('~(?<!::)\b' . $quoted . '\b~', $code)) {
+                continue;
+            }
+            if (!\preg_match('~using\s+php::' . $quoted . '\s*;~', $code)) {
+                $unimported[] = $type;
+            }
+        }
+        if ($unimported !== []) {
+            $missing[] = $path . ' 是 ABI 入口 TU 却漏引入 php::* 类型 '
+                . \implode('/', $unimported) . '（拆 TU 后 AOT 编译期才炸）';
         }
     }
 
@@ -327,6 +344,18 @@ if ($selftest) {
     $report('ABI 入口 TU 漏 using namespace php ⇒ 红',
         $mutate($good, 'cpp-src/win32/dialogs.cc', "using namespace php;\n", ''),
         'php::*');
+    $macOsMm = [
+        'cpp-src/macos/drift_macos.mm' => \implode("\n", [
+            'using php::Array;',
+            'using php::Bool;',
+            'using php::String;',
+            'Bool php_drift_macos_tray_set_menu(Array items) {',
+            '    Variant v = items.get(0);',
+            '    return Bool(true);',
+            '}',
+        ]),
+    ];
+    $report('macOS .mm 已有的 using 不全（漏 Variant）⇒ 红', $macOsMm, 'php::*');
 
     // 注释里的 API 名不该被当成真实调用（防判据被注释骗）
     $onlyComment = $good;
@@ -459,7 +488,7 @@ CPP;
             $goodMap,
         ));
 
-    echo $failures === 0 ? "--- cpp-bridge selftest 17/17 ---\n" : "--- cpp-bridge selftest FAIL ({$failures}) ---\n";
+    echo $failures === 0 ? "--- cpp-bridge selftest 18/18 ---\n" : "--- cpp-bridge selftest FAIL ({$failures}) ---\n";
     exit($failures === 0 ? 0 : 1);
 }
 
