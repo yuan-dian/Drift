@@ -16,6 +16,7 @@ use Drift\Rendering\Path;
  * Icon::make(IconName::Menu);                       // 16px，次要文字色
  * Icon::make(IconName::Search, 20.0)->color($c);    // 显式尺寸与颜色
  * Icon::path($myGlyph, 20.0);                       // 自绘路径（0..1 方格）
+ * Icon::svg('M 5 12 L 19 12', 20.0);                // 标准 SVG path 数据（24 方格）
  * ```
  *
  * ★ **两个入口而不是"路径优先"的单一入口**：`make()` 的可断言字段是 `IconName`
@@ -54,6 +55,22 @@ final class Icon extends RenderBoxWidget
     public static function make(IconName $name, float $size = 16.0): self
     {
         return (new self($name, null))->size($size);
+    }
+
+    /**
+     * 标准 SVG 图标数据：`$d` 是 path 的 `d` 串（支持的命令见 `Path::fromSvg()`），
+     * `$viewBox` 是方格边长（Lucide / Feather / Material 等常见图标集为 24）。
+     *
+     * ★ 与 `path()` 同样落到归一化路径：`$d` 的坐标 ÷ `$viewBox`，建盒时再乘 `$size`。
+     * ★ 语法错在构造期就抛 `InvalidArgumentException`，不等到建盒。
+     */
+    public static function svg(string $d, float $size = 16.0, float $viewBox = 24.0): self
+    {
+        if ($viewBox <= 0.0) {
+            throw new \InvalidArgumentException('Icon::svg() 的 viewBox 必须为正');
+        }
+
+        return (new self(null, Path::fromSvg($d)->scaled(1.0 / $viewBox)))->size($size);
     }
 
     /**

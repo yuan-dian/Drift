@@ -2319,13 +2319,32 @@ $foff->drawPath(
     Paint::fill(Color::black())
 );
 $callOff = $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][1];
-$expectCoords = pack('f4', 22.0, 44.0, 0.0, 0.0)
-    . pack('f4', 26.0, 48.0, 0.0, 0.0)
-    . pack('f4', 0.0, 0.0, 0.0, 0.0);
+$expectCoords = pack('f6', 22.0, 44.0, 0.0, 0.0, 0.0, 0.0)
+    . pack('f6', 26.0, 48.0, 0.0, 0.0, 0.0, 0.0)
+    . pack('f6', 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
 check(
     'P4 · Skia drawPath 坐标叠加偏移并乘 dpr（(1+10)*2=22 / (2+20)*2=44）',
     $callOff[0] === 'draw_path' && $callOff[3] === $expectCoords,
     var_export($callOff[3], true)
+);
+skiaBridgeReset();
+
+// 三次贝塞尔：六槽坐标（两控制点 + 终点）按固定 24 字节步长过桥（A244）
+skiaBridgeReset();
+$fcub = new SkiaCanvas(40, 40, null, Scale::of(1.0));
+$fcub->drawPath(
+    Path::create()->moveTo(0.0, 0.0)->cubicTo(1.0, 2.0, 3.0, 4.0, 5.0, 6.0),
+    Paint::fill(Color::black())
+);
+$callCub = $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][1];
+$expectCub = pack('f6', 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    . pack('f6', 1.0, 2.0, 3.0, 4.0, 5.0, 6.0);
+check(
+    'P4 · Skia drawPath CUBIC：verbs 含 CUBIC，六槽坐标按 24 字节步长打包',
+    $callCub[0] === 'draw_path' && $callCub[1] === 2
+        && $callCub[2] === chr(Path::CMD_MOVE) . chr(Path::CMD_CUBIC)
+        && $callCub[3] === $expectCub,
+    var_export($callCub, true)
 );
 skiaBridgeReset();
 
@@ -2336,6 +2355,10 @@ $cmds19 = $p19->commands();
 check('Path · MOVE 首命令带坐标', $cmds19[0][0] === Path::CMD_MOVE && $cmds19[0][1] === 2.0);
 check('Path · QUAD 携带控制点与终点', $cmds19[2][0] === Path::CMD_QUAD && $cmds19[2][3] === 6.0 && $cmds19[2][4] === 6.0);
 check('Path · addRect 四边闭合', Path::create()->addRect(new Rect(0, 0, 4, 3))->commandCount() === 5);
+$cmdCub19 = Path::create()->cubicTo(1.0, 2.0, 3.0, 4.0, 5.0, 6.0)->commands()[0];
+check('Path · CUBIC 七槽（两控制点 + 终点）', $cmdCub19[0] === Path::CMD_CUBIC && $cmdCub19[5] === 5.0 && $cmdCub19[6] === 6.0);
+$pSvg19 = Path::fromSvg('M 1 2 L 3 4 Z');
+check('Path · fromSvg 解析成同一张命令表', $pSvg19->commandCount() === 3 && $pSvg19->commands()[1][1] === 3.0);
 
 // Paint 的 source 正交维度（渐变/虚线是画笔属性，不是新 draw 方法）
 $plain19 = Paint::fill(Color::white());

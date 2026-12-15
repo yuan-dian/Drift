@@ -22,17 +22,19 @@ final class PathScaleTest extends SmokeTestCase
             ->moveTo(0.2, 0.3)
             ->lineTo(0.8, 0.9)
             ->quadTo(0.1, 0.4, 0.5, 0.6)
+            ->cubicTo(0.1, 0.2, 0.3, 0.4, 0.5, 0.6)
             ->close();
 
         $path->scaled(10.0);
         $cmds = $path->commands();
 
         check(
-            'Path · 缩放乘到全部四个坐标槽（含二次曲线的控制点与终点）',
-            $cmds[0] === [Path::CMD_MOVE, 2.0, 3.0, 0.0, 0.0]
-                && $cmds[1] === [Path::CMD_LINE, 8.0, 9.0, 0.0, 0.0]
-                && $cmds[2] === [Path::CMD_QUAD, 1.0, 4.0, 5.0, 6.0]
-                && $cmds[3] === [Path::CMD_CLOSE, 0.0, 0.0, 0.0, 0.0],
+            'Path · 缩放乘到全部坐标槽（二次两槽 + 三次四槽；空槽保持 0）',
+            $cmds[0] === [Path::CMD_MOVE, 2.0, 3.0, 0.0, 0.0, 0.0, 0.0]
+                && $cmds[1] === [Path::CMD_LINE, 8.0, 9.0, 0.0, 0.0, 0.0, 0.0]
+                && $cmds[2] === [Path::CMD_QUAD, 1.0, 4.0, 5.0, 6.0, 0.0, 0.0]
+                && $cmds[3] === [Path::CMD_CUBIC, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+                && $cmds[4] === [Path::CMD_CLOSE, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
             '实际 ' . \json_encode($cmds),
         );
 
@@ -47,9 +49,9 @@ final class PathScaleTest extends SmokeTestCase
 
         check(
             'Path · 同一份归一化数据能派生出两个尺寸（原样不动）',
-            $small->commands()[1] === [Path::CMD_LINE, 12.0, 12.0, 0.0, 0.0]
-                && $large->commands()[1] === [Path::CMD_LINE, 24.0, 24.0, 0.0, 0.0]
-                && $glyph->commands()[1] === [Path::CMD_LINE, 1.0, 1.0, 0.0, 0.0],
+            $small->commands()[1] === [Path::CMD_LINE, 12.0, 12.0, 0.0, 0.0, 0.0, 0.0]
+                && $large->commands()[1] === [Path::CMD_LINE, 24.0, 24.0, 0.0, 0.0, 0.0, 0.0]
+                && $glyph->commands()[1] === [Path::CMD_LINE, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0],
         );
 
         $this->flushChecks();

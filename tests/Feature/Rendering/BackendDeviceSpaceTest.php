@@ -354,11 +354,11 @@ final class BackendDeviceSpaceTest extends SmokeTestCase
         $call = self::bridgeOp($calls, 'draw_path');
         $floats = $call === null ? [] : \array_values(\unpack('f*', (string) $call[3]));
 
-        // 每个命令 4 个 float，前两槽是 x/y
+        // 每个命令 6 个 float（x1,y1,x2,y2,x3,y3），前两槽是 x/y
         $vertices = [
             [$floats[0] ?? null, $floats[1] ?? null],
-            [$floats[4] ?? null, $floats[5] ?? null],
-            [$floats[8] ?? null, $floats[9] ?? null],
+            [$floats[6] ?? null, $floats[7] ?? null],
+            [$floats[12] ?? null, $floats[13] ?? null],
         ];
         $wantVertices = [
             [self::dev(4.0, $dx, $dpr), self::dev(5.0, $dy, $dpr)],

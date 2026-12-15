@@ -570,6 +570,9 @@ final class RasterCanvas implements Canvas
     /** 二次贝塞尔扁平化的固定段数 */
     private const int QUAD_SEGMENTS = 16;
 
+    /** 三次贝塞尔扁平化的固定段数（两段弧长接近时比二次多一段余量） */
+    private const int CUBIC_SEGMENTS = 24;
+
     /** 扫描线成本上界：边数 × 行数 */
     private const int SCANLINE_BUDGET = 200000;
 
@@ -622,6 +625,31 @@ final class RasterCanvas implements Canvas
                     $current[] = [
                         $u * $u * $p0[0] + 2.0 * $u * $t * $cx + $t * $t * $px,
                         $u * $u * $p0[1] + 2.0 * $u * $t * $cy + $t * $t * $py,
+                    ];
+                }
+                continue;
+            }
+
+            if ($verb === Path::CMD_CUBIC) {
+                if ($current === []) {
+                    continue;
+                }
+                $p0 = $current[count($current) - 1];
+                $c1x = round($this->transformedX($c[1], $c[2]));
+                $c1y = round($this->transformedY($c[1], $c[2]));
+                $c2x = round($this->transformedX($c[3], $c[4]));
+                $c2y = round($this->transformedY($c[3], $c[4]));
+                $px = round($this->transformedX($c[5], $c[6]));
+                $py = round($this->transformedY($c[5], $c[6]));
+                for ($i = 1; $i <= self::CUBIC_SEGMENTS; $i++) {
+                    $t = (float) $i / (float) self::CUBIC_SEGMENTS;
+                    $u = 1.0 - $t;
+                    $u2 = $u * $u;
+                    $t2 = $t * $t;
+                    // 三次贝塞尔 B(t) = (1-t)³P0 + 3(1-t)²tC1 + 3(1-t)t²C2 + t³P3
+                    $current[] = [
+                        $u2 * $u * $p0[0] + 3.0 * $u2 * $t * $c1x + 3.0 * $u * $t2 * $c2x + $t2 * $t * $px,
+                        $u2 * $u * $p0[1] + 3.0 * $u2 * $t * $c1y + 3.0 * $u * $t2 * $c2y + $t2 * $t * $py,
                     ];
                 }
                 continue;
@@ -701,13 +729,14 @@ final class RasterCanvas implements Canvas
         if ($cost > self::SCANLINE_BUDGET) {
             Errors::report(sprintf(
                 'drawPath 的扫描线成本超预算：%d 条边 × %d 行 = %d 次交点（上界 %d）。'
-                    . "\n" . '修法：① 简化路径（贝塞尔已经按 %d 段扁平化）；'
+                    . "\n" . '修法：① 简化路径（贝塞尔已按固定段数扁平化：二次 %d 段 / 三次 %d 段）；'
                     . '② 改用 drawImage。Raster 是测试后端，不中止，但这一帧会明显变慢。',
                 count($edges),
                 $rows,
                 $cost,
                 self::SCANLINE_BUDGET,
-                self::QUAD_SEGMENTS
+                self::QUAD_SEGMENTS,
+                self::CUBIC_SEGMENTS
             ), Errors::DIAGNOSTIC);
         }
 

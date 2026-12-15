@@ -21,6 +21,7 @@
 | 一行里混排样式 / 链接 / 下划线 | `RichText` + `Span` | 整段同一样式 ⇒ `Text`（更省一层） |
 | 图标 | `Icon` + `IconName` | 位图 ⇒ `Image` |
 | 自定义图标（品牌 / 应用自有图形） | `Icon` 的 `path()` | 内置图形够用就别自绘：`Path` 数据不透明，`iconName()` 为 `null` 就断言不了方向 |
+| 标准 SVG 图标数据（Lucide / Feather / Material 的 `d` 串） | `Icon` 的 `svg()` | `path()` 只收 0..1 方格；`svg()` 默认把 24 方格的 `d` 换算好，其他 viewBox 传第三个参数 |
 | 本地或网络图片 | `Image` | 要裁剪策略时补 `fit(ImageFit::…)`，别自己算尺寸 |
 | 会随时间变的文字 | `LiveText` | 普通 `Text` + `Bind` 就够时别用它 |
 

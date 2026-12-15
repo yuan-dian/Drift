@@ -19,6 +19,8 @@ use Drift\Geometry\Rect;
  *   （{@see self::scaled()}）：`Canvas` 没有 `scale`，缩放只能在这里一次做完。
  * ★ 裁剪路径（`pushClipPath`）复用同一个类型：填充路径与裁剪路径的几何表达
  *   完全一致，差别只在画布怎么用它。
+ * ★ 两条构造入口：fluent 构造（`moveTo()` / `cubicTo()` …）与 `fromSvg()`（标准
+ *   SVG path `d` 数据，内部解析成同一张命令表）；下游只认命令表，不关心来源。
  *
  * @api
  */
@@ -28,12 +30,14 @@ final class Path
     public const int CMD_LINE = 2;
     public const int CMD_QUAD = 3;
     public const int CMD_CLOSE = 4;
+    public const int CMD_CUBIC = 5;
 
     /**
-     * 扁平命令表：`[cmd, x1, y1, x2, y2]` 每项五槽。
-     * MOVE/LINE 用 x1,y1；QUAD 用 cx,cy = x1,y1 与终点 x2,y2；CLOSE 参数全 0。
+     * 扁平命令表：`[cmd, x1, y1, x2, y2, x3, y3]` 每项七槽。
+     * MOVE/LINE 用 x1,y1；QUAD 用控制点 x1,y1 与终点 x2,y2；CUBIC 用两个控制点
+     * x1,y1 / x2,y2 与终点 x3,y3；未用的槽与 CLOSE 的参数一律 0。
      *
-     * @var list<array{int, float, float, float, float}>
+     * @var list<array{int, float, float, float, float, float, float}>
      */
     private array $commands = [];
 
@@ -42,28 +46,47 @@ final class Path
         return new self();
     }
 
+    /**
+     * SVG path `d` 串 → 路径（支持的命令与容错见 `SvgPathParser`）。
+     *
+     * ★ 坐标按 SVG 用户单位原样收下（不猜 viewBox）；要落到 0..1 方格再
+     *   `scaled(1.0 / $viewBox)`（`Icon::svg()` 就是这么做的）。
+     * ★ 语法错抛 `InvalidArgumentException`（消息带字节位置），不静默跳过坏段。
+     */
+    public static function fromSvg(string $d): self
+    {
+        return SvgPathParser::parse($d);
+    }
+
     public function moveTo(float $x, float $y): self
     {
-        $this->commands[] = [self::CMD_MOVE, $x, $y, 0.0, 0.0];
+        $this->commands[] = [self::CMD_MOVE, $x, $y, 0.0, 0.0, 0.0, 0.0];
         return $this;
     }
 
     public function lineTo(float $x, float $y): self
     {
-        $this->commands[] = [self::CMD_LINE, $x, $y, 0.0, 0.0];
+        $this->commands[] = [self::CMD_LINE, $x, $y, 0.0, 0.0, 0.0, 0.0];
         return $this;
     }
 
     /** 二次贝塞尔：控制点 (cx,cy)，终点 (x,y) */
     public function quadTo(float $cx, float $cy, float $x, float $y): self
     {
-        $this->commands[] = [self::CMD_QUAD, $cx, $cy, $x, $y];
+        $this->commands[] = [self::CMD_QUAD, $cx, $cy, $x, $y, 0.0, 0.0];
+        return $this;
+    }
+
+    /** 三次贝塞尔：控制点 (c1x,c1y) / (c2x,c2y)，终点 (x,y) */
+    public function cubicTo(float $c1x, float $c1y, float $c2x, float $c2y, float $x, float $y): self
+    {
+        $this->commands[] = [self::CMD_CUBIC, $c1x, $c1y, $c2x, $c2y, $x, $y];
         return $this;
     }
 
     public function close(): self
     {
-        $this->commands[] = [self::CMD_CLOSE, 0.0, 0.0, 0.0, 0.0];
+        $this->commands[] = [self::CMD_CLOSE, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         return $this;
     }
 
@@ -106,6 +129,8 @@ final class Path
                 $cmd[2] * $factor,
                 $cmd[3] * $factor,
                 $cmd[4] * $factor,
+                $cmd[5] * $factor,
+                $cmd[6] * $factor,
             ];
         }
         $this->commands = $out;
@@ -121,7 +146,7 @@ final class Path
     /**
      * 命令表副本（PHP 数组 COW：调用方不写就不拷贝）。
      *
-     * @return list<array{int, float, float, float, float}>
+     * @return list<array{int, float, float, float, float, float, float}>
      */
     public function commands(): array
     {
