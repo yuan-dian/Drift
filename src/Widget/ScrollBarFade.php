@@ -31,8 +31,17 @@ final class ScrollBarFade
 
     private ?AnimatedValue $fade = null;
 
+    /** 宿主元素（起飞直接入活跃表用；`null` 回落全树扫描） */
+    private ?object $owner = null;
+
     /** 距上次滚动的空闲时长（毫秒）；`-1` = 还没滚动过（不计时） */
     private float $idleMs = -1.0;
+
+    public function bindOwner(object $owner): void
+    {
+        $this->owner = $owner;
+        $this->fade?->bindOwner($owner);
+    }
 
     /**
      * 记一次"刚滚过"。
@@ -45,6 +54,9 @@ final class ScrollBarFade
         $fade = $this->fade;
         if ($fade === null) {
             $fade = new AnimatedValue(1.0);
+            if ($this->owner !== null) {
+                $fade->bindOwner($this->owner);
+            }
             $this->fade = $fade;
         }
 

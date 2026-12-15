@@ -95,6 +95,11 @@ final class X11TrayTest extends SmokeTestCase
             '壳 · 保持写端，避免无 writer 时 select 空转',
             str_contains($cc, 'O_WRONLY | O_NONBLOCK'),
         );
+        check(
+            '壳 · wait 把 0 超时夹到 1ms 下限（无 vsync 不全速空转）',
+            str_contains($cc, 'if (waitMs >= 0.0 && waitMs < 1.0)')
+                && str_contains($cc, 'double ms = waitMs;'),
+        );
 
         $this->flushChecks();
     }

@@ -58,6 +58,14 @@ final class PumpHost
     /** 下一个定时器 id（进程内自增，`cancelAfter()` 用它） */
     private int $nextTimerId = 1;
 
+    /**
+     * 定时器告警阈值：`nextDeadlineMs()` / `pumpTimers()` 每帧遍历全表（O(n)）。
+     * 超过说明有人把 `after()` 当动画计时器用（文档明写不行）—— 报一次 Diagnostic。
+     */
+    private const int TIMER_WARN_THRESHOLD = 256;
+
+    private bool $timerWarned = false;
+
     /** 非阻塞 I/O 轮询器 —— `null` = 未挂载 */
     private ?IoPoller $io = null;
 
@@ -129,6 +137,7 @@ final class PumpHost
 
         if (!$this->clockStarted) {
             $this->deferred[$id] = ['delay' => $delay, 'cb' => $callback];
+            $this->warnIfTooManyTimers();
 
             return $id;
         }
@@ -139,8 +148,26 @@ final class PumpHost
             'due' => \max($this->host->lastTimestampMs(), $this->host->lastInputMs()) + $delay,
             'cb' => $callback,
         ];
+        $this->warnIfTooManyTimers();
 
         return $id;
+    }
+
+    private function warnIfTooManyTimers(): void
+    {
+        $count = \count($this->timers) + \count($this->deferred);
+        if ($count > self::TIMER_WARN_THRESHOLD && !$this->timerWarned) {
+            $this->timerWarned = true;
+            Errors::report(
+                \sprintf(
+                    '定时器数量过多：%d 个（after() 每帧 O(n) 遍历，不要拿它做动画计时）',
+                    $count,
+                ),
+                Errors::DIAGNOSTIC,
+            );
+        } elseif ($count <= self::TIMER_WARN_THRESHOLD) {
+            $this->timerWarned = false;
+        }
     }
 
     /** 撤销一个延时回调（已触发 / id 不存在 ⇒ 无事发生，幂等） */

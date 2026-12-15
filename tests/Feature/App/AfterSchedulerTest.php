@@ -7,6 +7,7 @@ use Drift\App\FrameClock;
 use Drift\Dev\Smoke\App\EchoApplication;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Tests\Support\SmokeTestCase;
+use Drift\Errors;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
 use Drift\Input\PointerEvent;
@@ -138,6 +139,26 @@ final class AfterSchedulerTest extends SmokeTestCase
             $nest === ['outer', 'inner'],
             'nest=' . \implode(',', $nest),
         );
+    }
+
+    public function testTooManyTimersReportsOnce(): void
+    {
+        $app = $this->app();
+        Errors::reset();
+        for ($i = 0; $i < 257; ++$i) {
+            $app->after(1000, static function (): void {
+            });
+        }
+        $diags = Errors::recentDiagnostics();
+        check(
+            '延时 · 定时器超阈值留一条 Diagnostic（O(n) 遍历的误用信号）',
+            \count($diags) === 1 && \str_contains($diags[0] ?? '', '定时器数量过多'),
+            'diags=' . \json_encode($diags, JSON_UNESCAPED_UNICODE),
+        );
+
+        $app->after(1000, static function (): void {
+        });
+        check('延时 · 超阈值后再排只报一次', \count(Errors::recentDiagnostics()) === 1);
     }
 
     /**

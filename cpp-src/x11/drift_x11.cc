@@ -781,6 +781,13 @@ static bool popTrayLine(Array &out)
 
 Array php_drift_x11_wait(Float timeoutMs)
 {
+    // 无 vsync 平台"立刻要帧"给 0 会 select(0) 空转（实测 ~300fps 烧 CPU）；
+    // 夹到 1ms 级最小等待（与 Win32 的 0.1ms 下限同一道防线）。
+    double waitMs = (double) timeoutMs;
+    if (waitMs >= 0.0 && waitMs < 1.0) {
+        waitMs = 1.0;
+    }
+
     // XSettings 快照轮询：主题变化先于输入事件吐出，让下一帧就能用新配色。
     // poll 自带 250ms 节流；首次调用只建基线，不会在启动瞬间抖一帧。
     if (drift::x11::pollSystemAppearanceChanged()) {
@@ -844,7 +851,7 @@ Array php_drift_x11_wait(Float timeoutMs)
             // 有唤醒管道但没 X display（headless IO 场景）：直接睡在管道上。
             struct timeval tv;
             struct timeval *ptv = nullptr;
-            double ms = (double)timeoutMs;
+            double ms = waitMs;
             if (ms >= 0.0) {
                 tv.tv_sec = (long)(ms / 1000.0);
                 tv.tv_usec = (long)((ms - (double)tv.tv_sec * 1000.0) * 1000.0);
@@ -872,7 +879,7 @@ Array php_drift_x11_wait(Float timeoutMs)
         // 真正阻塞：select 同时盯 X connection 与唤醒管道。
         struct timeval tv;
         struct timeval *ptv = nullptr;
-        double ms = (double)timeoutMs;
+        double ms = waitMs;
         if (ms >= 0.0) {
             tv.tv_sec = (long)(ms / 1000.0);
             tv.tv_usec = (long)((ms - (double)tv.tv_sec * 1000.0) * 1000.0);

@@ -77,13 +77,14 @@ final class RenderAnimatedProxy extends RenderProxyBox
 
         $this->rampFrom = $current;
         $this->ramp = new AnimatedValue(0.0, self::HALF_LIFE_MS);
+        $this->bindAnimationOwner($this->ramp);
         $this->ramp->toward(1.0);
         parent::setMods($start);
 
         // ★★ 本方法在 **settle 期间**跑，而 `tickAnimations()` 在 settle **之前**
         //   已经跑过 ⇒ 不排下一帧就永远没人 tick 这条斜坡（现象：改了修饰，
-        //   画面一动不动，且不报错）。`toward()` 顺手置的 `animationScan` 负责让
-        //   下一帧**找到**我们（全扫），所以不必把自己塞进活跃表。
+        //   画面一动不动，且不报错）。`toward()` 已把宿主节点登记进活跃表
+        //   （`bindAnimationOwner`），下一帧直接走表找到我们（不再全扫）。
         $this->pipeline()->scheduleNextFrame();
     }
 

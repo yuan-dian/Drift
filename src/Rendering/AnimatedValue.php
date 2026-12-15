@@ -58,6 +58,12 @@ final class AnimatedValue
     private float $lastDelta = 0.0;
 
     /**
+     * 已绑定的宿主元素（`object` 以免 Rendering 依赖 Widget）。绑了 ⇒ 起飞直接
+     * 入活跃表；没绑 ⇒ 回落全树发现（`toward()` 的旧路径）。
+     */
+    private ?object $owner = null;
+
+    /**
      * @param float $value 初值（作为当前值与目标值）
      * @param float $halfLifeMs 半衰期（毫秒）：每过这么久，剩余距离减半。
      *        `55` ≈ 150ms 走到 85%、370ms 收口（一帧 16ms 时约 23 帧）——
@@ -91,6 +97,15 @@ final class AnimatedValue
     }
 
     /**
+     * 绑定宿主元素：`toward()` 起飞时直接把它入活跃表，不走全树扫描。
+     * @internal 宿主（RenderObject / State）在创建或换盒时调
+     */
+    public function bindOwner(object $owner): void
+    {
+        $this->owner = $owner;
+    }
+
+    /**
      * 置新目标。
      *
      * ★ 同值不动：否则每帧重设同一个目标会把"已收口"打回"在跑"，帧时钟永不
@@ -108,15 +123,18 @@ final class AnimatedValue
         // 首帧重新走"只记起点"那条路，避免用一个很久以前的时间戳算出巨大 dt。
         $this->lastTs = null;
 
-        // ★★ **值的起飞点就是"帧时钟该发现我"的现场**。帧时钟不再
-        //   每帧问全树，只在"可能有新动画起步"的帧做一次发现 —— 而**所有**跟手态
-        //   动画（悬停 / 滚动滑行 / 滚动条淡出 / `AnimatedScalar` 一族）都从这里起飞，
-        //   所以这一行覆盖了全部，不需要每个宿主各补一句（那会漏，且漏了是静默的：
-        //   滚轮滚了、偏移不动、没有任何报错）。
-        // ★ 只在**目标真的变了**时到这里（上面那条早退）⇒ 不是每帧都请求全扫。
+        // ★★ **值的起飞点就是"帧时钟该发现我"的现场**。绑了宿主就只报那一个
+        //   节点（O(1) 入活跃表）—— 悬停切换 / 滚动每帧都变，全树扫描会让每次
+        //   起手都 O(树)；没绑才回落全树发现（兼容无宿主的驱动）。
+        // ★ 只在**目标真的变了**时到这里（上面那条早退）⇒ 不是每帧都请求。
         // ★ 不 `scheduleNextFrame()`：本类此前不叫醒帧时钟，加它会改变既有行为
         //   （`toward()` 之后谁来出帧是宿主的责任，见 `State::requestFrame()`）。
-        Pipeline::current()->requestAnimationScan();
+        $pipeline = Pipeline::current();
+        if ($this->owner !== null) {
+            $pipeline->noteActiveAnimation($this->owner);
+        } else {
+            $pipeline->requestAnimationScan();
+        }
     }
 
     /** 立即到某个值（不产生过渡；用于状态重置 / 首次布局） */
