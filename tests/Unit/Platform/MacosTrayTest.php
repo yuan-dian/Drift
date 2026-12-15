@@ -34,9 +34,9 @@ final class MacosTrayTest extends SmokeTestCase
         $code = (string) preg_replace('#/\*.*?\*/#s', '', $mm);
         $code = (string) preg_replace('#//[^\n]*#', '', $code);
 
-        foreach (['label', 'enabled', 'checked', 'separator'] as $key) {
+        foreach (['id', 'label', 'enabled', 'checked', 'separator'] as $key) {
             check(
-                '桥 · macOS set_menu 读取四键 IR 的 ' . $key,
+                '桥 · macOS set_menu 读取五键 IR 的 ' . $key,
                 str_contains($code, 'a.get("' . $key . '")'),
             );
         }
@@ -69,7 +69,7 @@ final class MacosTrayTest extends SmokeTestCase
         check(
             '协议 · macOS tray 输出 action、tray-menu 输出 id',
             str_contains($code, 'out.set("action", String(event.action.c_str()))')
-                && str_contains($code, 'out.set("id", (Int)event.index)'),
+                && str_contains($code, 'out.set("id", (Int)event.id)'),
         );
         check(
             '泵 · 吞掉右键 NSEvent 后循环顶仍查事件队列',
@@ -93,12 +93,12 @@ final class MacosTrayTest extends SmokeTestCase
     {
         $tray = new MacosTray();
         $items = [
-            ['label' => '显示', 'enabled' => true, 'checked' => false, 'separator' => false],
-            ['label' => '', 'enabled' => false, 'checked' => false, 'separator' => true],
+            ['id' => 1, 'label' => '显示', 'enabled' => true, 'checked' => false, 'separator' => false],
+            ['id' => 2, 'label' => '', 'enabled' => false, 'checked' => false, 'separator' => true],
         ];
 
         check('端口 · install 透传参数', $tray->install('提示', 'info') === true);
-        check('端口 · setMenu 透传四键原数组（下标不改）', $tray->setMenu($items) === true);
+        check('端口 · setMenu 透传五键原数组（id 不改）', $tray->setMenu($items) === true);
         $tray->remove();
 
         $calls = macosTrayCalls();
@@ -143,7 +143,7 @@ final class MacosTrayTest extends SmokeTestCase
         $second = $input->poll();
         check(
             '回灌 · macOS id=2 ⇒ TrayMenuItemActivatedEvent(2)',
-            $second instanceof TrayMenuItemActivatedEvent && $second->index === 2,
+            $second instanceof TrayMenuItemActivatedEvent && $second->id === 2,
         );
 
         $this->flushChecks();

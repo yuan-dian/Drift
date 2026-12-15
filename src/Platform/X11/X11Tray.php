@@ -48,7 +48,7 @@ final class X11Tray implements Tray
 
     private string $icon = 'app';
 
-    /** @var list<array{label: string, enabled: bool, checked: bool, separator: bool}> */
+    /** @var list<array{id: int, label: string, enabled: bool, checked: bool, separator: bool}> */
     private array $menuItems = [];
 
     private static int $sequence = 0;
@@ -160,7 +160,7 @@ final class X11Tray implements Tray
     /**
      * 设置右键菜单。空数组 = 清除（右键回到无菜单状态）。
      *
-     * ★ yad 的菜单只有 name/action/icon，没有勾选/禁用位；四键 IR 不缩水：
+     * ★ yad 的菜单只有 name/action/icon，没有勾选/禁用位；标量 IR 不缩水：
      *   `checked` 渲染为 `✓ ` 前缀、`enabled=false` 渲染为 ` (禁用)` 后缀且不绑动作。
      *   这是渲染降级，不是应用 API 分支（成熟框架在 Linux 也要重设菜单才生效）。
      */
@@ -195,12 +195,12 @@ final class X11Tray implements Tray
     /**
      * yad 菜单串（纯函数，测试直接断言）。
      *
-     * @param list<array{label: string, enabled: bool, checked: bool, separator: bool}> $items
+     * @param list<array{id: int, label: string, enabled: bool, checked: bool, separator: bool}> $items
      */
     public static function menuSpec(array $items, string $fifo): string
     {
         $parts = [];
-        foreach ($items as $i => $item) {
+        foreach ($items as $item) {
             if ($item['separator'] ?? false) {
                 $parts[] = '';   // yad：空 name = 分隔线
                 continue;
@@ -217,7 +217,7 @@ final class X11Tray implements Tray
             }
             $label = \implode('', $labelParts);
             $action = ($item['enabled'] ?? true)
-                ? self::fifoWrite('menu:' . $i . '\\n', $fifo)
+                ? self::fifoWrite('menu:' . (int) $item['id'] . '\\n', $fifo)
                 : 'true';
             $parts[] = $label . self::FIELD_SEP . $action;
         }

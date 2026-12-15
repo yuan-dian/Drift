@@ -29,23 +29,23 @@ final class X11TrayTest extends SmokeTestCase
     public function testMenuSpecKeepsFourKeySemanticsAcrossYadLimits(): void
     {
         $items = [
-            ['label' => '显示', 'enabled' => true, 'checked' => false, 'separator' => false],
-            ['label' => '静音', 'enabled' => true, 'checked' => true, 'separator' => false],
-            ['label' => '', 'enabled' => false, 'checked' => false, 'separator' => true],
-            ['label' => "退出\x1eA\x1fB", 'enabled' => false, 'checked' => false, 'separator' => false],
-            ['label' => 'File_Open', 'enabled' => true, 'checked' => false, 'separator' => false],
+            ['id' => 10, 'label' => '显示', 'enabled' => true, 'checked' => false, 'separator' => false],
+            ['id' => 11, 'label' => '静音', 'enabled' => true, 'checked' => true, 'separator' => false],
+            ['id' => 12, 'label' => '', 'enabled' => false, 'checked' => false, 'separator' => true],
+            ['id' => 13, 'label' => "退出\x1eA\x1fB", 'enabled' => false, 'checked' => false, 'separator' => false],
+            ['id' => 14, 'label' => 'File_Open', 'enabled' => true, 'checked' => false, 'separator' => false],
         ];
         $parts = explode("\x1e", X11Tray::menuSpec($items, '/tmp/drift-fifo'));
 
         check('IR · 五项描述产出五段（分隔线占一段）', count($parts) === 5);
-        check('IR · 普通项带 menu:0 动作', str_contains($parts[0] ?? '', 'menu:0\\n'));
+        check('IR · 普通项带自带 id 的 menu:10 动作', str_contains($parts[0] ?? '', 'menu:10\\n'));
         check('IR · 菜单动作经 sh -c 执行（yad 不解释重定向）', str_contains($parts[0] ?? '', 'sh -c '));
         check('IR · checked 渲染为可见前缀', str_starts_with($parts[1] ?? '', '✓ 静音'));
         check('IR · 分隔线是空 name（yad 协议）', ($parts[2] ?? null) === '');
         check(
             'IR · disabled 可见且不绑动作',
             str_contains($parts[3] ?? '', ' (禁用)')
-                && !str_contains($parts[3] ?? '', 'menu:3'),
+                && !str_contains($parts[3] ?? '', 'menu:13'),
         );
         $disabledLabel = explode("\x1f", $parts[3] ?? '', 2)[0] ?? '';
         check(
@@ -122,7 +122,7 @@ final class X11TrayTest extends SmokeTestCase
         $second = $input->poll();
         check(
             '回灌 · Linux id=2 ⇒ TrayMenuItemActivatedEvent(2)',
-            $second instanceof TrayMenuItemActivatedEvent && $second->index === 2,
+            $second instanceof TrayMenuItemActivatedEvent && $second->id === 2,
         );
 
         $this->flushChecks();

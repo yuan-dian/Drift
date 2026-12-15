@@ -58,6 +58,12 @@ final class AppEnvironment implements Environment
 
     private bool $notifyRejectedReported = false;
 
+    /**
+     * 托盘菜单项的下一个身份号（从 1 起，0 留给原生菜单的"取消"）。
+     * 单调递增而不是按下标：壳回灌带 id，菜单重构 / 过滤不会错位到别的回调。
+     */
+    private int $nextTrayMenuId = 1;
+
     public function __construct(
         private readonly OverlayManager $overlay,
         private readonly PumpHost $pumps,
@@ -235,16 +241,18 @@ final class AppEnvironment implements Environment
         $wire = [];
         $handlers = [];
         foreach ($items as $item) {
+            $id = $this->nextTrayMenuId++;
             $wire[] = [
+                'id' => $id,
                 'label' => $item->labelValue(),
                 'enabled' => $item->enabledValue(),
                 'checked' => $item->checkedValue(),
                 'separator' => $item->separatorValue(),
             ];
-            $handlers[] = $item->handlerValue();
+            $handlers[$id] = $item->handlerValue();
         }
 
-        // 失败时菜单没变 ⇒ 回调表也不动（否则壳里还是旧菜单、回灌下标落到新闭包上）
+        // 失败时菜单没变 ⇒ 回调表也不动（否则壳里还是旧菜单、回灌后缀落到新闭包上）
         if (!$tray->setMenu($wire)) {
             if (!$this->trayMenuMissingReported) {
                 $this->trayMenuMissingReported = true;

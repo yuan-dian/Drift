@@ -66,7 +66,7 @@ struct MacEvent
     int w = 0;
     int h = 0;
     std::string action;
-    int index = -1;
+    int id = -1;
 };
 
 static std::deque<MacEvent> g_events;
@@ -101,6 +101,7 @@ static void pushEvent(const MacEvent &event)
 
 struct MacTrayMenuItem
 {
+    int id = 0;
     std::string label;
     bool enabled = true;
     bool checked = false;
@@ -120,11 +121,11 @@ static void pushTrayActivation(const char *action)
     pushEvent(event);
 }
 
-static void pushTrayMenu(int index)
+static void pushTrayMenu(int id)
 {
     MacEvent event;
     event.type = "tray-menu";
-    event.index = index;
+    event.id = id;
     pushEvent(event);
 }
 
@@ -200,7 +201,7 @@ static Array popEvent()
     } else if (event.type == "tray") {
         out.set("action", String(event.action.c_str()));
     } else if (event.type == "tray-menu") {
-        out.set("id", (Int)event.index);
+        out.set("id", (Int)event.id);
     }
 
     return out;
@@ -1267,7 +1268,7 @@ static NSMenu *buildTrayMenu()
                    action:@selector(traySelect:)
             keyEquivalent:@""];
         entry.target = g_trayTarget;
-        entry.tag = (NSInteger)i;
+        entry.tag = (NSInteger)item.id;
         entry.enabled = item.enabled;
         entry.state = item.checked ? NSControlStateValueOn : NSControlStateValueOff;
         [menu addItem:entry];
@@ -1366,6 +1367,7 @@ Bool php_drift_macos_tray_set_menu(Array items)
             }
             Array a = v;
             MacTrayMenuItem item;
+            item.id = (int)a.get("id").toInt();
             item.label = std::string(a.get("label").toCString());
             item.enabled = a.get("enabled").toBool();
             item.checked = a.get("checked").toBool();

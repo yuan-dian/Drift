@@ -51,9 +51,9 @@ final class TrayNotifierTest extends TestCase
         $tray = new Win32Tray();
 
         $items = [
-            ['label' => '显示', 'enabled' => true, 'checked' => false, 'separator' => false],
-            ['label' => '', 'enabled' => true, 'checked' => false, 'separator' => true],
-            ['label' => '静音', 'enabled' => false, 'checked' => true, 'separator' => false],
+            ['id' => 1, 'label' => '显示', 'enabled' => true, 'checked' => false, 'separator' => false],
+            ['id' => 2, 'label' => '', 'enabled' => true, 'checked' => false, 'separator' => true],
+            ['id' => 3, 'label' => '静音', 'enabled' => false, 'checked' => true, 'separator' => false],
         ];
         self::assertTrue($tray->setMenu($items));
         self::assertSame([$items], $GLOBALS['DRIFT_SMOKE_TRAY_MENUS']);

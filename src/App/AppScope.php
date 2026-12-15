@@ -395,13 +395,13 @@ final class AppScope
         return $this;
     }
 
-    /** @return list<\Closure|null> 托盘菜单项回调（与 `setMenu()` 列表同序） */
+    /** @return array<int, \Closure|null> 托盘菜单项回调（键 = 下发时的 `id`） */
     public function trayMenuHandlers(): array
     {
         return $this->trayMenuHandlers;
     }
 
-    /** @param list<\Closure|null> $handlers */
+    /** @param array<int, \Closure|null> $handlers */
     public function setTrayMenuHandlers(array $handlers): self
     {
         $this->trayMenuHandlers = $handlers;
