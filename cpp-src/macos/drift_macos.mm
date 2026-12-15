@@ -11,7 +11,9 @@
  *   Skia 预编译包；`present()` 收整块 RGBA，一次跨边界。
  * ★ 坐标口径：ABI 边界一律**物理像素**（与 win32 / x11 同口径）。AppKit 的
  *   `bounds` / `frame` / 事件坐标都是点，故进出各乘或除一次 `backingScaleFactor`。
- * ★ 未接（显式返回空 / no-op，不是静默降级）：原生对话框、托盘、
+ * ★ 托盘走 `NSStatusItem + NSMenu`：进程级状态栏项，关窗后仍在；菜单数据来自
+ *   PHP 的四键标量数组，选中项按下标回灌，与 Win32 同一套事件协议。
+ * ★ 未接（显式返回空 / no-op，不是静默降级）：原生对话框、通知、
  *   完整 IME、NSAccessibility。PHP 侧对应端口返回 null，契约允许。
  */
 
@@ -61,6 +63,8 @@ struct MacEvent
     bool shift = false;
     int w = 0;
     int h = 0;
+    std::string action;
+    int index = -1;
 };
 
 static std::deque<MacEvent> g_events;
@@ -90,6 +94,69 @@ static void pushEvent(const MacEvent &event)
 {
     g_events.push_back(event);
 }
+
+// ── 托盘（进程级，关窗后仍在） ───────────────────────────────────────────
+
+struct MacTrayMenuItem
+{
+    std::string label;
+    bool enabled = true;
+    bool checked = false;
+    bool separator = false;
+};
+
+static NSStatusItem *g_trayItem = nil;
+static NSMenu *g_trayMenu = nil;
+static std::vector<MacTrayMenuItem> g_trayItems;
+static id g_trayRightMonitor = nil;
+
+static void pushTrayActivation(const char *action)
+{
+    MacEvent event;
+    event.type = "tray";
+    event.action = action;
+    pushEvent(event);
+}
+
+static void pushTrayMenu(int index)
+{
+    MacEvent event;
+    event.type = "tray-menu";
+    event.index = index;
+    pushEvent(event);
+}
+
+@interface DriftTrayTarget : NSObject
+- (void)trayActivate:(id)sender;
+- (void)traySelect:(NSMenuItem *)sender;
+@end
+
+@implementation DriftTrayTarget
+
+- (void)trayActivate:(id)sender
+{
+    (void)sender;
+    // 菜单非空时左键由 AppKit 弹 NSMenu，不再发 click（同 Win32：有菜单就不发 context）。
+    if (g_trayMenu != nil) {
+        return;
+    }
+    NSEvent *event = NSApp.currentEvent;
+    NSInteger clicks = event == nil ? 1 : event.clickCount;
+    if (clicks >= 2) {
+        pushTrayActivation("double-click");
+    } else {
+        pushTrayActivation("click");
+    }
+}
+
+- (void)traySelect:(NSMenuItem *)sender
+{
+    pushTrayMenu((int)sender.tag);
+}
+
+@end
+
+static DriftTrayTarget *g_trayTarget = nil;
 
 static Array popEvent()
 {
@@ -128,6 +195,10 @@ static Array popEvent()
     } else if (event.type == "resize") {
         out.set("w", (Int)event.w);
         out.set("h", (Int)event.h);
+    } else if (event.type == "tray") {
+        out.set("action", String(event.action.c_str()));
+    } else if (event.type == "tray-menu") {
+        out.set("id", (Int)event.index);
     }
 
     return out;
@@ -741,6 +812,11 @@ Array php_drift_macos_wait(Float timeoutMs)
         //   ioWakeDrain() 下一次必把丢掉的唤醒补上。ms >= 0 语义不变。
         constexpr double pollSliceMs = 50.0;
         for (;;) {
+            // 托盘回调 / 菜单动作会把事件压进队列；事件监视器也可能吞掉原 NSEvent，
+            // 所以每一轮都要先看队列，不能只在函数入口看一次。
+            if (!g_events.empty()) {
+                return popEvent();
+            }
             NSDate *until = [NSDate dateWithTimeIntervalSinceNow:
                 (ms < 0.0 ? pollSliceMs : ms) / 1000.0];
             NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny
@@ -1161,6 +1237,148 @@ Int php_drift_io_stop()
     drift::io::setWakeHook(nullptr, nullptr);
     drift::macos::stopIoPipe();
     return (Int)0;
+}
+
+// ── 托盘（NSStatusItem / NSMenu） ─────────────────────────────────────────
+
+/** 从已登记的四键数据重建 NSMenu；图标 remove / install 后菜单仍在（同 Win32 / Qt）。 */
+static NSMenu *buildTrayMenu()
+{
+    if (g_trayItems.empty()) {
+        return nil;
+    }
+    if (g_trayTarget == nil) {
+        g_trayTarget = [[DriftTrayTarget alloc] init];
+    }
+
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
+    // 默认 autoenablesItems=YES 会按 target/action 覆盖 entry.enabled，禁用项又变可点。
+    menu.autoenablesItems = NO;
+    for (size_t i = 0; i < g_trayItems.size(); i++) {
+        const MacTrayMenuItem &item = g_trayItems[i];
+        if (item.separator) {
+            [menu addItem:[NSMenuItem separatorItem]];
+            continue;
+        }
+        NSMenuItem *entry = [[NSMenuItem alloc]
+            initWithTitle:toNSString(String(item.label))
+                   action:@selector(traySelect:)
+            keyEquivalent:@""];
+        entry.target = g_trayTarget;
+        entry.tag = (NSInteger)i;
+        entry.enabled = item.enabled;
+        entry.state = item.checked ? NSControlStateValueOn : NSControlStateValueOff;
+        [menu addItem:entry];
+    }
+    return menu;
+}
+
+static NSImage *trayImage(const std::string &icon)
+{
+    NSString *name = NSImageNameApplicationIcon;
+    if (icon == "info") {
+        name = NSImageNameInfo;
+    } else if (icon == "warn" || icon == "error") {
+        name = NSImageNameCaution;
+    }
+    NSImage *image = [NSImage imageNamed:name] ?: [NSImage imageNamed:NSImageNameApplicationIcon];
+    // 状态栏按模板图渲染（跟随浅色 / 深色外观），不用应用彩色图标。
+    [image setTemplate:YES];
+    return image;
+}
+
+Bool php_drift_macos_tray_install(String tooltip, String icon)
+{
+    @autoreleasepool {
+        ensureApp();
+        if (g_trayItem == nil) {
+            g_trayItem = [[NSStatusBar systemStatusBar]
+                statusItemWithLength:NSVariableStatusItemLength];
+        }
+        if (g_trayItem == nil) {
+            return Bool(false);
+        }
+        if (g_trayTarget == nil) {
+            g_trayTarget = [[DriftTrayTarget alloc] init];
+        }
+
+        NSStatusBarButton *button = g_trayItem.button;
+        button.image = trayImage(std::string(icon.data(), icon.length()));
+        button.toolTip = toNSString(tooltip);
+        button.target = g_trayTarget;
+        button.action = @selector(trayActivate:);
+        g_trayMenu = buildTrayMenu();
+        g_trayItem.menu = g_trayMenu;
+
+        if (g_trayRightMonitor == nil) {
+            g_trayRightMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskRightMouseDown
+                                                                       handler:^NSEvent *(NSEvent *event) {
+                NSWindow *statusWindow = g_trayItem.button.window;
+                if (statusWindow == nil || event.window != statusWindow) {
+                    return event;
+                }
+                // 右键也弹同一份原生菜单；没有菜单时回到 context 激活。
+                // 吞掉原事件，wait() 每轮先查队列，不会被这一吞卡住。
+                if (g_trayMenu != nil) {
+                    [g_trayItem popUpStatusItemMenu:g_trayMenu];
+                } else {
+                    pushTrayActivation("context");
+                }
+                return (NSEvent *)nil;
+            }];
+        }
+
+        return Bool(true);
+    }
+}
+
+void php_drift_macos_tray_remove()
+{
+    @autoreleasepool {
+        if (g_trayRightMonitor != nil) {
+            [NSEvent removeMonitor:g_trayRightMonitor];
+            g_trayRightMonitor = nil;
+        }
+        if (g_trayItem != nil) {
+            [[NSStatusBar systemStatusBar] removeStatusItem:g_trayItem];
+            g_trayItem = nil;
+        }
+        // 菜单数据不跟着图标走：重装后菜单仍在（同 Win32 / Qt）。
+        g_trayMenu = nil;
+    }
+}
+
+Bool php_drift_macos_tray_set_menu(Array items)
+{
+    @autoreleasepool {
+        if (g_trayTarget == nil) {
+            g_trayTarget = [[DriftTrayTarget alloc] init];
+        }
+        std::vector<MacTrayMenuItem> next;
+        size_t n = items.count();
+        next.reserve(n);
+        for (size_t i = 0; i < n; i++) {
+            Variant v = items.get((zend_ulong)i);
+            if (!v.isArray()) {
+                continue;
+            }
+            Array a = v;
+            MacTrayMenuItem item;
+            item.label = std::string(a.get("label").toCString());
+            item.enabled = a.get("enabled").toBool();
+            item.checked = a.get("checked").toBool();
+            item.separator = a.get("separator").toBool();
+            next.push_back(item);
+        }
+
+        g_trayItems.swap(next);
+        g_trayMenu = buildTrayMenu();
+        if (g_trayItem != nil) {
+            g_trayItem.menu = g_trayMenu;
+        }
+
+        return Bool(true);
+    }
 }
 
 // ── 图片解码（ImageIO → RGBA） ────────────────────────────────────────────

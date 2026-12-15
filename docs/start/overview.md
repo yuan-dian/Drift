@@ -61,7 +61,7 @@ X11 目前由 `probes/linux_x11/app/main.php` 直接装配（尚无面向应用�
 
 边界是现状陈述，不是承诺清单：
 
-- **平台**：Win32 为完整桌面实现（单实例锁已接：互斥 + 唤起已有窗口；全屏 / 置顶 / 显示器枚举已接；托盘与系统通知已接，托盘右键原生菜单 `Tray::setMenu()` 已接（X11 未接菜单）；）Linux x64（X11）已过 T2 端到端门，但仍是能力子集（无 Wayland / AT-SPI / 完整 IME 组合输入 / per-monitor DPI；剪贴板为 xclip UTF-8 纯文本，对话框/托盘依赖 zenity/yad，暗色与高对比度走 XSettings/环境兜底，单实例未接，全屏 / 置顶走 EWMH 但未真机验证，显示器枚举未接）；macOS arm64（AppKit）已接 Skia CPU 光栅并过编译 + 真窗口探针门，但未做人工真机验收，仍是能力子集（`.app` 由 LaunchServices 保证单实例）。T2 入口与差异见[平台端口](../guides/platform-ports.md)。
+- **平台**：Win32 为完整桌面实现（单实例锁已接：互斥 + 唤起已有窗口；全屏 / 置顶 / 显示器枚举已接；托盘与系统通知已接，托盘右键原生菜单 `Tray::setMenu()` 已接；）Linux x64（X11）已过 T2 端到端门，但仍是能力子集（无 Wayland / AT-SPI / 完整 IME 组合输入 / per-monitor DPI；剪贴板为 xclip UTF-8 纯文本，对话框/托盘依赖 zenity/yad（托盘菜单走 yad 原生菜单 + 桥内 FIFO 回灌，无 XEmbed 宿主不保证显示），暗色与高对比度走 XSettings/环境兜底，单实例未接，全屏 / 置顶走 EWMH 但未真机验证，显示器枚举未接）；macOS arm64（AppKit）已接 Skia CPU 光栅并过编译 + 真窗口探针门，但未做人工真机验收，仍是能力子集（`.app` 由 LaunchServices 保证单实例；托盘与原生右键菜单已接，系统通知未接）。T2 入口与差异见[平台端口](../guides/platform-ports.md)。
 - **交互**：无触控、无笔；i18n 已闭环（随包消息表 + 系统语言协商 + 占位符对账 + 日期/时刻与数字分组按 CLDR 子集排版；复数、月名、非拉丁数字仍不做），见[文本与主题](../guides/text-and-theme.md)。
 - **架构**：`Application` 仍是门面式的上帝类；无增量布局与 damage rect。环境值由 `EnvironmentScope` 沿树下行，控件从 `BuildContext` 取 `env()` / `locale()` / `messages()`，不再逐层手传。
 - **调试**：已有帧因果、重放、结构树与真机检查器叠加（`composer debug` 系列），但还不是成熟 DevTools：逐帧完整结构快照、layer / GPU、属性回写仍缺，现状与缺口见[调试器成熟度路线](../concepts/debugger-roadmap.md)。

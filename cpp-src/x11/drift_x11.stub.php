@@ -19,6 +19,17 @@ function drift_x11_minimize(int $hwnd): void {}
 function drift_x11_window_position(int $hwnd): array {}
 function drift_x11_window_state(int $hwnd): array {}
 function drift_x11_wait(float $timeout_ms): array {}
+
+/**
+ * 托盘事件通道：桥建 FIFO 并把它并进 `drift_x11_wait()` 的 select 集合。
+ *
+ * yad 的 click / 菜单 action 是外部进程执行的 shell 命令，写一行到这个 FIFO：
+ * `click` ⇒ `tray` 事件；`menu:N` ⇒ `tray-menu` 事件。没有这条通道时外部助手
+ * 的事件无法叫醒 PHP 泵，只能等下一条 X 事件才被取走（同 Win32 同步回调坑）。
+ */
+function drift_x11_tray_watch(string $path): bool {}
+function drift_x11_tray_unwatch(): void {}
+
 function drift_x11_present(int $hwnd, string $rgba, int $width, int $height): void {}
 
 /**

@@ -64,9 +64,9 @@ final class TrayNotifierTest extends TestCase
     }
 
     #[Test]
-    public function testX11TrayHasNoMenuYet(): void
+    public function testX11TrayQueuesMenuBeforeInstall(): void
     {
-        self::assertFalse((new X11Tray())->setMenu([]), 'X11 未接菜单必须明确 false，不假装支持');
+        self::assertTrue((new X11Tray())->setMenu([]), '未安装时先记下菜单，install() 后随 yad 一起下发');
     }
 
     #[Test]
