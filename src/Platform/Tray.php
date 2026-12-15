@@ -16,8 +16,8 @@ namespace Drift\Platform;
  *   由 `Application::onTrayActivated()` 接收；托盘本身是应用级（无窗口归属）。
  * ★ 右键菜单是原生菜单（系统画、系统管交互），**不是**窗口内浮层：托盘可在所有窗口
  *   关掉/隐藏时存在，自绘浮层没有承载点。设了菜单后右键弹菜单，选中项经
- *   `Input\TrayMenuItemActivatedEvent` 回灌（下标与 `setMenu()` 的列表同序），
- *   此时不再发 `context` 激活事件。
+ *   `Input\TrayMenuItemActivatedEvent` 回灌（带回该项的 `id`），此时不再发 `context`
+ *   激活事件。
  *
  * @api platform
  */
@@ -40,11 +40,13 @@ interface Tray
      * `true` = 已设置（壳里存下这份菜单，下次右键弹出）；`false` = 平台未实现菜单或
      * 系统拒绝 —— 此时菜单与已登记的回调都**不变**。
      *
-     * ★ 项是**标量数组**（同 §5.1「只传标量」）：`label`（string）/ `enabled`（bool）/
-     *   `checked`（bool）/ `separator`（bool）；四键都给（`onSelect` 回调不跨端口）。
+     * ★ 项是**标量数组**（同 §5.1「只传标量」）：`id`（int）/ `label`（string）/
+     *   `enabled`（bool）/ `checked`（bool）/ `separator`（bool）；五键都给
+     *   （`onSelect` 回调不跨端口）。
+     * ★ `id` 由框架分配、菜单内唯一且 >= 1（0 留给"取消"）：选中回灌的就是它，
+     *   不靠位置下标 —— 壳侧跳过任意项也不移位。
      *
-     * @param list<array{label: string, enabled: bool, checked: bool, separator: bool}> $items
-     *        顺序即回灌下标（含分隔线，占位不点击）
+     * @param list<array{id: int, label: string, enabled: bool, checked: bool, separator: bool}> $items
      */
     public function setMenu(array $items): bool;
 }

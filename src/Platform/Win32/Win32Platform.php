@@ -325,7 +325,7 @@ final class Win32Platform implements Platform
         }
 
         if ($type === 'tray-menu') {
-            // 菜单项下标（`setMenu()` 列表位置）：非负整数，否则说明桥与平台不同步
+            // 菜单项 id（`setMenu()` 下发时自带）：非负整数，否则说明桥与平台不同步
             $id = $event['id'] ?? null;
             if (!\is_int($id) || $id < 0) {
                 Errors::report('托盘菜单事件缺少合法 id（桥与平台不同步）', Errors::DIAGNOSTIC);

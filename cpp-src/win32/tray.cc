@@ -51,6 +51,7 @@ std::wstring g_lastTooltip;
 std::string g_lastIcon;
 
 struct TrayMenuItem {
+    int id = 0;
     std::wstring label;
     bool enabled = true;
     bool checked = false;
@@ -77,8 +78,8 @@ bool addOrUpdateTray(const std::wstring &tooltip, const std::string &icon);
 
 /**
  * 弹系统原生菜单（模态：菜单开着时帧停，与拖边框的系统模态循环同类）。
- * 选中项经 `TPM_RETURNCMD` 的返回值入队（id = 下标 + 1，0 = 取消）；分隔线不设 id。
- * 坐标来自回调 `wParam`：鼠标 = 光标位置，键盘 = 图标左上角（同 Qt）。
+ * 选中项经 `TPM_RETURNCMD` 的返回值入队（id = 项自带的稳定 id，0 = 取消）；
+ * 分隔线不设 id。坐标来自回调 `wParam`：鼠标 = 光标位置，键盘 = 图标左上角（同 Qt）。
  */
 void showTrayMenu(int x, int y) {
     HMENU menu = CreatePopupMenu();
@@ -99,7 +100,7 @@ void showTrayMenu(int x, int y) {
         if (item.checked) {
             flags |= MF_CHECKED;
         }
-        AppendMenuW(menu, flags, (UINT_PTR)(i + 1), literalMenuText(item.label).c_str());
+        AppendMenuW(menu, flags, (UINT_PTR)item.id, literalMenuText(item.label).c_str());
     }
 
     // ★ 不先 SetForegroundWindow，点菜单外面不会消失（KB135788）；sink 是隐藏顶层窗
@@ -112,7 +113,7 @@ void showTrayMenu(int x, int y) {
     DestroyMenu(menu);
 
     if (cmd > 0) {
-        drift::win32::enqueueTrayMenu(cmd - 1);
+        drift::win32::enqueueTrayMenu(cmd);
     }
 }
 
@@ -332,6 +333,7 @@ Bool php_drift_win_tray_set_menu(Array items) {
         }
         Array a = v;
         TrayMenuItem item;
+        item.id = (int)a.get("id").toInt();
         item.label = toWide(String(std::string(a.get("label").toCString())));
         item.enabled = a.get("enabled").toBool();
         item.checked = a.get("checked").toBool();

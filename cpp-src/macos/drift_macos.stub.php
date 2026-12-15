@@ -135,7 +135,7 @@ function drift_macos_tray_remove(): void {}
 
 /**
  * 设置右键菜单；空数组 = 清除（右键回到 `context` 事件）。
- * 项形状与 Win32 相同：`label / enabled / checked / separator` 四键。
+ * 项形状与 Win32 相同：`id / label / enabled / checked / separator` 五键。
  */
 function drift_macos_tray_set_menu(array $items): bool {}
 

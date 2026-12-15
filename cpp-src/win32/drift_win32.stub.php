@@ -509,10 +509,11 @@ function drift_win_tray_remove(): void {}
 /**
  * 设置托盘右键菜单（**空数组 = 清除菜单**）。
  *
- * `$items` 每项是关联数组：`label`（string）/ `enabled`（bool）/ `checked`（bool）/
- * `separator`（bool）。`label` 按**纯文本**显示（`&` 不作用助记符）。设了非空菜单后
+ * `$items` 每项是关联数组：`id`（int，框架分配、菜单内唯一且 >= 1）/
+ * `label`（string）/ `enabled`（bool）/ `checked`（bool）/ `separator`（bool）。
+ * `label` 按**纯文本**显示（`&` 不作用助记符）。设了非空菜单后
  * 右键弹系统原生菜单（`TrackPopupMenuEx`），选中项经泵回传 `tray-menu` 命名事件
- * （`id` = 该项在下发列表里的下标）；清空后右键回到 `tray` 的 `context` 激活事件。
+ * （`id` = 该项自带的稳定 id，0 留给取消）；清空后右键回到 `tray` 的 `context` 激活事件。
  *
  * @return bool 菜单已存入壳（`true`）；本函数不失败，保留返回值以便与其它托盘桥对齐
  */

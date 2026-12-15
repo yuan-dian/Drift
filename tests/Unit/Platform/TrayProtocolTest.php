@@ -167,8 +167,8 @@ final class TrayProtocolTest extends SmokeTestCase
         check('回灌 · 泵到一条 tray-menu 事件', $platform->pumpEvents() === 1);
         $event = $input->poll();
         check(
-            '回灌 · tray-menu id=2 ⇒ TrayMenuItemActivatedEvent(index=2)',
-            $event instanceof TrayMenuItemActivatedEvent && $event->index === 2,
+            '回灌 · tray-menu id=2 ⇒ TrayMenuItemActivatedEvent(id=2)',
+            $event instanceof TrayMenuItemActivatedEvent && $event->id === 2,
             'event=' . ($event === null ? 'null' : $event::class),
         );
 
@@ -202,8 +202,8 @@ final class TrayProtocolTest extends SmokeTestCase
     {
         $hits = [];
         $scope = AppScope::make()->setTrayMenuHandlers([
-            null,
-            static function () use (&$hits): void {
+            1 => null,
+            2 => static function () use (&$hits): void {
                 $hits[] = 'mute';
             },
         ]);
@@ -212,15 +212,15 @@ final class TrayProtocolTest extends SmokeTestCase
 
         check(
             '回调 · TrayMenuItemActivatedEvent 被 handleSystemEvent 认领',
-            $app->handleSystemEvent(new TrayMenuItemActivatedEvent(1)) === true,
+            $app->handleSystemEvent(new TrayMenuItemActivatedEvent(2)) === true,
         );
-        check('回调 · 下标命中登记的回调', $hits === ['mute'], 'hits=' . json_encode($hits));
+        check('回调 · id 命中登记的回调', $hits === ['mute'], 'hits=' . json_encode($hits));
 
         // 表内 null = 没绑回调（含分隔线）：点击无动作，不是不同步
         Errors::reset();
         check(
             '回调 · 无回调项被认领但不报错',
-            $app->handleSystemEvent(new TrayMenuItemActivatedEvent(0)) === true
+            $app->handleSystemEvent(new TrayMenuItemActivatedEvent(1)) === true
                 && Errors::recentDiagnostics() === []
                 && $hits === ['mute'],
         );
@@ -229,8 +229,8 @@ final class TrayProtocolTest extends SmokeTestCase
         $app->handleSystemEvent(new TrayMenuItemActivatedEvent(5));
         $diags = Errors::recentDiagnostics();
         check(
-            '回调 · 越界下标留一条 Diagnostic（不静默吞）',
-            count($diags) === 1 && str_contains($diags[0] ?? '', '托盘菜单下标越界'),
+            '回调 · 未登记的 id 留一条 Diagnostic（不静默吞）',
+            count($diags) === 1 && str_contains($diags[0] ?? '', '托盘菜单 id 未登记'),
             'diag=' . json_encode($diags),
         );
 

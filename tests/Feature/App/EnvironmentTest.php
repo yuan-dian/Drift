@@ -249,7 +249,7 @@ final class EnvironmentTest extends TestCase
     public function testSetTrayMenuForwardsItemsAndRegistersHandlers(): void
     {
         $tray = new class implements Tray {
-            /** @var list<list<array{label: string, enabled: bool, checked: bool, separator: bool}>> */
+            /** @var list<list<array{id: int, label: string, enabled: bool, checked: bool, separator: bool}>> */
             public array $menus = [];
 
             public bool $menuResult = true;
@@ -286,20 +286,20 @@ final class EnvironmentTest extends TestCase
 
         self::assertTrue($env->setTrayMenu($items));
         self::assertCount(1, $tray->menus);
-        self::assertCount(3, $tray->menus[0], '分隔线也是占位项（下标对齐）');
+        self::assertCount(3, $tray->menus[0], '分隔线也是占位项（保留 id 身份）');
         self::assertSame([
-            ['label' => '显示', 'enabled' => true, 'checked' => false, 'separator' => false],
-            ['label' => '', 'enabled' => true, 'checked' => false, 'separator' => true],
-            ['label' => '静音', 'enabled' => false, 'checked' => true, 'separator' => false],
-        ], $tray->menus[0], '端口收到标量数组（四键都给）；enabled/checked 是正向语义');
+            ['id' => 1, 'label' => '显示', 'enabled' => true, 'checked' => false, 'separator' => false],
+            ['id' => 2, 'label' => '', 'enabled' => true, 'checked' => false, 'separator' => true],
+            ['id' => 3, 'label' => '静音', 'enabled' => false, 'checked' => true, 'separator' => false],
+        ], $tray->menus[0], '端口收到标量数组（五键都给、id 从 1 起）；enabled/checked 是正向语义');
 
         $handlers = $scope->trayMenuHandlers();
-        self::assertCount(3, $handlers, '回调表与下发列表同序');
-        self::assertNull($handlers[1], '分隔线没有回调');
-        self::assertNotNull($handlers[0]);
-        self::assertNotNull($handlers[2]);
-        $handlers[0]();
-        $handlers[2]();
+        self::assertCount(3, $handlers, '回调表按 id 索引');
+        self::assertNull($handlers[2], '分隔线没有回调');
+        self::assertNotNull($handlers[1]);
+        self::assertNotNull($handlers[3]);
+        $handlers[1]();
+        $handlers[3]();
         self::assertSame(['show', 'mute'], $hits);
 
         // 端口拒绝 ⇒ false，且回调表不动（壳里仍是旧菜单，下标不能落到新闭包）

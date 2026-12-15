@@ -1365,14 +1365,14 @@ final class AppShell implements TextEditingHost, InputHost, OverlayHost, PumpHos
 
             if ($this->root !== null) {
                 $handlers = $this->scope->trayMenuHandlers();
-                if (!array_key_exists($event->index, $handlers)) {
+                if (!array_key_exists($event->id, $handlers)) {
                     Errors::report(
-                        sprintf('托盘菜单下标越界：index=%d（菜单与回调表不同步）', $event->index),
+                        sprintf('托盘菜单 id 未登记：id=%d（菜单与回调表不同步）', $event->id),
                         Errors::DIAGNOSTIC,
                     );
                 } else {
                     // 表内为 null = 该项没绑回调（含分隔线）：点击无动作，不是不同步
-                    $handler = $handlers[$event->index];
+                    $handler = $handlers[$event->id];
                     if ($handler !== null) {
                         $handler();
                     }
