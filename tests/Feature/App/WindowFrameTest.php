@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\App;
 
+use Drift\App\FramePhase;
 use Drift\Dev\Smoke\App\TfApplication;
 use Drift\Dev\Smoke\App\ZeroViewportApplication;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
@@ -88,6 +89,41 @@ final class WindowFrameTest extends SmokeTestCase
             '零视口 · 还原后按新尺寸重排（早退不留死状态）',
             ($zeroApp->root()?->effectiveBox()?->size()?->width ?? -1.0) === 200.0,
             'rootW=' . ($zeroApp->root()?->effectiveBox()?->size()?->width ?? -1.0),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 零视口早退也要走 FramePhase::end()（带跳过名单）：漏掉 ⇒ frames 少计、量具出现静默口子。
+     */
+    public function testZeroViewportFrameIsCountedInFrameTrace(): void
+    {
+        $before = FramePhase::$report;
+        $path = \sys_get_temp_dir() . '/frame-zero-' . \getmypid() . '.out';
+        FramePhase::$report = $path;
+        try {
+            FramePhase::reset();
+            FramePhase::$on = true;
+            $app = new ZeroViewportApplication();
+            $c = BoxConstraints::tight(new Size(320.0, 240.0));
+            $app->attach(new SurfaceProbe(), $c);
+            $app->frame(16.0, $c);
+            $app->frame(32.0, BoxConstraints::tight(new Size(0.0, 0.0)));
+            FramePhase::flush();
+            $report = (string) @\file_get_contents($path);
+        } finally {
+            FramePhase::$report = $before;
+            @\unlink($path);
+            FramePhase::reset();
+        }
+
+        check(
+            '零视口 · FramePhase 计入跳过帧而非漏记（frames=3 skipped=1 violations=0）',
+            \str_contains($report, 'frames     3')
+                && \str_contains($report, 'skipped    1')
+                && \str_contains($report, 'violations 0'),
+            \str_replace("\n", ' | ', $report),
         );
 
         $this->flushChecks();

@@ -51,6 +51,12 @@ final class ImageAssets implements ImageSource
         return self::$current;
     }
 
+    /** @internal 自检用：装配到的后台端口（`null` = 没装 ⇒ 网络图会 rejected） */
+    public function host(): ?TaskHost
+    {
+        return $this->host;
+    }
+
     public function cached(string $url, int $width): ?ImageHandle
     {
         $path = $this->cachePath($url);

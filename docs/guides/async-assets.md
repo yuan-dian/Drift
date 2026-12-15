@@ -39,7 +39,7 @@ Image::make()->asset('https://cdn.example.com/a.png')->width(300.0);          //
 
 网络图的下载、解码、诊断全在 App 侧完成，Widget 只收一个 handle；`Future` 不穿 Widget 层。组合根一次装配：
 
-`AppScope::setTaskHost($host)` →（可选）`AppScope::setImageCache($cacheDir, $cacheKey)` → `ImageAssets::install($host, $cacheDir, $cacheKey)` → `Image::setSource($source)` → `ImageState` 取端口 → `ImageAssets::fetch()`（内部 `TaskHost::submit()` + `Future`）→ `FetchImageJob`。两个 `set` 的调用顺序无关，后设的那个会带着已有配置重新装配。
+`AppScope::setTaskHost($host)` →（可选）`AppScope::setImageCache($cacheDir, $cacheKey)` → `ImageAssets::install($host, $cacheDir, $cacheKey)` → `Image::setSource($source)` → `ImageState` 取端口 → `ImageAssets::fetch()`（内部 `TaskHost::submit()` + `Future`）→ `FetchImageJob`。两个 `set` 都是装配期 API：必须在第一个窗口 `attach()` 之前调（之后调用抛 `LogicException`）；调用顺序无关，后设的那个会带着已有配置重新装配。只调 `setImageCache()` 也可以，自动接 `AppScope::taskHost()`（未表态时为默认 `SyncTaskHost`）。
 
 `FetchImageJob` 是框架自带的 `NamedJob` + `TimedJob`，由 `CoreJobs::register()` 在 `ProcessTaskHost` 与 worker 两侧各自合并，应用注册表不用改。它只依赖构造器参数（`url` / `cacheDir` / `cacheKey`），不读任何静态服务，所以 worker 侧无须装配。单图 HTTP 上限比 Host 默认墙钟长，避免慢图被兜底超时掐死。
 

@@ -20,6 +20,7 @@
 
 ## Unreleased
 
+- **首帧时基统一到平台单调钟（A249，Breaking：`@api` 签名变更）**：`WindowSet::open()` 把 `Platform::now()` 传给 `Application::attach(..., float $timestampMs = 0.0)`（尾参可选，直接调用默认 `0.0` 保留合成时基），`AppShell` 在 mount 前记下它并用它跑首帧 —— 此前首帧硬编码 `0.0`，与平台单调钟（Win32 QPC / X11 `CLOCK_MONOTONIC` / macOS `steady_clock`，均自开机起算）不同源：attach 前 `after(N)` 在首个真实帧立即判过期，起手动画把起点钉在 0、次帧直接跳到终点。`PumpHost` 把首帧前的 `after()` 存为相对延时，到首帧 `pumpTimers()` 再落 `due = 帧戳 + delay`。`AppScope::setImageCache()` 改用 `taskHost()`（只调它也能接默认 `SyncTaskHost`，不再装成 `null` 让网络图静默 rejected）并加 `attach()` 后守卫（抛 `LogicException`）；新增 `ImageAssets::host()` 自检读法。`FramePhase::end()` / `assertOrder()` 增可选跳过名单（尾参），报告加 `skipped` 行；`AppShell` 零视口早退带跳过名单调用，帧量具不再漏计。
 - **托盘菜单 review 修正**：X11 清空菜单改为按保存的 tooltip / icon 重装 yad 助手（yad 的 stdin `menu:` 遇空值直接忽略，写空串清不掉旧菜单），并校验 `fwrite` 写满全长、短写返回 `false`；`--no-markup` 让 tooltip 按纯文本显示；macOS `NSMenu.autoenablesItems = NO`，否则 AppKit 会按 target/action 把 `enabled=false` 的项重新启用。
 
 - **Linux/X11 托盘与原生右键菜单（A247）**：`X11Tray` 补齐 `Tray::setMenu()`，与 Win32 / macOS 共用 `label / enabled / checked / separator` 四键 IR 和 `tray` / `tray-menu` 事件协议（下标即 id，含分隔线），不扩端口、不改 `TrayActivation`。事件回灌走桥内 FIFO：yad 的左键 activation 与菜单动作写 `click` / `menu:N` 行，`php_drift_x11_wait()` 把读端并入 `select()` 并翻译成统一事件，保持一个写端避免 EOF 空转。yad 只支持 name/action/icon，四键 IR 降级渲染为 `✓ ` 前缀、` (禁用)` 后缀与空 name 分隔线；控制字符 `\x1e` / `\x1f` 防文案打断协议，GTK 助记符把字面下划线双写；动作用 `sh -c` 包裹，因为 yad 经 `g_spawn_command_line_async()` 执行、不解释 `>` 重定向。仍是 XEmbed / GtkStatusIcon 路径，`install()` 只证明助手进程启动；没有 XEmbed 托盘宿主的桌面不保证图标出现，SNI / dbusmenu 另起裁决。
