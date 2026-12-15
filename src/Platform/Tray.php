@@ -12,7 +12,12 @@ namespace Drift\Platform;
  * ★ `install()` 返回 `bool` 而不是 `void`：托盘创建会因为"资源管理器还没起来"
  *   而失败（Windows 上有名的一类时序问题），调用方需要能决定"重试 / 降级到无托盘"。
  *
- * ⏳ **M1 不实现**：`Win32Platform::tray()` 返回 `null`。
+ * ★ 激活事件走 `Input\TrayActivatedEvent`（`click` / `double-click` / `context`），
+ *   由 `Application::onTrayActivated()` 接收；托盘本身是应用级（无窗口归属）。
+ * ★ 右键菜单是原生菜单（系统画、系统管交互），**不是**窗口内浮层：托盘可在所有窗口
+ *   关掉/隐藏时存在，自绘浮层没有承载点。设了菜单后右键弹菜单，选中项经
+ *   `Input\TrayMenuItemActivatedEvent` 回灌（下标与 `setMenu()` 的列表同序），
+ *   此时不再发 `context` 激活事件。
  *
  * @api platform
  */
@@ -26,6 +31,20 @@ interface Tray
      */
     public function install(string $tooltip, string $icon = 'app'): bool;
 
-    /** 移除；**未装过不是错误**（幂等） */
+    /** 移除图标；**未装过不是错误**（幂等）。不动已设菜单（重装后菜单仍在，同 Qt）。 */
     public function remove(): void;
+
+    /**
+     * 设置右键菜单；**空数组 = 清除菜单**（右键回到 `context` 激活事件）。
+     *
+     * `true` = 已设置（壳里存下这份菜单，下次右键弹出）；`false` = 平台未实现菜单或
+     * 系统拒绝 —— 此时菜单与已登记的回调都**不变**。
+     *
+     * ★ 项是**标量数组**（同 §5.1「只传标量」）：`label`（string）/ `enabled`（bool）/
+     *   `checked`（bool）/ `separator`（bool）；四键都给（`onSelect` 回调不跨端口）。
+     *
+     * @param list<array{label: string, enabled: bool, checked: bool, separator: bool}> $items
+     *        顺序即回灌下标（含分隔线，占位不点击）
+     */
+    public function setMenu(array $items): bool;
 }

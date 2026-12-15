@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Platform\Win32;
 
+use Drift\Errors;
 use Drift\Geometry\Axis;
 use Drift\Input\CloseRequestedEvent;
 use Drift\Input\FilesDroppedEvent;
@@ -15,12 +16,16 @@ use Drift\Input\SemanticsInvokeEvent;
 use Drift\Input\SemanticsScrollEvent;
 use Drift\Input\SemanticsSetValueEvent;
 use Drift\Input\ThemeChangedEvent;
+use Drift\Input\TrayActivatedEvent;
+use Drift\Input\TrayActivation;
+use Drift\Input\TrayMenuItemActivatedEvent;
 use Drift\Input\WindowDeactivatedEvent;
 use Drift\Platform\Clipboard;
 use Drift\Platform\Dialog;
 use Drift\Platform\InputSource;
 use Drift\Platform\InstanceLock;
 use Drift\Platform\Launcher;
+use Drift\Platform\Notifier;
 use Drift\Platform\Platform;
 use Drift\Platform\PlatformHooks;
 use Drift\Platform\Screen;
@@ -58,6 +63,10 @@ final class Win32Platform implements Platform
     private ?Win32Clipboard $clipboard = null;
 
     private ?Win32Dialog $dialog = null;
+
+    private ?Win32Tray $tray = null;
+
+    private ?Win32Notifier $notifier = null;
 
     private ?Win32Launcher $launcher = null;
 
@@ -179,7 +188,12 @@ final class Win32Platform implements Platform
 
     public function tray(): ?Tray
     {
-        return null;   // M2+
+        return $this->tray ??= new Win32Tray();
+    }
+
+    public function notifier(): ?Notifier
+    {
+        return $this->notifier ??= new Win32Notifier();
     }
 
     public function launcher(): ?Launcher
@@ -290,6 +304,35 @@ final class Win32Platform implements Platform
             // WM_ACTIVATE 且 WA_INACTIVE：消费者收口指针手势（capturePointer 的释放路径）。
             // 只发失活、不发对称激活。
             $this->inputOf($handle)->push(new WindowDeactivatedEvent());
+
+            return 1;
+        }
+
+        if ($type === 'tray') {
+            // 桥的字符串在唯一入口解析；未知或缺失都说明 C++ 与 enum 漂移，报出来而不是当 click
+            $wire = $event['action'] ?? null;
+            $action = \is_string($wire) ? TrayActivation::tryFrom($wire) : null;
+            if ($action === null) {
+                $shown = \is_string($wire) ? $wire : '(缺失)';
+                Errors::report('未知托盘 action：' . $shown . '（桥与 TrayActivation 不同步）', Errors::DIAGNOSTIC);
+
+                return 0;
+            }
+            // 托盘是应用级（无窗口归属）：按主窗队列投递（`hwnd = 0` 回落主窗）
+            $this->inputOf($handle)->push(new TrayActivatedEvent($action));
+
+            return 1;
+        }
+
+        if ($type === 'tray-menu') {
+            // 菜单项下标（`setMenu()` 列表位置）：非负整数，否则说明桥与平台不同步
+            $id = $event['id'] ?? null;
+            if (!\is_int($id) || $id < 0) {
+                Errors::report('托盘菜单事件缺少合法 id（桥与平台不同步）', Errors::DIAGNOSTIC);
+
+                return 0;
+            }
+            $this->inputOf($handle)->push(new TrayMenuItemActivatedEvent($id));
 
             return 1;
         }

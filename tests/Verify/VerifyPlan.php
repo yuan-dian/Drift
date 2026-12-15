@@ -235,7 +235,7 @@ final class VerifyPlan
                 'layer'   => 'behavior',
                 'tier'    => 'pr',
                 'class'   => 'pixel',
-                'label'   => '整页像素基线（35 页独立把 RGBA 算出来，逐字节比）',
+                'label'   => '整页像素基线（逐页独立把 RGBA 算出来，逐字节比）',
                 'command' => [$php, $root . '/tools/golden-raster.php', '--check', '--pages', '--json'],
             ],
             'smoke' => [

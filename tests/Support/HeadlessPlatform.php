@@ -9,6 +9,7 @@ use Drift\Platform\Dialog;
 use Drift\Platform\InputSource;
 use Drift\Platform\InstanceLock;
 use Drift\Platform\Launcher;
+use Drift\Platform\Notifier;
 use Drift\Platform\Platform;
 use Drift\Platform\PlatformHooks;
 use Drift\Platform\Screen;
@@ -107,6 +108,13 @@ final class HeadlessPlatform implements Platform
     }
 
     public function tray(): ?Tray
+    {
+        $this->calls[] = __FUNCTION__;
+
+        return null;
+    }
+
+    public function notifier(): ?Notifier
     {
         $this->calls[] = __FUNCTION__;
 

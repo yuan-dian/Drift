@@ -10,6 +10,7 @@ use Drift\Async\Future;
 use Drift\Commands\CommandHandler;
 use Drift\Input\AcceleratorTable;
 use Drift\Input\KeyChord;
+use Drift\Input\TrayActivation;
 use Drift\Widget\Page;
 use Drift\Widget\Snackbar;
 use Drift\Widget\Widget;
@@ -25,6 +26,7 @@ use App\Showcase\Pages\FeedbackPage;
 use App\Showcase\Pages\LoadMorePage;
 use App\Showcase\Pages\SnackbarPage;
 use App\Showcase\Pages\TablePage;
+use App\Showcase\Pages\TrayPage;
 use App\Showcase\Stores\ButtonsStore;
 
 /**
@@ -104,6 +106,7 @@ final class ShowcaseApplication extends Application
             FeedbackPage::class => static fn(): Widget|Page => new FeedbackPage($env),
             LoadMorePage::class => static fn(): Widget|Page => new LoadMorePage($fetchRows),
             SnackbarPage::class => static fn(): Widget|Page => new SnackbarPage($env),
+            TrayPage::class => static fn(): Widget|Page => new TrayPage($env),
             // 表格 Ctrl+C → 剪贴板：注入门面才声明 onCopy（golden 默认 new 不注入 ⇒ 行为不变）。
             TablePage::class => static fn(): Widget|Page => new TablePage($env),
         ];
@@ -231,6 +234,14 @@ final class ShowcaseApplication extends Application
     public function setConfirmClose(bool $enabled): void
     {
         $this->confirmClose = $enabled;
+    }
+
+    /**
+     * 托盘图标被激活：应用内弹一条 Snackbar，证明事件真的从壳回灌到了应用。
+     */
+    protected function onTrayActivated(TrayActivation $action): void
+    {
+        $this->showSnackbar(Snackbar::make('托盘图标被激活：' . $action->value));
     }
 
     /**

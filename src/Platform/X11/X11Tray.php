@@ -30,6 +30,12 @@ final class X11Tray implements Tray
     /** @var resource|null */
     private $process = null;
 
+    /** 内置图标名 → freedesktop 图标名；通知与托盘共用同一份映射 */
+    public static function iconName(string $icon): string
+    {
+        return self::ICONS[$icon] ?? self::ICONS['app'];
+    }
+
     public static function available(): bool
     {
         return self::helper() !== null;
@@ -46,7 +52,7 @@ final class X11Tray implements Tray
         $argv = [
             $helper,
             '--notification',
-            '--image=' . (self::ICONS[$icon] ?? self::ICONS['app']),
+            '--image=' . self::iconName($icon),
             '--text=' . $tooltip,
         ];
         $command = \implode(' ', \array_map('escapeshellarg', $argv));
@@ -94,6 +100,16 @@ final class X11Tray implements Tray
             \proc_terminate($process, 9);  // 不追杀就留僵尸/孤儿图标
         }
         \proc_close($process);
+    }
+
+    /**
+     * X11 托盘菜单未接：yad `--notification` 的菜单要读它的 stdout 事件流才能回灌
+     * （现在 stdout 直接丢 `/dev/null`，连 click 都回不到应用），且 yad 菜单只有
+     * 平铺文本、没有勾选/禁用。先明确返回 false（菜单不变），等 X11 事件通道补齐。
+     */
+    public function setMenu(array $items): bool
+    {
+        return false;
     }
 
     private static function helper(): ?string

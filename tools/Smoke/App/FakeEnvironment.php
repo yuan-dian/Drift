@@ -47,6 +47,23 @@ final class FakeEnvironment implements Environment
 
     public bool $urlResult = true;
 
+    /** @var list<array{0: string, 1: string}> `[tooltip, icon]` */
+    public array $trayInstalls = [];
+
+    public int $trayRemovals = 0;
+
+    public bool $trayResult = true;
+
+    /** @var list<list<\Drift\Widget\TrayMenuItem>> 每次 `setTrayMenu()` 的快照（按下标对应回调） */
+    public array $trayMenus = [];
+
+    public bool $trayMenuResult = true;
+
+    /** @var list<array{0: string, 1: string, 2: string}> `[title, body, icon]` */
+    public array $notifications = [];
+
+    public bool $notifyResult = true;
+
     /** 无边框窗：`true` ⇒ 顶条画自绘按钮。默认 `false`（有原生标题栏） */
     public bool $windowDragSupported = false;
 
@@ -173,6 +190,32 @@ final class FakeEnvironment implements Environment
         $this->openedUrls[] = $url;
 
         return $this->urlResult;
+    }
+
+    public function installTray(string $tooltip, string $icon = 'app'): bool
+    {
+        $this->trayInstalls[] = [$tooltip, $icon];
+
+        return $this->trayResult;
+    }
+
+    public function removeTray(): void
+    {
+        $this->trayRemovals++;
+    }
+
+    public function notify(string $title, string $body, string $icon = 'info'): bool
+    {
+        $this->notifications[] = [$title, $body, $icon];
+
+        return $this->notifyResult;
+    }
+
+    public function setTrayMenu(array $items): bool
+    {
+        $this->trayMenus[] = $items;
+
+        return $this->trayMenuResult;
     }
 
     // ── 窗口 ────────────────────────────────────────────────────────────

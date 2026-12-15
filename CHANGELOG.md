@@ -20,9 +20,28 @@
 
 ## Unreleased
 
+- **托盘 / 通知 / 图标与 apiface 的 review 修正（A245）**：Win32 托盘回调改用 `NOTIFYICON_VERSION_4`（同 Qt）——`NIN_SELECT` / `NIN_KEYSELECT` 发 `click`、`WM_LBUTTONDBLCLK` 发 `double-click` 并吞掉随后的重复 `NIN_SELECT`（双击不再出两次 click，键盘激活不再被当右键）、`WM_CONTEXTMENU` 用回调 `wParam` 锚点坐标；监听 `TaskbarCreated` 广播（Explorer 重启后重加图标，提权进程动态放行 UIPI）；托盘事件入队后 `wakePump()`（explorer 以同步消息发回调，WndProc 在 `GetMessageW` 内执行，不叫醒泵事件会滞留到下一则消息）；气泡 `app` 图标按 `SM_CXICON` 取（配 `NIIF_LARGE_ICON`），托盘按 `SM_CXSMICON`。X11 `notify-send` 参数加 `--`（标题 / 正文以 `-` 开头不再被当选项）；`Environment::notify` 系统未受理时留一条 Diagnostic、`removeTray` 缺端口真正静默；`Win32Platform::translate()` 缺 `action` 字段也报 Diagnostic。`SvgPathParser` 拒绝 `Z` 开头的非 M 路径并补 `\f` 分隔符；`IconSet::path()` 缓存 0..1 基准路径（解析 0.030 → 0.001 ms/次，返回副本防污染）。`ApiSurface` 契约判定改按修饰符集合（补回 `abstract public` / `final public` / `abstract public static` 与接口省 `public` 的 28 条漏收：`Application::buildRoot()`、`StatefulWidget::createState()`、`RenderObject::paint()` 等）。
+
 - **SVG path 子集与图标数据源（A244）**：`Path` 新增三次贝塞尔 `cubicTo()`（`CMD_CUBIC`）与 `Path::fromSvg(string $d): self`——支持 SVG path `d` 子集 `M/m L/l H/h V/v C/c S/s Q/q T/t A/a Z/z`（隐式参数重复、相对 / 紧贴 / 指数数字；椭圆弧按 SVG 1.1 转 ≤ 90° 三次贝塞尔；语法错抛带字节位置的 `InvalidArgumentException`）。命令表由 5 槽扩为 7 槽 `[cmd, x1, y1, x2, y2, x3, y3]`（**破坏 `Path::commands()` 返回形状**，短命令尾部补 0）；Skia 桥 `coords` 每命令由 4 个 float 改 6 个（24 字节步长，C++ `buildSkPath` 认 `CUBIC`），Raster 三次曲线按 24 段扁平化。`IconSet` 22 个内置图标的图形数据改为 SVG `d` 串（几何等价，页面基线不变），`Icon` 新增 `svg(string $d, float $size = 16.0, float $viewBox = 24.0)`（标准 24 方格图标数据的直接入口，`viewBox` 非正抛异常）。
 
-- **`@api` 基线补上接口 / 抽象类的实例契约（A239）**：此前 `ApiSurface` 只收「独立 `@api` 标注的成员」和「类级 `@api` 的静态工厂」，接口的 public 方法、抽象类的 `abstract protected` 契约方法全部漏在基线外 —— 给 `Platform` / `WindowHost` / `RenderSurface` 加一个方法，`api-check` 一声不吭。现在这两类无条件进快照，自带 `@internal` 的方法仍排除；普通具体类维持只收工厂（避免基线暴涨）。基线一次性 +405 条、零删除 / 改签名。不是破坏性变更：没有改任何公开方法的签名，只是把本就存在的契约显式登记。
+- **托盘右键菜单（A242）**：`Platform\Tray` 新增 `setMenu(array $items): bool`（空数组 = 清除菜单；项为 `label` / `enabled` / `checked` / `separator` 四键标量数组）；Win32 用系统原生菜单（`TrackPopupMenuEx`，不缓存 `HMENU`），设了菜单后右键直接弹菜单、不再发 `TrayActivation::Context`，清空后回到 `context`。选中项回灌 `tray-menu` 事件（`id` = 下标）→ `Input\TrayMenuItemActivatedEvent` → 应用侧登记的回调（`Widget\Environment::setTrayMenu(list<Widget\TrayMenuItem>)`，`TrayMenuItem::make()->onSelect()` / `separator()` / `enabled()` / `checked()`，回调表存 `AppScope`）；非法 id / 越界下标报 Diagnostic 并丢弃，没绑 `onSelect` 的项点击无动作（端口只传标量，`onSelect` 回调留应用层）；Win32 托盘 helper 窗为隐藏顶层 tool window（非 `HWND_MESSAGE`，可作菜单 owner）、`label` 按纯文本显示（`&` 不作用助记符）。X11 `setMenu()` 返回 `false`（yad 事件通道未接）；macOS 仍无托盘。showcase `TrayPage` 增「托盘右键菜单」分区（设置 / 清除菜单 + 安静模式勾选）。
+
+- **托盘与系统通知（A240）**：`Platform` 新增可空壳服务 `notifier(): ?Notifier`
+  （`Notifier::notify(string $title, string $body, string $icon = 'info'): bool`），与 `Tray`
+  分开 —— X11 上托盘走 `yad`、通知走 `notify-send`，可用性互不依赖。`Tray` 补齐 Win32
+  实现（`Shell_NotifyIconW`，隐藏消息窗收回调）；托盘激活回传为
+  `Input\TrayActivatedEvent`（`click` / `double-click` / `context`）→ 新增
+  `Application::onTrayActivated(TrayActivation $action)` 钩子（`@api`，默认空）；
+  `TrayActivation` 是 string-backed enum，`value` 即 C++ wire 值，未知值报 Diagnostic
+  不静默当 `click`（A241，0.x 预览期破坏兼容）。Win32 通知走
+  `NIF_INFO` 气泡（Win10+ 显示为 Toast），未装托盘图标时自动补一个默认图标；X11 通知走
+  `notify-send`（缺失时 `notifier()` 为 `null`），后台派发不等助手退出以免冻泵（A241）；
+  macOS 两者仍为 `null`。
+  `Widget\Environment` 门面新增 `installTray()` / `removeTray()` / `notify()`（缺端口各留
+  一条 Diagnostic），`AppScope` 增 `tray()` / `notifier()` 槽（`setTray()` / `setNotifier()`）。
+  新增 showcase 页「托盘与系统通知」（`TrayPage`，route id `tray`）作为唯一消费者。
+
+- **`@api` 基线补上接口 / 抽象类的实例契约（A239）**：此前 `ApiSurface` 只收「独立 `@api` 标注的成员」和「类级 `@api` 的静态工厂」，接口的 public 方法、抽象类的 `abstract protected` 契约方法全部漏在基线外 —— 给 `Platform` / `WindowHost` / `RenderSurface` 加一个方法，`api-check` 一声不吭。现在这两类无条件进快照，自带 `@internal` 的方法仍排除；普通具体类维持只收工厂（避免基线暴涨）。基线一次性 +405 条、零删除 / 改签名。不是破坏性变更：没有改任何公开方法的签名，只是把本就存在的契约显式登记。A245 补修：判定改按修饰符集合（原精确前缀匹配漏掉 `abstract public` / `final public` / `abstract public static` 与接口省 `public` 的写法），再补 28 条（`Application::buildRoot()`、`StatefulWidget::createState()`、`RenderObject::paint()` 等），基线合计 1450。
 
 - **组合框语义角色与展开态（A238，Breaking）**。`Select` 的触发框从前报 `button`、
   `ComboBox` 的可编辑框从前报 `textfield`；两者现在都报 `combobox`，`name` 取框上文字、

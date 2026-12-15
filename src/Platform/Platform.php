@@ -5,7 +5,7 @@ namespace Drift\Platform;
 
 /**
  * 平台 = 能力端口的集合，不是上帝接口。
- * 五个子端口（每平台必有）、四个可空壳服务（不支持⇒null）、
+ * 五个子端口（每平台必有）、五个可空壳服务（不支持⇒null）、
  * 循环三入口（waitEvents 等 / pumpEvents 派发 / now 单调时钟）、目录与语言两项
  * 进程级查询（configDir / uiLanguages）。
  * 窗口级能力一律句柄参数化：两套"指定窗口"写法能力相同，多一层对象只增歧义；
@@ -52,6 +52,9 @@ interface Platform
     public function dialog(): ?Dialog;
 
     public function tray(): ?Tray;
+
+    /** 系统通知（一次性 OS 提醒）；不支持 ⇒ `null` */
+    public function notifier(): ?Notifier;
 
     /**
      * 把 http(s) 地址交给系统默认处理器；不支持 ⇒ `null`（调用方必须处理）。

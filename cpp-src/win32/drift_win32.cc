@@ -93,6 +93,7 @@ typedef BOOL (WINAPI *DriftSetWindowCompositionAttribute)(HWND, DriftWindowCompo
 #include "window_slot.h"
 #include "uia.h"
 #include "messages.h"
+#include "tray.h"
 
 using namespace php;
 
@@ -131,6 +132,8 @@ enum EventKind {
     kEvUiaScroll,
     kEvFilesDropped,
     kEvCloseRequested,
+    kEvTray,
+    kEvTrayMenu,
 };
 
 struct PendingEvent {
@@ -187,6 +190,8 @@ WindowSlot &slotOf(HWND hwnd) {
 //   而那是个**全局**问题（进程级）。UIA 之前的形状见 MULTI-WINDOW §5.1。
 std::set<HWND> g_liveWindows;   // createWindow 成功 ⇒ 加入；WM_DESTROY ⇒ 移除
 std::set<HWND> g_closeGuarded;  // 应用声明"关闭前要问我"的窗口
+/** 主窗 = 第一个建的窗口（托盘等应用级事件的投递目标；销毁时换给其余活窗） */
+HWND g_primaryWindow = NULL;
 
 /** `AdjustWindowRectExForDpi` 的前置声明（定义在文件后部，WndProc 要用） */
 void adjustFrameForDpi(RECT *rect, DWORD style, BOOL menu, DWORD exStyle, UINT dpi);
@@ -836,6 +841,9 @@ LRESULT CALLBACK driftWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             //   莫名继承了上一窗的关闭行为"（不报错、只在特定分配顺序下出现）。
             g_closeGuarded.erase(hwnd);
             g_liveWindows.erase(hwnd);
+            if (g_primaryWindow == hwnd) {
+                g_primaryWindow = g_liveWindows.empty() ? NULL : *g_liveWindows.begin();
+            }
             // ★ 槽里的**资源**必须在这里释放（槽本身留着 —— 退出路径还要读
             //   `lastGeom*`）：不释放就是每开一次窗口漏一张整屏位图 + 一个
             //   COM provider。`frame` 一并缩容，否则几十个窗口的历史帧会攒起来。
@@ -1489,6 +1497,22 @@ Array toArray(const PendingEvent &event) {
             out.set("type", "close-requested");
             break;
 
+        case kEvTray:
+            out.set("type", "tray");
+            if (event.a == 1) {
+                out.set("action", "double-click");
+            } else if (event.a == 2) {
+                out.set("action", "context");
+            } else {
+                out.set("action", "click");
+            }
+            break;
+
+        case kEvTrayMenu:
+            out.set("type", "tray-menu");
+            out.set("id", (Int)event.a);
+            break;
+
         default:
             out.set("type", "quit");
             break;
@@ -1648,6 +1672,40 @@ static HICON loadModuleIcon(HINSTANCE instance, int cx, int cy)
 
 }  // namespace
 
+namespace drift {
+namespace win32 {
+
+void enqueueTrayActivation(int action) {
+    PendingEvent event;
+    event.hwnd = g_primaryWindow;   // 应用级事件：投主窗
+    event.kind = kEvTray;
+    event.a = action;
+    event.b = 0;
+    event.c = 0;
+    event.d = 0;
+    event.e = 0;
+    g_queue.push_back(event);
+    // ★ 回调常以**同步消息**（explorer SendMessage）到达：WndProc 在 GetMessageW/PeekMessageW
+    //   内部执行，泵还阻塞在取消息上，不会自己回头查队列 ⇒ 必须投闹钟叫醒（同 enqueue）。
+    wakePump(event.hwnd);
+}
+
+void enqueueTrayMenu(int index) {
+    PendingEvent event;
+    event.hwnd = g_primaryWindow;
+    event.kind = kEvTrayMenu;
+    event.a = index;
+    event.b = 0;
+    event.c = 0;
+    event.d = 0;
+    event.e = 0;
+    g_queue.push_back(event);
+    wakePump(event.hwnd);
+}
+
+}  // namespace win32
+}  // namespace drift
+
 // ══════════════════════════════════════════════════════ 窗口生命周期 ══
 
 Int php_drift_win_create(String title, Int width, Int height) {
@@ -1732,6 +1790,9 @@ Int php_drift_win_create(String title, Int width, Int height) {
     // ★ 活窗口表：`WM_DESTROY` 里移除，空了才 `PostQuitMessage`
     //   （"关最后一个才退"的物质基础，见 WM_DESTROY）。
     g_liveWindows.insert(hwnd);
+    if (g_primaryWindow == NULL) {
+        g_primaryWindow = hwnd;
+    }
 
     // ★ A5-② 拖文件进窗：让本窗接受资源管理器的文件拖放。用老式 WM_DROPFILES
     //   协议（而非 OLE IDropTarget/RegisterDragDrop）—— 今天只需要"一批路径 +

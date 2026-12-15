@@ -492,6 +492,41 @@ function drift_win_set_cursor(int $hwnd, int $shape): void {}
  */
 function drift_win_uia_push(int $hwnd, array $nodes): void {}
 
+// ---- 托盘与系统通知（壳服务，A240 / A241；`Shell_NotifyIconW`） ----
+
+/**
+ * 装上（或更新）托盘图标；`false` = 失败（例如资源管理器未就绪）。
+ *
+ * `$icon` 是内置图标名：`app`（PE 的 MAINICON）/ `info` / `warn` / `error`。
+ * 图标是应用级（进程一份）；激活事件经泵回传为 `tray` 命名事件
+ * （`action` = `click` / `double-click` / `context`）。
+ */
+function drift_win_tray_install(string $tooltip, string $icon = 'app'): bool {}
+
+/** 移除托盘图标（幂等；未装过不是错误） */
+function drift_win_tray_remove(): void {}
+
+/**
+ * 设置托盘右键菜单（**空数组 = 清除菜单**）。
+ *
+ * `$items` 每项是关联数组：`label`（string）/ `enabled`（bool）/ `checked`（bool）/
+ * `separator`（bool）。`label` 按**纯文本**显示（`&` 不作用助记符）。设了非空菜单后
+ * 右键弹系统原生菜单（`TrackPopupMenuEx`），选中项经泵回传 `tray-menu` 命名事件
+ * （`id` = 该项在下发列表里的下标）；清空后右键回到 `tray` 的 `context` 激活事件。
+ *
+ * @return bool 菜单已存入壳（`true`）；本函数不失败，保留返回值以便与其它托盘桥对齐
+ */
+function drift_win_tray_set_menu(array $items): bool {}
+
+/**
+ * 发一条系统通知（`NIF_INFO` 气泡，Win10+ 显示为 Toast）。
+ *
+ * ★ 气泡挂在托盘图标上：未安装托盘图标时先自动装一个默认图标（tooltip 空）。
+ * ★ 标题 / 正文按 Win32 上限截断（64 / 256 宽字符）。
+ * @return bool `Shell_NotifyIconW` 是否受理
+ */
+function drift_win_notify(string $title, string $body, string $icon = 'info'): bool {}
+
 // ---- 剪贴板（§5.1 壳服务，M3 文本编辑三件套；只做纯文本 CF_UNICODETEXT） ----
 
 /**

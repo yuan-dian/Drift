@@ -569,6 +569,7 @@ $pageWiring = [
         static fn(int $page): Future => Future::pending(),
     ],
     'SnackbarPage' => static fn(): array => [new FakeEnvironment()],
+    'TrayPage' => static fn(): array => [new FakeEnvironment()],
 ];
 
 // ── 未接线的页必须在 $pageWiring 里，或在 $pageExempt 里**登记理由** ──

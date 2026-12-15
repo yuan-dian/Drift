@@ -16,6 +16,7 @@ use Drift\Platform\Dialog;
 use Drift\Platform\InputSource;
 use Drift\Platform\InstanceLock;
 use Drift\Platform\Launcher;
+use Drift\Platform\Notifier;
 use Drift\Platform\Platform;
 use Drift\Platform\PlatformHooks;
 use Drift\Platform\Screen;
@@ -149,6 +150,12 @@ final class MacosPlatform implements Platform
     public function tray(): ?Tray
     {
         // NSStatusItem 未接：同上，null 是合法回答。
+        return null;
+    }
+
+    public function notifier(): ?Notifier
+    {
+        // UNUserNotificationCenter 要 bundle id 与用户授权：M1 不做。
         return null;
     }
 
