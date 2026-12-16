@@ -186,8 +186,11 @@ final class SkiaCanvas implements Canvas
         //   `rotate(90); translate(10,0)` 变成 `R(p) + (10,0)`，正确答案是
         //   `R(p + (10,0))` —— 差一个旋转矩阵，画出来位置偏一大截。
         if ($this->devMode && $this->handle !== 0) {
-            $dpr = $this->scale->dpr;
-            drift_skia_translate($this->handle, $dx * $dpr, $dy * $dpr);
+            drift_skia_translate(
+                $this->handle,
+                $this->scale->deviceLength($dx),
+                $this->scale->deviceLength($dy),
+            );
 
             return;
         }
@@ -221,15 +224,14 @@ final class SkiaCanvas implements Canvas
 
         $this->enterDeviceMode();
 
-        $dpr = $this->scale->dpr;
         drift_skia_concat(
             $this->handle,
             (float) $matrix->a,
             (float) $matrix->b,
             (float) $matrix->c,
             (float) $matrix->d,
-            $tx * $dpr,
-            $ty * $dpr,
+            $this->scale->deviceLength($tx),
+            $this->scale->deviceLength($ty),
         );
     }
 
@@ -248,8 +250,11 @@ final class SkiaCanvas implements Canvas
         ++$this->skiaDepth;
 
         if ($this->offsetX !== 0.0 || $this->offsetY !== 0.0) {
-            $dpr = $this->scale->dpr;
-            drift_skia_translate($this->handle, $this->offsetX * $dpr, $this->offsetY * $dpr);
+            drift_skia_translate(
+                $this->handle,
+                $this->scale->deviceLength($this->offsetX),
+                $this->scale->deviceLength($this->offsetY),
+            );
             $this->offsetX = 0.0;
             $this->offsetY = 0.0;
         }
@@ -302,10 +307,9 @@ final class SkiaCanvas implements Canvas
             return;
         }
 
-        // 描边宽度不乘 dpr：`RasterCanvas::drawRect()` 在设备矩形上直接减
-        //   `strokeWidth`，两个后端要能互做 conformance ⇒ 口径必须一致。
         $stroke = $paint->isStroke();
-        $width = $paint->strokeWidth;
+        $radiusPx = $this->scale->deviceLength($radius);
+        $widthPx = $this->scale->deviceLength((float) $paint->strokeWidth);
         $argb = $paint->color->toArgb();
 
         $this->applyPaintSource($paint);
@@ -316,10 +320,10 @@ final class SkiaCanvas implements Canvas
             $device->top,
             $device->width,
             $device->height,
-            $radius,
+            $radiusPx,
             $argb,
             $stroke,
-            $width,
+            $widthPx,
         );
         $this->opAdd('op:shape', $t, (int) \round($device->width * $device->height));
         $this->clearPaintSource();
@@ -343,7 +347,6 @@ final class SkiaCanvas implements Canvas
         $originX = $x + $this->offsetX;
         $originY = $y + $this->offsetY;
 
-        $dpr = $this->scale->dpr;
         $paintArgb = $paint->color->toArgb();
 
         foreach ($paragraph->lines as $line) {
@@ -358,7 +361,7 @@ final class SkiaCanvas implements Canvas
 
                 // 每个 run 自己的颜色与字号（富文本）；`-1` = 用整段 Paint。
                 //   单段路径恒 `-1` 且 style === 段落 style ⇒ 逐字节不变。
-                $pixelSize = $run->style->size * $dpr;
+                $pixelSize = $this->scale->deviceLength((float) $run->style->size);
                 $argb = $run->argb >= 0 ? $run->argb : $paintArgb;
 
                 // ★ 数组攒 + implode，不能 `$data .= pack(...)`：二进制串在 AOT 下
@@ -372,14 +375,14 @@ final class SkiaCanvas implements Canvas
                     $parts[] = \pack(
                         'lff',
                         $glyph->codepoint,
-                        round(($pen + $glyph->offsetX) * $dpr),
-                        round(($baselineLogical + $glyph->offsetY) * $dpr),
+                        round($this->scale->deviceX((float) ($pen + $glyph->offsetX))),
+                        round($this->scale->deviceY((float) ($baselineLogical + $glyph->offsetY))),
                     );
                     $pen += $glyph->advance;
                 }
                 $data = \implode('', $parts);
                 // 面积用 run 的步进宽 × 设备字号：字形盒高约等于字号，够量具分档
-                $runArea = (int) \round(($pen - $penStart) * $dpr * $pixelSize);
+                $runArea = (int) \round($this->scale->deviceLength($pen - $penStart) * $pixelSize);
                 // 打包是纯 PHP（每字一次 round+pack）⇒ 与跨界分开记：
                 //   合在一起就分不清"该少画字"还是"该少跨界"。
                 $this->opAdd('op:glyph-pack', $tp);
@@ -415,9 +418,8 @@ final class SkiaCanvas implements Canvas
     }
 
     /**
-     * 椭圆：`draw_rect` 的同族调用（桥收到设备坐标；宽度不乘 dpr）。
-     * Skia 的 `drawOval` 描边居中 —— 与 `RasterCanvas::drawEllipse` 的
-     * "外减内收半宽"同口径（都是居中），两后端可互做 conformance。
+     * 椭圆：`draw_rect` 的同族调用（桥收到设备坐标）。Skia 的 `drawOval` 描边居中 ——
+     * 与 `RasterCanvas::drawEllipse` 的"外扩半宽减内收半宽"同口径。
      */
     public function drawEllipse(Rect $rect, Paint $paint): void
     {
@@ -430,7 +432,7 @@ final class SkiaCanvas implements Canvas
         }
 
         $stroke = $paint->isStroke();
-        $width = $paint->strokeWidth;
+        $widthPx = $this->scale->deviceLength((float) $paint->strokeWidth);
         $argb = $paint->color->toArgb();
 
         $this->applyPaintSource($paint);
@@ -443,17 +445,14 @@ final class SkiaCanvas implements Canvas
             $device->height,
             $argb,
             $stroke,
-            $width,
+            $widthPx,
         );
         // 外接框近似：椭圆实际是 π/4 倍，量具要的是量级不是精确面积
         $this->opAdd('op:shape', $t, (int) \round($device->width * $device->height));
         $this->clearPaintSource();
     }
 
-    /**
-     * 线段：端点叠加当前偏移后一次量化（`drawParagraph` 笔位同口径），
-     * 宽度不乘 dpr（`draw_rect` 同款口径）。只支持描边（桥只发 stroke）。
-     */
+    /** 线段：端点叠加当前偏移后一次量化（`drawParagraph` 笔位同口径）。只支持描边（桥只发 stroke）。 */
     public function drawLine(float $x1, float $y1, float $x2, float $y2, Paint $paint): void
     {
         if ($this->handle === 0) {
@@ -461,6 +460,7 @@ final class SkiaCanvas implements Canvas
         }
         CanvasCapabilities::assertStrokePaint($paint, 'drawLine');
 
+        $widthPx = $this->scale->deviceLength((float) $paint->strokeWidth);
         $this->applyPaintSource($paint);
         $t = SurfaceProfile::$on ? \hrtime(true) : 0;
         drift_skia_draw_line(
@@ -470,10 +470,10 @@ final class SkiaCanvas implements Canvas
             round($this->scale->deviceX($x2, $this->offsetX)),
             round($this->scale->deviceY($y2, $this->offsetY)),
             $paint->color->toArgb(),
-            $paint->strokeWidth,
+            $widthPx,
         );
-        $length = \hypot($x2 - $x1, $y2 - $y1) * $this->scale->dpr;
-        $this->opAdd('op:line', $t, (int) \round($length * $paint->strokeWidth));
+        $lengthPx = $this->scale->deviceLength(\hypot($x2 - $x1, $y2 - $y1));
+        $this->opAdd('op:line', $t, (int) \round($lengthPx * $widthPx));
         $this->clearPaintSource();
     }
 
@@ -495,6 +495,7 @@ final class SkiaCanvas implements Canvas
         }
 
         [$count, $verbs, $coords] = $this->packPath($path);
+        $widthPx = $this->scale->deviceLength((float) $paint->strokeWidth);
         $argb = $paint->color->toArgb();
 
         $this->applyPaintSource($paint);
@@ -506,7 +507,7 @@ final class SkiaCanvas implements Canvas
             $coords,
             $argb,
             $paint->isStroke(),
-            $paint->strokeWidth,
+            $widthPx,
         );
         $this->opAdd('op:path', $t);
         $this->clearPaintSource();
@@ -560,15 +561,13 @@ final class SkiaCanvas implements Canvas
     }
 
     /**
-     * 阴影（P4 · Optional）。被投影矩形走 `toDevice()`；偏移 / 圆角 / 模糊是长度量
-     * ⇒ 只缩放不平移（与渐变半径同纪律），统一乘 dpr 落到设备空间。
+     * 阴影（P4 · Optional）。被投影矩形走 `toDevice()`；偏移 / 圆角 / 模糊是长度量。
      */
     public function drawShadow(Shadow $shadow): void
     {
         if ($this->handle === 0) {
             return;
         }
-        $dpr = $this->scale->dpr;
         $device = $this->toDevice($shadow->rect);
 
         $t = SurfaceProfile::$on ? \hrtime(true) : 0;
@@ -576,10 +575,10 @@ final class SkiaCanvas implements Canvas
             $this->handle,
             $device->left, $device->top, $device->width, $device->height,
             $shadow->color->toArgb(),
-            $shadow->cornerRadius * $dpr,
-            $shadow->dx * $dpr,
-            $shadow->dy * $dpr,
-            $shadow->blur * $dpr,
+            $this->scale->deviceLength((float) $shadow->cornerRadius),
+            $this->scale->deviceLength((float) $shadow->dx),
+            $this->scale->deviceLength((float) $shadow->dy),
+            $this->scale->deviceLength((float) $shadow->blur),
         );
         $this->opAdd('op:shadow', $t, (int) \round($device->width * $device->height));
     }
@@ -612,11 +611,8 @@ final class SkiaCanvas implements Canvas
     }
 
     /**
-     * 模糊背景（毛玻璃底，Extended）。
-     * `sigma` 按 dpr 放大：模糊半径是视觉量（逻辑像素），设备像素要跟着
-     * dpr 走，否则 200% 缩放下玻璃会比设计稿"更硬"。
-     * 坐标走 `toDevice()` —— 与 `pushClip()` 同一条换算（偏移 + dpr + 量化），
-     * 否则"先裁剪再模糊"两者的边界会差一个亚像素。
+     * 模糊背景（毛玻璃底，Extended）。`sigma` 是逻辑长度（`deviceLength()`）；
+     * 坐标走 `toDevice()` —— 与 `pushClip()` 同一条换算，否则边界会差一个亚像素。
      */
     public function blurBackdrop(float $sigma, Rect $rect): void
     {
@@ -632,7 +628,7 @@ final class SkiaCanvas implements Canvas
         $t = SurfaceProfile::$on ? \hrtime(true) : 0;
         drift_skia_blur_backdrop(
             $this->handle,
-            $sigma * $this->scale->dpr,
+            $this->scale->deviceLength($sigma),
             $device->left,
             $device->top,
             $device->width,
@@ -728,15 +724,14 @@ final class SkiaCanvas implements Canvas
      */
     private function applyPaintSource(Paint $paint): void
     {
-        $dpr = $this->scale->dpr;
         $g = $paint->gradient;
         if ($g !== null) {
             // 端点/圆心是逻辑坐标 ⇒ 走 `Scale::deviceX/Y()`（与 `toDevice()` 同一变换，
-            //   不取整：渐变要连续）。径向半径 x2 是长度量 ⇒ 只缩放不平移。
+            //   不取整：渐变要连续）。径向半径 x2 是长度量。
             if ($g->isRadial()) {
                 $gx1 = $this->scale->deviceX((float) $g->x1, $this->offsetX);
                 $gy1 = $this->scale->deviceY((float) $g->y1, $this->offsetY);
-                $gx2 = $g->x2 * $dpr; // 半径：长度量，只缩放
+                $gx2 = $this->scale->deviceLength((float) $g->x2);
                 $gy2 = 0.0;
             } else {
                 $gx1 = $this->scale->deviceX((float) $g->x1, $this->offsetX);
@@ -756,10 +751,14 @@ final class SkiaCanvas implements Canvas
         }
         $dash = $paint->dash;
         if ($dash !== null) {
-            // DashPattern 的 on/off/phase 是逻辑像素（与 RasterCanvas::drawLine 同口径：
-            //   Raster 用 `sqrt(len2) / dpr` 把弧长换算回逻辑单位再取模）。这里喂的是设备
-            //   空间 ⇒ 必须乘 dpr，否则 dpr=2 时虚线视觉上只剩一半长，两个后端对不上。
-            drift_skia_set_dash($this->handle, $dash->on * $dpr, $dash->off * $dpr, $dash->phase * $dpr);
+            // DashPattern 是逻辑长度（RasterCanvas::drawLine 那边把弧长换算回逻辑单位再取模）；
+            //   桥收到的是设备空间。
+            drift_skia_set_dash(
+                $this->handle,
+                $this->scale->deviceLength((float) $dash->on),
+                $this->scale->deviceLength((float) $dash->off),
+                $this->scale->deviceLength((float) $dash->phase),
+            );
             $this->sourceActive = true;
         }
     }

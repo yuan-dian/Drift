@@ -223,11 +223,7 @@ final class RasterCanvas implements Canvas
         $this->transform = $matrix->then($this->transform);
     }
 
-    /**
-     * 逻辑点 → 设备坐标（**不取整**，调用方自己 `round()`）。
-     *
-     * 无矩阵时走 `Scale::deviceX()`：加偏移再乘 dpr 的公式全仓只有一份。
-     */
+    /** 逻辑点 → 设备坐标（**不取整**，调用方自己 `round()`）；偏移已吸收进矩阵时不再加偏移。 */
     private function transformedX(float $x, float $y): float
     {
         $t = $this->transform;
@@ -235,7 +231,7 @@ final class RasterCanvas implements Canvas
             return $this->scale->deviceX($x, $this->offsetX);
         }
 
-        return $t->applyX($x, $y) * $this->scale->dpr;
+        return $this->scale->deviceX($t->applyX($x, $y));
     }
 
     private function transformedY(float $x, float $y): float
@@ -245,7 +241,7 @@ final class RasterCanvas implements Canvas
             return $this->scale->deviceY($y, $this->offsetY);
         }
 
-        return $t->applyY($x, $y) * $this->scale->dpr;
+        return $this->scale->deviceY($t->applyY($x, $y));
     }
 
     public function pushClip(Rect $rect): void
@@ -266,14 +262,15 @@ final class RasterCanvas implements Canvas
     public function drawRect(Rect $rect, Paint $paint, float $radius = 0.0): void
     {
         $device = $this->toDevice($rect);
+        $radiusPx = $this->scale->deviceLength($radius);
 
         if (!$paint->isStroke()) {
-            $this->rasterize($device, $radius, $paint->color, null, 0.0, $paint->gradient);
+            $this->rasterize($device, $radiusPx, $paint->color, null, 0.0, $paint->gradient);
             return;
         }
 
         // 描边 = 外圈减去内圈
-        $w = $paint->strokeWidth;
+        $w = $this->scale->deviceLength((float) $paint->strokeWidth);
         $hole = new Rect(
             $device->left + $w,
             $device->top + $w,
@@ -282,7 +279,7 @@ final class RasterCanvas implements Canvas
         );
         // 虚线在矩形/椭圆描边上退化为实线（只有 drawLine 是真虚线），真机 Skia 是
         // 虚线 ⇒ 虚线效果只能靠真机看图，golden 看不见。已知且有意的跨后端差异。
-        $this->rasterize($device, $radius, $paint->color, $hole, max(0.0, $radius - $w), $paint->gradient);
+        $this->rasterize($device, $radiusPx, $paint->color, $hole, max(0.0, $radiusPx - $w), $paint->gradient);
     }
 
     /**
@@ -316,7 +313,7 @@ final class RasterCanvas implements Canvas
             foreach ($line->runs as $run) {
                 // 每个 run 自己的颜色与字号；`-1` = 用整段的 Paint
                 $runColor = $run->argb >= 0 ? Color::fromArgb($run->argb) : $paint->color;
-                $pixelSize = $run->style->size * $this->scale->dpr;
+                $pixelSize = $this->scale->deviceLength((float) $run->style->size);
 
                 foreach ($run->glyphs as $glyph) {
                     $bitmap = $run->face->rasterize($glyph->codepoint, $pixelSize);
@@ -357,7 +354,7 @@ final class RasterCanvas implements Canvas
      * 椭圆（外接矩形内切）填充 / 描边，逐行求跨度（椭圆每行 x 范围都在变）。
      *
      * 描边 = 外扩半宽减内收半宽（居中描边，与 Skia `drawOval` 同口径）；
-     * `drawRect` 的"整宽内缩"是另一套。宽度不乘 dpr。
+     * `drawRect` 的"整宽内缩"是另一套。
      */
     public function drawEllipse(Rect $rect, Paint $paint): void
     {
@@ -372,7 +369,7 @@ final class RasterCanvas implements Canvas
         $outer = $device;
         $hole = null;
         if ($paint->isStroke()) {
-            $w = $paint->strokeWidth;
+            $w = $this->scale->deviceLength((float) $paint->strokeWidth);
             $outer = new Rect(
                 $device->left - $w / 2.0,
                 $device->top - $w / 2.0,
@@ -392,7 +389,7 @@ final class RasterCanvas implements Canvas
     /**
      * 线段（胶囊体谓词：点到线段距离 <= 半宽，任意角度只有一个真相）。
      *
-     * 端点取整：逻辑坐标叠加当前偏移后**一次**量化；宽度不乘 dpr。
+     * 端点取整：逻辑坐标叠加当前偏移后**一次**量化。
      * 无抗锯齿 ⇒ 像素级 golden 不跨后端比。
      */
     public function drawLine(float $x1, float $y1, float $x2, float $y2, Paint $paint): void
@@ -402,8 +399,7 @@ final class RasterCanvas implements Canvas
         }
         CanvasCapabilities::assertStrokePaint($paint, 'drawLine');
 
-        $half = $paint->strokeWidth / 2.0;
-        $dpr = $this->scale->dpr;
+        $half = $this->scale->deviceLength((float) $paint->strokeWidth) / 2.0;
         $ax = round($this->transformedX($x1, $y1));
         $ay = round($this->transformedY($x1, $y1));
         $bx = round($this->transformedX($x2, $y2));
@@ -425,7 +421,7 @@ final class RasterCanvas implements Canvas
 
         // 虚线沿弧长（逻辑单位，与 DashPattern 同口径）判断 on/off；只有线段是真虚线。
         $dash = $paint->dash;
-        $logicalLen = $len2 > 0.0 ? sqrt($len2) / $dpr : 0.0;
+        $logicalLen = $len2 > 0.0 ? $this->scale->toLogical(sqrt($len2)) : 0.0;
         $dashPeriod = $dash !== null ? $dash->period() : 0.0;
         $dashOn = $dash !== null ? $dash->on : 0.0;
         $dashPhase = $dash !== null ? $dash->phase : 0.0;
@@ -537,7 +533,7 @@ final class RasterCanvas implements Canvas
      * 奇偶而非非零环绕（`Path` 不记录子路径方向），且**跨所有子路径一起算**：
      * 两个重叠子路径的重叠区必须不填，逐个子路径填会填两遍。
      * 逐点吃画布偏移：`translate()` 只改 PHP 侧 offset，每个点都要自己加偏移再乘
-     * dpr，漏了会落在画布原点被裁掉 —— 不报错，只是完全无墨。宽度不乘 dpr。
+     * dpr，漏了会落在画布原点被裁掉 —— 不报错，只是完全无墨。
      * 描边 = 把路径偏移成环再填（逐段画粗线会重叠/有缝）：开放路径单环，闭合路径
      * 两条偏移环取对称差。只做 Miter join + Butt cap，miter 超限按 limit 截断；
      * 虚线退化为实线。
@@ -866,7 +862,7 @@ final class RasterCanvas implements Canvas
      */
     private function strokeSubpaths(array $subpaths, Paint $paint): void
     {
-        $half = $paint->strokeWidth / 2.0;
+        $half = $this->scale->deviceLength((float) $paint->strokeWidth) / 2.0;
         if ($half <= 0.0) {
             return;
         }
@@ -1466,8 +1462,8 @@ final class RasterCanvas implements Canvas
     {
         $color = $this->effectiveColor($color);
         // 位图已在设备像素空间：`bearingX/Y` 是相对笔位的偏移
-        $left = (int) round($penX * $this->scale->dpr) + $bitmap->bearingX;
-        $top = (int) round($baselineY * $this->scale->dpr) + $bitmap->bearingY;
+        $left = (int) round($this->scale->deviceX($penX)) + $bitmap->bearingX;
+        $top = (int) round($this->scale->deviceY($baselineY)) + $bitmap->bearingY;
 
         $clipLeft = (int) $this->clip->left;
         $clipRight = (int) $this->clip->right();
@@ -1627,12 +1623,10 @@ final class RasterCanvas implements Canvas
      */
     private function gradientColorAt(Gradient $g, float $px, float $py): Color
     {
-        $dpr = $this->scale->dpr;
-
         if ($g->isRadial()) {
             $cx = $this->transformedX($g->x1, $g->y1);
             $cy = $this->transformedY($g->x1, $g->y1);
-            $radius = max($g->x2 * $dpr, 1e-6);
+            $radius = max($this->scale->deviceLength((float) $g->x2), 1e-6);
             $dx = $px - $cx;
             $dy = $py - $cy;
             $t = sqrt($dx * $dx + $dy * $dy) / $radius;

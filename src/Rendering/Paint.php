@@ -16,6 +16,8 @@ use Drift\Errors;
  * "怎么涂出来"。所以渐变与虚线都是**画笔属性**，不是新的 draw 方法 ——
  * `drawRect` / `drawEllipse` / `drawPath` 原样消费它们。
  *
+ * `strokeWidth` 与 `dash` 是逻辑长度（DIP），由画布经 `Scale::deviceLength()` 乘 dpr。
+ *
  * @api
  */
 final class Paint

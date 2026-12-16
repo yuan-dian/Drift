@@ -13,6 +13,10 @@ use Drift\Text\Paragraph;
  * 供 `LayerCache` 与离屏夹具回放。
  *
  * 坐标：父级绘制子盒前已 translate 到盒原点，`paint` 以 (0,0) 为盒左上角。
+ * 单位：矩形与坐标是**逻辑坐标**（画布加偏移、乘 dpr、量化）；`$radius`、
+ * `Paint::$strokeWidth`、虚线、阴影各长度、`$sigma`、字号是**逻辑长度**（画布只乘 dpr）。
+ * 实现一律经 `Scale`（`deviceRect` / `deviceX` / `deviceY` / `deviceLength`）换算，
+ * 后端之间只传设备单位。
  * 能力位见 `CanvasCapabilities::CAP_*`；`capabilities()` 返回掩码，调用方查一次即可。
  *
  * @api extension
@@ -50,7 +54,7 @@ interface Canvas
 
     public function popClip(): void;
 
-    /** `$radius = 0` ⇒ 直角 */
+    /** `$radius` 是逻辑长度；`$radius = 0` ⇒ 直角 */
     public function drawRect(Rect $rect, Paint $paint, float $radius = 0.0): void;
 
     /**
@@ -69,9 +73,7 @@ interface Canvas
      */
     public function capabilities(): int;
 
-    /**
-     * 内接椭圆，Core 层。描边宽度取 `$paint->strokeWidth`，不乘 dpr。
-     */
+    /** 内接椭圆，Core 层。 */
     public function drawEllipse(Rect $rect, Paint $paint): void;
 
     /**

@@ -285,10 +285,7 @@ final class BackendDeviceSpaceTest extends SmokeTestCase
     }
 
     /**
-     * 线段端点：四个标量各自走一次"加偏移 + 乘 dpr + 取整"。
-     *
-     * ★ 这一行专治"端点算了、宽度也乘了 dpr"（宽度**不**乘：两个后端的统一口径，
-     *   见 `Canvas::drawEllipse` 的 docblock）。
+     * 线段端点：四个标量各自走一次"加偏移 + 乘 dpr + 取整"；宽度是长度量，也乘 dpr。
      */
     public function testLineEndpointsUseTheSameRounding(): void
     {
@@ -324,11 +321,80 @@ final class BackendDeviceSpaceTest extends SmokeTestCase
                 '桥 ' . ($bridge === null ? '无 draw_line' : self::fmt($bridge)) . ' ｜ 规格 ' . self::fmt($want),
             );
             check(
-                '双后端 · 线段 · ' . $name . ' · 宽度**不**乘 dpr（两个后端的统一口径）',
-                $call !== null && (float) $call[6] === 2.0,
-                '桥收到宽度 ' . ($call === null ? 'N/A' : (string) $call[6]),
+                '双后端 · 线段 · ' . $name . ' · 宽度是长度量，乘 dpr',
+                $call !== null && (float) $call[6] === 2.0 * $dpr,
+                '桥收到宽度 ' . ($call === null ? 'N/A' : (string) $call[6]) . ' ｜ 规格 ' . (2.0 * $dpr),
             );
         }
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 长度量（圆角半径 / 描边宽度）是逻辑长度：乘 dpr，不偏移不取整。
+     *
+     * ★ 两边都看：桥收到的是 `length × dpr`；软光栅的像素形态（角被切掉、描边厚
+     *   dpr 倍）必须真的按设备长度画出来 —— 只断桥参数会放过"桥对了、光栅没对"。
+     */
+    public function testLengthsScaleWithDpr(): void
+    {
+        check(
+            'Scale · deviceLength 只乘 dpr（1.5 × 4 = 6）',
+            Scale::of(1.5)->deviceLength(4.0) === 6.0,
+            'got ' . (string) Scale::of(1.5)->deviceLength(4.0),
+        );
+
+        $dpr = 2.0;
+        $rect = new Rect(4.0, 4.0, 20.0, 20.0);   // 设备盒 (8,8)-(48,48)
+
+        // ── 圆角半径：逻辑 6 ⇒ 设备 12 ──
+        $list = new DisplayList();
+        $recorder = new RecordingCanvas($list);
+        $recorder->drawRect($rect, Paint::fill(self::ink()), 6.0);
+
+        $raster = new RasterCanvas(self::SIZE, self::SIZE, self::knob(), Scale::of($dpr));
+        $list->replay($raster);
+        $corner = $raster->pixelAt(10, 10);
+        check(
+            '双后端 · 圆角半径 · 软光栅按设备半径 12 切角（(10,10) 落在角外）',
+            $corner->equals(self::knob()),
+            'rgb(' . $corner->r . ',' . $corner->g . ',' . $corner->b . ')',
+        );
+
+        skiaBridgeReset();
+        $skia = new SkiaCanvas(self::SIZE, self::SIZE, self::knob(), Scale::of($dpr));
+        $list->replay($skia);
+        $call = self::bridgeOp(skiaCalls(), 'draw_rect');
+        check(
+            '双后端 · 圆角半径 · 桥收到 6 × 2 = 12',
+            $call !== null && (float) $call[5] === 12.0,
+            '桥收到半径 ' . ($call === null ? 'N/A' : (string) $call[5]),
+        );
+
+        // ── 描边宽度：逻辑 2 ⇒ 设备 4 ──
+        $list2 = new DisplayList();
+        $recorder2 = new RecordingCanvas($list2);
+        $recorder2->drawRect($rect, Paint::stroke(self::ink(), 2.0));
+
+        $raster2 = new RasterCanvas(self::SIZE, self::SIZE, self::knob(), Scale::of($dpr));
+        $list2->replay($raster2);
+        $thick = $raster2->pixelAt(11, 28);   // 左边界 8..11 是描边
+        $inner = $raster2->pixelAt(12, 28);   // 第 5 个设备像素已在描边内
+        check(
+            '双后端 · 描边宽度 · 软光栅描边占 4 个设备像素（(11,28) 有墨、(12,28) 无墨）',
+            $thick->equals(self::ink()) && $inner->equals(self::knob()),
+            '11=' . $thick->r . ',' . $thick->g . ',' . $thick->b . ' 12=' . $inner->r . ',' . $inner->g . ',' . $inner->b,
+        );
+
+        skiaBridgeReset();
+        $skia2 = new SkiaCanvas(self::SIZE, self::SIZE, self::knob(), Scale::of($dpr));
+        $list2->replay($skia2);
+        $call2 = self::bridgeOp(skiaCalls(), 'draw_rect');
+        check(
+            '双后端 · 描边宽度 · 桥收到 2 × 2 = 4',
+            $call2 !== null && (float) $call2[8] === 4.0,
+            '桥收到宽度 ' . ($call2 === null ? 'N/A' : (string) $call2[8]),
+        );
 
         $this->flushChecks();
     }
