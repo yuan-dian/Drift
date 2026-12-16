@@ -4,10 +4,14 @@ declare(strict_types=1);
 namespace Drift\Platform\X11;
 
 use Drift\Geometry\BoxConstraints;
+use Drift\Geometry\Rect;
 use Drift\Geometry\Size;
+use Drift\Platform\Monitor;
 use Drift\Platform\Screen;
 use Drift\Theme\SystemAppearance;
 use Drift\Theme\SystemTheme;
+
+use function drift_x11_monitors;
 
 /**
  * X11 屏幕端口。缩放读 Xft.dpi / XSETTINGS（每屏一值，非 per-monitor），
@@ -57,12 +61,42 @@ final class X11Screen implements Screen
     }
 
     /**
-     * 未接：枚举显示器要 RandR 1.5（`XRRGetMonitors`）或 Xinerama，而 X11 壳
-     * 目前只链 `libX11`（见 `probes/linux_x11/build.sh`）—— 为一个查询往构建链
-     * 加库，比能力本身风险大。空数组是"平台没接"的合法答案（契约如此）。
+     * 枚举 RandR 1.5 / Xinerama，缺失时退到 root 单屏。
+     *
+     * ★ `workArea` 由桥逐屏扣面板 strut（`_NET_WM_STRUT_PARTIAL`），无 strut 时退
+     *   `_NET_WORKAREA` 与每屏求交；两者都没有才是 bounds。
+     *
+     * @return list<Monitor>
      */
     public function monitors(): array
     {
-        return [];
+        if (!\function_exists('drift_x11_monitors')) {
+            return [];
+        }
+
+        $out = [];
+        foreach (drift_x11_monitors() as $row) {
+            if (!\is_array($row)) {
+                continue;
+            }
+            $out[] = new Monitor(
+                new Rect(
+                    (float) ($row['x'] ?? 0),
+                    (float) ($row['y'] ?? 0),
+                    (float) ($row['w'] ?? 0),
+                    (float) ($row['h'] ?? 0),
+                ),
+                new Rect(
+                    (float) ($row['wx'] ?? ($row['x'] ?? 0)),
+                    (float) ($row['wy'] ?? ($row['y'] ?? 0)),
+                    (float) ($row['ww'] ?? ($row['w'] ?? 0)),
+                    (float) ($row['wh'] ?? ($row['h'] ?? 0)),
+                ),
+                (float) ($row['scale'] ?? 1.0),
+                (bool) ($row['primary'] ?? false),
+            );
+        }
+
+        return $out;
     }
 }

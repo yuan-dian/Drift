@@ -235,6 +235,18 @@ final class SystemAppearanceTest extends SmokeTestCase
             'slots',
         );
 
+        \winSystemAppearanceFake(true, true, [
+            SystemColor::WINDOW   => 0xFFFFFF,
+            SystemColor::HOTLIGHT => -1,
+        ]);
+        $partial = $screen->appearance();
+        check(
+            '外观 · 桥返回 -1（未知槽位 / 解析失败）折成 null，不把纯黑当系统色',
+            $partial->window?->equals(Color::fromRgb(0xFF, 0xFF, 0xFF)) === true
+                && $partial->windowText === null && $partial->hotlight === null,
+            'unresolved',
+        );
+
         \winSystemAppearanceFake(false, false, []);
         $plain = $screen->appearance();
         check(

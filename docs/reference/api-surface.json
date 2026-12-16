@@ -867,6 +867,8 @@
         "Platform::uiLanguages()": "public function uiLanguages(): array",
         "Platform::waitEvents()": "public function waitEvents(float $timeoutMs): WakeReason",
         "Platform::window()": "public function window(): WindowHost",
+        "PlatformFactory": "",
+        "PlatformFactory::create()": "public static function create(?RenderBackend $renderer = null): Platform",
         "PlatformHooks": "",
         "PlatformHooks::install()": "public function install(): void",
         "PlatformHooks::release()": "public function release(): void",

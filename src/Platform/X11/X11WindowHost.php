@@ -29,7 +29,7 @@ use function drift_x11_show;
 use function drift_x11_window_position;
 
 /**
- * X11 窗口端口。建窗/存活/尺寸/标题/几何/最小化/最大化/光标/无边框拖拽走桥；
+ * X11 窗口端口。建窗/存活/尺寸/标题/几何/最小化/最大化/全屏/置顶/光标/无边框拖拽走桥；
  * 材质、AT-SPI 语义仍是显式 no-op，不是"平台支持但没生效"。
  * 逻辑↔物理换算统一走 {@see X11Dpr}，桥只收物理像素。
  * @internal 平台实现；应用只认 Drift\Platform\WindowHost

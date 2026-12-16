@@ -2632,7 +2632,7 @@ Int php_drift_win_system_color(Int slot) {
         case 1: index = COLOR_WINDOWTEXT; break;
         case 2: index = COLOR_BTNFACE; break;
         case 3: index = COLOR_HOTLIGHT; break;
-        default: return (Int)0;
+        default: return (Int)-1;
     }
     COLORREF c = GetSysColor(index);
     // COLORREF 是 0x00BBGGRR，PHP 侧要 0xRRGGBB。

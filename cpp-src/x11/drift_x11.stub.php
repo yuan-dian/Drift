@@ -17,7 +17,14 @@ function drift_x11_set_fullscreen(int $hwnd, bool $on): void {}
 function drift_x11_set_topmost(int $hwnd, bool $on): void {}
 function drift_x11_minimize(int $hwnd): void {}
 function drift_x11_window_position(int $hwnd): array {}
+/** 窗口状态：min_w/min_h/w/h/max_v/max_h/fullscreen/topmost/iconic。 */
 function drift_x11_window_state(int $hwnd): array {}
+
+/** 显示器列表（物理像素、左上原点）：['x','y','w','h','wx','wy','ww','wh','scale','primary']。 */
+function drift_x11_monitors(): array {}
+
+/** 按 pid 找顶层窗口并 `_NET_ACTIVE_WINDOW` 前置；找不到返回 false。 */
+function drift_x11_instance_activate(int $pid): bool {}
 function drift_x11_wait(float $timeout_ms): array {}
 
 /**

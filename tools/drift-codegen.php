@@ -174,7 +174,7 @@ function phpFiles(string $dir): array
  * 生成 `_codegen/project.yml`。
  *
  * ★ `mode: lib`：框架 SDK 分发形态（§10.2）。**不能用 bin** —— bin 要求全局唯一
- *   `function main()`，而 Drift 的入口在 `examples/<app>/bin/<platform>/Bootstrap.php`
+ *   `function main()`，而 Drift 的入口在 `examples/<app>/bin/Bootstrap.php`（A263）
  *   （还没到那一步）⇒ 这里要的是"把 src/ 翻译一遍"，不是"造一个 exe"。
  * ★ `sources` **不收绝对路径**（会被拼到 build-dir 上）⇒ 一律写相对本文件的路径。
  */

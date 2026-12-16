@@ -8,7 +8,7 @@
 |---|---|---|
 | `main.php` | 入口：全局 `main()` 转给组合根 | 通常不改 |
 | `project.yml` | 告诉 tpc 这个程序由哪些源码组成 | 名字、描述等本应用信息 |
-| `bin/win32/Bootstrap.php` | 组合根：继承 `AppEntry`，装配平台、窗口、任务池与主循环 | 窗口标题、尺寸等少量项 |
+| `bin/Bootstrap.php` | 组合根：继承 `AppEntry`，经 `PlatformFactory::create()` 取平台，装配窗口、任务池与主循环 | 窗口标题、尺寸等少量项 |
 | `src/<Name>Application.php` | 应用本体：`buildRoot()` / `title()` 等 | 主要写这里 |
 | 仓库根 `composer.json` | PSR-4 登记 `App\<Name>\` | 加一行 |
 

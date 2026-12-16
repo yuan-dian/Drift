@@ -184,8 +184,11 @@ function drift_lint_selftest(string $root, Linter $linter): bool
         // 组合根必须走 `EventLoop::run()`（2026-10-25 立，2026-10-30 N2 改判据）
         // ★ 这条规则之前**一条夹具都没有** ⇒ selftest 里恒是"该响 0 / 不该响 0"，
         //   也就是说"它能不能响"从来没被证过（路径型规则最容易写成永不触发的空壳）。
+        // ★ `LoopFlat` 钉 A263 的新形态 `bin/Bootstrap.php`：路径正则放宽后，
+        //   单份组合根与旧形态 `bin/<os>/Bootstrap.php`（兼容）都要被管到。
         'app-bootstrap-loop' => [
             'apps/Loop/bin/win32/Bootstrap.php:' . Diagnostic::ERROR,
+            'apps/LoopFlat/bin/Bootstrap.php:' . Diagnostic::ERROR,
         ],
         // worker 开关收口守卫（2026-11-22）：Bad 一份字面量；Good 只在注释里提开关不报。
         'worker-argv' => [

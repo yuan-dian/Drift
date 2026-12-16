@@ -33,9 +33,9 @@ info:
 include: vendor/yuan-dian/drift/build/base.yml
 
 # ── 源码（路径相对**本文件所在目录**）──
-#   `.`             本应用全部：main.php（全局 main()）+ src/ + bin/win32/Bootstrap.php
+#   `.`             本应用全部：main.php（全局 main()）+ src/ + bin/Bootstrap.php
 #   `vendor/yuan-dian/drift/src`     Drift 框架（bin 模式 = 整程序 AOT，框架随应用一起编译进 exe）
-#   cpp-src/core + skia 共用；win32/x11 桥按 OS 条件引入，避免两套 stub 同名冲突
+#   cpp-src/core + skia 共用；win32/x11/macos 桥按 OS 条件引入，避免两套 stub 同名冲突
 sources:
   - .
   - vendor/yuan-dian/drift/src
@@ -45,6 +45,8 @@ sources:
     if: PHP_OS_FAMILY == 'Windows'
   - path: vendor/yuan-dian/drift/cpp-src/x11
     if: PHP_OS_FAMILY == 'Linux'
+  - path: vendor/yuan-dian/drift/cpp-src/macos
+    if: PHP_OS_FAMILY == 'Darwin'
 
 # ★ `tests/` / `mock-server.php` 必须排除：夹具与 mock 后端含顶层 `return`、
 #   `$_SERVER` 分支，而 AOT 编译器没有 `Stmt_Return` / `Stmt_If` 的编译路径

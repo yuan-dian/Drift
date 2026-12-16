@@ -789,8 +789,9 @@ if (in_array('--write-fingerprint', $rest, true)) {
 $appDir = strtolower($app);
 // 自定义入口自带组合根；只有走 Drift 默认入口时才要求工程目录就位。
 $appRelative = \Drift\Dev\ProjectCatalog::resolve($root, $appDir) ?? ('apps/' . $appDir);
-if ($entryOption === '' && !is_file("{$root}/{$appRelative}/bin/win32/Bootstrap.php")) {
-    fail("找不到组合根：{$appRelative}/bin/win32/Bootstrap.php");
+// 组合根：`bin/Bootstrap.php`（A263 单份，平台实现由 PlatformFactory 选）。
+if ($entryOption === '' && !is_file("{$root}/{$appRelative}/bin/Bootstrap.php")) {
+    fail("找不到组合根：{$appRelative}/bin/Bootstrap.php");
 }
 
 // 两种壳来源，本地产物优先（它刚编出来，和当前源码同版本）：

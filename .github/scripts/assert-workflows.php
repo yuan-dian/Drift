@@ -815,22 +815,26 @@ foreach (glob($root . '/.github/workflows/*.yml') ?: [] as $workflowFile) {
         }
     }
 }
-// 多组合根应用（bin/<os>/Bootstrap.php 声明同一个类）必须在 sources 里按 OS 选，
-// 整目录扫会在翻译期 Duplicate class —— Windows 门被新加的 X11 组合根撞挂过一次。
-// 从目录反推，加平台时只要加 bin/<os>/ 与对应条件项，守卫自动覆盖。
-$osOfBin = ['win32' => 'Windows', 'x11' => 'Linux', 'macos' => 'Darwin'];
-foreach (glob($root . '/examples/*/bin/*/Bootstrap.php') as $bootstrap) {
-    $app = basename(dirname($bootstrap, 3));
-    $dir = basename(dirname($bootstrap));
-    if (count(glob($root . '/examples/' . $app . '/bin/*/Bootstrap.php')) < 2) {
-        continue;
-    }
-    $projText = (string) @file_get_contents($root . '/examples/' . $app . '/project.yml');
-    if (preg_match('/^\s*-\s+\.\s*$/m', $projText) === 1) {
-        fail("{$app} 有多个组合根却整目录扫 sources（`- .`）—— 同名类翻译期 Duplicate");
-    }
-    if (isset($osOfBin[$dir]) && !hasConditionalSource($projText, 'bin/' . $dir, "PHP_OS_FAMILY == '{$osOfBin[$dir]}'")) {
-        fail("{$app} 缺 bin/{$dir} 条件 sources —— 多组合根必须按 OS 选");
+// 组合根单份（A263：平台实现由框架 `PlatformFactory` 选）：`examples/<app>/bin/Bootstrap.php`。
+// 禁止再出现 `bin/<os>/Bootstrap.php`（旧形态已迁完）—— 同名类翻译期 Duplicate class，
+// 且应用不该再认识平台。
+foreach (glob($root . '/examples/*/bin/*/Bootstrap.php') ?: [] as $legacy) {
+    fail('组合根必须单份（examples/<app>/bin/Bootstrap.php），发现旧形态：' . substr($legacy, \strlen($root) + 1));
+}
+// 平台工程文件：每个示例都要有 `project.linux.yml` / `project.macos.yml`（base.yml 是
+// MSVC 专属，Linux/macOS 走独立工程；app-gate 按 DRIFT_APP 选应用），`name` 与目录同名。
+foreach (glob($root . '/examples/*', GLOB_ONLYDIR) ?: [] as $dir) {
+    $app = basename($dir);
+    foreach (['linux', 'macos'] as $plat) {
+        $file = $dir . '/project.' . $plat . '.yml';
+        if (!is_file($file)) {
+            fail("examples/{$app} 缺 project.{$plat}.yml —— 平台工程（A263）");
+            continue;
+        }
+        $text = (string) file_get_contents($file);
+        if (preg_match('/^name:\s*(\S+)/m', $text, $m) !== 1 || $m[1] !== $app) {
+            fail("examples/{$app}/project.{$plat}.yml 的 name 应为 {$app}（复制模板忘改）");
+        }
     }
 }
 if (hasIgnoreEntry($linuxProjYml, 'src/Platform/X11')) {
@@ -1743,8 +1747,10 @@ $appContract = (string) @file_get_contents($root . '/tools/probe_app_contract.py
 $probeWindow = (string) @file_get_contents($root . '/tools/probe-window.py');
 $probeX11 = (string) @file_get_contents($root . '/tools/probe-x11.py');
 $appGateSh = (string) @file_get_contents($root . '/probes/linux_x11/app-gate.sh');
+$macosAppGate = (string) @file_get_contents($root . '/probes/macos_apple/app-gate.sh');
 $helloX11Project = (string) @file_get_contents($root . '/examples/hello/project.linux.yml');
-$helloX11Bootstrap = (string) @file_get_contents($root . '/examples/hello/bin/x11/Bootstrap.php');
+$helloBootstrap = (string) @file_get_contents($root . '/examples/hello/bin/Bootstrap.php');
+$platformFactory = (string) @file_get_contents($root . '/src/Platform/PlatformFactory.php');
 $appGateAnchors = [
     // 共享契约：公共判据只有一份，平台项按观测字段动态编号
     [$appContract, 'def judge(observed: dict, check)', '共享契约没有 judge() —— 两岸判据会各自漂移'],
@@ -1755,9 +1761,15 @@ $appGateAnchors = [
     [$probeWindow, 'judge(observed, check)', 'Windows 门采集了观测却没判'],
     [$build, 'python tools/probe-window.py', 'Windows 门没跑应用探针'],
     // Linux 侧：编真实示例应用，不是探针夹具
-    [$helloX11Bootstrap, 'new X11Platform()', 'X11 组合根没换平台实现'],
-    [$helloX11Project, 'app/bin/win32', 'Linux 工程没排除 win32 组合根 —— 两套 Bootstrap 同名冲突'],
+    [$helloBootstrap, 'PlatformFactory::create()', 'hello 组合根没走平台工厂 —— 又回到按平台写根（A263）'],
+    [$platformFactory, 'new Win32Platform(', '平台工厂没接 Win32 实现'],
+    [$platformFactory, 'new X11Platform(', '平台工厂没接 X11 实现'],
+    [$platformFactory, 'new MacosPlatform(', '平台工厂没接 macOS 实现'],
+    [$helloX11Project, 'src/Platform/Win32', 'Linux 工程没排除 Win32 平台实现'],
     [$appGateSh, 'project.linux.yml', '应用门没编 hello 的 Linux 工程'],
+    [$appGateSh, 'DRIFT_APP', 'Linux 应用门没接 DRIFT_APP —— 4 个应用的平台工程没人跑'],
+    [$macosAppGate, 'DRIFT_APP', 'macOS 应用门没接 DRIFT_APP —— 4 个应用的平台工程没人跑'],
+    [$macosAppGate, 'examples/$app/bin', 'macOS 应用门没拷单份 bin（A263）'],
     [$appGateSh, 'tools/probe-x11.py', '应用门没跑判据'],
     [$probeX11, 'from probe_app_contract import judge', 'X11 探针没调共享契约 —— 两岸判据分家'],
     [$probeX11, 'judge(observed, check)', 'X11 探针采集了观测却没判'],
@@ -1770,6 +1782,15 @@ $appGateAnchors = [
 foreach ($appGateAnchors as [$text, $needle, $label]) {
     if (!str_contains($text, $needle)) {
         fail('应用门同构断裂：' . $label . '（' . $needle . '）');
+    }
+}
+// 反向锚点 0（A263）：所有示例组合根不得出现平台实现类名 —— 应用不认识平台。
+foreach (glob($root . '/examples/*/bin/Bootstrap.php') ?: [] as $bootstrapFile) {
+    $bootstrapText = (string) file_get_contents($bootstrapFile);
+    foreach (['Win32Platform', 'X11Platform', 'MacosPlatform'] as $platformClass) {
+        if (str_contains($bootstrapText, $platformClass)) {
+            fail(basename(dirname($bootstrapFile, 2)) . " 组合根出现了 {$platformClass} —— 应用不该认识平台实现（A263）");
+        }
     }
 }
 // 反向锚点 1：判据不许退化成硬编码五条 —— 平台项必须按观测字段来。

@@ -6,6 +6,7 @@ namespace Drift\Platform\X11;
 use Drift\Errors;
 use Drift\Geometry\Axis;
 use Drift\Input\CloseRequestedEvent;
+use Drift\Input\FilesDroppedEvent;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
 use Drift\Input\PointerEvent;
@@ -17,6 +18,7 @@ use Drift\Input\ThemeChangedEvent;
 use Drift\Input\WindowDeactivatedEvent;
 use Drift\Platform\Clipboard;
 use Drift\Platform\Dialog;
+use Drift\Platform\FileInstanceLock;
 use Drift\Platform\InputSource;
 use Drift\Platform\InstanceLock;
 use Drift\Platform\Launcher;
@@ -32,15 +34,15 @@ use Drift\Rendering\RenderBackend;
 
 use function drift_x11_now_ms;
 use function drift_x11_config_dir;
+use function drift_x11_instance_activate;
 use function drift_x11_ui_languages;
 use function drift_x11_wait;
 
 /**
  * X11 平台实现：装配六个子端口，把桥的命名事件翻译成框架类型。
  *
- * ★ 壳服务里 clipboard 与 dialog 是真实现：clipboard 走 xclip 子进程；
- *   dialog 走 zenity / yad 独立 GUI 进程（助手不在时退回 null）。tray 另见其端口。
- *   剪贴板在桥函数缺失时（纯 PHP 单测）也返回 null。
+ * ★ 壳服务是助手子进程（xclip / zenity / yad / notify-send / xdg-open），助手缺失或
+ *   桥函数缺失（纯 PHP 单测）时返回 null；屏幕枚举、全屏 / 置顶、单实例走桥。
  * @api platform
  */
 final class X11Platform implements Platform
@@ -125,8 +127,10 @@ final class X11Platform implements Platform
 
     public function fatalBox(string $title, string $body): void
     {
-        // 无原生错误框的降级：不假装 Modal，也不记阻塞时长。
         \fwrite(\STDERR, "[FATAL] {$title}: {$body}\n");
+        if (X11FatalBox::available()) {
+            X11FatalBox::show($title, $body);
+        }
     }
 
     public function clipboard(): ?Clipboard
@@ -293,12 +297,23 @@ final class X11Platform implements Platform
             return 1;
         }
 
+        if ($type === 'files-dropped') {
+            $dpr = X11Dpr::of($handle);
+            $this->inputOf($handle)->push(new FilesDroppedEvent(
+                (string) ($event['paths'] ?? ''),
+                (float) ((int) ($event['x'] ?? 0)) / $dpr,
+                (float) ((int) ($event['y'] ?? 0)) / $dpr,
+            ));
+
+            return 1;
+        }
+
         if ($type === 'wheel') {
-            // 桥给的是 WHEEL_DELTA 倍数（一格 = 120），这里收成"格"；
-            // X11 桥已按 Win32 口径定好方向与轴，PHP 只做归一化，不做平台判断。
+            // 桥给的是 WHEEL_DELTA 倍数（一格 = 120），坐标除 dpr 转逻辑单位。
+            $dpr = X11Dpr::of($handle);
             $this->inputOf($handle)->push(ScrollEvent::make(
-                (float) ((int) ($event['x'] ?? 0)),
-                (float) ((int) ($event['y'] ?? 0)),
+                (float) ((int) ($event['x'] ?? 0)) / $dpr,
+                (float) ((int) ($event['y'] ?? 0)) / $dpr,
                 (float) ((int) ($event['delta'] ?? 0)) / 120.0,
                 ($event['axis'] ?? '') === 'horizontal' ? Axis::Horizontal : Axis::Vertical,
             ));
@@ -307,9 +322,10 @@ final class X11Platform implements Platform
         }
 
         if ($type === 'pointer') {
+            $dpr = X11Dpr::of($handle);
             $this->inputOf($handle)->push(PointerEvent::fromBridge(
-                (float) ((int) ($event['x'] ?? 0)),
-                (float) ((int) ($event['y'] ?? 0)),
+                (float) ((int) ($event['x'] ?? 0)) / $dpr,
+                (float) ((int) ($event['y'] ?? 0)) / $dpr,
                 (int) ($event['button'] ?? 0),
                 (int) ($event['phase'] ?? 0),
                 (bool) ($event['ctrl'] ?? false),
@@ -393,16 +409,23 @@ final class X11Platform implements Platform
     }
 
     /**
-     * 未接（形状已定，见 A233）：`flock` 一个 `<configDir>/<id>/instance.lock`，
-     * 文件里写主实例 pid；唤起走 `_NET_CLIENT_LIST` 按 `_NET_WM_PID` 找窗 +
-     * `_NET_ACTIVE_WINDOW` 置顶。
-     *
-     * ★ 本机没有 Linux 真机，写了也只能算"未验证" ⇒ 按平台端口纪律返回 `null`，
-     *   不伪造"已接"。Linux 上双击图标多开是 X11 的既有惯例（没有 LaunchServices
-     *   那种保护），代价可接受。
+     * `flock` 锁文件 + `_NET_ACTIVE_WINDOW` 前置；窗口未建好时由
+     * {@see FileInstanceLock} 有界重试。
      */
     public function instanceLock(string $id): ?InstanceLock
     {
-        return null;
+        if (!\function_exists('drift_x11_instance_activate')) {
+            return null;
+        }
+        $dir = $this->configDir();
+        if ($dir === '') {
+            return null;
+        }
+
+        return FileInstanceLock::acquire(
+            $id,
+            $dir,
+            static fn (int $pid): bool => drift_x11_instance_activate($pid),
+        );
     }
 }

@@ -6,14 +6,14 @@ namespace App\Hello;
 use Drift\App\AppEntry;
 use Drift\App\SingleInstance;
 use Drift\App\WindowSet;
-use Drift\Platform\Win32\Win32Platform;
+use Drift\Platform\PlatformFactory;
 
 /**
- * 组合根：**全应用唯一提到平台实现的地方**（§5.1）。
+ * 组合根：全应用唯一一份（A263）。
  *
- * 共享代码（`HelloApplication` / 页面 / 控件）零平台引用；跨平台 = 同一份应用
- * 源码为每个 OS **各编译一次**（AOT 单 exe），不是同一份二进制到处跑。
- * 换平台 = 换这个文件（`bin/<os>/Bootstrap.php`），§4.5。
+ * 平台实现的选择在框架 `PlatformFactory::create()`（按产物里编进来的桥选），
+ * 本文件不认识平台名；跨平台 = 同一份应用源码为每个 OS 各编译一次（AOT 单 exe）。
+ * 共享代码（`HelloApplication` / 页面 / 控件）零平台引用。
  *
  * ★ **循环归平台**（§5.2 裁决 1）：`Application` **没有** `run()`，只提供
  *   `attach()` 与 `frame()`；等待仍由 `Platform::waitEvents()` 给，
@@ -23,8 +23,6 @@ use Drift\Platform\Win32\Win32Platform;
  *   构造时装、`run()` 的 finally 卸；本文件不再接线，只决定开哪些窗。
  *
  * ★ **本文件是 §19 M1 的出口判据**："一个窗口画出「Hello Drift」"。
- *   它也是 `examples/hello` 里唯一引用 `Drift\Platform\Win32` 的文件 ⇒
- *   `apps` 只依赖 `@api` 这条规则（§4.3）唯一需要 `@api platform` 标注的地方。
  */
 final class Bootstrap extends AppEntry
 {
@@ -43,7 +41,7 @@ final class Bootstrap extends AppEntry
 
     protected function start(): void
     {
-        $platform = new Win32Platform();
+        $platform = PlatformFactory::create();
 
         // 单实例：第二次启动把已有窗口提到前台后退出。`hello` 是桌面应用，
         // 多开没有意义（两份进程会各写一份 `window.state`，后写覆盖先写）。
@@ -64,7 +62,7 @@ final class Bootstrap extends AppEntry
         )->setMinSize(self::MIN_WIDTH, self::MIN_HEIGHT);
 
         // ★ **真机全屏探针**（`DRIFT_FULLSCREEN=1`）：启动即覆盖整块显示器。
-        //   验收点是"客户区 == 屏幕物理尺寸 + style 含 WS_POPUP"，只有真实壳能答。
+        //   验收点是"客户区 == 屏幕尺寸"，只有真实壳能答。
         //   与 `DRIFT_TWO_WINDOWS` 同性质：默认不设 ⇒ 行为与之前逐字节相同。
         //   `2` = 进入后立刻退出：验**还原点**（原外框 + 原 style 都回来了）。
         $fullscreenProbe = \getenv('DRIFT_FULLSCREEN');

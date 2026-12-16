@@ -75,7 +75,9 @@ final class Psr4TableTest extends TestCase
             );
         }
 
-        self::assertContains('examples/hello/bin/x11/', $prefixes['App\\Hello\\']);
+        self::assertContains('examples/hello/bin/', $prefixes['App\\Hello\\']);
+        self::assertNotContains('examples/hello/bin/x11/', $prefixes['App\\Hello\\']);
+        self::assertNotContains('examples/hello/bin/win32/', $prefixes['App\\Hello\\']);
         foreach ($prefixes as $prefix => $dirs) {
             foreach ($dirs as $dir) {
                 self::assertStringNotContainsString('bin/macos/', $dir, $prefix . ' 不应再列不存在的 macos 目录');

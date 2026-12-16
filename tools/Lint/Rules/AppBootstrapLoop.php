@@ -49,8 +49,12 @@ use Drift\Dev\Lint\SourceFile;
  */
 final class AppBootstrapLoop implements Rule
 {
-    /** 组合根路径：`examples/<name>/bin/<os>/Bootstrap.php` */
-    private const BOOTSTRAP_PATH = '#^(?:apps|examples)/[^/]+/bin/[^/]+/Bootstrap\.php$#';
+    /**
+     * 组合根路径：`examples/<name>/bin/Bootstrap.php`（A263 单份，平台实现由
+     * `PlatformFactory` 选）；同时兼容旧形态 `bin/<os>/Bootstrap.php`（夹具 `Loop`
+     * 用它验兼容；真实组合根已全迁单份）。
+     */
+    private const BOOTSTRAP_PATH = '#^(?:apps|examples)/[^/]+/bin/(?:[^/]+/)?Bootstrap\.php$#';
 
     public function name(): string
     {

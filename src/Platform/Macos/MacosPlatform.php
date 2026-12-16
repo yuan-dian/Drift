@@ -6,6 +6,7 @@ namespace Drift\Platform\Macos;
 use Drift\Errors;
 use Drift\Geometry\Axis;
 use Drift\Input\CloseRequestedEvent;
+use Drift\Input\FilesDroppedEvent;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
 use Drift\Input\PointerEvent;
@@ -17,6 +18,7 @@ use Drift\Input\ThemeChangedEvent;
 use Drift\Input\WindowDeactivatedEvent;
 use Drift\Platform\Clipboard;
 use Drift\Platform\Dialog;
+use Drift\Platform\FileInstanceLock;
 use Drift\Platform\InputSource;
 use Drift\Platform\InstanceLock;
 use Drift\Platform\Launcher;
@@ -34,6 +36,7 @@ use function drift_macos_config_dir;
 use function drift_macos_fatal_box;
 use function drift_macos_now_ms;
 use function drift_macos_ui_languages;
+use function drift_macos_instance_activate;
 use function drift_macos_wait;
 
 /**
@@ -41,8 +44,8 @@ use function drift_macos_wait;
  *
  * ★ 与 Win32Platform 同构：桥 ABI 一律物理像素，指针 / 滚轮坐标在这里除 dpr
  *   转逻辑单位，窗口几何的换算留在 {@see MacosWindowHost}（那里每个方法都要用）。
- * ★ 壳服务现状：clipboard / launcher / tray（`NSStatusItem + NSMenu`）是真实现；
- *   dialog / notifier 返回 null —— 「平台没接」的合法写法，不是"支持但没生效"。
+ * ★ 壳服务：clipboard / launcher / tray / dialog（`NSOpenPanel` / `NSAlert`）/ notifier
+ *   （`UNUserNotificationCenter`）都是原生实现；桥函数缺失（纯 PHP 单测）才退回 null。
  * ★ 关闭链与 Win32 一致：`windowShouldClose:` 只在守卫置位时上报，销毁走
  *   `windowWillClose:` → `quit` 事件；X11 那条 `WM_DELETE_WINDOW` 恒上报的差异
  *   不搬过来。
@@ -67,6 +70,10 @@ final class MacosPlatform implements Platform
     private ?MacosLauncher $launcher = null;
 
     private ?MacosTray $tray = null;
+
+    private ?MacosDialog $dialog = null;
+
+    private ?MacosNotifier $notifier = null;
 
     /** @var list<array<string, mixed>> */
     private array $pending = [];
@@ -132,7 +139,7 @@ final class MacosPlatform implements Platform
         \fwrite(\STDERR, "[FATAL] {$title}: {$body}\n");
 
         if (\function_exists('drift_macos_fatal_box')) {
-            drift_macos_fatal_box($title, $body);
+            drift_macos_fatal_box($title, $body, MacosDialog::systemButtonLabels()['ok']);
         }
     }
 
@@ -148,9 +155,11 @@ final class MacosPlatform implements Platform
 
     public function dialog(): ?Dialog
     {
-        // NSAlert / NSOpenPanel 未接：M1 不做原生模态（它要跑嵌套 runloop，
-        // 与"泵消息由 PHP 驱动"这一条正面冲突）。null = 平台没接。
-        return null;
+        if (!\function_exists('drift_macos_open_file')) {
+            return null;
+        }
+
+        return $this->dialog ??= new MacosDialog($this->displayHost());
     }
 
     public function tray(): ?Tray
@@ -165,8 +174,11 @@ final class MacosPlatform implements Platform
 
     public function notifier(): ?Notifier
     {
-        // UNUserNotificationCenter 要 bundle id 与用户授权：M1 不做。
-        return null;
+        if (!\function_exists('drift_macos_notify')) {
+            return null;
+        }
+
+        return $this->notifier ??= new MacosNotifier();
     }
 
     public function launcher(): ?Launcher
@@ -180,8 +192,7 @@ final class MacosPlatform implements Platform
 
     public function consumeModalBlockedMs(): float
     {
-        // 没有原生模态（dialog() 恒 null），这段时长恒为 0。
-        return 0.0;
+        return $this->dialog?->consumeModalBlockedMs() ?? 0.0;
     }
 
     public function waitEvents(float $timeoutMs): WakeReason
@@ -297,6 +308,17 @@ final class MacosPlatform implements Platform
             return 1;
         }
 
+        if ($type === 'files-dropped') {
+            $dpr = MacosDpr::of($handle);
+            $this->inputOf($handle)->push(new FilesDroppedEvent(
+                (string) ($event['paths'] ?? ''),
+                (float) ((int) ($event['x'] ?? 0)) / $dpr,
+                (float) ((int) ($event['y'] ?? 0)) / $dpr,
+            ));
+
+            return 1;
+        }
+
         if ($type === 'wheel') {
             // 桥给的是 WHEEL_DELTA 倍数（一格 = 120），这里收成"格"；
             // 坐标除 dpr 转逻辑单位，轴与方向已由桥定好，PHP 只做归一化。
@@ -395,14 +417,23 @@ final class MacosPlatform implements Platform
     }
 
     /**
-     * 未接：`.app` 由 LaunchServices 保证单实例 —— 双击只激活已有实例，
-     * 只有 `open -n` 才会多开，框架再拿一把锁是重复。
-     *
-     * ★ 若将来分发的是裸可执行文件（无 bundle），LS 不再介入，那时按 X11 的
-     *   形状接（`flock` + `NSRunningApplication activateWithOptions:`）。
+     * 文件锁 + `NSRunningApplication` 前置。`.app` 正常双击由 LaunchServices
+     * 保证单实例，这里兜住裸可执行文件与 `open -n`。
      */
     public function instanceLock(string $id): ?InstanceLock
     {
-        return null;
+        if (!\function_exists('drift_macos_instance_activate')) {
+            return null;
+        }
+        $dir = $this->configDir();
+        if ($dir === '') {
+            return null;
+        }
+
+        return FileInstanceLock::acquire(
+            $id,
+            $dir,
+            static fn (int $pid): bool => drift_macos_instance_activate($pid),
+        );
     }
 }

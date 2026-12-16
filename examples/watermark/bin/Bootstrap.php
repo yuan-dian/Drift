@@ -8,15 +8,15 @@ use Drift\App\AppScope;
 use Drift\App\WindowSet;
 use Drift\Errors;
 use Drift\Platform\Dialog;
-use Drift\Platform\Win32\Win32Platform;
+use Drift\Platform\PlatformFactory;
 
 use App\Watermark\Jobs\JobRegistry;
 
 /**
- * 组合根（§A.2.4 / §5.1）：**全应用唯一提到平台实现的地方**。
+ * 组合根（§A.2.4 / §5.1）：全应用唯一一份（A263；平台实现由框架 `PlatformFactory` 选）。
  *
  * 共享代码（`WatermarkApplication` / `WatermarkRoot` / 三张卡片 / store / jobs）零
- * 平台引用；跨平台 = 同一份应用源码为每个 OS **各编译一次**（AOT 单 exe）。
+ * 平台引用；跨平台 = 同一份应用源码为每个 OS **各编译一次**（AOT 单 exe），本文件不认识平台名。
  *
  * ★ 建窗 / 还原几何 / 定表面首帧 / `attach` / 主循环 / 几何写回 / 卸静态钩子全在
  *   `WindowSet`（2026-10-30）。本文件只剩**本应用自己的三件事**：
@@ -39,7 +39,7 @@ final class Bootstrap extends AppEntry
 
     protected function start(): void
     {
-        $platform = new Win32Platform();
+        $platform = PlatformFactory::create();
 
         // ★ 对话框端口：**建窗之前取**（缺端口当场失败，而不是等用户点了"选择图片"
         //   才发现）。`null` = 本平台没实现 ⇒ 走中止序列。

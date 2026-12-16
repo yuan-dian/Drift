@@ -132,6 +132,7 @@ DRIFT_X11_DIALOG_BIN="$fake_services" \
 DRIFT_X11_TRAY_BIN="$fake_services" \
 DRIFT_X11_TRAY_PID_FILE="$ws/tray.pid" \
 DRIFT_X11_DIALOG_TIMEOUT_MS=3000 \
+DRIFT_X11_EXPECT_WORK_SHRUNK=1 \
 GTK_THEME=Adwaita-dark \
 timeout --signal=TERM --kill-after=5s "${gate_timeout}s" ./linux_x11_e2e > "$ws/run.log" 2>&1 &
 pid=$!
@@ -228,6 +229,8 @@ grep -q '\[WM\] place 400x300 @ ' "$ws/run.log" || { err "几何还原失效：X
 grep -q '\[WM\] max_v=1 max_h=1 isMaximized=1' "$ws/run.log" || { err "EWMH 最大化失效：ClientMessage 没让 WM 置 _NET_WM_STATE"; fail=1; }
 grep -q '\[WM\] iconic=1' "$ws/run.log" || { err "最小化失效：XIconifyWindow 没让 WM 置 WM_STATE=Iconic"; fail=1; }
 grep -q '\[WM\] RESULT: PASS' "$ws/run.log" || { err "窗口管理判据整体未通过"; fail=1; }
+grep -Eq '\[MON\] count=[1-9]' "$ws/run.log" || { err "显示器枚举失败：monitors() 空或尺寸/scale 非法"; fail=1; }
+grep -q '\[CAP\] RESULT: PASS' "$ws/run.log" || { err "能力判据失败：全屏 / 置顶 / 单实例锁"; fail=1; }
 grep -q '\[CLIP\] external read=external-剪贴板-X11' "$ws/run.log" || { err "跨进程剪贴板读失败：读不到外部 xclip owner 的值（可能走成本进程缓存假实现，或 -t target 不对）"; fail=1; }
 grep -q '\[CLIP\] roundtrip got=drift-剪贴板-中文-ok' "$ws/run.log" || { err "剪贴板中文往返失败：UTF8_STRING target 没生效（不显式指定会被当 Latin-1，中文变问号）"; fail=1; }
 grep -q '\[CLIP\] hasText=1' "$ws/run.log" || { err "hasText 读不到内容：剪贴板三件套的可用性门控断"; fail=1; }

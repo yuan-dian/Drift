@@ -106,7 +106,7 @@ PHPX_HOME=/path/to/phpx bash probes/linux_x11/build.sh
 
 ### 从零写一个应用
 
-读[应用解剖](docs/start/app-anatomy.md) + [`examples/tutorial`](examples/tutorial)。平台实现不出现在 `Application` 子类里，由组合根注入：Win32 走 `bin/win32/Bootstrap.php`，X11 目前由 `probes/linux_x11/app/main.php` 直接装配。
+读[应用解剖](docs/start/app-anatomy.md) + [`examples/tutorial`](examples/tutorial)。平台实现不出现在 `Application` 子类里：组合根只写 `PlatformFactory::create()`（A263），每个应用只有一份 `bin/Bootstrap.php`，不认识平台名。
 
 ## 版本与构建环境
 

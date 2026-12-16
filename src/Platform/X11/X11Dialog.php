@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Platform\X11;
 
 use Drift\Platform\Dialog;
+use Drift\Platform\DialogFilters;
 
 /**
  * X11 对话框端口：把原生模态交给 zenity / yad 独立进程。
@@ -72,15 +73,17 @@ final class X11Dialog implements Dialog
 
     public function alert(string $title, string $body): void
     {
+        // ★ 显式 `--no-markup`：zenity / yad 默认按 Pango markup 解析 `--text=`，
+        //   标题 / 正文里的 `&` `<` `>` 会变形甚至让助手报错不弹框（与 X11Tray 同口径）。
         $this->modal(function () use ($title, $body): void {
-            $this->run(['--info', '--title=' . $title, '--text=' . $body]);
+            $this->run(['--info', '--no-markup', '--title=' . $title, '--text=' . $body]);
         });
     }
 
     public function confirm(string $title, string $body): bool
     {
         return $this->modal(fn (): bool => $this->run([
-            '--question', '--title=' . $title, '--text=' . $body,
+            '--question', '--no-markup', '--title=' . $title, '--text=' . $body,
         ])['code'] === 0);
     }
 
@@ -122,23 +125,7 @@ final class X11Dialog implements Dialog
      */
     public static function filterText(array $filters): string
     {
-        $lines = [];
-        foreach ($filters as $filter) {
-            if (!\is_array($filter) || \count($filter) < 2) {
-                continue;
-            }
-            $label = (string) ($filter[0] ?? '');
-            $pattern = (string) ($filter[1] ?? '');
-            if ($label === '' || $pattern === '') {
-                continue;
-            }
-            $lines[] = $label . "\t" . $pattern;
-        }
-        if ($lines === []) {
-            $lines[] = '所有文件 (*.*)' . "\t" . '*.*';
-        }
-
-        return \implode("\n", $lines);
+        return DialogFilters::format($filters);
     }
 
     /**
@@ -177,26 +164,13 @@ final class X11Dialog implements Dialog
     /** 助手输出的 `\n` 连接串 → 路径表；不去重、不排序，顺序即用户选择顺序。 */
     public static function splitPathList(string $joined): array
     {
-        if ($joined === '') {
-            return [];
-        }
-        $paths = [];
-        foreach (\explode("\n", $joined) as $line) {
-            $path = \rtrim($line, "\r");
-            if ($path === '') {
-                continue;
-            }
-            $paths[] = $path;
-        }
-
-        return $paths;
+        return DialogFilters::splitPathList($joined);
     }
 
     /** @param list<array{string, string}> $filters @return list<string> */
     private static function baseFileArgs(string $title, array $filters): array
     {
-        $helper = self::helper();
-        if ($helper === null) {
+        if (self::helper() === null) {
             return [];   // available() 已挡住；留空不会被调用到
         }
         $args = ['--file-selection', '--title=' . $title];
@@ -224,7 +198,8 @@ final class X11Dialog implements Dialog
         }
 
         $argv = [$helper, ...$args];
-        $command = \implode(' ', \array_map('escapeshellarg', $argv));
+        // ★ 前缀 `exec`：让助手直接顶替 `/bin/sh`，超时 `proc_terminate(9)` 才杀得到真进程。
+        $command = 'exec ' . \implode(' ', \array_map('escapeshellarg', $argv));
         $descriptors = [
             0 => ['pipe', 'r'],
             1 => ['pipe', 'w'],

@@ -6,13 +6,13 @@ namespace App\Showcase;
 use Drift\App\AppEntry;
 use Drift\App\AppScope;
 use Drift\App\WindowSet;
-use Drift\Platform\Win32\Win32Platform;
+use Drift\Platform\PlatformFactory;
 use Drift\Theme\ThemeData;
 
 use App\Showcase\Jobs\JobRegistry;
 
 /**
- * 组合根：**全应用唯一提到平台实现的地方**（§5.1）。
+ * 组合根：全应用唯一一份（A263；平台实现由框架 `PlatformFactory` 选）。
  *
  * 共享代码（`ShowcaseApplication` / 页面 / 控件）零平台引用；跨平台 = 同一份应用
  * 源码为每个 OS **各编译一次**（AOT 单 exe），不是同一份二进制到处跑。
@@ -51,7 +51,7 @@ final class Bootstrap extends AppEntry
 
     protected function start(): void
     {
-        $platform = new Win32Platform();
+        $platform = PlatformFactory::create();
         $set = new WindowSet($platform, self::APP_NAME);
 
         // ★ **`AppScope` 是进程一份的那半边**（M2）：字体、任务池、IO 轮询器、
@@ -82,7 +82,7 @@ final class Bootstrap extends AppEntry
 
         // ★ 对话框 / 剪贴板端口装进作用域（框架不持平台，§5.1）：
         //   示例台是 `Ctrl+C/X/V` 与「对话框」页的唯一消费者。
-        //   递的是**端口**不是平台实例 —— Win32 实现仍只出现在本文件。
+        //   递的是**端口**不是平台实例 —— 具体平台实现仍只在框架 `PlatformFactory`。
         $scope->setDialog($platform->dialog())->setClipboard($platform->clipboard())
             ->setTray($platform->tray())->setNotifier($platform->notifier());
 

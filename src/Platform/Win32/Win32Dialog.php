@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Platform\Win32;
 
 use Drift\Platform\Dialog;
+use Drift\Platform\DialogFilters;
 
 use function drift_win_alert;
 use function drift_win_confirm;
@@ -118,22 +119,7 @@ final class Win32Dialog implements Dialog
      */
     public static function splitPathList(string $joined): array
     {
-        if ($joined === '') {
-            return [];
-        }
-
-        $paths = [];
-        foreach (\explode("\n", $joined) as $line) {
-            // ★ `\r` 也剥掉 —— 壳不会产生它（`toUtf8` 出来的宽字符路径里没有 CR），
-            //   但多一道不花钱的容错，与 `buildFilterWide` 容忍 CRLF 同一个理由。
-            $path = \rtrim($line, "\r");
-            if ($path === '') {
-                continue;
-            }
-            $paths[] = $path;
-        }
-
-        return $paths;
+        return DialogFilters::splitPathList($joined);
     }
 
     public function saveFile(string $title, string $defaultName = '', array $filters = []): ?string
@@ -182,25 +168,6 @@ final class Win32Dialog implements Dialog
      */
     public static function filterText(array $filters): string
     {
-        $lines = [];
-        foreach ($filters as $filter) {
-            if (!\is_array($filter) || \count($filter) < 2) {
-                continue;
-            }
-
-            $label = (string) ($filter[0] ?? '');
-            $pattern = (string) ($filter[1] ?? '');
-            if ($label === '' || $pattern === '') {
-                continue;
-            }
-
-            $lines[] = $label . "\t" . $pattern;
-        }
-
-        if ($lines === []) {
-            $lines[] = '所有文件 (*.*)' . "\t" . '*.*';
-        }
-
-        return \implode("\n", $lines);
+        return DialogFilters::format($filters);
     }
 }

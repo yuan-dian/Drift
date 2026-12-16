@@ -2,36 +2,41 @@
 
 > 本篇解决：框架怎样通过 `Platform` 端口集合拿到窗口、表面、事件、DPI、主题与壳服务，Win32 与 X11 两侧壳在边界上各承担什么，以及哪些"没有"必须被显式处理。
 
-`Platform` 是**能力端口的集合**，不是上帝接口：平台名只出现在组合根，`src/` 其余部分只依赖端口。窗口级能力一律用不透明句柄参数化，有两套"指定窗口"的写法能力相同，多一层状态对象只会增加歧义；有状态的服务由平台按句柄缓存，句柄就是状态 key。
+`Platform` 是**能力端口的集合**，不是上帝接口：平台实现的选择收在框架 `PlatformFactory::create()` 一处（A263），应用组合根只写它、不认识平台名，`src/` 其余部分只依赖端口。窗口级能力一律用不透明句柄参数化，有两套"指定窗口"的写法能力相同，多一层状态对象只会增加歧义；有状态的服务由平台按句柄缓存，句柄就是状态 key。
 
 ## 平台现状一览
 
 | 平台 | 状态 | T2 入口 | 已知缺口 |
 |---|---|---|---|
 | Win32 x64 | 完整桌面实现 | `drift-build`（增量）+ `probe-window`；发版用 `--full` | 触控 / 笔未做；`tray()` / `notifier()` 已接（`Shell_NotifyIconW`；回调走 `NOTIFYICON_VERSION_4`，Explorer 重启按 `TaskbarCreated` 重加图标；通知走 `NIF_INFO` 气泡，未装托盘时自动补默认图标；托盘右键菜单 `Tray::setMenu()` 走原生 `TrackPopupMenuEx`，设了菜单后右键不再发 `context`）；`Screen::monitors()` 已接（含每屏缩放与可用区） |
-| Linux x64（X11） | 已过公开 CI 端到端门，桌面窗口能力齐全 | `bash probes/linux_x11/build.sh`（Xvfb + fluxbox + xclip + yad + Linux Skia `.a`） | 无 Wayland / AT-SPI / 完整 IME 组合输入 / per-monitor DPI（每屏一值）；`instanceLock()` 恒 `null`（形状已定，见 A233）；`Screen::monitors()` 恒空数组（要 RandR / Xinerama，构建链未带）；全屏 / 置顶走 EWMH（`_NET_WM_STATE_*`），**未真机验证**；系统色靠 HC 兜底配色；材质空实现；剪贴板仅 UTF-8 纯文本，对话框/托盘/打开地址/系统通知分别依赖 zenity 或 yad、托盘宿主、xdg-open、notify-send（缺失时 `notifier()` 为 `null`）；托盘右键菜单已接（`Tray::setMenu()` 走 yad 原生菜单 + 桥内 FIFO 回灌；仍是 XEmbed/GtkStatusIcon，无 XEmbed 宿主的桌面不保证图标出现） |
-| macOS arm64（AppKit） | 已过编译 + 真窗口探针门（**未做人工真机验收，不作为稳定平台承诺**） | `bash probes/macos_apple/build.sh`（clang + Objective-C++ + macOS Skia `.a`）+ `probes/macos_apple/app-gate.sh`（hello 编译可达性）；CI 见 `macos-build.yml` | 键位已收口 ⌘/⌃ 分离、方向键名（A172）、`⌘←/→` 行首行尾与 `⌥` 特殊字符（A174）、`⌃` Emacs 键（A175）、编辑动作走 `TextIntent`（A176，`⌘Backspace/Delete` 行级）；`⌃Y` 未接（kill ring）；菜单快捷键按平台显示（A173）；渲染已接 Skia CPU 光栅（`CanvasSurface` + `MacosPresenter` 直读 Skia 位图指针，省掉逐像素 swizzle 与 PHP 字符串；`view.image` 仍需复制一份长期持有；不做 Metal 直贴，deps 包未开 Ganesh）；`dialog()` / `notifier()` 恒 `null`（M1 不做原生模态，它要跑嵌套 runloop，与"泵消息由 PHP 驱动"冲突；系统通知另算）；`tray()` 已接 `NSStatusItem + NSMenu` 原生托盘与右键菜单，与 Win32 / X11 共用五键 IR（含框架分配的 `id`）与 `tray` / `tray-menu` 事件；`instanceLock()` 恒 `null`（`.app` 由 LaunchServices 保证单实例，A233）；全屏 / 置顶 / `Screen::monitors()` 均 no-op（`toggleFullScreen:` 要自跑 runloop，与泵消息冲突）；完整 IME 未接（`imeCaret()` 是显式空实现 —— 候选窗定位与组字都要 `NSTextInputClient` 全套）；`NSAccessibility` 未接；材质空实现；`Wait` 光标回落箭头（macOS 无公开的 busy 光标 API） |
+| Linux x64（X11） | 已过公开 CI 端到端门，桌面窗口能力齐全 | `bash probes/linux_x11/build.sh`（Xvfb + fluxbox + xclip + yad + Linux Skia `.a`） | 无 Wayland / AT-SPI / 完整 IME 组合输入 / per-monitor DPI（每屏一值）；全屏 / 置顶 / 单实例锁 / 显示器枚举（含逐屏工作区）/ XDND 文件拖放已接并经门探针验（单实例的跨进程唤起与拖放未真机验证）；系统色靠 HC 兜底配色；材质空实现；剪贴板仅 UTF-8 纯文本，对话框/托盘/打开地址/系统通知分别依赖 zenity 或 yad、托盘宿主、xdg-open、notify-send（缺失时 `notifier()` 为 `null`）；`fatalBox()` 先写 stderr，有 zenity/xmessage 时再弹助手；托盘右键菜单已接（`Tray::setMenu()` 走 yad 原生菜单 + 桥内 FIFO 回灌；仍是 XEmbed/GtkStatusIcon，无 XEmbed 宿主的桌面不保证图标出现） |
+| macOS arm64（AppKit） | 已过编译 + 真窗口探针门（**未做人工真机验收，不作为稳定平台承诺**） | `bash probes/macos_apple/build.sh`（clang + Objective-C++ + macOS Skia `.a`）+ `probes/macos_apple/app-gate.sh`（hello 编译可达性）；CI 见 `macos-build.yml` | 键位已收口 ⌘/⌃ 分离、方向键名（A172）、`⌘←/→` 行首行尾与 `⌥` 特殊字符（A174）、`⌃` Emacs 键（A175）、编辑动作走 `TextIntent`（A176，`⌘Backspace/Delete` 行级）；`⌃Y` 未接（kill ring）；菜单快捷键按平台显示（A173）；渲染已接 Skia CPU 光栅（`CanvasSurface` + `MacosPresenter` 直读 Skia 位图指针，省掉逐像素 swizzle 与 PHP 字符串；`view.image` 仍需复制一份长期持有；不做 Metal 直贴，deps 包未开 Ganesh）；`dialog()` 走同步 `NSOpenPanel` / `NSSavePanel` / `NSAlert`（`runModal`，模态时长入 `consumeModalBlockedMs()`）；`notifier()` 走 `UNUserNotificationCenter`（需 bundle id，裸可执行文件 `notify()` 返回 `false`）；`tray()` 已接 `NSStatusItem + NSMenu` 原生托盘与右键菜单，与 Win32 / X11 共用五键 IR（含框架分配的 `id`）与 `tray` / `tray-menu` 事件；`instanceLock()` 走 `flock` 文件锁 + `NSRunningApplication` 唤起；全屏保存 / 恢复 styleMask 与 frame（`NSApp.presentationOptions` 按窗口引用计数）而非 `toggleFullScreen:`（避免嵌套 runloop）；置顶走 `NSFloatingWindowLevel`；`Screen::monitors()` 读 `NSScreen.screens`；文件拖放走 `NSDraggingDestination`（`text/uri-list` 等价的文件 URL，客户区物理坐标）；完整 IME 未接（`imeCaret()` 是显式空实现 —— 候选窗定位与组字都要 `NSTextInputClient` 全套）；`NSAccessibility` 未接；材质空实现；`Wait` 光标回落箭头（macOS 无公开的 busy 光标 API） |
 
 ## 光栅后端怎么选
 
-后端由组合根显式决定，不读环境变量。`Drift\Rendering\RenderBackend` 是公开 enum：
+后端由组合根显式决定，不读环境变量。`Drift\Rendering\RenderBackend` 是公开 enum，
+经 `Drift\Platform\PlatformFactory::create()` 的尾参传入：
 
 ```php
-new Win32Platform();                       // 默认 Skia；无桥时自动 Soft
-new Win32Platform(RenderBackend::Soft);    // 确定性软光栅（golden / conformance）
-new Win32Platform(RenderBackend::Skia);    // 强制 Skia；无桥时降级 Soft
+use Drift\Platform\PlatformFactory;
+use Drift\Rendering\RenderBackend;
+
+PlatformFactory::create();                     // 默认 Skia；无桥时自动 Soft
+PlatformFactory::create(RenderBackend::Soft);  // 确定性软光栅（golden / conformance）
+PlatformFactory::create(RenderBackend::Skia);  // 强制 Skia；无桥时降级 Soft
 ```
 
 `SurfaceProvider` 按平台装配 `CanvasSurface`（生命周期）+ `Win32Presenter` / `X11Presenter` / `MacosPresenter`（贴屏）。三平台的 Skia 都走直读位图指针的快路，软光栅才走 RGBA。解析后的后端由 `CanvasSurface::backend()` 回答，供探针与诊断；它不是运行期配置。
 
 ## 端口集合与"没有"的三种写法
 
-每平台必有的五类子端口：
+每平台必有的五类子端口（+ `fatalBox` / `hooks`）：
 
 - `screen($windowHandle)`：`Screen`，给该窗口的 DPI / 视口 / 系统主题，每次现读、不缓存。
 - `window()`：`WindowHost`，管窗口"生"与"活"——`createWindow()` 给句柄，`close()` 是请求（`PostMessageW(WM_CLOSE)`，可被应用拒绝），`destroy()` 才是执行。
 - `surface($windowHandle)`：`?SurfaceProvider`，渲染表面提供者。
 - `input($windowHandle)`：`InputSource`，该窗口的原始事件队列。
+- `hooks()`：`PlatformHooks`，进程级静态钩子（fatal box / resize pump）的装配口，由 `WindowSet` 代管安装与卸载。
 - `fatalBox($title, $body)`：不依赖渲染栈的原生错误框（渲染栈本身可能正是崩掉的那一环）。
 
 循环三入口：`waitEvents($timeoutMs)` 只取不派发，`pumpEvents()` 把这次唤醒带来的事件归一化投给 `input()`，`now()` 是单调毫秒时钟（帧时间戳唯一来源，绝不能用会被系统调时的 `microtime()`）。
@@ -40,7 +45,7 @@ new Win32Platform(RenderBackend::Skia);    // 强制 Skia；无桥时降级 Soft
 
 | 写法 | 语义 | 调用方该做什么 |
 |---|---|---|
-| 壳服务返回 `null` | `dialog()` / `tray()` / `launcher()` / `notifier()` 会返回它，**三种成因要分开**：平台整个没接（macOS 的 `dialog()` / `notifier()`，M1 不做）、平台接了但外部依赖不在（X11 的托盘宿主 / zenity / yad / notify-send / xdg-open）。`clipboard()` 在 Win32 / X11 / macOS 三边都已实现；Win32 的 `tray()` / `notifier()` 已由 `Shell_NotifyIconW` 实现，macOS 的 `tray()` 由 `NSStatusItem` 实现 | 必须处理，不能当空操作吞掉；**也别按平台名硬编码"有没有托盘"** —— 同一个 `tray()` 在不同平台的返回值含义不同 |
+| 壳服务返回 `null` | `dialog()` / `tray()` / `launcher()` / `notifier()` 会返回它，**三种成因要分开**：平台整个没接（`HeadlessPlatform`）、平台接了但外部依赖不在（X11 的托盘宿主 / zenity / yad / notify-send / xdg-open）。`clipboard()` 在 Win32 / X11 / macOS 三边都已实现；Win32 的 `dialog()` / `tray()` / `notifier()` 已由原生 API 实现；macOS 的 `dialog()` / `tray()` / `notifier()` 均按桥函数是否存在懒建 | 必须处理，不能当空操作吞掉；**也别按平台名硬编码"有没有托盘"** —— 同一个 `tray()` 在不同平台的返回值含义不同 |
 | `surface()` 返回 `null` | 平台**没有渲染能力** | 与"provider 在、但表面还没 resize"分开；后者是第二种状态 |
 | 值域里的哨兵 | `configDir()` 空串 = 没有这个概念；`uiLanguages()` 空数组 = 平台答不上来（与"用户没偏好"同一处理）；`position()` 为 `null` = 最小化、位置不可信；`imeCaret()` 为 `null` = 无插入符；`waitEvents` 的 `-1 / 0 / >0` = 无限等 / 只探 / 等到点 | 消费者跳过对应能力，不要报成错误 |
 
@@ -55,9 +60,9 @@ new Win32Platform(RenderBackend::Skia);    // 强制 Skia；无桥时降级 Soft
 壳（C++ 侧）负责 OS 侧那一段：建窗与销毁、消息泵与唤醒窗、原生剪贴板 / 对话框 / 托盘 / 系统通知、DPI 或缩放信号、系统主题信号，以及把桥函数暴露成稳定的 ABI。PHP 侧只通过 `Platform` 端口发命令、收事件。两侧的实现边界不同，但端口形状不变：
 
 - **Win32**：`PostMessageW` 唤醒、`HWND` 句柄、`WM_SETTINGCHANGE` 主题、`PER_MONITOR_AWARE_V2` DPI、UIA 语义树；对话框与托盘是原生通道，剪贴板走系统 API。
-- **X11**：`XConnectionNumber` + `poll()` 唤醒、窗口句柄为 `Window`、X11 selection 由独立 `xclip` 进程持有（桥内自实现会在同一 connection 上自死锁）；`UTF8_STRING` 纯文本三件套，`hasText()` 先问 `TARGETS`。系统外观读 XSettings owner（`_XSETTINGS_S0`）并用环境变量兜底，变化吐 `theme` 事件推 `ThemeChangedEvent`；DPI 读 `Xft.dpi`（每屏一值）；光标走标准 cursor font，无边框走 Motif hints、拖拽走 EWMH `_NET_WM_MOVERESIZE`。对话框与托盘交给 zenity/yad 独立进程，外部打开交给 `xdg-open`，缺失时返回 `null`。IME 只做 XIM 插入符定位，组合文字事件仍属框架层缺口；最大化 / 最小化依赖 WM 处理。AT-SPI 语义树与材质仍是显式 no-op。
+- **X11**：`XConnectionNumber` + `poll()` 唤醒、窗口句柄为 `Window`、X11 selection 由独立 `xclip` 进程持有（桥内自实现会在同一 connection 上自死锁）；`UTF8_STRING` 纯文本三件套，`hasText()` 先问 `TARGETS`。系统外观读 XSettings owner（`_XSETTINGS_S0`）并用环境变量兜底，变化吐 `theme` 事件推 `ThemeChangedEvent`；DPI 读 `Xft.dpi`（每屏一值）；光标走标准 cursor font，无边框走 Motif hints、拖拽走 EWMH `_NET_WM_MOVERESIZE`。显示器经 `dlopen` 调 RandR 1.5 `XRRGetMonitors`，退 Xinerama 再退 root 单屏；工作区逐屏扣面板 strut（`_NET_WM_STRUT_PARTIAL`），无 strut 退 `_NET_WORKAREA` 与每屏求交，都没有才等于 bounds；全屏 / 置顶走 EWMH `_NET_WM_STATE_*`；单实例用 `flock` 文件锁，唤起按 `_NET_CLIENT_LIST` + `_NET_WM_PID` 找窗发 `_NET_ACTIVE_WINDOW`（无 EWMH 退 `XQueryTree` + `XMapRaised`）；文件拖放实现 XDND v5（`XdndAware` / `XdndSelection` 取 `text/uri-list` 解析路径）。对话框与托盘交给 zenity/yad 独立进程，外部打开交给 `xdg-open`，缺失时返回 `null`；`fatalBox()` 先写 stderr，有 zenity/xmessage 时再尝试弹框。IME 只做 XIM 插入符定位，组合文字事件仍属框架层缺口；最大化 / 最小化依赖 WM 处理。AT-SPI 语义树与材质仍是显式 no-op。
 
-- **macOS**：`CFRunLoop` + 自管道唤醒（IO 线程 `ioWakeNotify()` 必须同时写管道并 `CFRunLoopWakeUp(CFRunLoopGetMain())` —— 只写管道叫不醒阻塞在 `nextEventMatchingMask:` 上的主线程）；句柄是桥内自增 `int`，映射到 `NSWindow`（**不是指针截断**：64 位指针截成 int 在真机上会撞句柄）。坐标口径统一为「**ABI 边界一律物理像素**」—— AppKit 的 `bounds` / `frame` / 事件坐标都是点，桥内按 `backingScaleFactor` 进出各换算一次，`src/Platform/Macos/` 侧照 Win32 的做法除 dpr。`place()` 与 `position()` 都按**客户区**左上角，往返自洽（这是"桥内左下↔左上翻转写对没有"的直接判据）。主题读 `NSApp.effectiveAppearance` + `accessibilityDisplayShouldIncreaseContrast`，变化由 `AppleInterfaceThemeChangedNotification` 推 `theme` 事件；DPI 即 `backingScaleFactor`（per-window，拖到外接非 Retina 屏会变）。剪贴板走 `NSPasteboard`（同步，不需要 X11 那种 selection owner 子进程）；外部打开走 `NSWorkspace openURL:`（**拿得到系统拒绝**，比 `xdg-open` 后台派发准确）。关闭链与 Win32 同分工：`windowShouldClose:` 只在守卫置位时上报，`windowWillClose:` 只在**最后一个窗口**关掉时推 `quit`。托盘走 `NSStatusItem + NSMenu`（进程级，关窗后仍在），菜单是系统原生菜单而非窗口浮层：设菜单后左键 / 右键弹 `NSMenu`，清空后左键 / 双击 / 右键回灌 `tray` 事件；菜单项按下发时自带的 `id` 回灌 `tray-menu`，与 Win32 共用 `TrayActivation` wire。
+- **macOS**：`CFRunLoop` + 自管道唤醒（IO 线程 `ioWakeNotify()` 必须同时写管道并 `CFRunLoopWakeUp(CFRunLoopGetMain())` —— 只写管道叫不醒阻塞在 `nextEventMatchingMask:` 上的主线程）；句柄是桥内自增 `int`，映射到 `NSWindow`（**不是指针截断**：64 位指针截成 int 在真机上会撞句柄）。坐标口径统一为「**ABI 边界一律物理像素**」—— AppKit 的 `bounds` / `frame` / 事件坐标都是点，桥内按 `backingScaleFactor` 进出各换算一次，`src/Platform/Macos/` 侧照 Win32 的做法除 dpr。`place()` 与 `position()` 都按**客户区**左上角，往返自洽（这是"桥内左下↔左上翻转写对没有"的直接判据）。主题读 `NSApp.effectiveAppearance` + `accessibilityDisplayShouldIncreaseContrast`，变化由 `AppleInterfaceThemeChangedNotification` 推 `theme` 事件；DPI 即 `backingScaleFactor`（per-window，拖到外接非 Retina 屏会变）。剪贴板走 `NSPasteboard`（同步，不需要 X11 那种 selection owner 子进程）；外部打开走 `NSWorkspace openURL:`（**拿得到系统拒绝**，比 `xdg-open` 后台派发准确）。关闭链与 Win32 同分工：`windowShouldClose:` 只在守卫置位时上报，`windowWillClose:` 只在**最后一个窗口**关掉时推 `quit`。托盘走 `NSStatusItem + NSMenu`（进程级，关窗后仍在），菜单是系统原生菜单而非窗口浮层：设菜单后左键 / 右键弹 `NSMenu`，清空后左键 / 双击 / 右键回灌 `tray` 事件；菜单项按下发时自带的 `id` 回灌 `tray-menu`，与 Win32 共用 `TrayActivation` wire。对话框走同步 `NSOpenPanel` / `NSSavePanel` / `NSAlert`（`runModal`，阻塞时长记入 `consumeModalBlockedMs()`）；通知走 `UNUserNotificationCenter`（无 bundle id 返回 `false`）；全屏保存 / 恢复 styleMask 与 frame 并调 `NSApp.presentationOptions`（按窗口引用计数），不复用 `toggleFullScreen:`；置顶切 `NSFloatingWindowLevel`；显示器读 `NSScreen.screens`（全局几何按主屏 factor 折算）；文件拖放走 `NSDraggingDestination`，落点按 `backingScaleFactor` 转物理像素；单实例用 `flock` 文件锁 + `NSRunningApplication` 唤起。
 
 以下几条是 Win32 专属的实现纪律：
 
@@ -88,13 +93,13 @@ Win32 启动阶段的 DPI 感知级别必须是 `PER_MONITOR_AWARE_V2`：旧式�
 
 ## 深色主题跟随
 
-`Screen::systemTheme()` 给明暗，`appearance()` 给完整快照（明暗 + 高对比度 + 用户选的系统色）。Win32 来源是 `WM_SETTINGCHANGE`（`lParam == "ImmersiveColorSet"`）或启动时读注册表，每次现读。X11 来源是 XSettings manager（`_XSETTINGS_S0` 的 owner 属性）与 `GTK_THEME` / `GTK_COLOR_SCHEME` 等环境兜底：桥每 250ms 轮询，变了才吐 `theme` 事件；`X11Platform` 收到后丢缓存并推 `ThemeChangedEvent`（带一次外观快照），与 Win32 同走 `AppShell` 换主题 + 全树重建，事件不进命中链 / 加速键。X11 没有统一系统色 API，`highContrast` 时不伪造颜色，由 `ThemeData` 的 forced-colors 配色接住。新代码用 `appearance()`，别让高对比度状态散在第二个通道里。
+`Screen::systemTheme()` 给明暗，`appearance()` 给完整快照（明暗 + 高对比度 + 用户选的系统色）。Win32 来源是 `WM_SETTINGCHANGE`（`lParam == "ImmersiveColorSet"`）或启动时读注册表，每次现读。X11 来源是 XSettings manager（`_XSETTINGS_S0` 的 owner 属性）与 `GTK_THEME` / `GTK_COLOR_SCHEME` 等环境兜底：桥每 250ms 轮询，变了才吐 `theme` 事件；`X11Platform` 收到后丢缓存并推 `ThemeChangedEvent`（带一次外观快照），与 Win32 同走 `AppShell` 换主题 + 全树重建，事件不进命中链 / 加速键。X11 没有统一系统色 API，`highContrast` 时不伪造颜色，由 `ThemeData` 的 forced-colors 配色接住；macOS 在 `highContrast` 时从 AppKit 语义色读四槽（`windowBackgroundColor` / `controlTextColor` / `controlBackgroundColor` / `controlAccentColor`），非 HC 不读。新代码用 `appearance()`，别让高对比度状态散在第二个通道里。
 
 ## 剪贴板、对话框、托盘、通知、IME
 
-壳服务按平台不同：Win32 的剪贴板 / 对话框 / 托盘（`Shell_NotifyIconW`）懒建具体实现，系统通知走同一枚图标的 `NIF_INFO` 气泡（未装托盘时自动补默认图标）；X11 的剪贴板由 `xclip` 子进程实现 UTF-8 纯文本（`hasText()` 先问 `TARGETS`），对话框走 zenity / yad，托盘走 yad `--notification`，系统通知走独立进程 `notify-send`。X11 助手或托盘宿主不在时对应端口返回 `null`——"没有剪贴板/对话框"不是"空串/空操作"，静默吞掉只会让用户以为操作成功了。托盘激活事件（`click` / `double-click` / `context`）与窗口级系统事件同路：WndProc 入队 → `Input\TrayActivatedEvent` → `Application::onTrayActivated()`。托盘右键菜单由 `Environment::setTrayMenu()` 下发（系统原生菜单、非窗口内浮层；X11 经 yad 菜单，缺 yad / 托盘宿主时返回 `false`）；选中项回灌 `Input\TrayMenuItemActivatedEvent`（带 `id`，框架分配，不依赖列表下标），由 `AppShell` 查应用侧回调表调用，设了菜单时右键不再发 `context`。macOS 的托盘与菜单同走原生：`NSStatusItem` 进程级存活，`NSMenu` 由 AppKit 管跟踪（不在 PHP 泵里造嵌套 RunLoop）；系统通知仍未接，`notifier()` 返回 `null`。
+壳服务按平台不同：Win32 的剪贴板 / 对话框 / 托盘（`Shell_NotifyIconW`）懒建具体实现，系统通知走同一枚图标的 `NIF_INFO` 气泡（未装托盘时自动补默认图标）；X11 的剪贴板由 `xclip` 子进程实现 UTF-8 纯文本（`hasText()` 先问 `TARGETS`），对话框走 zenity / yad，托盘走 yad `--notification`，系统通知走独立进程 `notify-send`。X11 助手或托盘宿主不在时对应端口返回 `null`——"没有剪贴板/对话框"不是"空串/空操作"，静默吞掉只会让用户以为操作成功了。托盘激活事件（`click` / `double-click` / `context`）与窗口级系统事件同路：WndProc 入队 → `Input\TrayActivatedEvent` → `Application::onTrayActivated()`。托盘右键菜单由 `Environment::setTrayMenu()` 下发（系统原生菜单、非窗口内浮层；X11 经 yad 菜单，缺 yad / 托盘宿主时返回 `false`）；选中项回灌 `Input\TrayMenuItemActivatedEvent`（带 `id`，框架分配，不依赖列表下标），由 `AppShell` 查应用侧回调表调用，设了菜单时右键不再发 `context`。macOS 的托盘与菜单同走原生：`NSStatusItem` 进程级存活，`NSMenu` 由 AppKit 管跟踪（不在 PHP 泵里造嵌套 RunLoop）；系统通知走 `UNUserNotificationCenter`（无 bundle id 的裸可执行文件返回 `false`）。
 
-两个平台的原生对话框都阻塞调用线程，`consumeModalBlockedMs()` 负责把这段时间从卡顿统计里剔除；X11 由外部助手进程跑内层循环，不占宿主 X connection。IME 只做到光标定位：Win32 走 `IMM`、X11 走 XIM `spotLocation`；组合文字 / 预编辑串要框架层先长出对应的事件类与 `TextDraft` 组合区间（当前都没有），不能因为候选窗会跟随就宣称 IME 完整。
+三个平台的原生对话框都阻塞调用线程，`consumeModalBlockedMs()` 负责把这段时间从卡顿统计里剔除（Win32 / macOS 同线程原生模态，X11 由外部助手进程跑内层循环、不占宿主 X connection）。IME 只做到光标定位：Win32 走 `IMM`、X11 走 XIM `spotLocation`；组合文字 / 预编辑串要框架层先长出对应的事件类与 `TextDraft` 组合区间（当前都没有），不能因为候选窗会跟随就宣称 IME 完整。
 
 窗口位置持久化用客户区左上角屏幕坐标，窗口销毁后 `position()` 返回**最后已知几何**（非 `null`），否则退出路径上写不回"记住窗口位置"；`place()` 一次原子还原几何与最大化态。
 

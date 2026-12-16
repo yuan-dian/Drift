@@ -10,7 +10,7 @@ use Drift\Widget\Widget;
  * 第 3 个文件：应用本体。
  *
  * ★ **应用只写三样**（§4.5）：`buildRoot()` / `title()` / `commands()`。
- *   平台名**不出现在这里** —— 那是 `bin/win32/Bootstrap.php` 的职责。
+ *   平台名**不出现在这里** —— 那是组合根 `bin/Bootstrap.php` 的职责（它经 `PlatformFactory` 取平台）。
  *
  * ★ 三个覆写是 `public` 不是 `protected`：基类把它们定义成 public，
  *   子类收窄可见性 ⇒ PHP Fatal。

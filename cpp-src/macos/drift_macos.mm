@@ -12,9 +12,10 @@
  * ★ 坐标口径：ABI 边界一律**物理像素**（与 win32 / x11 同口径）。AppKit 的
  *   `bounds` / `frame` / 事件坐标都是点，故进出各乘或除一次 `backingScaleFactor`。
  * ★ 托盘走 `NSStatusItem + NSMenu`：进程级状态栏项，关窗后仍在；菜单数据来自
- *   PHP 的四键标量数组，选中项按下标回灌，与 Win32 同一套事件协议。
- * ★ 未接（显式返回空 / no-op，不是静默降级）：原生对话框、通知、
- *   完整 IME、NSAccessibility。PHP 侧对应端口返回 null，契约允许。
+ *   PHP 的五键标量数组，选中项按 `id` 回灌，与 Win32 同一套事件协议。
+ * ★ 原生对话框（`NSOpenPanel` / `NSSavePanel` / `NSAlert`）、系统通知
+ *   （`UNUserNotificationCenter`）、屏幕枚举、单实例唤起与文件拖放都走桥；
+ *   未接：完整 IME、NSAccessibility（显式 no-op，不是静默降级）。
  */
 
 #include <phpx.h>
@@ -22,6 +23,7 @@
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <ImageIO/ImageIO.h>
+#import <UserNotifications/UserNotifications.h>
 #import <CoreFoundation/CoreFoundation.h>
 
 #include <pthread.h>
@@ -59,6 +61,7 @@ struct MacEvent
     std::string axis;
     std::string key;
     std::string text;
+    std::string paths;
     bool ctrl = false;
     bool control = false;
     bool alt = false;
@@ -74,6 +77,52 @@ static std::deque<MacEvent> g_events;
 // ★ 不能用「有没有 show 过」来表达 —— 建窗之前 waitEvents() 也要能正常阻塞。
 static bool g_quit = false;
 static bool g_wakePending = false;
+
+// 窗口元数据：全屏还原点与置顶状态；presentationOptions 按窗口数引用计数。
+struct MacWindowMeta
+{
+    bool fullscreen = false;
+    bool topmost = false;
+    NSRect savedFrame = {};
+    NSWindowStyleMask savedStyleMask = 0;
+    bool savedZoomed = false;
+};
+
+static std::unordered_map<int, MacWindowMeta> g_windowMeta;
+static int g_fullscreenWindows = 0;
+static NSApplicationPresentationOptions g_savedPresentation = 0;
+
+static void releaseFullscreenSlot()
+{
+    if (g_fullscreenWindows <= 0) {
+        return;
+    }
+    g_fullscreenWindows--;
+    if (g_fullscreenWindows == 0) {
+        NSApp.presentationOptions = g_savedPresentation;
+    }
+}
+
+static void cleanupWindowMeta(int winId)
+{
+    auto it = g_windowMeta.find(winId);
+    if (it == g_windowMeta.end()) {
+        return;
+    }
+    if (it->second.fullscreen) {
+        releaseFullscreenSlot();
+    }
+    g_windowMeta.erase(it);
+}
+
+/** 无边框窗口默认不能成为 key/main；全屏与 frameless 都要靠这层覆盖。 */
+@interface DriftWindow : NSWindow
+@end
+
+@implementation DriftWindow
+- (BOOL)canBecomeKeyWindow { return YES; }
+- (BOOL)canBecomeMainWindow { return YES; }
+@end
 
 // ── 窗口注册表 ─────────────────────────────────────────────────────────────
 
@@ -202,6 +251,10 @@ static Array popEvent()
         out.set("action", String(event.action.c_str()));
     } else if (event.type == "tray-menu") {
         out.set("id", (Int)event.id);
+    } else if (event.type == "files-dropped") {
+        out.set("paths", String(event.paths.c_str()));
+        out.set("x", (Int)(int)event.x);
+        out.set("y", (Int)(int)event.y);
     }
 
     return out;
@@ -415,6 +468,54 @@ static const char *keyNameFromEvent(NSEvent *event)
     pushEvent(out);
 }
 
+static NSArray<NSString *> *draggedFilePaths(id<NSDraggingInfo> info)
+{
+    NSPasteboard *pasteboard = info.draggingPasteboard;
+    NSArray<NSURL *> *urls = [pasteboard readObjectsForClasses:@[[NSURL class]]
+                                                       options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+    NSMutableArray<NSString *> *paths = [NSMutableArray array];
+    for (NSURL *url in urls) {
+        if (url.isFileURL && url.path != nil) {
+            [paths addObject:url.path];
+        }
+    }
+    return paths;
+}
+
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender
+{
+    return draggedFilePaths(sender).count > 0 ? NSDragOperationCopy : NSDragOperationNone;
+}
+
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender
+{
+    return draggedFilePaths(sender).count > 0 ? NSDragOperationCopy : NSDragOperationNone;
+}
+
+- (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)sender
+{
+    return draggedFilePaths(sender).count > 0;
+}
+
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender
+{
+    NSArray<NSString *> *paths = draggedFilePaths(sender);
+    if (paths.count == 0) {
+        return NO;
+    }
+    NSString *joined = [paths componentsJoinedByString:@"\n"];
+    const NSPoint point = [self convertPoint:[sender draggingLocation] fromView:nil];
+    const CGFloat backing = self.window.backingScaleFactor;
+    MacEvent out;
+    out.type = "files-dropped";
+    out.hwnd = self.winId;
+    out.paths = joined.UTF8String != nullptr ? joined.UTF8String : "";
+    out.x = point.x * backing;
+    out.y = (self.bounds.size.height - point.y) * backing;
+    pushEvent(out);
+    return YES;
+}
+
 - (void)scrollWheel:(NSEvent *)event
 {
     const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
@@ -479,6 +580,7 @@ static const char *keyNameFromEvent(NSEvent *event)
     [g_windows removeObjectForKey:@(self.winId)];
     [g_closeGuard removeObjectForKey:@(self.winId)];
     [g_delegates removeObjectForKey:@(self.winId)];
+    cleanupWindowMeta(self.winId);
 
     // 只有**最后一个**窗口关掉才算应用收工：多窗口时关一个不该退循环
     // （与 Win32 只在主窗口 WM_DESTROY 里 PostQuitMessage 同口径）。
@@ -582,16 +684,17 @@ Int php_drift_macos_create(String title, Int width, Int height)
                                         NSWindowStyleMaskMiniaturizable |
                                         NSWindowStyleMaskResizable;
 
-        NSWindow *window = [[NSWindow alloc] initWithContentRect:frame
-                                                       styleMask:style
-                                                         backing:NSBackingStoreBuffered
-                                                           defer:NO];
+        NSWindow *window = [[DriftWindow alloc] initWithContentRect:frame
+                                                          styleMask:style
+                                                            backing:NSBackingStoreBuffered
+                                                              defer:NO];
         window.releasedWhenClosed = NO;
         window.title = toNSString(title);
         window.acceptsMouseMovedEvents = YES;
 
         DriftView *view = [[DriftView alloc] initWithFrame:frame];
         view.winId = winId;
+        [view registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
         window.contentView = view;
 
         DriftWindowDelegate *delegate = [[DriftWindowDelegate alloc] init];
@@ -780,8 +883,66 @@ Array php_drift_macos_window_state(Int hwnd)
     @autoreleasepool {
         Array out;
         NSWindow *window = g_windows[@(hwnd)];
+        const auto it = g_windowMeta.find((int)hwnd);
         out.set("maximized", Bool(window != nil && window.isZoomed));
+        out.set("fullscreen", Bool(it != g_windowMeta.end() && it->second.fullscreen));
+        out.set("topmost", Bool(it != g_windowMeta.end() && it->second.topmost));
         return out;
+    }
+}
+
+void php_drift_macos_set_fullscreen(Int hwnd, Bool on)
+{
+    @autoreleasepool {
+        NSWindow *window = g_windows[@(hwnd)];
+        if (window == nil) {
+            return;
+        }
+        MacWindowMeta &meta = g_windowMeta[(int)hwnd];
+        const bool want = (bool)on;
+        if (want == meta.fullscreen) {
+            return;
+        }
+        if (want) {
+            NSScreen *screen = window.screen ?: NSScreen.mainScreen;
+            if (screen == nil) {
+                return;
+            }
+            meta.savedFrame = window.frame;
+            meta.savedStyleMask = window.styleMask;
+            meta.savedZoomed = window.isZoomed;
+            window.styleMask = NSWindowStyleMaskBorderless;
+            [window setFrame:screen.frame display:YES animate:NO];
+            meta.fullscreen = true;
+            if (g_fullscreenWindows == 0) {
+                g_savedPresentation = NSApp.presentationOptions;
+            }
+            g_fullscreenWindows++;
+            NSApp.presentationOptions =
+                NSApplicationPresentationHideDock | NSApplicationPresentationHideMenuBar;
+        } else {
+            window.styleMask = meta.savedStyleMask;
+            [window setFrame:meta.savedFrame display:YES animate:NO];
+            window.level = meta.topmost ? NSFloatingWindowLevel : NSNormalWindowLevel;
+            if (meta.savedZoomed && !window.isZoomed) {
+                [window zoom:nil];
+            }
+            meta.fullscreen = false;
+            releaseFullscreenSlot();
+        }
+    }
+}
+
+void php_drift_macos_set_topmost(Int hwnd, Bool on)
+{
+    @autoreleasepool {
+        NSWindow *window = g_windows[@(hwnd)];
+        if (window == nil) {
+            return;
+        }
+        MacWindowMeta &meta = g_windowMeta[(int)hwnd];
+        meta.topmost = (bool)on;
+        window.level = meta.topmost ? NSFloatingWindowLevel : NSNormalWindowLevel;
     }
 }
 
@@ -1031,6 +1192,202 @@ Array php_drift_macos_ui_languages()
     }
 }
 
+Array php_drift_macos_monitors()
+{
+    @autoreleasepool {
+        Array out;
+        ensureApp();
+        NSArray<NSScreen *> *screens = [NSScreen screens];
+        if (screens == nil || screens.count == 0) {
+            return out;
+        }
+        const CGFloat baseHeight = screens[0].frame.size.height;
+        // ★ 全局几何统一按主屏 factor 折算：各屏乘自己的 backing 时，混合缩放（1x + 2x）
+        //   下位置与尺寸不在同一空间 ⇒ bounds 互相重叠。`scale` 仍报本屏真实 factor（窗口 DPR 用）。
+        const CGFloat globalScale = screens[0].backingScaleFactor;
+        int index = 0;
+        for (NSScreen *screen in screens) {
+            const NSRect frame = screen.frame;
+            const NSRect visible = screen.visibleFrame;
+            const CGFloat backing = screen.backingScaleFactor;
+            Array row;
+            row.set("x", (Int)(int)lround(frame.origin.x * globalScale));
+            row.set("y", (Int)(int)lround((baseHeight - frame.origin.y - frame.size.height) * globalScale));
+            row.set("w", (Int)(int)lround(frame.size.width * globalScale));
+            row.set("h", (Int)(int)lround(frame.size.height * globalScale));
+            row.set("wx", (Int)(int)lround(visible.origin.x * globalScale));
+            row.set("wy", (Int)(int)lround((baseHeight - visible.origin.y - visible.size.height) * globalScale));
+            row.set("ww", (Int)(int)lround(visible.size.width * globalScale));
+            row.set("wh", (Int)(int)lround(visible.size.height * globalScale));
+            row.set("scale", (Float)backing);
+            row.set("primary", Bool(index == 0));
+            out.set((zend_ulong)index, row);
+            index++;
+        }
+        return out;
+    }
+}
+
+static NSArray<NSString *> *allowedTypesFromFilters(const String &filters)
+{
+    NSString *all = toNSString(filters);
+    NSMutableArray<NSString *> *list = [NSMutableArray array];
+    for (NSString *line in [all componentsSeparatedByString:@"\n"]) {
+        NSString *ext = [line stringByTrimmingCharactersInSet:
+                              [NSCharacterSet whitespaceAndNewlineCharacterSet]].lowercaseString;
+        if (ext.length > 0 && ![list containsObject:ext]) {
+            [list addObject:ext];
+        }
+    }
+    return list.count == 0 ? nil : list;
+}
+
+static void applyAllowedTypes(NSSavePanel *panel, const String &filters)
+{
+    NSArray<NSString *> *types = allowedTypesFromFilters(filters);
+    if (types != nil) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        panel.allowedFileTypes = types;
+#pragma clang diagnostic pop
+    }
+}
+
+String php_drift_macos_open_file(Int hwnd, String title, String filters, String defaultName)
+{
+    (void)hwnd;
+    (void)defaultName;
+    @autoreleasepool {
+        ensureApp();
+        [NSApp activateIgnoringOtherApps:YES];
+        NSOpenPanel *panel = [NSOpenPanel openPanel];
+        panel.title = toNSString(title);
+        panel.canChooseFiles = YES;
+        panel.canChooseDirectories = NO;
+        panel.allowsMultipleSelection = NO;
+        panel.resolvesAliases = YES;
+        applyAllowedTypes(panel, filters);
+        if ([panel runModal] != NSModalResponseOK) {
+            return String("");
+        }
+        NSString *path = panel.URL.path;
+        return path == nil ? String("") : String(path.UTF8String);
+    }
+}
+
+String php_drift_macos_open_files(Int hwnd, String title, String filters)
+{
+    (void)hwnd;
+    @autoreleasepool {
+        ensureApp();
+        [NSApp activateIgnoringOtherApps:YES];
+        NSOpenPanel *panel = [NSOpenPanel openPanel];
+        panel.title = toNSString(title);
+        panel.canChooseFiles = YES;
+        panel.canChooseDirectories = NO;
+        panel.allowsMultipleSelection = YES;
+        panel.resolvesAliases = YES;
+        applyAllowedTypes(panel, filters);
+        if ([panel runModal] != NSModalResponseOK) {
+            return String("");
+        }
+        NSMutableArray<NSString *> *paths = [NSMutableArray array];
+        for (NSURL *url in panel.URLs) {
+            NSString *path = url.path;
+            if (path != nil) {
+                [paths addObject:path];
+            }
+        }
+        NSString *joined = [paths componentsJoinedByString:@"\n"];
+        return joined.UTF8String == nullptr ? String("") : String(joined.UTF8String);
+    }
+}
+
+String php_drift_macos_save_file(Int hwnd, String title, String filters, String defaultName)
+{
+    (void)hwnd;
+    @autoreleasepool {
+        ensureApp();
+        [NSApp activateIgnoringOtherApps:YES];
+        NSSavePanel *panel = [NSSavePanel savePanel];
+        panel.title = toNSString(title);
+        panel.canCreateDirectories = YES;
+        if (defaultName.length() > 0) {
+            panel.nameFieldStringValue = toNSString(defaultName);
+        }
+        applyAllowedTypes(panel, filters);
+        if ([panel runModal] != NSModalResponseOK) {
+            return String("");
+        }
+        NSString *path = panel.URL.path;
+        return path == nil ? String("") : String(path.UTF8String);
+    }
+}
+
+static NSString *buttonLabelOr(const String &label, NSString *fallback)
+{
+    NSString *text = toNSString(label);
+    return text.length == 0 ? fallback : text;
+}
+
+static NSInteger showMacosAlert(const String &title, const String &body, bool confirm,
+                                const String &okLabel, const String &yesLabel, const String &noLabel)
+{
+    ensureApp();
+    [NSApp activateIgnoringOtherApps:YES];
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = toNSString(title);
+    alert.informativeText = toNSString(body);
+    if (!confirm) {
+        [alert addButtonWithTitle:buttonLabelOr(okLabel, @"OK")];
+        [alert runModal];
+        return NSAlertFirstButtonReturn;
+    }
+    [alert addButtonWithTitle:buttonLabelOr(yesLabel, @"Yes")];
+    [alert addButtonWithTitle:buttonLabelOr(noLabel, @"No")];
+    return [alert runModal];
+}
+
+void php_drift_macos_alert(Int hwnd, String title, String body, String okLabel)
+{
+    (void)hwnd;
+    @autoreleasepool {
+        (void)showMacosAlert(title, body, false, okLabel, String(""), String(""));
+    }
+}
+
+Bool php_drift_macos_confirm(Int hwnd, String title, String body, String yesLabel, String noLabel)
+{
+    (void)hwnd;
+    @autoreleasepool {
+        return Bool(showMacosAlert(title, body, true, String(""), yesLabel, noLabel)
+                    == NSAlertFirstButtonReturn);
+    }
+}
+
+Bool php_drift_macos_instance_activate(Int pid)
+{
+    @autoreleasepool {
+        if (pid <= 0) {
+            return Bool(false);
+        }
+        NSRunningApplication *app = [NSRunningApplication
+            runningApplicationWithProcessIdentifier:(pid_t)pid];
+        if (app == nil) {
+            return Bool(false);
+        }
+        // ★ 判据是「按 pid 认到进程并已请求激活」，不是 `activateWithOptions:` 的返回值：
+        //   裸可执行文件（无 bundle）上 AppKit 可能拒绝激活（返回 NO），那不代表
+        //   主实例找不到；与 X11 发 `_NET_ACTIVE_WINDOW` 不求窗口管理器回执同口径。
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        (void)[app activateWithOptions:
+            (NSApplicationActivateIgnoringOtherApps | NSApplicationActivateAllWindows)];
+#pragma clang diagnostic pop
+        return Bool(true);
+    }
+}
+
 Float php_drift_macos_dpi(Int hwnd)
 {
     @autoreleasepool {
@@ -1055,6 +1412,32 @@ Array php_drift_macos_system_appearance()
         out.set("dark", Bool(dark));
         out.set("high_contrast", Bool(highContrast));
         return out;
+    }
+}
+
+// 系统色：槽号 = `Drift\Platform\SystemColor`（0 WINDOW / 1 WINDOW_TEXT / 2 BUTTON_FACE /
+// 3 HOTLIGHT），返回 0xRRGGBB。与 Win32 同形，PHP 侧不按平台分支。
+Int php_drift_macos_system_color(Int slot)
+{
+    @autoreleasepool {
+        ensureApp();
+        NSColor *color = nil;
+        switch ((int)slot) {
+            case 0: color = [NSColor windowBackgroundColor]; break;
+            case 1: color = [NSColor controlTextColor]; break;
+            case 2: color = [NSColor controlBackgroundColor]; break;
+            case 3: color = [NSColor controlAccentColor]; break;
+            default: return -1;
+        }
+        // 动态语义色要解析到当前外观的 sRGB 才能取分量（直接读 redComponent 会抛异常）。
+        NSColor *rgb = [color colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+        if (rgb == nil) {
+            return -1;
+        }
+        const int r = (int)lround(rgb.redComponent * 255.0);
+        const int g = (int)lround(rgb.greenComponent * 255.0);
+        const int b = (int)lround(rgb.blueComponent * 255.0);
+        return (Int)((r << 16) | (g << 8) | b);
     }
 }
 
@@ -1127,7 +1510,7 @@ void php_drift_macos_begin_drag(Int hwnd)
     }
 }
 
-void php_drift_macos_fatal_box(String title, String body)
+void php_drift_macos_fatal_box(String title, String body, String okLabel)
 {
     @autoreleasepool {
         ensureApp();   // NSAlert 要一个活着的 NSApplication（可能在建窗之前就崩了）
@@ -1135,7 +1518,7 @@ void php_drift_macos_fatal_box(String title, String body)
         alert.messageText = toNSString(title);
         alert.informativeText = toNSString(body);
         alert.alertStyle = NSAlertStyleCritical;
-        [alert addButtonWithTitle:@"OK"];
+        [alert addButtonWithTitle:buttonLabelOr(okLabel, @"OK")];
         [alert runModal];
     }
 }
@@ -1381,6 +1764,69 @@ Bool php_drift_macos_tray_set_menu(Array items)
             g_trayItem.menu = g_trayMenu;
         }
 
+        return Bool(true);
+    }
+}
+
+// ── 系统通知（UNUserNotificationCenter） ─────────────────────────────────
+
+static id g_notifyDelegate = nil;
+
+@interface DriftNotifyDelegate : NSObject <UNUserNotificationCenterDelegate>
+@end
+
+@implementation DriftNotifyDelegate
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center
+       willPresentNotification:(UNNotification *)notification
+         withCompletionHandler:(void (^)(UNNotificationPresentationOptions))completionHandler
+{
+    (void)center;
+    (void)notification;
+    completionHandler(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList);
+}
+@end
+
+Bool php_drift_macos_notify(String title, String body, String icon)
+{
+    (void)icon;
+    @autoreleasepool {
+        NSString *bundleId = NSBundle.mainBundle.bundleIdentifier;
+        if (bundleId == nil || bundleId.length == 0) {
+            return Bool(false);
+        }
+        if (NSClassFromString(@"UNUserNotificationCenter") == nil) {
+            return Bool(false);
+        }
+
+        UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
+        if (g_notifyDelegate == nil) {
+            g_notifyDelegate = [[DriftNotifyDelegate alloc] init];
+            center.delegate = (DriftNotifyDelegate *)g_notifyDelegate;
+        }
+
+        UNMutableNotificationContent *content = [[UNMutableNotificationContent alloc] init];
+        content.title = toNSString(title);
+        content.body = toNSString(body);
+        content.sound = [UNNotificationSound defaultSound];
+        NSString *identifier = [[NSUUID UUID] UUIDString];
+        UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:identifier
+                                                                              content:content
+                                                                              trigger:nil];
+
+        [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
+            if (settings.authorizationStatus == UNAuthorizationStatusNotDetermined) {
+                [center requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
+                                      completionHandler:^(BOOL granted, NSError *error) {
+                    (void)error;
+                    if (granted) {
+                        [center addNotificationRequest:request withCompletionHandler:nil];
+                    }
+                }];
+            } else if (settings.authorizationStatus == UNAuthorizationStatusAuthorized
+                       || settings.authorizationStatus == UNAuthorizationStatusProvisional) {
+                [center addNotificationRequest:request withCompletionHandler:nil];
+            }
+        }];
         return Bool(true);
     }
 }

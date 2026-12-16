@@ -30,7 +30,7 @@ require __DIR__ . '/vendor/autoload.php';
 (new \My\App\Bootstrap())->run();
 ```
 
-再建组合根：在 `src/` 下放 `Bootstrap.php`（`My\App\Bootstrap`）——全应用唯一提到平台实现的地方：
+再建组合根：在 `src/` 下放 `Bootstrap.php`（`My\App\Bootstrap`）——平台实现由框架 `PlatformFactory` 选，本文件不认识平台名：
 
 ```php
 <?php
@@ -38,13 +38,13 @@ namespace My\App;
 
 use Drift\App\AppEntry;
 use Drift\App\WindowSet;
-use Drift\Platform\Win32\Win32Platform;
+use Drift\Platform\PlatformFactory;
 
 final class Bootstrap extends AppEntry
 {
     protected function start(): void
     {
-        $set = new WindowSet(new Win32Platform(), 'hello');
+        $set = new WindowSet(PlatformFactory::create(), 'hello');
         $set->open('main', 640, 400, static fn (): HelloApplication => new HelloApplication());
         $set->run();
     }

@@ -35,9 +35,9 @@ info:
 include: vendor/yuan-dian/drift/build/base.yml
 
 # ── 源码（路径相对**本文件所在目录**）──
-#   `.`             本应用全部：main.php（全局 main()）+ src/ + bin/win32/
+#   `.`             本应用全部：main.php（全局 main()）+ src/ + bin/
 #   `vendor/yuan-dian/drift/src`     Drift 框架本体（bin 模式 = 整程序 AOT，框架随应用一起编进 exe）
-#   cpp-src/core + skia 共用；win32/x11 桥按 OS 条件引入，避免两套 stub 同名冲突
+#   cpp-src/core + skia 共用；win32/x11/macos 桥按 OS 条件引入，避免两套 stub 同名冲突
 #
 # ★ `sources` 必须留在各应用文件里、不能进 base：tpc 的 YAML **list 型项是整体替换**
 #   （不是追加），放 base 里会被子文件顶掉 —— 而每项都含各应用自己的相对路径。
@@ -50,3 +50,5 @@ sources:
     if: PHP_OS_FAMILY == 'Windows'
   - path: vendor/yuan-dian/drift/cpp-src/x11
     if: PHP_OS_FAMILY == 'Linux'
+  - path: vendor/yuan-dian/drift/cpp-src/macos
+    if: PHP_OS_FAMILY == 'Darwin'

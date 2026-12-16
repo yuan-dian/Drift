@@ -109,14 +109,14 @@ Linux x64（X11）的 T2 入口不同：设好 `PHPX_HOME` / `TPC` 后跑 `bash 
 
 ```text
 my-drift-app/
-├── composer.json              # require + autoload 覆盖 src/ 与 bin/win32/
+├── composer.json              # require + autoload 覆盖 src/ 与 bin/
 ├── main.php                   # AOT 入口：全局 main()
 ├── project.yml
 ├── entry.php                  # dev 壳入口，AOT 不收
 ├── src/
 │   ├── Bootstrap.php          # dev 壳组合根（My\App\Bootstrap）
 │   └── HelloApplication.php
-└── bin/win32/Bootstrap.php    # AOT 组合根（My\App\RuntimeBootstrap）
+└── bin/Bootstrap.php          # AOT 组合根（My\App\RuntimeBootstrap）
 ```
 
 `main.php` 只有一行转调，符号必须在全局命名空间：
@@ -131,7 +131,8 @@ namespace {
 }
 ```
 
-`bin/win32/Bootstrap.php` 是全应用唯一提到具体平台的地方。类名另起 `RuntimeBootstrap`，避免和 dev 壳的 `My\App\Bootstrap` 撞名：
+`bin/Bootstrap.php` 是全应用唯一一份组合根；平台实现由框架 `PlatformFactory::create()` 选择（A263），
+本文件不认识平台名。类名另起 `RuntimeBootstrap`，避免和 dev 壳的 `My\App\Bootstrap` 撞名：
 
 ```php
 <?php
@@ -139,25 +140,25 @@ namespace My\App;
 
 use Drift\App\AppEntry;
 use Drift\App\WindowSet;
-use Drift\Platform\Win32\Win32Platform;
+use Drift\Platform\PlatformFactory;
 
 final class RuntimeBootstrap extends AppEntry
 {
     protected function start(): void
     {
-        $set = new WindowSet(new Win32Platform(), 'hello');
+        $set = new WindowSet(PlatformFactory::create(), 'hello');
         $set->open('main', 640, 400, static fn (): HelloApplication => new HelloApplication());
         $set->run();
     }
 }
 ```
 
-`composer.json` 的 autoload 加上 `bin/win32/`，然后 `composer dump-autoload`：
+`composer.json` 的 autoload 加上 `bin/`，然后 `composer dump-autoload`：
 
 ```json
 {
     "autoload": {
-        "psr-4": { "My\\App\\": ["src/", "bin/win32/"] }
+        "psr-4": { "My\\App\\": ["src/", "bin/"] }
     }
 }
 ```
@@ -185,12 +186,7 @@ include: vendor/yuan-dian/drift/build/base.yml
 sources:
   - main.php
   - src
-  - path: bin/win32
-    if: PHP_OS_FAMILY == 'Windows'
-  - path: bin/x11
-    if: PHP_OS_FAMILY == 'Linux'
-  - path: bin/macos
-    if: PHP_OS_FAMILY == 'Darwin'
+  - bin
   - vendor/yuan-dian/drift/src
   - vendor/yuan-dian/drift/cpp-src/core
   - vendor/yuan-dian/drift/cpp-src/skia
@@ -209,7 +205,7 @@ php vendor/bin/drift build
 python vendor/yuan-dian/drift/tools/probe-window.py hello   # 可选：真窗口探针
 ```
 
-Linux / macOS 把 `bin/win32/Bootstrap.php` 换成对应平台的组合根，T2 入口见[平台端口](../guides/platform-ports.md)。文件名与职责的约定见[应用解剖](./app-anatomy.md)。
+同一份 `bin/Bootstrap.php` 在 Linux / macOS 上原样编译（平台实现由 `PlatformFactory` 按产物里编进来的桥选），T2 入口见[平台端口](../guides/platform-ports.md)。文件名与职责的约定见[应用解剖](./app-anatomy.md)。
 
 ## dev 绿不等于 AOT 绿
 
