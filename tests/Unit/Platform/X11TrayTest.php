@@ -26,7 +26,7 @@ final class X11TrayTest extends SmokeTestCase
         Errors::reset();
     }
 
-    public function testMenuSpecKeepsFourKeySemanticsAcrossYadLimits(): void
+    public function testMenuSpecKeepsFiveKeySemanticsAcrossYadLimits(): void
     {
         $items = [
             ['id' => 10, 'label' => '显示', 'enabled' => true, 'checked' => false, 'separator' => false],

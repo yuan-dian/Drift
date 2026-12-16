@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Widget;
 
 use Drift\Rendering\AnimatedValue;
+use Drift\Rendering\AnimationHost;
 
 /**
  * 带**收口交付**的标量动画 —— `AnimatedValue` 之上只多一件事。
@@ -47,7 +48,7 @@ final class AnimatedScalar
      *                          滚轮平滑 / 滚动条淡出要"一停就到位"。隐式动画
      *                          嫌它太快，自己传（见 `AnimatedOpacity::HALF_LIFE_MS`）。
      */
-    public function __construct(float $start = 0.0, float $halfLifeMs = 55.0, ?object $owner = null)
+    public function __construct(float $start = 0.0, float $halfLifeMs = 55.0, ?AnimationHost $owner = null)
     {
         $this->value = new AnimatedValue($start, $halfLifeMs);
         if ($owner !== null) {
@@ -57,7 +58,7 @@ final class AnimatedScalar
     }
 
     /** 绑宿主元素（起飞直接入活跃表，不触发全树扫描） */
-    public function bindOwner(object $owner): void
+    public function bindOwner(AnimationHost $owner): void
     {
         $this->value->bindOwner($owner);
     }

@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Drift\Widget;
 
+use Drift\Rendering\AnimationHost;
+
 /**
  * 滚动的**动画节律**：把"一次大位移"摊成"若干帧小位移"。
  *
@@ -45,12 +47,12 @@ final class ScrollMotion
      */
     private AnimatedScalar $value;
 
-    public function __construct(float $start = 0.0, ?object $owner = null)
+    public function __construct(float $start = 0.0, ?AnimationHost $owner = null)
     {
         $this->value = new AnimatedScalar($start, 55.0, $owner);
     }
 
-    public function bindOwner(object $owner): void
+    public function bindOwner(AnimationHost $owner): void
     {
         $this->value->bindOwner($owner);
     }

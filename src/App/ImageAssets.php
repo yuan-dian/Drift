@@ -12,11 +12,10 @@ use Drift\Rendering\ImageSource;
 /**
  * 异步图片端口 —— 由 `AppScope::setTaskHost()` 自动装配，业务不接触。
  *
- * 用静态端口而不是 ThemeExtension：`ThemeScope` 会整体替换 `ThemeData`，
- * 挂在主题上的服务在第一层覆盖点就丢了；`ImageLoader` 本身已是静态缓存 +
- * 静态基目录，端口同形。实例由 `AppScope` 持有（每进程一份，多窗口共享），
- * `AppShell::attach()` 把它绑进本窗 `Pipeline`，`ImageState` 经管线取源 ——
- * 不再有进程静态"最后一个 install 赢"，测试与多 scope 互不覆盖。
+ * 服务走 scope 而不是 ThemeExtension：`ThemeScope` 会整体替换 `ThemeData`，
+ * 挂在主题上的服务在第一层覆盖点就丢了。实例由 `AppScope` 持有，`AppShell::attach()`
+ * 绑进本窗 `Pipeline`，`ImageState` 经管线取源 —— 不再有进程静态"最后一个
+ * install 赢"，测试与多 scope 互不覆盖。
  *
  * ★ `$cacheKey` 回调只做 URL → 稳定身份的纯文本变换：CDN 签名 URL 的 query
  *   每次都变，按完整 URL 做键永远不命中。回调结果随 Job 参数递给 worker，

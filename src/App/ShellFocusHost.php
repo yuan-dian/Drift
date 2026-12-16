@@ -7,10 +7,12 @@ use Drift\Widget\Element;
 use Drift\Widget\FocusHost;
 
 /**
- * `FocusHost` 的窄适配器：控件层经管线拿到它，只能请求移焦。
+ * `FocusHost` / `FocusReadHost` 的窄适配器：前者供控件层请求移焦，后者供只要焦点链
+ * 的片（`ScrollInputRouter`）读当前焦点 —— 不递 `ShellTextEditingHost`，免得顺带拿到
+ * 剪贴板口子（接口宽度就是能力授予）。
  * @internal 片间接口，不是应用契约
  */
-final class ShellFocusHost implements FocusHost
+final class ShellFocusHost implements FocusHost, FocusReadHost
 {
     public function __construct(private readonly AppShell $shell)
     {
@@ -19,5 +21,10 @@ final class ShellFocusHost implements FocusHost
     public function requestFocus(Element $target): void
     {
         $this->shell->requestFocus($target);
+    }
+
+    public function focus(): ?FocusManager
+    {
+        return $this->shell->focus();
     }
 }

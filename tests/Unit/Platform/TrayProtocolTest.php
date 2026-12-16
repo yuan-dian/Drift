@@ -156,7 +156,7 @@ final class TrayProtocolTest extends SmokeTestCase
         $this->flushChecks();
     }
 
-    public function testTranslateMapsTrayMenuIndex(): void
+    public function testTranslateMapsTrayMenuId(): void
     {
         $platform = new Win32Platform();
         $handle = $platform->window()->createWindow('协议', 320, 240);
@@ -303,6 +303,63 @@ final class TrayProtocolTest extends SmokeTestCase
                 str_contains($body, 'wakePump('),
                 'body=' . trim($body),
             );
+        }
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 菜单身份的**全链路**对账：三端都要把 id 原样挂到原生控件、点击后原样送回。
+     *
+     * ★ 只查"字段存在"挡不住 `cmd - 1` / `tag = i` 这类变形回归 —— 那正是
+     *   显式 id 协议要消灭的失效形态。所以每端锚定函数体，正向查 id、负向查下标。
+     */
+    public function testMenuIdentitySurvivesMountAndDispatchOnEveryBridge(): void
+    {
+        $root = dirname(__DIR__, 3);
+        $contracts = [
+            'Win32 挂载' => [
+                'cpp-src/win32/tray.cc', 'void showTrayMenu(int x, int y)',
+                ['AppendMenuW(menu, flags, (UINT_PTR)item.id,'], ['(UINT_PTR)(i', 'i + 1'],
+            ],
+            'Win32 回传' => [
+                'cpp-src/win32/tray.cc', 'void showTrayMenu(int x, int y)',
+                ['enqueueTrayMenu(cmd)'], ['cmd - 1', 'cmd-1'],
+            ],
+            'macOS 挂载' => [
+                'cpp-src/macos/drift_macos.mm', 'static NSMenu *buildTrayMenu()',
+                ['entry.tag = (NSInteger)item.id;'], ['entry.tag = (NSInteger)i;', 'tag = i;'],
+            ],
+            'macOS 回传' => [
+                'cpp-src/macos/drift_macos.mm', "- (void)traySelect:(NSMenuItem *)sender\n{",
+                ['pushTrayMenu((int)sender.tag)'], ['sender.tag - 1', 'sender.tag-1'],
+            ],
+            'X11 挂载' => [
+                'src/Platform/X11/X11Tray.php', 'public static function menuSpec(',
+                ["'menu:'", "\$item['id']"], [],
+            ],
+            'X11 回传' => [
+                'cpp-src/x11/drift_x11.cc', 'static bool popTrayLine(Array &out)',
+                ['line.c_str() + 5', 'out.set("id", (Int)id)'], [],
+            ],
+        ];
+
+        foreach ($contracts as $label => [$file, $fn, $has, $hasNot]) {
+            $src = (string) file_get_contents($root . '/' . $file);
+            $code = (string) preg_replace('#/\*.*?\*/#s', '', $src);
+            $code = (string) preg_replace('#//[^\n]*#', '', $code);
+            $code = \str_replace("\r\n", "\n", $code);   // CRLF 不让多行锚点失配
+            $start = strpos($code, $fn);
+            $end = $start === false ? false : strpos($code, "\n}", $start);
+            $body = ($start === false || $end === false) ? '' : substr($code, $start, $end - $start);
+
+            check($label . ' · 定位到函数体', $body !== '', 'fn=' . $fn);
+            foreach ($has as $needle) {
+                check($label . ' · 身份载荷用 id 原值（' . $needle . '）', str_contains($body, $needle));
+            }
+            foreach ($hasNot as $bad) {
+                check($label . ' · 不含下标变形 ' . $bad, !str_contains($body, $bad));
+            }
         }
 
         $this->flushChecks();

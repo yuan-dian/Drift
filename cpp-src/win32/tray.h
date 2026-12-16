@@ -15,9 +15,9 @@ void enqueueTrayActivation(int action);
 /**
  * 托盘菜单项被选中（同上；由 `TrackPopupMenuEx` 的返回值入队）。
  *
- * @param int index 菜单项下标（来自 `drift_win_tray_set_menu` 的顺序）
+ * @param int id 菜单项 id（框架分配，来自 `drift_win_tray_set_menu` 的五键项）
  */
-void enqueueTrayMenu(int index);
+void enqueueTrayMenu(int id);
 
 }  // namespace win32
 }  // namespace drift

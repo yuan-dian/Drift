@@ -37,7 +37,7 @@ final class TrayMenuItem
         return new self($label);
     }
 
-    /** 分隔线（占一个下标，不响应点击） */
+    /** 分隔线（占一个 id，不响应点击） */
     public static function separator(): self
     {
         $self = new self('');

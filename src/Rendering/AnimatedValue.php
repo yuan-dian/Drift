@@ -57,11 +57,8 @@ final class AnimatedValue
 
     private float $lastDelta = 0.0;
 
-    /**
-     * 已绑定的宿主元素（`object` 以免 Rendering 依赖 Widget）。绑了 ⇒ 起飞直接
-     * 入活跃表；没绑 ⇒ 回落全树发现（`toward()` 的旧路径）。
-     */
-    private ?object $owner = null;
+    /** 绑定宿主：起飞直接入它所属管线的活跃表；没绑回落全树发现。 */
+    private ?AnimationHost $owner = null;
 
     /**
      * @param float $value 初值（作为当前值与目标值）
@@ -96,11 +93,8 @@ final class AnimatedValue
         return \abs($this->target - $this->value) <= self::EPSILON;
     }
 
-    /**
-     * 绑定宿主元素：`toward()` 起飞时直接把它入活跃表，不走全树扫描。
-     * @internal 宿主（RenderObject / State）在创建或换盒时调
-     */
-    public function bindOwner(object $owner): void
+    /** @internal 宿主建盒 / 换盒时调；起飞时现取宿主所属管线。 */
+    public function bindOwner(AnimationHost $owner): void
     {
         $this->owner = $owner;
     }
@@ -123,17 +117,14 @@ final class AnimatedValue
         // 首帧重新走"只记起点"那条路，避免用一个很久以前的时间戳算出巨大 dt。
         $this->lastTs = null;
 
-        // ★★ **值的起飞点就是"帧时钟该发现我"的现场**。绑了宿主就只报那一个
-        //   节点（O(1) 入活跃表）—— 悬停切换 / 滚动每帧都变，全树扫描会让每次
-        //   起手都 O(树)；没绑才回落全树发现（兼容无宿主的驱动）。
-        // ★ 只在**目标真的变了**时到这里（上面那条早退）⇒ 不是每帧都请求。
-        // ★ 不 `scheduleNextFrame()`：本类此前不叫醒帧时钟，加它会改变既有行为
-        //   （`toward()` 之后谁来出帧是宿主的责任，见 `State::requestFrame()`）。
-        $pipeline = Pipeline::current();
-        if ($this->owner !== null) {
-            $pipeline->noteActiveAnimation($this->owner);
+        // 起飞点 = 帧时钟该发现我的现场：绑宿主只报一个节点，没绑回落全树。
+        // 现取管线：bindOwner 可能早于 attach，起飞时宿主才确定自己属于哪棵树。
+        // 不叫醒帧时钟：出帧是宿主的责任（State::requestFrame()）。
+        $host = $this->owner;
+        if ($host !== null) {
+            $host->pipelineOf()->noteActiveAnimation($host);
         } else {
-            $pipeline->requestAnimationScan();
+            Pipeline::current()->requestAnimationScan();
         }
     }
 

@@ -5,6 +5,7 @@ namespace Drift\Widget;
 
 use Drift\Layout\ScrollBarHost;
 use Drift\Rendering\AnimatedValue;
+use Drift\Rendering\AnimationHost;
 
 /**
  * 滚动条的显隐节律：**刚滚过就全亮，停手一会儿淡下去**。
@@ -32,12 +33,12 @@ final class ScrollBarFade
     private ?AnimatedValue $fade = null;
 
     /** 宿主元素（起飞直接入活跃表用；`null` 回落全树扫描） */
-    private ?object $owner = null;
+    private ?AnimationHost $owner = null;
 
     /** 距上次滚动的空闲时长（毫秒）；`-1` = 还没滚动过（不计时） */
     private float $idleMs = -1.0;
 
-    public function bindOwner(object $owner): void
+    public function bindOwner(AnimationHost $owner): void
     {
         $this->owner = $owner;
         $this->fade?->bindOwner($owner);

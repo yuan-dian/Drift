@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Widget;
 
 use Drift\Core\Pipeline;
+use Drift\Rendering\AnimationHost;
 
 /**
  * 动画控制器：0..1 的单值驱动器。把缓动后的值喂给已有控件的数值入口
@@ -43,8 +44,8 @@ final class AnimationController
 
     private ?\Closure $completed = null;
 
-    /** 宿主元素（起飞直接入活跃表；`null` 回落全树扫描） */
-    private ?object $owner = null;
+    /** 宿主（起飞直接入其管线的活跃表；`null` 回落全树扫描）。 */
+    private ?AnimationHost $owner = null;
 
     public function __construct(float $durationMs = 200.0, ?Curve $curve = null)
     {
@@ -52,11 +53,8 @@ final class AnimationController
         $this->curve = $curve ?? Curve::linear();
     }
 
-    /**
-     * 绑宿主元素（`State::element()`）：起飞时直接把该节点入活跃表。
-     * @internal 宿主在创建控制器后调；不绑也能跑（回落全树扫描）
-     */
-    public function bindOwner(object $owner): void
+    /** @internal 宿主建好控制器后调；起飞时现取宿主所属管线。 */
+    public function bindOwner(AnimationHost $owner): void
     {
         $this->owner = $owner;
     }
@@ -235,14 +233,12 @@ final class AnimationController
         $this->startPending = true;
         $this->pendingFinish = false;
 
-        // ★ 起飞必须让帧时钟发现持有者：本类不持 State（纯驱动器，无 element()）。
-        //   宿主绑了元素 ⇒ 直接入活跃表（O(1)）；没绑才请求一次全树发现（兜底）。
-        //   放在 $span <= 0 的早退之后 ⇒ 只有真的起飞才登记。
-        $pipeline = Pipeline::current();
-        if ($this->owner !== null) {
-            $pipeline->noteActiveAnimation($this->owner);
+        // 放在早退之后：只有真起飞才登记。现取宿主管线（bind 可能早于 attach）。
+        $host = $this->owner;
+        if ($host !== null) {
+            $host->pipelineOf()->noteActiveAnimation($host);
         } else {
-            $pipeline->requestAnimationScan();
+            Pipeline::current()->requestAnimationScan();
         }
     }
 

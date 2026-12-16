@@ -1244,7 +1244,7 @@ Int php_drift_io_stop()
 
 // ── 托盘（NSStatusItem / NSMenu） ─────────────────────────────────────────
 
-/** 从已登记的四键数据重建 NSMenu；图标 remove / install 后菜单仍在（同 Win32 / Qt）。 */
+/** 从已登记的五键数据重建 NSMenu；图标 remove / install 后菜单仍在（同 Win32 / Qt）。 */
 static NSMenu *buildTrayMenu()
 {
     if (g_trayItems.empty()) {
