@@ -8,7 +8,7 @@ declare(strict_types=1);
  *   却忘了把等到的消息派发出去（`pumpEvents()`）。后果是"窗口对点击毫无反应"，
  *   同样**不报错** —— 所以只能靠这条静态闸门。
  *
- * ★ 不要"修好"这个文件：它是**反例**。真实组合根在 `apps/<name>/bin/<os>/`，
+ * ★ 不要"修好"这个文件：它是**反例**。真实组合根在 `apps/<name>/bin/Bootstrap.php`，
  *   它们都走 `EventLoop::run()`。
  */
 

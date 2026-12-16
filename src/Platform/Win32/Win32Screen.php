@@ -88,10 +88,13 @@ final class Win32Screen implements Screen
         );
     }
 
-    /** 桥给 0xRRGGBB（COLORREF 的 BGR→RGB 转换在 C++ 侧做完）。 */
-    private function systemColor(int $slot): Color
+    /** 桥给 0xRRGGBB（COLORREF 的 BGR→RGB 转换在 C++ 侧做完），失败 -1 ⇒ null。 */
+    private function systemColor(int $slot): ?Color
     {
         $rgb = drift_win_system_color($slot);
+        if ($rgb < 0) {
+            return null;
+        }
 
         return Color::fromRgb(($rgb >> 16) & 0xFF, ($rgb >> 8) & 0xFF, $rgb & 0xFF);
     }

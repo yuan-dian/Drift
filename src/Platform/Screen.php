@@ -61,6 +61,8 @@ interface Screen
      *   （`EnumDisplayMonitors` / `NSScreen.screens` 的顺序都不稳定）。
      * ★ 空数组 = 平台没接 / 枚举不到（远程会话、无头环境、X11 未链 RandR），
      *   **不是错误** —— 调用方据此退化到"只有当前窗口所在屏"。
+     * ★ 坐标空间与 `scale` 的关系见 {@see Monitor}（macOS 混合缩放按主屏 factor
+     *   统一折算，不要拿副屏 `scale` 除它的 `bounds`）。
      *
      * @return list<Monitor>
      */

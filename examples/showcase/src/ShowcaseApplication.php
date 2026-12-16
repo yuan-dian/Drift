@@ -30,7 +30,7 @@ use App\Showcase\Pages\TrayPage;
 use App\Showcase\Stores\ButtonsStore;
 
 /**
- * 示例台应用。平台实现只出现在组合根 `bin/win32/Bootstrap.php`。
+ * 示例台应用。平台实现由框架 `PlatformFactory` 选，组合根 `bin/Bootstrap.php` 不认识平台名。
  *
  * 页切换是纯 UI 态；「刷新」是 `showcase.refresh` 命令。剪贴板由组合根以端口
  * 递进来（Application 自身不持平台），缺省 `null` 时编辑命令回落到加速键。

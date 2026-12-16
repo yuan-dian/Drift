@@ -35,6 +35,8 @@ sources:
     if: PHP_OS_FAMILY == 'Windows'
   - path: vendor/yuan-dian/drift/cpp-src/x11
     if: PHP_OS_FAMILY == 'Linux'
+  - path: vendor/yuan-dian/drift/cpp-src/macos
+    if: PHP_OS_FAMILY == 'Darwin'
 
 # ★ `tests/` 必须排除（理由同 `examples/users/project.yml`：夹具要写顶层 `return`，
 #   AOT 编译器的判据里没有 `Stmt_Return`）。统一在 `build/base.yml` 的 `ignore`

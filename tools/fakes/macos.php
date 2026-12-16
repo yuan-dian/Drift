@@ -84,7 +84,11 @@ if (!function_exists('drift_macos_create')) {
 
     function drift_macos_window_state(int $hwnd): array
     {
-        return ['maximized' => (bool) ($GLOBALS['DRIFT_FAKE_MACOS_ZOOMED'] ?? false)];
+        return [
+            'maximized' => (bool) ($GLOBALS['DRIFT_FAKE_MACOS_ZOOMED'] ?? false),
+            'fullscreen' => (bool) ($GLOBALS['DRIFT_FAKE_MACOS_FULLSCREEN'][$hwnd] ?? false),
+            'topmost' => (bool) ($GLOBALS['DRIFT_FAKE_MACOS_TOPMOST'][$hwnd] ?? false),
+        ];
     }
 
     function drift_macos_wait(float $timeout_ms): array
@@ -113,12 +117,12 @@ if (!function_exists('drift_macos_create')) {
 
     function drift_macos_config_dir(): string
     {
-        return '';
+        return (string) ($GLOBALS['DRIFT_FAKE_MACOS_CONFIG_DIR'] ?? '');
     }
 
     function drift_macos_ui_languages(): array
     {
-        return [];
+        return $GLOBALS['DRIFT_FAKE_MACOS_UI_LANGUAGES'] ?? [];
     }
 
     function drift_macos_system_appearance(): array
@@ -129,9 +133,88 @@ if (!function_exists('drift_macos_create')) {
         ];
     }
 
-    function drift_macos_fatal_box(string $title, string $body): void
+    function drift_macos_system_color(int $slot): int
     {
-        $GLOBALS['DRIFT_FAKE_MACOS_FATAL'][] = [$title, $body];
+        return (int) ($GLOBALS['DRIFT_FAKE_MACOS_COLORS'][$slot] ?? -1);
+    }
+
+    function drift_macos_fatal_box(string $title, string $body, string $okLabel): void
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_FATAL'][] = [$title, $body, $okLabel];
+    }
+}
+
+if (!function_exists('drift_macos_set_fullscreen')) {
+    function drift_macos_set_fullscreen(int $hwnd, bool $on): void
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_FULLSCREEN'][$hwnd] = $on;
+    }
+
+    function drift_macos_set_topmost(int $hwnd, bool $on): void
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_TOPMOST'][$hwnd] = $on;
+    }
+
+    function drift_macos_monitors(): array
+    {
+        return $GLOBALS['DRIFT_FAKE_MACOS_MONITORS'] ?? [];
+    }
+
+    function drift_macos_instance_activate(int $pid): bool
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_ACTIVATE'][] = $pid;
+
+        return (bool) ($GLOBALS['DRIFT_FAKE_MACOS_ACTIVATE_OK'] ?? true);
+    }
+
+    function drift_macos_open_file(int $hwnd, string $title, string $filters, string $defaultName): string
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_DIALOG'][] = ['open_file', $hwnd, $title, $filters, $defaultName];
+
+        return (string) ($GLOBALS['DRIFT_FAKE_MACOS_OPEN_FILE'] ?? '');
+    }
+
+    function drift_macos_open_files(int $hwnd, string $title, string $filters): string
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_DIALOG'][] = ['open_files', $hwnd, $title, $filters];
+
+        return (string) ($GLOBALS['DRIFT_FAKE_MACOS_OPEN_FILES'] ?? '');
+    }
+
+    function drift_macos_save_file(int $hwnd, string $title, string $filters, string $defaultName): string
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_DIALOG'][] = ['save_file', $hwnd, $title, $filters, $defaultName];
+
+        return (string) ($GLOBALS['DRIFT_FAKE_MACOS_SAVE_FILE'] ?? '');
+    }
+
+    function drift_macos_alert(int $hwnd, string $title, string $body, string $okLabel): void
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_DIALOG'][] = ['alert', $hwnd, $title, $body, $okLabel];
+    }
+
+    function drift_macos_confirm(
+        int $hwnd,
+        string $title,
+        string $body,
+        string $yesLabel,
+        string $noLabel,
+    ): bool {
+        $GLOBALS['DRIFT_FAKE_MACOS_DIALOG'][] = ['confirm', $hwnd, $title, $body, $yesLabel, $noLabel];
+        // 测试钩子：模拟用户在内层循环里停留，用来验 `consumeModalBlockedMs()` 真的记账。
+        $sleepMs = (int) ($GLOBALS['DRIFT_FAKE_MACOS_DIALOG_SLEEP_MS'] ?? 0);
+        if ($sleepMs > 0) {
+            \usleep($sleepMs * 1000);
+        }
+
+        return (bool) ($GLOBALS['DRIFT_FAKE_MACOS_CONFIRM'] ?? true);
+    }
+
+    function drift_macos_notify(string $title, string $body, string $icon): bool
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_NOTIFY'][] = [$title, $body, $icon];
+
+        return (bool) ($GLOBALS['DRIFT_FAKE_MACOS_NOTIFY_OK'] ?? true);
     }
 }
 
@@ -271,5 +354,21 @@ function macosFakeReset(): void
         $GLOBALS['DRIFT_FAKE_MACOS_ZOOMED'],
         $GLOBALS['DRIFT_FAKE_MACOS_DARK'],
         $GLOBALS['DRIFT_FAKE_MACOS_HC'],
+        $GLOBALS['DRIFT_FAKE_MACOS_COLORS'],
+        $GLOBALS['DRIFT_FAKE_MACOS_FULLSCREEN'],
+        $GLOBALS['DRIFT_FAKE_MACOS_TOPMOST'],
+        $GLOBALS['DRIFT_FAKE_MACOS_MONITORS'],
+        $GLOBALS['DRIFT_FAKE_MACOS_ACTIVATE'],
+        $GLOBALS['DRIFT_FAKE_MACOS_ACTIVATE_OK'],
+        $GLOBALS['DRIFT_FAKE_MACOS_DIALOG'],
+        $GLOBALS['DRIFT_FAKE_MACOS_OPEN_FILE'],
+        $GLOBALS['DRIFT_FAKE_MACOS_OPEN_FILES'],
+        $GLOBALS['DRIFT_FAKE_MACOS_SAVE_FILE'],
+        $GLOBALS['DRIFT_FAKE_MACOS_CONFIRM'],
+        $GLOBALS['DRIFT_FAKE_MACOS_DIALOG_SLEEP_MS'],
+        $GLOBALS['DRIFT_FAKE_MACOS_NOTIFY'],
+        $GLOBALS['DRIFT_FAKE_MACOS_NOTIFY_OK'],
+        $GLOBALS['DRIFT_FAKE_MACOS_CONFIG_DIR'],
+        $GLOBALS['DRIFT_FAKE_MACOS_UI_LANGUAGES'],
     );
 }

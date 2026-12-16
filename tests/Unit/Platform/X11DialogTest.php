@@ -56,4 +56,16 @@ final class X11DialogTest extends TestCase
             X11Dialog::splitPathList("/tmp/a.txt\n/tmp/a.txt\r\n/tmp/b.txt\n"),
         );
     }
+
+    #[Test]
+    public function testAlertAndFatalBoxPassNoMarkup(): void
+    {
+        $root = dirname(__DIR__, 3);
+        $dialog = (string) file_get_contents($root . '/src/Platform/X11/X11Dialog.php');
+        $fatal = (string) file_get_contents($root . '/src/Platform/X11/X11FatalBox.php');
+
+        // alert / confirm 两条 zenity/yad 调用都要显式关掉 Pango markup。
+        $this->assertSame(2, substr_count($dialog, "'--no-markup'"));
+        $this->assertStringContainsString("'--no-markup'", $fatal);
+    }
 }

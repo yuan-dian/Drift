@@ -334,7 +334,7 @@ function drift_win_system_dark(): bool {}
 function drift_win_high_contrast(): bool {}
 
 /**
- * HC 时用户选的系统色（`GetSysColor()`），返回 0xRRGGBB。
+ * HC 时用户选的系统色（`GetSysColor()`），返回 0xRRGGBB；未知槽位 ⇒ -1。
  * `$slot` 见 `Drift\Platform\SystemColor`；非 HC 时调用方不该问它。
  */
 function drift_win_system_color(int $slot): int {}

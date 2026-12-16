@@ -24,7 +24,7 @@
     "psr-4": {
       "App\\Watermark\\": [
         "src/",
-        "bin/win32/"
+        "bin/"
       ]
     }
   }

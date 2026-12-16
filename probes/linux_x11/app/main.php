@@ -532,6 +532,119 @@ function probeShellServices(X11Platform $platform): void
     echo "[SHELL] RESULT: PASS\n";
 }
 
+/**
+ * 能力补齐判据：显示器 / 全屏 / 置顶 / 单实例锁。
+ *
+ * 全屏与置顶走 EWMH，WM（fluxbox）异步落地，所以每条都轮询读回 `_NET_WM_STATE`。
+ */
+function probeCapabilities(X11Platform $platform): void
+{
+    echo "=== Capabilities: monitors / fullscreen / topmost / lock ===\n";
+    $monitors = $platform->screen(0)->monitors();
+    $count = \count($monitors);
+    $primary = 0;
+    foreach ($monitors as $monitor) {
+        if ($monitor->primary) {
+            $primary++;
+        }
+    }
+    $first = $monitors[0] ?? null;
+    $workOk = $first !== null
+        && $first->workArea->width > 0.0 && $first->workArea->height > 0.0
+        && $first->workArea->left >= $first->bounds->left
+        && $first->workArea->top >= $first->bounds->top
+        && $first->workArea->right() <= $first->bounds->right()
+        && $first->workArea->bottom() <= $first->bounds->bottom();
+    if ($first !== null && \getenv('DRIFT_X11_EXPECT_WORK_SHRUNK') === '1') {
+        // 门里的 WM 设了面板（`_NET_WORKAREA`）：工作区必须真的比整屏小，否则等于没扣。
+        $workOk = $workOk && $first->workArea->width * $first->workArea->height
+            < $first->bounds->width * $first->bounds->height;
+    }
+    echo "[MON] count={$count} primary={$primary} box="
+        . ($first === null ? 'none' : (int) \round($first->bounds->width) . 'x' . (int) \round($first->bounds->height)
+            . ' work=' . (int) \round($first->workArea->width) . 'x' . (int) \round($first->workArea->height)
+            . ' scale=' . $first->scale)
+        . "\n";
+
+    $win = $platform->window();
+    $tmp = $win->createWindow('X11 Cap Probe', 200, 160);
+    if ($tmp <= 0) {
+        echo "[FAIL] createWindow (cap probe)\n";
+        exit(1);
+    }
+    $win->show($tmp);
+
+    // 单实例唤起：窗口必须自设 `_NET_WM_PID`（EWMH 要求客户端写），否则 `_NET_CLIENT_LIST`
+    // 与 `XQueryTree` 两条路都按 pid 认不到窗，后来者永远唤不起主实例。
+    $activated = false;
+    $deadline = drift_x11_now_ms() + 2000;
+    do {
+        $activated = drift_x11_instance_activate((int) \getmypid());
+        if ($activated) {
+            break;
+        }
+        \usleep(50000);
+    } while (drift_x11_now_ms() < $deadline);
+    echo '[ACT] activate=' . ($activated ? '1' : '0') . "\n";
+
+    $win->setAlwaysOnTop($tmp, true);
+    $deadline = drift_x11_now_ms() + 2000;
+    do {
+        $state = drift_x11_window_state($tmp);
+        $top = !empty($state['topmost']);
+        if ($top) {
+            break;
+        }
+        \usleep(20000);
+    } while (drift_x11_now_ms() < $deadline);
+    $win->setAlwaysOnTop($tmp, false);
+
+    $win->setFullscreen($tmp, true);
+    $deadline = drift_x11_now_ms() + 2000;
+    do {
+        $state = drift_x11_window_state($tmp);
+        $full = !empty($state['fullscreen']);
+        if ($full) {
+            break;
+        }
+        \usleep(20000);
+    } while (drift_x11_now_ms() < $deadline);
+
+    $win->setFullscreen($tmp, false);
+    $deadline = drift_x11_now_ms() + 2000;
+    do {
+        $state = drift_x11_window_state($tmp);
+        $fullOff = empty($state['fullscreen']);
+        if ($fullOff) {
+            break;
+        }
+        \usleep(20000);
+    } while (drift_x11_now_ms() < $deadline);
+    $win->destroy($tmp);
+
+    echo '[CAP] topmost=' . ($top ? '1' : '0')
+        . ' fullscreen=' . ($full ? '1' : '0')
+        . ' fullscreen_off=' . ($fullOff ? '1' : '0') . "\n";
+
+    $id = 'drift-probe-lock';
+    $lock = $platform->instanceLock($id);
+    $lockPrimary = $lock !== null && $lock->isPrimary();
+    if ($lock !== null) {
+        $lock->release();
+    }
+    $lockDir = $platform->configDir() . '/' . $id;
+    @\unlink($lockDir . '/instance.lock');
+    @\rmdir($lockDir);
+    echo '[LOCK] primary=' . ($lockPrimary ? '1' : '0') . "\n";
+
+    if ($count < 1 || $primary < 1 || $first === null || $first->bounds->width <= 0.0 || $first->scale <= 0.0
+        || !$workOk || !$top || !$full || !$fullOff || !$lockPrimary || !$activated) {
+        echo "[FAIL] capabilities verdict\n";
+        exit(1);
+    }
+    echo "[CAP] RESULT: PASS\n";
+}
+
 function main(): void
 {
     echo "=== X11 E2E: real Application on EventLoop ===\n";
@@ -556,6 +669,8 @@ function main(): void
 
     // 窗口管理判据（临时窗口，测完销毁 —— 不干扰下面主窗口的输入/关窗）。
     probeWindowManagement($platform);
+
+    probeCapabilities($platform);
 
     $handle = $platform->window()->createWindow('X11 Drift', 320, 240);
     echo "handle={$handle}\n";

@@ -127,6 +127,9 @@ grep -q '\[CLIP\] RESULT: PASS' "$ws/run.log" || { err "剪贴板 UTF-8 往返�
 grep -q '\[IO\] RESULT: PASS' "$ws/run.log" || { err "IO 池失败：core/io_pool 或 CFRunLoopWakeUp 唤醒未编进工程"; fail=1; }
 grep -q '\[DEC\] RESULT: PASS' "$ws/run.log" || { err "图片解码失败：ImageIO 通道序或缩放路径"; fail=1; }
 grep -q '\[WM\] RESULT: PASS' "$ws/run.log" || { err "窗口管理失败：客户区几何往返不自洽 / 最小尺寸 / 最大化"; fail=1; }
+grep -Eq '\[MON\] count=[1-9]' "$ws/run.log" || { err "显示器枚举失败：monitors() 空或尺寸/scale/工作区非法"; fail=1; }
+grep -q '\[ACT\] activate=1' "$ws/run.log" || { err "单实例唤起失败：instance_activate 认不到自身 pid（NSRunningApplication）"; fail=1; }
+grep -q '\[CAP\] RESULT: PASS' "$ws/run.log" || { err "能力判据失败：全屏 / 壳服务 / 单实例锁"; fail=1; }
 grep -q '\[BACKEND\] skia' "$ws/run.log" || { err "Skia 后端未启用：桥没链上或 provider 回退到了软光栅"; fail=1; }
 grep -q '\[EVENT\] close-requested received' "$ws/run.log" || { err "关闭链断：windowShouldClose 没上报 close-requested"; fail=1; }
 grep -q 'loop exited, frames=' "$ws/run.log" || { err "EventLoop 未收工"; fail=1; }

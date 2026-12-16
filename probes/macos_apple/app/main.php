@@ -451,6 +451,108 @@ function probeWindowManagement(MacosPlatform $platform, int $handle): void
     echo "[WM] RESULT: PASS\n";
 }
 
+/**
+ * 能力补齐判据：显示器 / 全屏 / 置顶 / 壳服务 / 单实例锁。
+ *
+ * 对话框与通知只验端口接线，不弹模态（探针无人值守）；AppKit 真机行为由
+ * 本门与人工验收覆盖。
+ */
+function probeCapabilities(MacosPlatform $platform): void
+{
+    echo "=== Capabilities: monitors / fullscreen / topmost / services ===\n";
+    $monitors = $platform->screen(0)->monitors();
+    $count = \count($monitors);
+    $primary = 0;
+    foreach ($monitors as $monitor) {
+        if ($monitor->primary) {
+            $primary++;
+        }
+    }
+    $first = $monitors[0] ?? null;
+    $box = 'none';
+    $workOk = false;
+    if ($first !== null) {
+        // 工作区是可见区域（visibleFrame 扣菜单栏 + Dock）：必须非空且在整屏内。
+        $work = $first->workArea;
+        $workOk = $work->width > 0.0 && $work->height > 0.0
+            && $work->left >= $first->bounds->left && $work->top >= $first->bounds->top
+            && $work->right() <= $first->bounds->right() && $work->bottom() <= $first->bounds->bottom();
+        $box = (int) \round($first->bounds->width) . 'x' . (int) \round($first->bounds->height)
+            . ' work=' . (int) \round($work->width) . 'x' . (int) \round($work->height)
+            . ' scale=' . $first->scale;
+    }
+    echo "[MON] count={$count} primary={$primary} box={$box}\n";
+    if ($count < 1 || $primary < 1 || $first === null || $first->bounds->width <= 0.0 || $first->scale <= 0.0
+        || !$workOk) {
+        echo "[FAIL] monitors 枚举 / 主屏标记 / 物理尺寸 / 工作区判据失败\n";
+        exit(1);
+    }
+
+    if ($platform->dialog() === null || $platform->notifier() === null || $platform->tray() === null) {
+        echo "[FAIL] dialog / notifier / tray 端口为 null\n";
+        exit(1);
+    }
+    echo "[CAP] services dialog=1 notifier=1 tray=1\n";
+
+    $win = $platform->window();
+    $tmp = $win->createWindow('macOS Cap Probe', 200, 160);
+    if ($tmp <= 0) {
+        echo "[FAIL] createWindow (cap probe)\n";
+        exit(1);
+    }
+    $win->show($tmp);
+
+    // 单实例唤起：自己激活自己（NSRunningApplication）；窗口 show 之后才可能成功。
+    $activated = false;
+    $deadline = $platform->now() + 2000.0;
+    do {
+        $activated = drift_macos_instance_activate((int) \getmypid());
+        if ($activated) {
+            break;
+        }
+        \usleep(50000);
+    } while ($platform->now() < $deadline);
+    echo '[ACT] activate=' . ($activated ? '1' : '0') . "\n";
+    if (!$activated) {
+        echo "[FAIL] instance_activate 认不到自身 pid（NSRunningApplication）\n";
+        exit(1);
+    }
+
+    $win->setAlwaysOnTop($tmp, true);
+    $win->setFullscreen($tmp, true);
+    $on = $win->isFullscreen($tmp);
+    $win->setFullscreen($tmp, false);
+    $off = $win->isFullscreen($tmp);
+    $win->setAlwaysOnTop($tmp, false);
+    echo '[CAP] fullscreen=' . ($on ? '1' : '0') . ' fullscreen_off=' . ($off ? '1' : '0') . "\n";
+    $win->destroy($tmp);
+
+    $settle = $platform->now() + 200.0;
+    while ($platform->now() < $settle) {
+        $platform->waitEvents(20.0);
+    }
+    if (!$on || $off) {
+        echo "[FAIL] 全屏开关往返失败\n";
+        exit(1);
+    }
+
+    $id = 'drift-probe-lock';
+    $lock = $platform->instanceLock($id);
+    $lockPrimary = $lock !== null && $lock->isPrimary();
+    if ($lock !== null) {
+        $lock->release();
+    }
+    $lockDir = $platform->configDir() . '/' . $id;
+    @\unlink($lockDir . '/instance.lock');
+    @\rmdir($lockDir);
+    echo '[LOCK] primary=' . ($lockPrimary ? '1' : '0') . "\n";
+    if (!$lockPrimary) {
+        echo "[FAIL] instanceLock 未取得主实例锁\n";
+        exit(1);
+    }
+    echo "[CAP] RESULT: PASS\n";
+}
+
 function main(): void
 {
     echo "=== macOS E2E: real Application on EventLoop ===\n";
@@ -476,6 +578,7 @@ function main(): void
     echo "[EVENT] guard armed\n";
 
     probeWindowManagement($platform, $handle);
+    probeCapabilities($platform);
 
     $constraints = $platform->screen($handle)->viewport();
     echo "viewport {$constraints->maxWidth}x{$constraints->maxHeight}\n";

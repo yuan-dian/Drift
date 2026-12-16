@@ -73,7 +73,7 @@ if (!function_exists('drift_win_system_color')) {
     {
         $colors = $GLOBALS['DRIFT_SMOKE_SYSTEM_COLORS'] ?? [];
 
-        return (int) ($colors[$slot] ?? 0);
+        return (int) ($colors[$slot] ?? -1);
     }
 }
 

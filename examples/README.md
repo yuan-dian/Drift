@@ -20,9 +20,11 @@ examples/hello/
 ├── project.yml        # tpc 构建配置：sources 与 base 都走 vendor/yuan-dian/drift/...
 ├── main.php           # 入口
 ├── src/               # 应用代码（跨平台）
-├── bin/win32/         # 组合根（Windows）
-└── bin/x11/           # 组合根（Linux）
+└── bin/Bootstrap.php  # 组合根（全应用一份；平台实现由 PlatformFactory 选，A263）
 ```
+
+每个示例另有 `project.linux.yml` / `project.macos.yml`（`base.yml` 是 MSVC 专属）；
+`DRIFT_APP=<app> bash probes/linux_x11/app-gate.sh` 可按应用跑 Linux 编译 + 真机门。
 
 编译参数（`mode` / `optimize` / `job` / `cxx-std` / flags / libs / `ignore`）全在框架包的
 `build/base.yml`，各示例只写自己独有的：名字、版本、描述、源码集。

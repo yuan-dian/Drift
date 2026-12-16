@@ -9,9 +9,11 @@
 #include <sys/select.h>
 #include <sys/time.h>
 #include <time.h>
+#include <dlfcn.h>
 #include <deque>
 #include <string>
 #include <unordered_map>
+#include <vector>
 #include <phpx.h>
 
 // 跨平台 IO 线程池（core 是平台无关池体）+ Linux 自管道唤醒钩子。
@@ -68,6 +70,8 @@ extern "C" {
                  Atom message_type; int format; long data[5]; } client;
         struct { int type; unsigned long serial; Bool_ send_event; Display *display; Window window;
                  int mode; int detail; } focus;
+        struct { int type; unsigned long serial; Bool_ send_event; Display *display;
+                 Window requestor; Atom selection; Atom target; Atom property; Time time; } selection;
     };
 
     Display *XOpenDisplay(const char *name);
@@ -147,6 +151,13 @@ extern "C" {
                       unsigned int *mask_return);
     int XChangeProperty(Display *d, Window w, Atom property, Atom type, int format,
                         int mode, const unsigned char *data, int nelements);
+    int XQueryTree(Display *d, Window w, Window *root_return, Window *parent_return,
+                   Window **children_return, unsigned int *nchildren_return);
+    int XMapRaised(Display *d, Window w);
+    int XTranslateCoordinates(Display *d, Window src, Window dest, int src_x, int src_y,
+                              int *dest_x, int *dest_y, Window *child_return);
+    int XConvertSelection(Display *d, Atom selection, Atom target, Atom property,
+                          Window requestor, Time time);
 
     unsigned long pthread_self(void);
 }
@@ -157,6 +168,7 @@ static const long X11_SUBSTRUCTURE_REDIRECT = 1L << 20;
 static const long X11_SUBSTRUCTURE_NOTIFY = 1L << 19;
 static const unsigned long XA_ATOM_TYPE = 4;     // XGetWindowProperty 的 req_type：XA_ATOM
 static const int CLIENT_MESSAGE = 33;            // XEvent.type：ClientMessage
+static const int SELECTION_NOTIFY = 31;          // XEvent.type：SelectionNotify（XDND 取 uri-list）
 static const int FOCUS_OUT = 10;                 // XEvent.type：FocusOut（失焦，对应 WM_ACTIVATE/WA_INACTIVE）
 static const int NOTIFY_NORMAL = 0;              // XFocusChangeEvent.mode：正常切换（排除 Grab/Ungrab 的临时失焦）
 static const int NOTIFY_INFERIOR = 2;            // XFocusChangeEvent.detail：焦点移到子窗口（窗口内部控件间移动，不算"用户切走"）
@@ -325,13 +337,328 @@ static const char *keyName(KeySym sym)
     }
 }
 
+// ── XDND v5：文件拖放（text/uri-list → 路径串） ─────────────────────────────
+struct XdndAtoms
+{
+    Atom enter = 0;
+    Atom position = 0;
+    Atom leave = 0;
+    Atom drop = 0;
+    Atom status = 0;
+    Atom finished = 0;
+    Atom selection = 0;
+    Atom uriList = 0;
+    Atom actionCopy = 0;
+    Atom dropProp = 0;
+};
+
+static XdndAtoms g_xdndAtoms;
+static bool g_xdndAtomsReady = false;
+static Window g_xdndSource = 0;
+static Window g_xdndTarget = 0;
+static bool g_xdndAccept = false;
+static int g_xdndRootX = 0;
+static int g_xdndRootY = 0;
+static Window g_xdndDropSource = 0;
+static Window g_xdndRequestor = 0;
+
+static const XdndAtoms &xdndAtoms()
+{
+    if (!g_xdndAtomsReady) {
+        Display *d = display();
+        if (d != nullptr) {
+            g_xdndAtoms.enter = XInternAtom(d, "XdndEnter", 0);
+            g_xdndAtoms.position = XInternAtom(d, "XdndPosition", 0);
+            g_xdndAtoms.leave = XInternAtom(d, "XdndLeave", 0);
+            g_xdndAtoms.drop = XInternAtom(d, "XdndDrop", 0);
+            g_xdndAtoms.status = XInternAtom(d, "XdndStatus", 0);
+            g_xdndAtoms.finished = XInternAtom(d, "XdndFinished", 0);
+            g_xdndAtoms.selection = XInternAtom(d, "XdndSelection", 0);
+            g_xdndAtoms.uriList = XInternAtom(d, "text/uri-list", 0);
+            g_xdndAtoms.actionCopy = XInternAtom(d, "XdndActionCopy", 0);
+            g_xdndAtoms.dropProp = XInternAtom(d, "_DRIFT_XDND_DROP", 0);
+            g_xdndAtomsReady = true;
+        }
+    }
+    return g_xdndAtoms;
+}
+
+/** 取 format=32 的属性为 long 数组；`type` 传 0 = AnyPropertyType。 */
+static bool getLongProperty(Display *d, Window w, Atom prop, Atom type,
+                            long *out, int maxCount, int *count)
+{
+    *count = 0;
+    if (d == nullptr || w == 0 || prop == 0) {
+        return false;
+    }
+    Atom actual = 0;
+    int fmt = 0;
+    unsigned long nitems = 0, after = 0;
+    unsigned char *data = nullptr;
+    if (XGetWindowProperty(d, w, prop, 0, maxCount, 0, type,
+                           &actual, &fmt, &nitems, &after, &data) != 0 || data == nullptr) {
+        return false;
+    }
+    if (fmt != 32) {
+        XFree(data);
+        return false;
+    }
+    int n = (int)nitems;
+    if (n > maxCount) {
+        n = maxCount;
+    }
+    const long *vals = (const long *)data;
+    for (int i = 0; i < n; i++) {
+        out[i] = vals[i];
+    }
+    *count = n;
+    XFree(data);
+    return true;
+}
+
+static void sendXdndMessage(Window target, Atom messageType, Window data0,
+                            long a1, long a2, long a3, long a4)
+{
+    Display *d = display();
+    if (d == nullptr || target == 0 || messageType == 0) {
+        return;
+    }
+    XEvent ev = {};
+    ev.client.type = CLIENT_MESSAGE;
+    ev.client.window = target;
+    ev.client.message_type = messageType;
+    ev.client.format = 32;
+    ev.client.data[0] = (long)data0;
+    ev.client.data[1] = a1;
+    ev.client.data[2] = a2;
+    ev.client.data[3] = a3;
+    ev.client.data[4] = a4;
+    XSendEvent(d, target, 0, 0, &ev);
+    XFlush(d);
+}
+
+static long xdndPair(int a, int b)
+{
+    if (a < 0) a = 0;
+    if (a > 0xffff) a = 0xffff;
+    if (b < 0) b = 0;
+    if (b > 0xffff) b = 0xffff;
+    return ((long)a << 16) | (long)b;
+}
+
+static bool xdndOffersUriList(Display *d, Window source, const XEvent &ev, const XdndAtoms &atoms)
+{
+    for (int i = 2; i <= 4; i++) {
+        if (ev.client.data[i] != 0 && (Atom)ev.client.data[i] == atoms.uriList) {
+            return true;
+        }
+    }
+    const Atom typeList = (Atom)(ev.client.data[1] & 0x00ffffffL);
+    if (typeList != 0) {
+        long list[128];
+        int count = 0;
+        if (getLongProperty(d, source, typeList, 0, list, 128, &count)) {
+            for (int i = 0; i < count; i++) {
+                if ((Atom)list[i] == atoms.uriList) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+static void handleXdndClientMessage(const XEvent &ev, Display *d)
+{
+    const XdndAtoms &atoms = xdndAtoms();
+    if (ev.client.message_type == 0 || ev.client.message_type == g_wmDelete) {
+        return;
+    }
+    if (ev.client.message_type == atoms.enter) {
+        g_xdndSource = (Window)ev.client.data[0];
+        g_xdndTarget = ev.client.window;
+        g_xdndAccept = xdndOffersUriList(d, g_xdndSource, ev, atoms);
+        g_xdndRootX = 0;
+        g_xdndRootY = 0;
+        return;
+    }
+    if (ev.client.message_type == atoms.position) {
+        if (g_xdndSource == 0 || (Window)ev.client.data[0] != g_xdndSource
+            || g_xdndTarget != ev.client.window) {
+            return;
+        }
+        const long pos = ev.client.data[2];
+        // ★ 坐标是有符号 16 位：多屏在根原点左侧/上方时为负，`& 0xffff` 直接转 int 会错位。
+        g_xdndRootX = (int)(int16_t)((pos >> 16) & 0xffff);
+        g_xdndRootY = (int)(int16_t)(pos & 0xffff);
+
+        int rx = 0, ry = 0;
+        Window child = 0;
+        XTranslateCoordinates(d, ev.client.window, XDefaultRootWindow(d), 0, 0, &rx, &ry, &child);
+        Window rootRet;
+        int gx = 0, gy = 0;
+        unsigned int gw = 0, gh = 0, bw = 0, dep = 0;
+        XGetGeometry(d, ev.client.window, &rootRet, &gx, &gy, &gw, &gh, &bw, &dep);
+        sendXdndMessage(g_xdndSource, atoms.status, ev.client.window,
+                        g_xdndAccept ? 1 : 0,
+                        xdndPair(rx, ry), xdndPair((int)gw, (int)gh),
+                        g_xdndAccept ? (long)atoms.actionCopy : 0L);
+        return;
+    }
+    if (ev.client.message_type == atoms.leave) {
+        if ((Window)ev.client.data[0] == g_xdndSource) {
+            g_xdndSource = 0;
+            g_xdndTarget = 0;
+            g_xdndAccept = false;
+        }
+        return;
+    }
+    if (ev.client.message_type == atoms.drop) {
+        if (g_xdndSource == 0 || (Window)ev.client.data[0] != g_xdndSource
+            || g_xdndTarget != ev.client.window) {
+            return;
+        }
+        g_xdndDropSource = g_xdndSource;
+        g_xdndRequestor = ev.client.window;
+        if (!g_xdndAccept) {
+            sendXdndMessage(g_xdndDropSource, atoms.finished, g_xdndRequestor, 0, 0, 0, 0);
+            g_xdndSource = 0;
+            g_xdndTarget = 0;
+            g_xdndDropSource = 0;
+            g_xdndRequestor = 0;
+            g_xdndAccept = false;
+            return;
+        }
+        XConvertSelection(d, atoms.selection, atoms.uriList, atoms.dropProp,
+                          g_xdndRequestor, (Time)ev.client.data[2]);
+        XFlush(d);
+    }
+}
+
+static int hexValue(char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static std::string uriListToPaths(const std::string &raw)
+{
+    std::string out;
+    size_t pos = 0;
+    while (pos < raw.size()) {
+        size_t end = raw.find('\n', pos);
+        if (end == std::string::npos) {
+            end = raw.size();
+        }
+        std::string line = raw.substr(pos, end - pos);
+        pos = end + 1;
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        if (line.empty() || line[0] == '#' || line.compare(0, 7, "file://") != 0) {
+            continue;
+        }
+        std::string rest = line.substr(7);
+        const size_t slash = rest.find('/');
+        if (slash == std::string::npos) {
+            continue;
+        }
+        const std::string host = rest.substr(0, slash);
+        if (!host.empty() && host != "localhost") {
+            continue;   // 远端主机的 URI 不是本机文件
+        }
+        const std::string path = rest.substr(slash);
+        std::string decoded;
+        decoded.reserve(path.size());
+        for (size_t i = 0; i < path.size(); i++) {
+            if (path[i] == '%' && i + 2 < path.size()) {
+                const int hi = hexValue(path[i + 1]);
+                const int lo = hexValue(path[i + 2]);
+                if (hi >= 0 && lo >= 0) {
+                    decoded.push_back((char)((hi << 4) | lo));
+                    i += 2;
+                    continue;
+                }
+            }
+            decoded.push_back(path[i]);
+        }
+        if (!decoded.empty()) {
+            if (!out.empty()) {
+                out.push_back('\n');
+            }
+            out += decoded;
+        }
+    }
+    return out;
+}
+
+static Array handleXdndSelection(const XEvent &ev, Display *d)
+{
+    Array out;
+    out.set("type", String("noop"));
+    const XdndAtoms &atoms = xdndAtoms();
+    if (g_xdndRequestor == 0 || ev.selection.requestor != g_xdndRequestor) {
+        return out;
+    }
+
+    const Window target = g_xdndRequestor;
+    const Window source = g_xdndDropSource;
+    const int rootX = g_xdndRootX;
+    const int rootY = g_xdndRootY;
+    g_xdndRequestor = 0;
+    g_xdndDropSource = 0;
+    g_xdndSource = 0;
+    g_xdndTarget = 0;
+    g_xdndAccept = false;
+
+    bool ok = false;
+    std::string paths;
+    if (ev.selection.property == atoms.dropProp && atoms.dropProp != 0) {
+        Atom actual = 0;
+        int fmt = 0;
+        unsigned long nitems = 0, after = 0;
+        unsigned char *data = nullptr;
+        if (XGetWindowProperty(d, target, atoms.dropProp, 0, 1L << 20, 1, 0,
+                               &actual, &fmt, &nitems, &after, &data) == 0
+            && data != nullptr) {
+            if (fmt == 8 && nitems > 0) {
+                paths = uriListToPaths(std::string((const char *)data, (size_t)nitems));
+                ok = true;
+            }
+            XFree(data);
+        }
+    }
+    if (source != 0) {
+        // XDND v5：data[0]=target 窗口、data[1] bit0=是否接受、data[2]=执行的动作。
+        sendXdndMessage(source, atoms.finished, target,
+                        ok ? 1L : 0L, ok ? (long)atoms.actionCopy : 0L, 0, 0);
+    }
+    if (!ok) {
+        return out;
+    }
+
+    int wx = 0, wy = 0;
+    Window child = 0;
+    XTranslateCoordinates(d, XDefaultRootWindow(d), target, rootX, rootY, &wx, &wy, &child);
+    if (wx < 0) wx = 0;
+    if (wy < 0) wy = 0;
+    out.set("type", String("files-dropped"));
+    out.set("hwnd", (Int)(uintptr_t)target);
+    out.set("paths", String(paths));
+    out.set("x", (Int)wx);
+    out.set("y", (Int)wy);
+    return out;
+}
+
 static Array eventToArray(const XEvent &ev)
 {
     Array out;
     out.set("hwnd", (Int)(uintptr_t)ev.any.window);
 
     switch (ev.any.type) {
-        case 19: // ConfigureNotify
+        case 22: // ConfigureNotify（X11 事件号；19 是 MapNotify，曾把 map 当 resize 读出脏宽高）
             out.set("type", "resize");
             out.set("w", (Int)ev.configure.width);
             out.set("h", (Int)ev.configure.height);
@@ -421,8 +748,15 @@ static Array eventToArray(const XEvent &ev)
             break;
         }
         case 33: // ClientMessage
-            out.set("type", String((Int)ev.client.data[0] == (Int)g_wmDelete ? "close-requested" : "noop"));
+            if ((Int)ev.client.data[0] == (Int)g_wmDelete) {
+                out.set("type", String("close-requested"));
+            } else {
+                out.set("type", String("noop"));
+                handleXdndClientMessage(ev, ev.any.display);
+            }
             break;
+        case SELECTION_NOTIFY:
+            return handleXdndSelection(ev, ev.any.display);
         case FOCUS_OUT:
             // 窗口失焦 = 用户切走了（Alt+Tab / 点别的应用），对应 Win32 WM_ACTIVATE/WA_INACTIVE。
             // ★ 只发"真的切走"：NotifyInferior(detail=2) 是焦点移到子窗口（窗口内部控件间移动），
@@ -449,12 +783,27 @@ Int php_drift_x11_create(String title, Int width, Int height)
                                      0, 0, 0xffffff);
     if (win == 0) return 0;
     XStoreName(d, win, title.data());
+    // EWMH 要求客户端自设 `_NET_WM_PID`：单实例唤起（`_NET_CLIENT_LIST` / `XQueryTree` 两条路）
+    // 都按它认窗口；不写 ⇒ 后来者永远找不到已运行的主实例。
+    const Atom netWmPid = XInternAtom(d, "_NET_WM_PID", 0);
+    if (netWmPid != 0) {
+        long pidValue = (long)getpid();
+        XChangeProperty(d, win, netWmPid, XA_CARDINAL_TYPE, 32, PROP_REPLACE,
+                        (const unsigned char *)&pidValue, 1);
+    }
     // 事件掩码按 X11/X.h 的标准位：KeyPress(0)|ButtonPress(2)|ButtonRelease(3)|
     // PointerMotion(6)|Exposure(15)|StructureNotify(17)|FocusChange(21)。
     // ★ FocusChange 是 deactivate 事件的来源：不订阅 ⇒ WM_DELETE_WINDOW 之外，
     //   用户 Alt+Tab 切走时桥收不到 FocusOut，手势收口链路（capture/gesture/drag）会卡住。
     XSelectInput(d, win, (1L << 0) | (1L << 2) | (1L << 3) | (1L << 6) | (1L << 15) | (1L << 17)
                  | FOCUS_CHANGE_MASK);
+    // XDND v5：顶层窗口声明可接收文件拖放（版本 5 = 支持 Finished / 动作回执）。
+    const Atom xdndAware = XInternAtom(d, "XdndAware", 0);
+    if (xdndAware != 0) {
+        long version = 5;
+        XChangeProperty(d, win, xdndAware, XA_ATOM_TYPE, 32, PROP_REPLACE,
+                        (const unsigned char *)&version, 1);
+    }
     XMapWindow(d, win);
     if (g_wmDelete != 0) XSetWMProtocols(d, win, &g_wmDelete, 1);
     XFlush(d);
@@ -475,6 +824,15 @@ void php_drift_x11_destroy(Int hwnd)
     Display *d = display();
     if (d != nullptr && hwnd > 0) {
         const Window win = (Window)(uintptr_t)hwnd;
+        if (g_xdndTarget == win) {
+            g_xdndTarget = 0;
+            g_xdndSource = 0;
+            g_xdndAccept = false;
+        }
+        if (g_xdndRequestor == win) {
+            g_xdndRequestor = 0;
+            g_xdndDropSource = 0;
+        }
         const auto it = g_ics.find(win);
         if (it != g_ics.end()) {
             XDestroyIC(it->second);
@@ -682,7 +1040,8 @@ Array php_drift_x11_window_state(Int hwnd)
     Atom vert = XInternAtom(d, "_NET_WM_STATE_MAXIMIZED_VERT", 0);
     Atom horz = XInternAtom(d, "_NET_WM_STATE_MAXIMIZED_HORZ", 0);
     Atom full = XInternAtom(d, "_NET_WM_STATE_FULLSCREEN", 0);
-    bool maxV = false, maxH = false, isFull = false;
+    Atom above = XInternAtom(d, "_NET_WM_STATE_ABOVE", 0);
+    bool maxV = false, maxH = false, isFull = false, isAbove = false;
     if (state != 0) {
         Atom actual = 0;
         int fmt = 0;
@@ -695,6 +1054,7 @@ Array php_drift_x11_window_state(Int hwnd)
                 if (atoms[i] == vert) maxV = true;
                 if (atoms[i] == horz) maxH = true;
                 if (atoms[i] == full) isFull = true;
+                if (atoms[i] == above) isAbove = true;
             }
             XFree(prop);
         }
@@ -702,6 +1062,7 @@ Array php_drift_x11_window_state(Int hwnd)
     out.set("max_v", Bool(maxV));
     out.set("max_h", Bool(maxH));
     out.set("fullscreen", Bool(isFull));
+    out.set("topmost", Bool(isAbove));
 
     // WM_STATE（ICCCM）：2×32-bit，第一个 long == 3 ⇒ IconicState。
     Atom wmState = XInternAtom(d, "WM_STATE", 0);
@@ -720,6 +1081,378 @@ Array php_drift_x11_window_state(Int hwnd)
     }
     out.set("iconic", Bool(iconic));
     return out;
+}
+
+// ── 显示器枚举（RandR 1.5 → Xinerama → root 单屏，运行时 dlopen） ──────────
+static const unsigned long XA_WINDOW_TYPE = 33;
+
+struct X11MonitorInfo
+{
+    Atom name;
+    Bool_ primary;
+    Bool_ automatic;
+    int noutput;
+    int x, y;
+    int width, height;
+    int mwidth, mheight;
+    void *outputs;
+};
+
+struct X11XineramaScreen
+{
+    int screen_number;
+    short x_org;
+    short y_org;
+    short width;
+    short height;
+};
+
+static double x11MonitorScale()
+{
+    Display *d = display();
+    if (d == nullptr) {
+        return 1.0;
+    }
+    const char *raw = XGetDefault(d, "Xft", "dpi");
+    if (raw == nullptr) {
+        return 1.0;
+    }
+    const double dpi = atof(raw);
+    return dpi > 0.0 ? dpi / 96.0 : 1.0;
+}
+
+struct X11Rect
+{
+    int x, y, w, h;
+};
+
+struct X11MonitorBox
+{
+    X11Rect bounds;
+    bool primary;
+};
+
+static void setMonitorRow(Array &out, int slot, const X11Rect &box, const X11Rect &work,
+                          float scale, bool primary)
+{
+    Array row;
+    row.set("x", (Int)box.x);
+    row.set("y", (Int)box.y);
+    row.set("w", (Int)box.w);
+    row.set("h", (Int)box.h);
+    row.set("wx", (Int)work.x);
+    row.set("wy", (Int)work.y);
+    row.set("ww", (Int)work.w);
+    row.set("wh", (Int)work.h);
+    row.set("scale", (Float)scale);
+    row.set("primary", Bool(primary));
+    out.set((zend_ulong)slot, row);
+}
+
+static bool rectsOverlap(const X11Rect &a, const X11Rect &b)
+{
+    return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+static X11Rect intersectRect(const X11Rect &a, const X11Rect &b)
+{
+    const int x0 = a.x > b.x ? a.x : b.x;
+    const int y0 = a.y > b.y ? a.y : b.y;
+    const int x1 = (a.x + a.w) < (b.x + b.w) ? (a.x + a.w) : (b.x + b.w);
+    const int y1 = (a.y + a.h) < (b.y + b.h) ? (a.y + a.h) : (b.y + b.h);
+    return {x0, y0, x1 > x0 ? x1 - x0 : 0, y1 > y0 ? y1 - y0 : 0};
+}
+
+// 贴屏边的面板矩形从工作区扣掉；中间悬浮的条不是面板，不扣（与 Qt / GTK 同判据）。
+static X11Rect subtractStruts(X11Rect work, const std::vector<X11Rect> &struts)
+{
+    for (const X11Rect &s : struts) {
+        if (!rectsOverlap(work, s)) {
+            continue;
+        }
+        if (s.x <= work.x) {
+            const int cut = s.x + s.w - work.x;
+            work.x = s.x + s.w;
+            work.w -= cut;
+        } else if (s.x + s.w >= work.x + work.w) {
+            work.w = s.x - work.x;
+        } else if (s.y <= work.y) {
+            const int cut = s.y + s.h - work.y;
+            work.y = s.y + s.h;
+            work.h -= cut;
+        } else if (s.y + s.h >= work.y + work.h) {
+            work.h = s.y - work.y;
+        }
+    }
+    if (work.w < 0) work.w = 0;
+    if (work.h < 0) work.h = 0;
+    return work;
+}
+
+// 根子树里带 strut 的窗口（面板 / 任务栏）→ 面板矩形表。
+// `_NET_WM_STRUT_PARTIAL` 优先（12 项：左/右/上/下厚度 + 各自 start/end 区间），
+// 只有旧版 `_NET_WM_STRUT`（4 项）时按整条边算。
+static void collectStruts(Display *d, Window root, int rootW, int rootH, std::vector<X11Rect> &out)
+{
+    const Atom partial = XInternAtom(d, "_NET_WM_STRUT_PARTIAL", 0);
+    const Atom plain = XInternAtom(d, "_NET_WM_STRUT", 0);
+    if (partial == 0 && plain == 0) {
+        return;
+    }
+    Window rootRet = 0, parentRet = 0;
+    Window *children = nullptr;
+    unsigned int count = 0;
+    if (XQueryTree(d, root, &rootRet, &parentRet, &children, &count) == 0 || children == nullptr) {
+        return;
+    }
+    for (unsigned int i = 0; i < count; i++) {
+        long v[12] = {};
+        int n = 0;
+        if (partial != 0 && getLongProperty(d, children[i], partial, 0, v, 12, &n) && n >= 12) {
+            if (v[0] > 0 && v[5] >= v[4]) {
+                out.push_back({0, (int)v[4], (int)v[0], (int)(v[5] - v[4] + 1)});
+            }
+            if (v[1] > 0 && v[7] >= v[6]) {
+                out.push_back({rootW - (int)v[1], (int)v[6], (int)v[1], (int)(v[7] - v[6] + 1)});
+            }
+            if (v[2] > 0 && v[9] >= v[8]) {
+                out.push_back({(int)v[8], 0, (int)(v[9] - v[8] + 1), (int)v[2]});
+            }
+            if (v[3] > 0 && v[11] >= v[10]) {
+                out.push_back({(int)v[10], rootH - (int)v[3], (int)(v[11] - v[10] + 1), (int)v[3]});
+            }
+            continue;
+        }
+        if (plain != 0 && getLongProperty(d, children[i], plain, 0, v, 4, &n) && n >= 4) {
+            if (v[0] > 0) out.push_back({0, 0, (int)v[0], rootH});
+            if (v[1] > 0) out.push_back({rootW - (int)v[1], 0, (int)v[1], rootH});
+            if (v[2] > 0) out.push_back({0, 0, rootW, (int)v[2]});
+            if (v[3] > 0) out.push_back({0, rootH - (int)v[3], rootW, (int)v[3]});
+        }
+    }
+    XFree(children);
+}
+
+// 三条枚举路径唯一的发射口：每块屏都带工作区（strut 逐屏扣，无 strut 退 `_NET_WORKAREA`）。
+static void emitMonitors(Array &out, Display *d, Window root, const std::vector<X11MonitorBox> &mons,
+                         float scale)
+{
+    Window rootRet = 0;
+    int gx = 0, gy = 0;
+    unsigned int gw = 0, gh = 0, bw = 0, dep = 0;
+    const bool haveRoot = XGetGeometry(d, root, &rootRet, &gx, &gy, &gw, &gh, &bw, &dep) != 0
+        && gw > 0 && gh > 0;
+    const int rootW = haveRoot ? (int)gw : 0;
+    const int rootH = haveRoot ? (int)gh : 0;
+
+    std::vector<X11Rect> struts;
+    X11Rect desktop = {0, 0, rootW, rootH};
+    bool haveDesktopWork = false;
+    if (haveRoot) {
+        collectStruts(d, root, rootW, rootH, struts);
+        if (struts.empty()) {
+            // `_NET_WORKAREA` 每桌面 4 个值（x, y, w, h），按 `_NET_CURRENT_DESKTOP` 取当前
+            // 桌面；读不到桌面号 / 下标越界都退回第 0 个（最多认 64 个桌面）。
+            long wa[256] = {};
+            int n = 0;
+            if (getLongProperty(d, root, XInternAtom(d, "_NET_WORKAREA", 0), 0, wa, 256, &n) && n >= 4) {
+                long cur[1] = {};
+                int cn = 0;
+                int desk = 0;
+                if (getLongProperty(d, root, XInternAtom(d, "_NET_CURRENT_DESKTOP", 0), 0, cur, 1, &cn)
+                    && cn > 0 && cur[0] > 0 && cur[0] < 64) {
+                    desk = (int)cur[0];
+                }
+                int off = desk * 4;
+                if (off + 4 > n) {
+                    off = 0;
+                }
+                if (wa[off + 2] > 0 && wa[off + 3] > 0) {
+                    desktop = {(int)wa[off], (int)wa[off + 1], (int)wa[off + 2], (int)wa[off + 3]};
+                    haveDesktopWork = true;
+                }
+            }
+        }
+    }
+    for (size_t i = 0; i < mons.size(); i++) {
+        X11Rect work = mons[i].bounds;
+        if (!struts.empty()) {
+            work = subtractStruts(mons[i].bounds, struts);
+        } else if (haveDesktopWork) {
+            // `_NET_WORKAREA` 是整个桌面一个矩形：与每屏求交（单屏精确，多屏只在贴边那块生效）。
+            work = intersectRect(mons[i].bounds, desktop);
+        }
+        setMonitorRow(out, (int)i, mons[i].bounds, work, scale, mons[i].primary);
+    }
+}
+
+Array php_drift_x11_monitors()
+{
+    Array out;
+    Display *d = display();
+    if (d == nullptr) {
+        return out;
+    }
+    const Window root = XDefaultRootWindow(d);
+    const float scale = (float)x11MonitorScale();
+    std::vector<X11MonitorBox> mons;
+
+    using RandrGet = X11MonitorInfo *(*)(Display *, Window, Bool_, int *);
+    using RandrFree = void (*)(X11MonitorInfo *);
+    static bool randrTried = false;
+    static RandrGet randrGet = nullptr;
+    static RandrFree randrFree = nullptr;
+    if (!randrTried) {
+        randrTried = true;
+        void *lib = dlopen("libXrandr.so.2", RTLD_LAZY | RTLD_LOCAL);
+        if (lib != nullptr) {
+            randrGet = (RandrGet)dlsym(lib, "XRRGetMonitors");
+            randrFree = (RandrFree)dlsym(lib, "XRRFreeMonitors");
+        }
+    }
+    if (randrGet != nullptr && randrFree != nullptr) {
+        int count = 0;
+        X11MonitorInfo *raw = randrGet(d, root, 1, &count);
+        if (raw != nullptr) {
+            if (count > 0) {
+                // ★ 无 primary 的服务器（Xvfb / 未设主屏）会让 XRRGetMonitors 全返 false；
+                //   调用方靠 `primary` 认主屏，这里兜底把首屏置位（与 Xinerama / root 路径一致）。
+                bool hasPrimary = false;
+                for (int i = 0; i < count; i++) {
+                    if (raw[i].primary != 0) {
+                        hasPrimary = true;
+                        break;
+                    }
+                }
+                for (int i = 0; i < count; i++) {
+                    mons.push_back({{raw[i].x, raw[i].y, raw[i].width, raw[i].height},
+                                    raw[i].primary != 0 || (!hasPrimary && i == 0)});
+                }
+            }
+            randrFree(raw);
+        }
+    }
+
+    using XineramaIsActive = int (*)(Display *);
+    using XineramaQuery = X11XineramaScreen *(*)(Display *, int *);
+    static bool xineramaTried = false;
+    static XineramaIsActive xineramaActive = nullptr;
+    static XineramaQuery xineramaQuery = nullptr;
+    if (mons.empty() && !xineramaTried) {
+        xineramaTried = true;
+        void *lib = dlopen("libXinerama.so.1", RTLD_LAZY | RTLD_LOCAL);
+        if (lib != nullptr) {
+            xineramaActive = (XineramaIsActive)dlsym(lib, "XineramaIsActive");
+            xineramaQuery = (XineramaQuery)dlsym(lib, "XineramaQueryScreens");
+        }
+    }
+    if (mons.empty() && xineramaActive != nullptr && xineramaQuery != nullptr && xineramaActive(d) != 0) {
+        int count = 0;
+        X11XineramaScreen *screens = xineramaQuery(d, &count);
+        if (screens != nullptr) {
+            if (count > 0) {
+                for (int i = 0; i < count; i++) {
+                    mons.push_back({{screens[i].x_org, screens[i].y_org, screens[i].width,
+                                     screens[i].height}, i == 0});
+                }
+            }
+            XFree(screens);
+        }
+    }
+
+    if (mons.empty()) {
+        Window rootRet = 0;
+        int gx = 0, gy = 0;
+        unsigned int gw = 0, gh = 0, bw = 0, dep = 0;
+        if (XGetGeometry(d, root, &rootRet, &gx, &gy, &gw, &gh, &bw, &dep) != 0 && gw > 0 && gh > 0) {
+            mons.push_back({{0, 0, (int)gw, (int)gh}, true});
+        }
+    }
+
+    emitMonitors(out, d, root, mons, scale);
+    return out;
+}
+
+// ── 单实例唤起：按 pid 找顶层窗口并 `_NET_ACTIVE_WINDOW` 前置 ──────────────
+static Window findWindowByPid(Display *d, Window parent, long pid, Atom pidAtom, int depth)
+{
+    Window root = 0, parentRet = 0;
+    Window *children = nullptr;
+    unsigned int count = 0;
+    if (XQueryTree(d, parent, &root, &parentRet, &children, &count) == 0) {
+        return 0;
+    }
+    Window found = 0;
+    for (unsigned int i = 0; i < count && found == 0; i++) {
+        const Window win = children[i];
+        long value[1];
+        int n = 0;
+        if (getLongProperty(d, win, pidAtom, XA_CARDINAL_TYPE, value, 1, &n) && n > 0
+            && value[0] == pid) {
+            found = win;
+        } else if (depth < 3) {
+            found = findWindowByPid(d, win, pid, pidAtom, depth + 1);
+        }
+    }
+    if (children != nullptr) {
+        XFree(children);
+    }
+    return found;
+}
+
+Bool php_drift_x11_instance_activate(Int pid)
+{
+    Display *d = display();
+    if (d == nullptr || pid <= 0) {
+        return Bool(false);
+    }
+    const Window root = XDefaultRootWindow(d);
+    const Atom clientList = XInternAtom(d, "_NET_CLIENT_LIST", 0);
+    const Atom pidAtom = XInternAtom(d, "_NET_WM_PID", 0);
+    const Atom activeAtom = XInternAtom(d, "_NET_ACTIVE_WINDOW", 0);
+    if (pidAtom == 0) {
+        return Bool(false);
+    }
+
+    Window found = 0;
+    if (clientList != 0) {
+        long wins[4096];
+        int count = 0;
+        if (getLongProperty(d, root, clientList, XA_WINDOW_TYPE, wins, 4096, &count)) {
+            for (int i = 0; i < count && found == 0; i++) {
+                const Window win = (Window)wins[i];
+                long value[1];
+                int n = 0;
+                if (getLongProperty(d, win, pidAtom, XA_CARDINAL_TYPE, value, 1, &n)
+                    && n > 0 && value[0] == (long)pid) {
+                    found = win;
+                }
+            }
+        }
+    }
+    if (found == 0) {
+        found = findWindowByPid(d, root, (long)pid, pidAtom, 0);
+    }
+    if (found == 0) {
+        return Bool(false);
+    }
+
+    if (activeAtom != 0) {
+        XEvent ev = {};
+        ev.client.type = CLIENT_MESSAGE;
+        ev.client.window = found;
+        ev.client.message_type = activeAtom;
+        ev.client.format = 32;
+        ev.client.data[0] = 2;   // source indication: pager
+        ev.client.data[1] = 0;   // CurrentTime
+        ev.client.data[2] = 0;
+        ev.client.data[3] = 0;
+        ev.client.data[4] = 0;
+        XSendEvent(d, root, 0, X11_SUBSTRUCTURE_REDIRECT | X11_SUBSTRUCTURE_NOTIFY, &ev);
+    }
+    XMapRaised(d, found);
+    XFlush(d);
+    return Bool(true);
 }
 
 static void drainTrayFifo()
@@ -779,6 +1512,19 @@ static bool popTrayLine(Array &out)
     return false;
 }
 
+static double monotonicNowMs()
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+}
+
+/** 壳内已消化的事件（XDND 位置 / 状态、滚轮 release、MapNotify 等）不该交给 PHP。 */
+static bool isNoopEvent(Array &evt)
+{
+    return std::string(evt.get("type").toCString()) == "noop";
+}
+
 Array php_drift_x11_wait(Float timeoutMs)
 {
     // 无 vsync 平台"立刻要帧"给 0 会 select(0) 空转（实测 ~300fps 烧 CPU）；
@@ -787,6 +1533,10 @@ Array php_drift_x11_wait(Float timeoutMs)
     if (waitMs >= 0.0 && waitMs < 1.0) {
         waitMs = 1.0;
     }
+
+    // 整段等待共用一个截止时刻：跳过的 noop 不重置超时（否则事件洪水下
+    // wait(ms) 会被拖成无限等待）。
+    const double deadlineMs = waitMs >= 0.0 ? monotonicNowMs() + waitMs : -1.0;
 
     // XSettings 快照轮询：主题变化先于输入事件吐出，让下一帧就能用新配色。
     // poll 自带 250ms 节流；首次调用只建基线，不会在启动瞬间抖一帧。
@@ -831,7 +1581,13 @@ Array php_drift_x11_wait(Float timeoutMs)
         if (d != nullptr && XPending(d) > 0) {
             XEvent ev;
             XNextEvent(d, &ev);
-            return eventToArray(ev);
+            Array evt = eventToArray(ev);
+            // 壳内已消化的事件（XDND 悬停 / 滚轮 release / MapNotify 等）直接跳过：
+            // 交给 PHP 会变成一次 Message 唤醒，让事件循环白跑一整帧。
+            if (isNoopEvent(evt)) {
+                continue;
+            }
+            return evt;
         }
 
         // X 队列空了才轮到 IO 唤醒：先 drain 管道（一次消费），再吐 type=wake。
@@ -847,11 +1603,20 @@ Array php_drift_x11_wait(Float timeoutMs)
             return out;
         }
 
+        // 剩余等待按统一截止时刻算：跳过的 noop 不把整段超时往后推。
+        double remainingMs = waitMs;
+        if (deadlineMs >= 0.0) {
+            remainingMs = deadlineMs - monotonicNowMs();
+            if (remainingMs < 0.0) {
+                remainingMs = 0.0;
+            }
+        }
+
         if (d == nullptr) {
             // 有唤醒管道但没 X display（headless IO 场景）：直接睡在管道上。
             struct timeval tv;
             struct timeval *ptv = nullptr;
-            double ms = waitMs;
+            double ms = remainingMs;
             if (ms >= 0.0) {
                 tv.tv_sec = (long)(ms / 1000.0);
                 tv.tv_usec = (long)((ms - (double)tv.tv_sec * 1000.0) * 1000.0);
@@ -879,7 +1644,7 @@ Array php_drift_x11_wait(Float timeoutMs)
         // 真正阻塞：select 同时盯 X connection 与唤醒管道。
         struct timeval tv;
         struct timeval *ptv = nullptr;
-        double ms = waitMs;
+        double ms = remainingMs;
         if (ms >= 0.0) {
             tv.tv_sec = (long)(ms / 1000.0);
             tv.tv_usec = (long)((ms - (double)tv.tv_sec * 1000.0) * 1000.0);

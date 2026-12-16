@@ -91,7 +91,7 @@ PHP Fatal error:  Unable to start curl module in Unknown on line 0
 
 看到这行是**正常**的，不用管；没看到说明环境本来就干净。
 
-## 翻译期就停：`Duplicate class`
+## 翻译期就停：`Duplicate class` / `Duplicate function`
 
 **症状**：构建 0.4 秒退出，`tpc` 的日志里是
 
@@ -101,14 +101,15 @@ Fatal error: Duplicate class App\Music\Bootstrap
 
 构建根本没开始 —— 是 tpc 在翻译期发现同一个 FQCN 被两份文件声明。
 
-**原因**：`sources` 收得太宽。最直觉的写法 `sources: - .` 会把两个组合根一起收进来：
+**原因**：`sources` 收得太宽，把两份声明同名符号的文件一起收进来。组合根已收成单份
+`bin/Bootstrap.php`（A263），不再按平台分家；现在常见的同名形态是 C++ 桥的两套 stub：
 
 ```
-bin/win32/Bootstrap.php     ← App\Music\Bootstrap
-bin/x11/Bootstrap.php       ← App\Music\Bootstrap
+cpp-src 下 win32 的 drift_win32.stub.php     ← drift_thread_id / drift_io_*
+cpp-src 下 x11 的 drift_x11.stub.php         ← 同名函数
 ```
 
-它们本来就该按平台二选一（换平台 = 换这个文件），整目录扫就撞了。
+整目录扫 `cpp-src/` 会在翻译期报 `Duplicate function`。
 
 **修法**：逐项列，平台目录带 `if:`。
 
@@ -116,18 +117,17 @@ bin/x11/Bootstrap.php       ← App\Music\Bootstrap
 sources:
   - main.php
   - src
-  - path: bin/win32
-    if: PHP_OS_FAMILY == 'Windows'
-  - path: bin/x11
-    if: PHP_OS_FAMILY == 'Linux'
+  - bin
   - vendor/yuan-dian/drift/src
   - vendor/yuan-dian/drift/cpp-src/core
   - vendor/yuan-dian/drift/cpp-src/skia
   - path: vendor/yuan-dian/drift/cpp-src/win32
     if: PHP_OS_FAMILY == 'Windows'
+  - path: vendor/yuan-dian/drift/cpp-src/x11
+    if: PHP_OS_FAMILY == 'Linux'
 ```
 
-判据：`sources` 里每一项要么"全平台共用"，要么带 `if:`。收目录时问一句"这里面有没有按平台分家的同名文件"——组合根是唯一常见的一处，`cpp-src` 的两套 stub 同理。
+判据：`sources` 里每一项要么"全平台共用"，要么带 `if:`。收目录时问一句"这里面有没有按平台分家的同名文件"——`cpp-src` 的两套 stub 是最常见的一处。
 
 本仓 CI 的 Windows 门就被这个撞挂过一次（见 `examples/hello/project.yml` 的注释）。
 

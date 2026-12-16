@@ -35,10 +35,9 @@ info:
 include: vendor/yuan-dian/drift/build/base.yml
 
 # ── 源码（路径相对**本文件所在目录**）──
-#   main.php + src/ 共享应用代码；bin/<os>/ 组合根按 OS 条件引入。
-# ★ bin 必须按 OS 选而不是整目录扫：两个组合根都声明 `App\Hello\Bootstrap`，
-#   同时进 sources 会在翻译期报 Duplicate class（CI 上 Windows 门就这么挂过）。
-#   这与 cpp 桥两套 stub 同名的处理是同一个手法。
+#   main.php + src/ 共享应用代码；bin/ 是组合根（全应用唯一一份，平台实现由框架
+#   `PlatformFactory::create()` 选择，A263）⇒ 整目录收，不再按 OS 条件选。
+#   ★ C++ 桥仍按 OS 条件选：两套 stub 同名，同时进 sources 会翻译期 Duplicate function。
 #   `vendor/yuan-dian/drift/src` 是 Drift 框架（bin 模式整程序 AOT，随应用一起编进 exe）。
 #
 # ★ `sources` 留在各应用文件里而不是 base：tpc 的 YAML **list 型项是整体替换**
@@ -46,12 +45,7 @@ include: vendor/yuan-dian/drift/build/base.yml
 sources:
   - main.php
   - src
-  - path: bin/win32
-    if: PHP_OS_FAMILY == 'Windows'
-  - path: bin/x11
-    if: PHP_OS_FAMILY == 'Linux'
-  - path: bin/macos
-    if: PHP_OS_FAMILY == 'Darwin'
+  - bin
   - vendor/yuan-dian/drift/src
   - vendor/yuan-dian/drift/cpp-src/core
   - vendor/yuan-dian/drift/cpp-src/skia

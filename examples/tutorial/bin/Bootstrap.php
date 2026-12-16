@@ -5,10 +5,10 @@ namespace App\Tutorial;
 
 use Drift\App\AppEntry;
 use Drift\App\WindowSet;
-use Drift\Platform\Win32\Win32Platform;
+use Drift\Platform\PlatformFactory;
 
 /**
- * 组合根（composition root）—— **全应用唯一提到平台实现的地方**。
+ * 组合根（composition root）—— 全应用唯一一份（A263；平台实现由框架 `PlatformFactory` 选）。
  *
  * ## 这份文件现在只有三件事是本应用自己的
  *
@@ -25,7 +25,7 @@ use Drift\Platform\Win32\Win32Platform;
  *   等待仍由 `Platform::waitEvents()` 给，`WindowSet::run()` 只是编排。
  *
  * ★ 跨平台 = **同一份应用源码为每个 OS 各编译一次**（AOT 单 exe），
- *   换平台 = 换这个文件（`bin/<os>/Bootstrap.php`）。
+ *   本文件不认识平台名。
  *
  * ★ 进程级钩子（fatal box / resize pump）由平台 `hooks()` 提供，`WindowSet`
  *   构造时装、`run()` 的 finally 卸；本文件只决定开哪些窗、装什么应用。
@@ -39,7 +39,7 @@ final class Bootstrap extends AppEntry
 
     protected function start(): void
     {
-        $platform = new Win32Platform();
+        $platform = PlatformFactory::create();
         $set = new WindowSet($platform, 'tutorial');
 
         $set->open(

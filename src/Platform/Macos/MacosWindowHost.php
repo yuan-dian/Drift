@@ -22,14 +22,16 @@ use function drift_macos_place_window;
 use function drift_macos_set_close_guard;
 use function drift_macos_set_cursor;
 use function drift_macos_set_frameless;
+use function drift_macos_set_fullscreen;
 use function drift_macos_set_min_size;
+use function drift_macos_set_topmost;
 use function drift_macos_set_title;
 use function drift_macos_show;
 use function drift_macos_window_position;
 use function drift_macos_window_state;
 
 /**
- * macOS 窗口端口。建窗/存活/尺寸/标题/几何/最小化/最大化/光标/无边框拖拽走桥；
+ * macOS 窗口端口。建窗/存活/尺寸/标题/几何/最小化/最大化/全屏/置顶/光标/无边框拖拽走桥；
  * 材质、NSAccessibility 语义仍是显式 no-op，不是"平台支持但没生效"。
  *
  * ★ 逻辑↔物理换算统一走 {@see MacosDpr}，桥只收物理像素（与 Win32 同口径）。
@@ -186,27 +188,19 @@ final class MacosWindowHost implements WindowHost
         return (bool) ($state['maximized'] ?? false);
     }
 
-    /**
-     * 未接（M1）：`toggleFullScreen:` 会走系统自带的"进入全屏空间"动画，与
-     * 「泵消息由 PHP 驱动」的循环模型冲突 —— 那段动画期间 AppKit 会自己跑 runloop。
-     * 形状已定（`[window toggleFullScreen:nil]` + `NSWindowCollectionBehavior`），
-     * 等 macOS 真机验收时一起接。在此之前是 no-op，`isFullscreen()` 恒 `false`。
-     */
     public function setFullscreen(int $windowHandle, bool $on): void
     {
+        drift_macos_set_fullscreen($windowHandle, $on);
     }
 
     public function isFullscreen(int $windowHandle): bool
     {
-        return false;
+        return (bool) (drift_macos_window_state($windowHandle)['fullscreen'] ?? false);
     }
 
-    /**
-     * 未接（M1）：`[window setLevel:NSFloatingWindowLevel]`。
-     * 与 `setFullscreen()` 同批，等真机验收。
-     */
     public function setAlwaysOnTop(int $windowHandle, bool $on): void
     {
+        drift_macos_set_topmost($windowHandle, $on);
     }
 
     public function setCursor(int $windowHandle, CursorShape $shape): void

@@ -57,8 +57,14 @@ function drift_macos_minimize(int $hwnd): void {}
 /** 窗口位置：`['x','y','w','h']`（屏幕左上角坐标系）；查不到空数组。 */
 function drift_macos_window_position(int $hwnd): array {}
 
-/** 窗口状态：`['maximized' => bool]`。 */
+/** 窗口状态：`['maximized' => bool, 'fullscreen' => bool, 'topmost' => bool]`。 */
 function drift_macos_window_state(int $hwnd): array {}
+
+/** 全屏：保存样式 / frame / 应用 presentationOptions，退出时恢复；幂等。 */
+function drift_macos_set_fullscreen(int $hwnd, bool $on): void {}
+
+/** 置顶：`NSFloatingWindowLevel` ⇄ `NSNormalWindowLevel`。 */
+function drift_macos_set_topmost(int $hwnd, bool $on): void {}
 
 // ---- 事件与帧 ----
 
@@ -91,11 +97,21 @@ function drift_macos_config_dir(): string {}
 /** 用户界面语言（BCP 47，最想要的在前）。 */
 function drift_macos_ui_languages(): array {}
 
+/**
+ * 显示器列表（左上原点）：`['x','y','w','h','wx','wy','ww','wh','scale','primary']`。
+ * ★ 全局几何按主屏 `backingScaleFactor` 统一折算（混合缩放下各屏位置才在同一
+ *   空间），`scale` 仍报本屏真实 factor。
+ */
+function drift_macos_monitors(): array {}
+
 /** 窗口当前 DPR（backingScaleFactor；1.0 = 非 Retina）。 */
 function drift_macos_dpi(int $hwnd): float {}
 
 /** 系统外观：`['dark' => bool, 'high_contrast' => bool]`。 */
 function drift_macos_system_appearance(): array {}
+
+/** 系统色槽位（`Drift\Platform\SystemColor`）→ `0xRRGGBB`；未知槽位 / 解析失败 ⇒ -1。 */
+function drift_macos_system_color(int $slot): int {}
 
 /** 光标形状：`Drift\Input\CursorShape` 的 value。 */
 function drift_macos_set_cursor(int $hwnd, int $shape): void {}
@@ -105,8 +121,34 @@ function drift_macos_set_frameless(int $hwnd, int $drag_height): void {}
 
 function drift_macos_begin_drag(int $hwnd): void {}
 
-/** 不依赖渲染栈的原生错误框（NSAlert）。 */
-function drift_macos_fatal_box(string $title, string $body): void {}
+/** 不依赖渲染栈的原生错误框（NSAlert）；`$okLabel` 空串回落 `OK`。 */
+function drift_macos_fatal_box(string $title, string $body, string $okLabel): void {}
+
+// ---- 对话框 / 通知 / 单实例 ----
+
+/**
+ * 原生打开对话框（同步 `NSOpenPanel runModal`）；取消返回空串。
+ * `$filters` 是 `\n` 分隔的扩展名表（空串 = 不过滤）；`$defaultName` 仅保存框使用。
+ */
+function drift_macos_open_file(int $hwnd, string $title, string $filters, string $defaultName): string {}
+
+/** 多选打开；返回 `\n` 连接的路径串，取消返回空串。 */
+function drift_macos_open_files(int $hwnd, string $title, string $filters): string {}
+
+/** 保存对话框；取消返回空串。 */
+function drift_macos_save_file(int $hwnd, string $title, string $filters, string $defaultName): string {}
+
+/** 单确认框（同步 `NSAlert runModal`）；`$okLabel` 空串回落 `OK`。 */
+function drift_macos_alert(int $hwnd, string $title, string $body, string $okLabel): void {}
+
+/** 是否确认；取消 / 关闭窗口返回 false。`$yesLabel` / `$noLabel` 空串回落 `Yes` / `No`。 */
+function drift_macos_confirm(int $hwnd, string $title, string $body, string $yesLabel, string $noLabel): bool {}
+
+/** 系统通知（`UNUserNotificationCenter`）；无 bundle id（裸 exe）返回 false。 */
+function drift_macos_notify(string $title, string $body, string $icon): bool {}
+
+/** 按 pid 激活已有实例；找不到进程返回 false。 */
+function drift_macos_instance_activate(int $pid): bool {}
 
 // ---- 剪贴板 / 外部打开（§5.1 壳服务） ----
 

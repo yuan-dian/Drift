@@ -8,8 +8,8 @@ use Drift\App\Window;
 use Drift\App\WindowSet;
 use Drift\Errors;
 use Drift\Platform\Backdrop;
+use Drift\Platform\PlatformFactory;
 use Drift\Platform\WindowMaterial;
-use Drift\Platform\Win32\Win32Platform;
 use Drift\Rendering\Color;
 use Drift\Text\Locale;
 use Drift\Text\LocaleNegotiator;
@@ -18,10 +18,10 @@ use App\Users\Store\MemoryUserSource;
 use App\Users\Jobs\JobRegistry;
 
 /**
- * 组合根（§A.2.4 / §5.1）：**全应用唯一提到平台实现的地方**。
+ * 组合根（§A.2.4 / §5.1）：全应用唯一一份（A263；平台实现由框架 `PlatformFactory` 选）。
  *
  * 共享代码（`UsersApplication` / 页面 / 控件 / store）零平台引用；跨平台 = 同一份
- * 应用源码为每个 OS **各编译一次**（AOT 单 exe）。换平台 = 换这个文件。
+ * 应用源码为每个 OS **各编译一次**（AOT 单 exe），本文件不认识平台名。
  *
  * ★ 建窗 / 还原几何 / 定表面首帧 / `attach` / 主循环 / 几何写回 / 卸静态钩子
  *   全在 `WindowSet`（2026-10-30）。本文件只剩**本应用自己的四件事**：
@@ -46,7 +46,7 @@ final class Bootstrap extends AppEntry
 
     protected function start(): void
     {
-        $platform = new Win32Platform();
+        $platform = PlatformFactory::create();
 
         // ★ 首屏取数走常驻子进程（真 HTTP 后端，故意慢 1.2s）⇒ `loading()` 那一态
         //   第一次真的被用户看见。`useBackgroundJobs()` 收掉 exe → 池 → 预热 → 装端口；

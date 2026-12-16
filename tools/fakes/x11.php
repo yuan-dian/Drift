@@ -51,8 +51,27 @@ if (!function_exists('drift_x11_create')) {
     }
     function drift_x11_window_state(int $hwnd): array
     {
-        return ['max_v' => false, 'max_h' => false, 'iconic' => false, 'fullscreen' => false];
+        return [
+            'max_v' => false,
+            'max_h' => false,
+            'fullscreen' => (bool) ($GLOBALS['DRIFT_FAKE_X11_FULLSCREEN'][$hwnd] ?? false),
+            'topmost' => (bool) ($GLOBALS['DRIFT_FAKE_X11_TOPMOST'][$hwnd] ?? false),
+            'iconic' => false,
+        ];
     }
+
+    function drift_x11_monitors(): array
+    {
+        return $GLOBALS['DRIFT_FAKE_X11_MONITORS'] ?? [];
+    }
+
+    function drift_x11_instance_activate(int $pid): bool
+    {
+        $GLOBALS['DRIFT_FAKE_X11_ACTIVATE'][] = $pid;
+
+        return (bool) ($GLOBALS['DRIFT_FAKE_X11_ACTIVATE_OK'] ?? true);
+    }
+
     function drift_x11_wait(float $timeout_ms): array
     {
         if (!empty($GLOBALS['DRIFT_FAKE_X11_EVENTS'])) {
@@ -67,7 +86,10 @@ if (!function_exists('drift_x11_create')) {
         $GLOBALS['DRIFT_FAKE_X11_PRESENT_SKIA'][] = [$hwnd, $canvas];
     }
     function drift_x11_now_ms(): float { return 0.0; }
-    function drift_x11_config_dir(): string { return ''; }
+    function drift_x11_config_dir(): string
+    {
+        return (string) ($GLOBALS['DRIFT_FAKE_X11_CONFIG_DIR'] ?? '');
+    }
     function drift_x11_tray_watch(string $path): bool
     {
         $GLOBALS['DRIFT_FAKE_X11_TRAY'][] = ['watch', $path];
@@ -131,6 +153,12 @@ function x11DragCalls(): array
     return $GLOBALS['DRIFT_FAKE_X11_DRAG'] ?? [];
 }
 
+/** @return list<int> */
+function x11ActivateCalls(): array
+{
+    return $GLOBALS['DRIFT_FAKE_X11_ACTIVATE'] ?? [];
+}
+
 /** @return list<array{int, int, int}> */
 function x11MinSizeCalls(): array
 {
@@ -160,5 +188,11 @@ function x11FakeReset(): void
         $GLOBALS['DRIFT_FAKE_X11_TRAY'],
         $GLOBALS['DRIFT_FAKE_X11_TRAY_OK'],
         $GLOBALS['DRIFT_FAKE_X11_EVENTS'],
+        $GLOBALS['DRIFT_FAKE_X11_FULLSCREEN'],
+        $GLOBALS['DRIFT_FAKE_X11_TOPMOST'],
+        $GLOBALS['DRIFT_FAKE_X11_MONITORS'],
+        $GLOBALS['DRIFT_FAKE_X11_ACTIVATE'],
+        $GLOBALS['DRIFT_FAKE_X11_ACTIVATE_OK'],
+        $GLOBALS['DRIFT_FAKE_X11_CONFIG_DIR'],
     );
 }

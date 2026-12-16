@@ -17,7 +17,7 @@ if (preg_match('/^[A-Za-z0-9_]+$/', $app) !== 1) {
     return;
 }
 
-// 组合根按 PSR-4 找 examples/<app>/bin/win32/Bootstrap.php（见 composer.json）。
+// 组合根按 PSR-4 找 examples/<app>/bin/Bootstrap.php（见 composer.json）。
 $class = 'App\\' . ucfirst(strtolower($app)) . '\\Bootstrap';
 if (!class_exists($class)) {
     fwrite(STDERR, "[dev] 找不到组合根 {$class}\n");

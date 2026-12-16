@@ -67,6 +67,7 @@ ld-flags:
   - -framework ImageIO
   - -framework CoreText
   - -framework CoreFoundation
+  - -framework UserNotifications
 
 sources:
   - app
