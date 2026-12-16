@@ -1113,7 +1113,7 @@ check('Rendering · Paint 风格可判', Paint::stroke($red, 2.0)->isStroke() &&
 // ★ 覆盖：A 填充 dpr=1 · B dpr=2 小数边界+量化锚点 · C 平移在逻辑空间叠加 ·
 //   D save/restore 偏移栈 · E1 pushClip 几何 · E2 popClip 释放裁剪 ·
 //   E3 popClip 不动偏移（两后端同解）· E4 兄弟干扰（TextField 序列后兄弟保住
-//   容器偏移）· F 描边宽度不乘 dpr · G 零宽早退 · H 句柄 0 静默跳过。
+//   容器偏移）· F 描边宽度乘 dpr · G 零宽早退 · H 句柄 0 静默跳过。
 //
 // ★ 在解释器面做，不构建 exe：真桥（cpp-src/skia/drift_skia.cc）只存在于 AOT 构建，
 //   而 `use function` 是**运行期**解析 ⇒ 助手区的假桥接管调用并记录每一次跨边界
@@ -1295,7 +1295,7 @@ check(
     'ink=' . fmtInk($inkE2) . ' 桥收到=' . fmtInk($expectE2)
 );
 
-// ── F. 描边：宽度不乘 dpr；外圈墨迹 bbox == 设备矩形 ──
+// ── F. 描边：宽度是逻辑长度、乘 dpr；外圈墨迹 bbox == 设备矩形 ──
 skiaBridgeReset();
 $listF = new DisplayList();
 (new RecordingCanvas($listF))->drawRect(new Rect(1.0, 1.0, 10.0, 10.0), Paint::stroke($red, 2.0));
@@ -1312,8 +1312,8 @@ check(
     'ink=' . fmtInk($inkF) . ' 桥收到=' . fmtInk($expectF)
 );
 check(
-    'Skia conformance · F 描边宽度不乘 dpr（dpr=2 收到 2.0，不是 4.0）且标记为描边',
-    count($rectsF) === 1 && $rectsF[0][8] === 2.0 && $rectsF[0][7] === true,
+    'Skia conformance · F 描边宽度乘 dpr（dpr=2 收到 4.0，不是 2.0）且标记为描边',
+    count($rectsF) === 1 && $rectsF[0][8] === 4.0 && $rectsF[0][7] === true,
     count($rectsF) === 1 ? 'strokeWidth=' . $rectsF[0][8] . ' isStroke=' . var_export($rectsF[0][7], true) : '次数=' . count($rectsF)
 );
 check(
