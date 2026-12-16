@@ -8,6 +8,8 @@ use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
+use Drift\Input\KeyChord;
+use Drift\Input\KeyEvent;
 use Drift\Input\PointerEvent;
 use Drift\Widget\Button;
 use Drift\Widget\Element;
@@ -129,5 +131,25 @@ final class GestureArenaTest extends SmokeTestCase
             $app->plainPresses === 1,
             'plainPresses=' . $app->plainPresses
         );
+    }
+
+    /** ESC 在未裁决时取消手势：不能让 tap 默认胜出把按钮激活。 */
+    public function testEscapeCancelsAnUndecidedGesture(): void
+    {
+        $app = self::open();
+        [$cx, $cy] = self::centerOf(self::buttonWith($app, true));
+
+        $app->dispatchInput(PointerEvent::down($cx, $cy));
+        $app->dispatchInput(PointerEvent::move($cx + 2.0, $cy));   // 未过阈值，arena 仍开
+        $app->dispatchInput(KeyEvent::down(KeyChord::escape()));
+        $app->dispatchInput(PointerEvent::up($cx + 2.0, $cy));     // 取消后迟到的抬起
+
+        check(
+            'Gesture · ESC 取消未裁决手势 ⇒ 不激活（leave 若改成选赢家这里会红）',
+            $app->dragPresses === 0 && $app->drag()->isDragging() === false,
+            'dragPresses=' . $app->dragPresses,
+        );
+
+        $this->flushChecks();
     }
 }
