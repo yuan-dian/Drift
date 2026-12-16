@@ -22,7 +22,7 @@
 
 **代码纪律。** 热路径用 `int $kind` 配合 `===` 比较链代替 `switch`，例如 `ToggleBase::activate()` 与 `Curve::map()` 的写法。`match` 可以继续使用，但它是否生成跳转表未经证实，不把它当作性能承诺。
 
-**否则怎样。** 违反后在 C++ 编译期报 C2440，不会拖到运行期。因为全仓已经没有 `switch`，这条纪律目前没有消费者，但仍然生效——一旦有人新加，就会踩中。
+**否则怎样。** 违反后在 C++ 编译期报 C2440，不会拖到运行期。`src/` 里还有几处 `switch`（`Log::levelName()` / `PatternFormatter::placeholder()` / `TextAreaState::applyLineIntent()`），但都只吃局部值或枚举，不走属性表；纪律针对的是 `$this->intProp` 那条路，仍然生效。
 
 ## 三、三元与属性读取
 

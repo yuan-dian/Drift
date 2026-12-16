@@ -95,10 +95,9 @@ enum SemanticsRole: string
     /**
      * 菜单标题 / 下拉菜单（`Menu`）—— name 取标题。
      *
-     * ★ 展开态待补：`ExpandCollapsePattern` 要"现在开着吗"，而开合由应用调
-     *   `showMenu()` / `closeMenu()` 完成；这不要求回写 Widget（组合框已在
-     *   `build()` 期由 State 声明），但菜单的开合事实住在 `OverlayManager`，
-     *   得先定一条只读通道（见 A236 条件④）。
+     * ★ 展开态尚未声明：开合由应用调 `showMenu()` / `closeMenu()` 完成，事实住在
+     *   `OverlayManager`，`Menu::build()` 读不到。要像组合框那样给
+     *   `semanticsState(expanded:)`，得先开一条只读通道。
      */
     case Menu = 'menu';
 

@@ -248,7 +248,7 @@ Chrome、Flutter、React Profiler 都在往"时间 + 因果"走，但它们的�
 |---|---|---|
 | headless | 显式 `frame(ts)`，虚拟时钟 | CI 断言、脚本回放 |
 | live | 真窗口帧循环 | 开发期人看 |
-| attach | 另一个进程读已有会话：宿主子进程，或 dev 壳里正在跑的真窗口（A57，`DRIFT_DEBUG_LIVE=1`） | 一次运行多次追问、将来的面板与崩溃取证；宿主自走时还能叫停与单步 |
+| attach | 另一个进程读已有会话：宿主子进程，或 dev 壳里正在跑的真窗口（A57，`DRIFT_DEBUG_LIVE=1`） | 一次运行多次追问、面板与崩溃取证；宿主自走时还能叫停与单步 |
 | web | 浏览器读同一个会话（`debug web` 起本机 HTTP，`/api/events` 用 SSE 说“该看一眼了”，帧号变化后再取查询与几何） | 把几何画出来：终端只能印数字，而矩形能被看见 |
 
 三者的查询代码完全相同：`DebugSession` 与 `RemoteSession` 实现同一对接口
