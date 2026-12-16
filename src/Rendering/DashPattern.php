@@ -11,8 +11,7 @@ use Drift\Errors;
  * 挂在 `Paint` 上（描边属性）：`on` / `off` 是"画多少 / 空多少"的重复周期，
  * `phase` 是周期内的起始偏移（让相邻段可以错开半个周期，接缝不齐时用）。
  *
- * ★ 逻辑单位，与 `strokeWidth` 同口径（不乘 dpr）—— 两个后端的描边宽度
- *   口径已经统一过（`SkiaCanvas::drawRect` 注释），虚线不能再开一个口径。
+ * ★ 逻辑单位，与 `strokeWidth` 同口径（由画布乘 dpr）。
  *
  * @api
  */
