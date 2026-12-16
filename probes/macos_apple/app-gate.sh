@@ -38,7 +38,7 @@ command -v clang++ >/dev/null 2>&1 || { err "clang++ 缺失"; exit 2; }
 skia_home="${DRIFT_SKIA_HOME:-$repo/cpp/skia-macos}"
 if [ ! -f "$skia_home/out/Release-x64/libskia.a" ] \
     || [ ! -f "$skia_home/include/core/SkCanvas.h" ]; then
-    err "macOS Skia 产物缺失：$skia_home（设置 DRIFT_SKIA_HOME 指向解包目录）"
+    err "macOS Skia 产物缺失：${skia_home}（设置 DRIFT_SKIA_HOME 指向解包目录）"
     exit 2
 fi
 skia_home="$(cd "$skia_home" && pwd)"
@@ -60,7 +60,7 @@ ln -sfn "$skia_home" "$ws/cpp/skia-macos"
 [ -d "$repo/cpp/fonts" ] && ln -sfn "$repo/cpp/fonts" "$ws/cpp/fonts"
 
 cd "$ws" || exit 2
-echo "=== 编译 examples/$app（tpc/clang，Objective-C++）==="
+echo "=== 编译 examples/${app}（tpc/clang，Objective-C++）==="
 php "$tpc" project.yml -O2 -m bin --no-progress > "$ws/build.log" 2>&1
 rc=$?
 if [ $rc -ne 0 ] || [ ! -x "$ws/$app" ]; then

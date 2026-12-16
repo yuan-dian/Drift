@@ -48,8 +48,8 @@ env:
   COMPOSER_NO_INTERACTION: 1
   COMPOSER_PROCESS_TIMEOUT: 0
   # 与 Windows 门同批：本机全量 AOT 验过的 tpc + 同批 phpx；pin 住保证 CI 输入可复现。
-  TPC_REF: d4d48cd9ccc5c0d291ff4fb4224560e3cdb6b632
-  PHPX_REF: a8e438379f859a43fc736c503eb9acc768202996
+  TPC_REF: a5746f64f53e50a4f7e476b6fd1d115f56eef02a
+  PHPX_REF: 6c2d136eecc386cff4cbc2abc0e501f8738ed0d2
 
 jobs:
   x11-e2e:
