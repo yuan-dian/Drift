@@ -329,7 +329,7 @@ final class EnvironmentTest extends TestCase
         $menu = $tray->menus[4] ?? [];
         self::assertCount(1, $menu);
         $newId = $menu[0]['id'] ?? 0;
-        self::assertGreaterThan(3, $newId, 'id 单调递增，不复用旧菜单的 id');
+        self::assertSame(6, $newId, '两次失败各消耗一个 id：X11 短写时平台可能已受理部分项，旧 id 不复活');
         $handlers = $scope->trayMenuHandlers();
         self::assertSame([$newId], array_keys($handlers), '回调表只留本次菜单的 id');
         self::assertArrayNotHasKey(1, $handlers, '旧 id 已失效');
