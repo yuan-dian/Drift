@@ -25,7 +25,7 @@ case "$app" in
     tutorial)  title='Drift 教程';      size='720x560' ;;
     users)     title='用户管理';        size='900x640' ;;
     watermark) title='AI 图片处理工具';  size='960x780' ;;
-    *) err "未知应用：$app（可选 hello / showcase / tutorial / users / watermark）"; exit 2 ;;
+    *) err "未知应用：${app}（可选 hello / showcase / tutorial / users / watermark）"; exit 2 ;;
 esac
 
 pid=""
@@ -72,7 +72,7 @@ ln -sf "$libx11" "$ws/lib/libX11.so"
 ln -sf "$libfontconfig" "$ws/lib/libfontconfig.so"
 
 cd "$ws" || exit 2
-echo "=== 编译示例应用 examples/$app（tpc/GCC, project.linux.yml）==="
+echo "=== 编译示例应用 examples/${app}（tpc/GCC, project.linux.yml）==="
 php "$tpc" project.yml -O2 -m bin --no-progress > "$ws/build.log" 2>&1
 rc=$?
 if [ "$rc" -ne 0 ] || [ ! -x "$elf" ]; then

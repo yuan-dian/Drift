@@ -44,7 +44,7 @@ fi
 skia_home="${DRIFT_SKIA_HOME:-$repo/cpp/skia-linux}"
 if [ ! -f "$skia_home/out/Release-x64/libskia.a" ] \
     || [ ! -f "$skia_home/include/core/SkCanvas.h" ]; then
-    err "Linux Skia 产物缺失：$skia_home（设置 DRIFT_SKIA_HOME 指向 build-only artifact 解包目录）"
+    err "Linux Skia 产物缺失：${skia_home}（设置 DRIFT_SKIA_HOME 指向 build-only artifact 解包目录）"
     exit 2
 fi
 skia_home="$(cd "$skia_home" && pwd)"

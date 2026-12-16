@@ -105,8 +105,10 @@ final class MacosCapabilitiesTest extends TestCase
         self::assertSame('/tmp/out.bin', $dialog->saveFile('保存', 'out.bin', [['All', '*.*']]));
 
         $GLOBALS['DRIFT_FAKE_MACOS_CONFIRM'] = false;
-        // 让假桥在"内层循环"里停 30ms，模态时长记账才有可断的真值（否则恒为 0 也能过）。
-        $GLOBALS['DRIFT_FAKE_MACOS_DIALOG_SLEEP_MS'] = 30;
+        // 让假桥在"内层循环"里停 60ms，模态时长记账才有可断的真值（否则恒为 0 也能过）。
+        // ★ 断言阈值只取一半：CI 上 usleep(30ms) 实测只计到 27.55ms（定时器粒度/调度），
+        //   拿标称值当下界会把实现正确、计时偏短的构建判红。
+        $GLOBALS['DRIFT_FAKE_MACOS_DIALOG_SLEEP_MS'] = 60;
         self::assertFalse($dialog->confirm('确认', '继续？'));
         $GLOBALS['DRIFT_FAKE_MACOS_DIALOG_SLEEP_MS'] = 0;
         $dialog->alert('提示', '内容');
@@ -124,7 +126,7 @@ final class MacosCapabilitiesTest extends TestCase
         self::assertSame(['confirm', $handle, '确认', '继续？', '是', '否'], $calls[\count($calls) - 2] ?? null);
         self::assertSame(['alert', $handle, '提示', '内容', '好'], $calls[\count($calls) - 1] ?? null);
 
-        self::assertGreaterThanOrEqual(30.0, $dialog->consumeModalBlockedMs(), '模态阻塞时长必须真的被记账');
+        self::assertGreaterThanOrEqual(30.0, $dialog->consumeModalBlockedMs(), '模态阻塞时长必须真的被记账（60ms 睡眠按一半下界判）');
         self::assertSame(0.0, $dialog->consumeModalBlockedMs(), '读后即清');
     }
 

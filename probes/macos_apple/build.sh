@@ -44,7 +44,7 @@ if [ -z "${PHPX_HOME:-}" ]; then
     err "PHPX_HOME 未设置"; exit 2
 fi
 if [ ! -f "$tpc" ]; then
-    err "tpc 不存在: $tpc（用 TPC 指定 third_party/typephp/bin/tpc.php）"; exit 2
+    err "tpc 不存在: ${tpc}（用 TPC 指定 third_party/typephp/bin/tpc.php）"; exit 2
 fi
 if ! command -v clang++ >/dev/null 2>&1; then
     err "clang++ 缺失（xcode-select --install）"; exit 2
@@ -60,7 +60,7 @@ fi
 skia_home="${DRIFT_SKIA_HOME:-$repo/cpp/skia-macos}"
 if [ ! -f "$skia_home/out/Release-x64/libskia.a" ] \
     || [ ! -f "$skia_home/include/core/SkCanvas.h" ]; then
-    err "macOS Skia 产物缺失：$skia_home（设置 DRIFT_SKIA_HOME 指向解包目录）"
+    err "macOS Skia 产物缺失：${skia_home}（设置 DRIFT_SKIA_HOME 指向解包目录）"
     exit 2
 fi
 skia_home="$(cd "$skia_home" && pwd)"
