@@ -39,7 +39,7 @@ Drift 的调试器建立在三条不同于多数 GUI 框架的取舍上：**因�
 | 事件通道 / 实时唤醒 | 已落地：`frame` 事件与响应共用 NDJSON，Web 由 SSE 唤醒 | CDP `Runtime.consoleAPICalled`、DAP event | 全通道推只在 `MIN_VERSION = VERSION = 2` 成立 |
 | 出口生命周期 | 已落地：所有出口经同一会话作用域，报告编排独立成模块 | Click/Cobra 命令对象 | 加出口不必复制十步样板 |
 | 规则扩展 / 插件 | 切片：规则注册表 + 开关；外部规则未做 | ESLint、Lighthouse | 生态门槛 |
-| 源码跳转 / 断点 | 未做 | Flutter Debugger、Qt Creator | 不作为近期目标 |
+| 源码跳转 / 断点 | 切片：源码位置已落地（`debug probe --what=source`，仅 dev，见上一行）；断点未做 | Flutter Debugger、Qt Creator | 不作为近期目标 |
 | 无障碍检查 | 切片：语义树查询已落地；语义节点 ↔ 结构节点跳转未做 | Chrome A11y、Flutter Semantics | 跨坐标系归因 |
 
 ## 架构分层
