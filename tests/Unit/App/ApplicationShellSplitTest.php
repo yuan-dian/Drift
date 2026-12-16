@@ -7,6 +7,7 @@ use Drift\App\AppScope;
 use Drift\App\AppShell;
 use Drift\App\Application;
 use Drift\App\DebugRuntime;
+use Drift\App\FocusReadHost;
 use Drift\App\FrameClock;
 use Drift\App\FrameDriver;
 use Drift\App\InputHost;
@@ -14,6 +15,7 @@ use Drift\App\InputRouter;
 use Drift\App\InteractionRuntime;
 use Drift\App\OverlayHost;
 use Drift\App\PumpHostHost;
+use Drift\App\ScrollInputRouter;
 use Drift\App\SemanticsHost;
 use Drift\App\SemanticsRuntime;
 use Drift\App\ShellFocusHost;
@@ -55,6 +57,7 @@ final class ApplicationShellSplitTest extends TestCase
             OverlayHost::class => ShellOverlayHost::class,
             PumpHostHost::class => ShellPumpHostHost::class,
             FocusHost::class => ShellFocusHost::class,
+            FocusReadHost::class => ShellFocusHost::class,
         ] as $interface => $adapter) {
             self::assertTrue((new \ReflectionClass($adapter))->implementsInterface($interface), $adapter);
             self::assertFalse(
@@ -63,6 +66,26 @@ final class ApplicationShellSplitTest extends TestCase
             );
             self::assertFalse($app->implementsInterface($interface), $interface);
         }
+
+        // 滚动输入片只要焦点链、不要剪贴板：它收的适配器不能同时是 TextEditingHost
+        self::assertFalse(
+            (new \ReflectionClass(ShellFocusHost::class))->implementsInterface(TextEditingHost::class),
+            'ScrollInputRouter 的适配器不该带剪贴板口子',
+        );
+        $ctor = (new \ReflectionClass(ScrollInputRouter::class))->getConstructor();
+        self::assertNotNull($ctor);
+        self::assertSame(
+            FocusReadHost::class,
+            (string) $ctor->getParameters()[0]->getType(),
+            'ScrollInputRouter 构造只收 FocusReadHost',
+        );
+
+        // 运行时真正递进片的对象也不能带剪贴板口子
+        $shellObj = (new \ReflectionProperty(Application::class, 'shell'))->getValue(new ThemeApplication());
+        $router = (new \ReflectionProperty(AppShell::class, 'scrollInput'))->getValue($shellObj);
+        $host = (new \ReflectionProperty(ScrollInputRouter::class, 'host'))->getValue($router);
+        self::assertInstanceOf(ShellFocusHost::class, $host);
+        self::assertNotInstanceOf(TextEditingHost::class, $host);
 
         foreach (['root', 'frame', 'focus', 'pipeline'] as $property) {
             self::assertFalse($app->hasProperty($property), 'Application 不应再持 ' . $property);

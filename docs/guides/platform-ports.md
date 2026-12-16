@@ -92,7 +92,7 @@ Win32 启动阶段的 DPI 感知级别必须是 `PER_MONITOR_AWARE_V2`：旧式�
 
 ## 剪贴板、对话框、托盘、通知、IME
 
-壳服务按平台不同：Win32 的剪贴板 / 对话框 / 托盘（`Shell_NotifyIconW`）懒建具体实现，系统通知走同一枚图标的 `NIF_INFO` 气泡（未装托盘时自动补默认图标）；X11 的剪贴板由 `xclip` 子进程实现 UTF-8 纯文本（`hasText()` 先问 `TARGETS`），对话框走 zenity / yad，托盘走 yad `--notification`，系统通知走独立进程 `notify-send`。X11 助手或托盘宿主不在时对应端口返回 `null`——"没有剪贴板/对话框"不是"空串/空操作"，静默吞掉只会让用户以为操作成功了。托盘激活事件（`click` / `double-click` / `context`）与窗口级系统事件同路：WndProc 入队 → `Input\TrayActivatedEvent` → `Application::onTrayActivated()`。托盘右键菜单由 `Environment::setTrayMenu()` 下发（系统原生菜单、非窗口内浮层；X11 目前 `false`）；选中项回灌 `Input\TrayMenuItemActivatedEvent`（带 `id`，框架分配，不依赖列表下标），由 `AppShell` 查应用侧回调表调用，设了菜单时右键不再发 `context`。macOS 的托盘与菜单同走原生：`NSStatusItem` 进程级存活，`NSMenu` 由 AppKit 管跟踪（不在 PHP 泵里造嵌套 RunLoop）；系统通知仍未接，`notifier()` 返回 `null`。
+壳服务按平台不同：Win32 的剪贴板 / 对话框 / 托盘（`Shell_NotifyIconW`）懒建具体实现，系统通知走同一枚图标的 `NIF_INFO` 气泡（未装托盘时自动补默认图标）；X11 的剪贴板由 `xclip` 子进程实现 UTF-8 纯文本（`hasText()` 先问 `TARGETS`），对话框走 zenity / yad，托盘走 yad `--notification`，系统通知走独立进程 `notify-send`。X11 助手或托盘宿主不在时对应端口返回 `null`——"没有剪贴板/对话框"不是"空串/空操作"，静默吞掉只会让用户以为操作成功了。托盘激活事件（`click` / `double-click` / `context`）与窗口级系统事件同路：WndProc 入队 → `Input\TrayActivatedEvent` → `Application::onTrayActivated()`。托盘右键菜单由 `Environment::setTrayMenu()` 下发（系统原生菜单、非窗口内浮层；X11 经 yad 菜单，缺 yad / 托盘宿主时返回 `false`）；选中项回灌 `Input\TrayMenuItemActivatedEvent`（带 `id`，框架分配，不依赖列表下标），由 `AppShell` 查应用侧回调表调用，设了菜单时右键不再发 `context`。macOS 的托盘与菜单同走原生：`NSStatusItem` 进程级存活，`NSMenu` 由 AppKit 管跟踪（不在 PHP 泵里造嵌套 RunLoop）；系统通知仍未接，`notifier()` 返回 `null`。
 
 两个平台的原生对话框都阻塞调用线程，`consumeModalBlockedMs()` 负责把这段时间从卡顿统计里剔除；X11 由外部助手进程跑内层循环，不占宿主 X connection。IME 只做到光标定位：Win32 走 `IMM`、X11 走 XIM `spotLocation`；组合文字 / 预编辑串要框架层先长出对应的事件类与 `TextDraft` 组合区间（当前都没有），不能因为候选窗会跟随就宣称 IME 完整。
 

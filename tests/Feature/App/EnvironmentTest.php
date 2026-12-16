@@ -318,6 +318,23 @@ final class EnvironmentTest extends TestCase
         self::assertTrue($env->setTrayMenu([]));
         self::assertSame([], $tray->menus[3]);
         self::assertSame([], $scope->trayMenuHandlers());
+
+        // 再次下发：id 另起、不复用，旧 id 从回调表消失（否则旧菜单点击会落到新闭包上）
+        $second = [];
+        self::assertTrue($env->setTrayMenu([
+            TrayMenuItem::make('打开')->onSelect(static function () use (&$second): void {
+                $second[] = 'open';
+            }),
+        ]));
+        $menu = $tray->menus[4] ?? [];
+        self::assertCount(1, $menu);
+        $newId = $menu[0]['id'] ?? 0;
+        self::assertGreaterThan(3, $newId, 'id 单调递增，不复用旧菜单的 id');
+        $handlers = $scope->trayMenuHandlers();
+        self::assertSame([$newId], array_keys($handlers), '回调表只留本次菜单的 id');
+        self::assertArrayNotHasKey(1, $handlers, '旧 id 已失效');
+        $handlers[$newId]();
+        self::assertSame(['open'], $second);
     }
 
     /** 门面不暴露帧内方法 —— Store 拿它也摸不到 `frame()` / `attach()` */

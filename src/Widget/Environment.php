@@ -141,7 +141,7 @@ interface Environment
      * ★ 设了菜单后右键直接弹**系统原生菜单**，选中项调对应 `onSelect`，
      *   此时不再收到 `TrayActivatedEvent(TrayActivation::Context)`；清空后回到 `context`。
      *   没绑 `onSelect` 的项照常显示（可作勾选指示 / 纯展示），点击无动作。
-     * ★ 平台没有菜单能力（X11 目前）或系统拒绝 ⇒ false 并留一条 Diagnostic；
+     * ★ 平台没有菜单能力（未装 yad / 无托盘宿主）或系统拒绝 ⇒ false 并留一条 Diagnostic；
      *   此时菜单与已登记的回调都不变。
      *
      * @param list<TrayMenuItem> $items

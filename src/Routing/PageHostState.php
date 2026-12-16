@@ -223,6 +223,11 @@ final class PageHostState extends State
         $fade = $this->fades[$name] ?? null;
         if ($fade === null) {
             $fade = AnimationController::make($durationMs)->curve(Curve::easeInOutCubic());
+            // 起手直接登记宿主（A251）：不绑就是每次转场全树扫一遍发现动画。
+            $owner = $this->element();
+            if ($owner !== null) {
+                $fade->bindOwner($owner);
+            }
             $this->fades[$name] = $fade;
         } else {
             // 时长可能被 `transition()` 改过（`duration()` 只影响之后开始的段）

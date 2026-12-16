@@ -9,6 +9,7 @@ use Drift\Core\Pipeline;
 
 use Drift\Errors;
 use Drift\Layout\RenderBox;
+use Drift\Rendering\AnimationHost;
 
 /**
  * 三树中间一棵：身份 + State 宿主 + 调和。持有 State；(type,key) diff 决定复用
@@ -18,7 +19,7 @@ use Drift\Layout\RenderBox;
  *
  * @api
  */
-abstract class Element
+abstract class Element implements AnimationHost
 {
     /** 本节点所属管线；根在 attach 时绑，子节点 mount 时继承 */
     private ?Pipeline $pipelineRef = null;

@@ -194,7 +194,7 @@ final class AppShell
         $textHost = new ShellTextEditingHost($this);
         $this->textEditing = new TextEditingBridge($textHost);
 
-        $this->scrollInput = new ScrollInputRouter($textHost);
+        $this->scrollInput = new ScrollInputRouter(new ShellFocusHost($this));
 
         // 建在 input 之前（它收本片做片间组合），也建在 overlayLayout 之前（布局片经它读栈）。
         $this->overlayHost = new OverlayManager(new ShellOverlayHost($this));

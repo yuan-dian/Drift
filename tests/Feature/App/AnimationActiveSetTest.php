@@ -42,6 +42,7 @@ use Drift\Widget\Widget;
  * ③ 中途起步 / 停 / 再起步都能被发现（`markDirty` 那条通道）
  * ④ **对账**：活跃表路径与全树路径逐帧结果必须完全一致
  * ⑤ 收口帧的终值不丢
+ * ⑥ 多窗交错：登记落到宿主所属管线，不随帧入口的 current() 漂
  *
  * ★ ④ 是核心：前三条都只证"我做的这件事生效了"，只有 ④ 能证"我没漏"。
  *   与 `FrameStageAccountingTest` 第 ① 条同构（名单驱动 + 双向比对）。
@@ -166,6 +167,44 @@ final class AnimationActiveSetTest extends SmokeTestCase
             var_export($state->anim?->value(), true),
         );
         check('动效活跃表 · 收口后活跃表清空', $app->frameStats()->activeAnimations === 0);
+    }
+
+    // ⑥ 多窗交错：登记落到宿主所属管线
+    public function testAnimationRegistersToOwnerPipelineAcrossWindows(): void
+    {
+        OwnerState::$all = [];
+        $appA = new OwnerApplication();
+        $appB = new OwnerApplication();
+        $c = self::bounds();
+        $appA->attach(new SurfaceProbe(), $c);
+        $appB->attach(new SurfaceProbe(), $c);
+
+        check('多窗 · 两个应用各有一条管线', $appA->pipeline() !== $appB->pipeline());
+        check('多窗 · 夹具各有一个已挂载宿主', count(OwnerState::$all) === 2);
+        $hostA = OwnerState::$all[0]->element();
+        check('多窗 · A 的宿主已挂载', $hostA !== null);
+        if ($hostA === null) {
+            $this->flushChecks();
+
+            return;
+        }
+
+        // current 指向 B，起飞的却是 A 的动画：走错管线时 A 不推进且 B 被污染
+        Pipeline::enter($appB->pipeline());
+        $anim = new AnimatedValue();
+        $anim->bindOwner($hostA);
+        $anim->toward(1.0);
+
+        check(
+            '多窗 · A 的动画只登记进 A 的活跃表',
+            count($appA->pipeline()->takeActiveAnimations()) === 1,
+        );
+        check('多窗 · B 的活跃表保持空', $appB->pipeline()->takeActiveAnimations() === []);
+
+        $appA->pipeline()->takeAnimationScan();
+        Pipeline::enter($appA->pipeline());
+        (new AnimatedValue())->toward(1.0);
+        check('兜底 · 无宿主仍请求全树发现', $appA->pipeline()->takeAnimationScan() === true);
     }
 
     /**
@@ -326,5 +365,51 @@ final class SettleState extends State
     public function tickFrame(float $timestampMs): bool
     {
         return $this->anim?->tick($timestampMs) ?? false;
+    }
+}
+
+/** 多窗交错夹具：每个应用挂一个宿主，供测试跨窗取用。 */
+final class OwnerApplication extends Application
+{
+    public function buildRoot(): Widget
+    {
+        return Owner::make();
+    }
+
+    public function title(): string
+    {
+        return '宿主';
+    }
+}
+
+final class Owner extends StatefulWidget
+{
+    public static function make(): self
+    {
+        return new self();
+    }
+
+    public function createState(): State
+    {
+        return new OwnerState();
+    }
+}
+
+/** @internal 见 `OwnerApplication` */
+final class OwnerState extends State
+{
+    /** @var list<OwnerState> */
+    public static array $all = [];
+
+    public function initState(): void
+    {
+        self::$all[] = $this;
+
+        parent::initState();
+    }
+
+    public function build(BuildContext $ctx): Widget
+    {
+        return Text::make('owner');
     }
 }

@@ -16,7 +16,7 @@ use Drift\Platform\WakeReason;
  * macOS 托盘的端口与 wire 对账。
  *
  * ★ 本机没有 AppKit，真机行为由 macOS 门验；这里守住**能静态守住的一半**：
- *   四键 IR 在桥里逐字段落地、事件字段与 PHP 翻译点同形、端口转发不丢下标。
+ *   五键 IR 在桥里逐字段落地、事件字段与 PHP 翻译点同形、端口转发不丢 id。
  */
 final class MacosTrayTest extends SmokeTestCase
 {
@@ -27,7 +27,7 @@ final class MacosTrayTest extends SmokeTestCase
         Errors::reset();
     }
 
-    public function testBridgeUsesSharedFourKeyMenuWire(): void
+    public function testBridgeUsesSharedFiveKeyMenuWire(): void
     {
         $root = dirname(__DIR__, 3);
         $mm = (string) file_get_contents($root . '/cpp-src/macos/drift_macos.mm');
@@ -58,7 +58,7 @@ final class MacosTrayTest extends SmokeTestCase
                 && str_contains($code, '[NSMenuItem separatorItem]'),
         );
         check(
-            '桥 · install 从保存的四键数据重建菜单（remove 后重装仍在）',
+            '桥 · install 从保存的五键数据重建菜单（remove 后重装仍在）',
             substr_count($code, 'g_trayMenu = buildTrayMenu();') >= 2,
         );
         check(
@@ -89,7 +89,7 @@ final class MacosTrayTest extends SmokeTestCase
         $this->flushChecks();
     }
 
-    public function testPortForwardsSharedWireAndKeepsIndex(): void
+    public function testPortForwardsSharedWireAndKeepsId(): void
     {
         $tray = new MacosTray();
         $items = [

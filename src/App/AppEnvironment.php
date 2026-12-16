@@ -252,7 +252,7 @@ final class AppEnvironment implements Environment
             $handlers[$id] = $item->handlerValue();
         }
 
-        // 失败时菜单没变 ⇒ 回调表也不动（否则壳里还是旧菜单、回灌后缀落到新闭包上）
+        // 失败时菜单没变 ⇒ 回调表也不动（否则壳里还是旧菜单、回灌 id 落到新闭包上）
         if (!$tray->setMenu($wire)) {
             if (!$this->trayMenuMissingReported) {
                 $this->trayMenuMissingReported = true;

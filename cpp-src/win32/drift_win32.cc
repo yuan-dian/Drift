@@ -1690,11 +1690,11 @@ void enqueueTrayActivation(int action) {
     wakePump(event.hwnd);
 }
 
-void enqueueTrayMenu(int index) {
+void enqueueTrayMenu(int id) {
     PendingEvent event;
     event.hwnd = g_primaryWindow;
     event.kind = kEvTrayMenu;
-    event.a = index;
+    event.a = id;
     event.b = 0;
     event.c = 0;
     event.d = 0;
