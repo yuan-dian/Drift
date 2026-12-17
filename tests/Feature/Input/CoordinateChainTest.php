@@ -25,9 +25,10 @@ use Drift\Geometry\Scale;
  *      修法 = padding 移到**布局期**施加。判据是"命中起点 == 墨迹起点"（两视图同解）；
  *   ② `Application::imeCaretRect()` 是框架侧唯一算坐标的一段 ⇒ 必须含容器 padding、
  *      沿父链累积 y；无焦点 ⇒ null（桥收 (-1,-1,0)）；
- *   ③ 回归（2026-10-19 真机 bug）：**带 label** 的字段 build() 返回
- *      `Column[Text, 字段盒]`，焦点元素的 `effectiveBox()` 是 Column 的盒 ——
- *      若 `caretRect()` 拿它判 instanceof `RenderTextField` 就会 null ⇒ 候选框贴屏幕左上角。
+ *   ③ 回归（2026-10-19 真机 bug；2026-12-17 修坐标契约）：**带 label** 的字段 build()
+ *      返回 `Column[Text, 字段盒]`，焦点元素的 `effectiveBox()` 是 Column 的盒 ⇒
+ *      `caretRect()` 必须自己找真实字段盒并加绝对原点（窗口逻辑坐标）。判据写死精确值，
+ *      偏一个 label 高（18.4px）当场红。
  *
  * ★ 需要 Application + 光栅取墨，故 Feature 层。
  */
@@ -124,16 +125,25 @@ final class CoordinateChainTest extends SmokeTestCase
 
     public function testLabeledFieldStillGivesCaretRect(): void
     {
-        // ★ 回归夹具（2026-10-19 真机 bug）：**带 label** 的字段必须同样给出光标矩形。
+        // ★ 回归夹具（2026-10-19 真机 bug；2026-12-17 契约修正）：带 label 的字段坐标写死，
+        //   y 必须含 label 高（14.4）+ 字段间距（4），偏了就是拿包装 Column 的盒当锚点。
         $imeLabeledApp = new TfLabeledApplication();
         $imeLabeledApp->attach(new SurfaceProbe(), BoxConstraints::loose(new Size(300.0, 200.0)));
         $imeLabeledApp->frame(16.0, BoxConstraints::loose(new Size(300.0, 200.0)));
         $imeLabeledApp->dispatchInput(KeyEvent::down(KeyChord::tab()));
         $labeledCaret = $imeLabeledApp->imeCaretRect();
         check(
-            'IME · 有 label 的字段也给出光标矩形（穿过 Column 包装找真实字段盒）',
-            $labeledCaret !== null && $labeledCaret[0] > 0.0 && $labeledCaret[1] > 0.0,
-            var_export($labeledCaret, true)
+            'IME · 带 label 的 TextField 光标矩形含 label 偏移（24+53, 24+14.4+4+4）',
+            $labeledCaret === [77.0, 46.4, 16.8],
+            '(' . implode(', ', $labeledCaret ?? []) . ')'
+        );
+
+        $imeLabeledApp->dispatchInput(KeyEvent::down(KeyChord::tab()));
+        $areaCaret = $imeLabeledApp->imeCaretRect();
+        check(
+            'IME · 带 label 的 TextArea 光标矩形含 label 偏移与上方字段高度',
+            $areaCaret === [52.0, 97.6, 16.8],
+            '(' . implode(', ', $areaCaret ?? []) . ')'
         );
 
         $this->flushChecks();

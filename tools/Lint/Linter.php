@@ -25,6 +25,7 @@ use Drift\Dev\Lint\Rules\DeadField;
 use Drift\Dev\Lint\Rules\DeadSubscription;
 use Drift\Dev\Lint\Rules\DeadWidgetProperty;
 use Drift\Dev\Lint\Rules\DependencyDirection;
+use Drift\Dev\Lint\Rules\EnvironmentSurface;
 use Drift\Dev\Lint\Rules\InternalLeak;
 use Drift\Dev\Lint\Rules\IntLiteralDivision;
 use Drift\Dev\Lint\Rules\JobFields;
@@ -114,6 +115,10 @@ final class Linter
             // 能力缺口「诚实边界」声明过期守卫（2026-10-30 B2）：显式标记 + 类型化 probe，
             //   符号已补即报错；不扫自由中文，避免误伤主动取舍文案。
             new StaleCapabilityClaim(),
+            // 能力契约与实现 / 门面的签名对账（2026-12-17 全局 review P2-2）：
+            //   Environment 的每个方法必须在 AppEnvironment 同签名实现，且与 Application
+            //   同名转发一致（参数名也算契约：PHP 8 命名参数）。
+            new EnvironmentSurface(),
             // D3 收口守卫（2026-11-02）：静态门面删掉之后不许再长回来
             //   ★ 真事：22 个 `X::foo() { return Pipeline::current()->foo(); }`
             //     是 D3① 的"半个搬家" —— 字段走了、名字没走，新代码继续用旧名字。

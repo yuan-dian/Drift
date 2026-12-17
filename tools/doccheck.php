@@ -35,6 +35,10 @@ const STALE_CLAIMS = [
     'docs/decisions/README.md' => [
         '| P5 | i18n 与 RTL | 不做。' => 'i18n 已落地，P5 不能再写不做',
     ],
+    'docs/concepts/model.md' => [
+        'bin/<platform>/Bootstrap.php' => 'A263 后组合根是单份 bin/Bootstrap.php + PlatformFactory::create()',
+        '它实现 `TextEditingHost`' => 'A252 后 AppShell 经 Shell*Host 窄适配器，不再直接实现片接口',
+    ],
 ];
 
 /** @return list<string> */

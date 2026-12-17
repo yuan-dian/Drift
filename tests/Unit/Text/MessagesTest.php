@@ -10,7 +10,7 @@ use PHPUnit\Framework\TestCase;
 /**
  * i18n 最小闭环：语言判定 + 消息表。
  *
- * 判据：① `Locale` 只做判定（主语言子标签 / RTL），空标签构造即抛；
+ * 判据：① `Locale` 只做判定（主语言子标签 / 回退链），空标签构造即抛；
  * ② `Messages` 缺失必须返回 key —— 返回空串在界面上与"本来没内容"无法区分；
  * ③ 占位符只替换已知名字，不误伤文案里的其它冒号。
  */
@@ -22,14 +22,6 @@ final class MessagesTest extends TestCase
         self::assertSame('en', (new Locale('en'))->language());
         self::assertSame('ar', (new Locale('ar-EG'))->language());
         self::assertSame('zh', (new Locale('zh_CN'))->language());
-    }
-
-    public function testLocaleRtlIsLanguageLevel(): void
-    {
-        self::assertTrue((new Locale('ar'))->isRtl());
-        self::assertTrue((new Locale('he-IL'))->isRtl());
-        self::assertFalse((new Locale('zh-CN'))->isRtl());
-        self::assertFalse((new Locale('en'))->isRtl());
     }
 
     public function testParentsWalkFromSpecificToGeneral(): void

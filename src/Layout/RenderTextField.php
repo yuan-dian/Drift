@@ -24,7 +24,7 @@ use Drift\Text\TextStyle;
  * ★ 单行：`style` 已 `maxLines(1)`（widget 层保证）⇒ 插入符 x 用 `advance(前缀)`
  *   直接量得，与排版一致，不必反查段落里的行。
  * ★ `caretOffset === null` = 不在编辑 ⇒ 不画插入符；焦点是渲染态，不放业务值。
- * ★ `caretRect()` 给盒内坐标；IME 要的窗口坐标需沿父链累积平移，属平台层。
+ * ★ `caretRect()` 给盒内坐标；窗口坐标由编辑面 State 经 `RenderBox::absoluteOrigin()` 换算。
  * ★ 选区是「字节区间 → 两个 x」，与插入符共用 `advanceAt()`；
  *   `offsetAt()` 把盒内 x 翻回字节偏移（吸附最近的字符边界）。
  *

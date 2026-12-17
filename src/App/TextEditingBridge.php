@@ -32,7 +32,8 @@ final class TextEditingBridge
 
     /**
      * IME 光标矩形，逻辑像素窗口坐标 `[x, y, h]`；返回 null = 无插入符，喂给 `Platform::imeCaret()`（平台侧 × dpr）。
-     * ★ **必须加 padding**：`caretRect()` 是内容盒坐标、`absoluteOrigin()` 给边框盒原点，漏了 ⇒ 候选框偏一个 padding，且它是独立原生窗口、只有真机能抓。
+     * 坐标换算归编辑面自己（`EditableText::caretRect()` 给窗口坐标）：焦点元素的
+     * `effectiveBox()` 在带 label 时是包装 Column 的盒，在这里猜锚盒必偏一个 label 高。
      */
     public function imeCaretRect(): ?array
     {
@@ -41,25 +42,12 @@ final class TextEditingBridge
             return null;
         }
 
-        $box = $this->host->focus()?->focused()?->effectiveBox();
-        if ($box === null) {
+        $rect = $state->caretRect();
+        if (!$rect instanceof Rect) {
             return null;
         }
 
-        $local = $state->caretRect();   // 盒内坐标（含内边距）
-        if (!$local instanceof Rect) {
-            return null;
-        }
-
-        [$originX, $originY] = RenderBox::absoluteOrigin($box);
-        $padLeft = $box->contentOriginX();
-        $padTop = $box->contentOriginY();
-
-        return [
-            $originX + $padLeft + $local->left,
-            $originY + $padTop + $local->top,
-            $local->height,
-        ];
+        return [$rect->left, $rect->top, $rect->height];
     }
 
     /**
