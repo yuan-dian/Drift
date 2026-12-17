@@ -155,7 +155,7 @@ php tools/font-scan-chars.php && python tools/font-gen-glyphs.py
 
 两条真实路径：
 
-- **候选窗定位**：`TextEditingBridge::imeCaretRect()` 算逻辑像素的 `[x, y, h]`，经 `Application::imeCaretRect()` 交给 `EventLoop`，再由 `Platform::imeCaret($windowHandle, $rect)` 按各平台设备像素比落进壳里。第三方输入法靠取插入符矩形定位候选窗，自绘窗口不登记候选框就永远不出现，所以这条不是可选项。焦点判据是"焦点 state 是 `EditableText` 且 `isEditing()`"，只在 `TextEditingBridge::editingText()` 一处；取矩形时用 `RenderBox::absoluteOrigin()` 拿绝对原点、`contentOriginX()/Y()` 补内边距、`findBox()` 穿过包装层拿 `TextInputBox` 本身 —— 只看 `effectiveBox()` 会在字段带 label 时把候选框贴到左上角（`CoordinateChainTest` 钉着这三条）。
+- **候选窗定位**：`TextEditingBridge::imeCaretRect()` 算逻辑像素的 `[x, y, h]`，经 `Application::imeCaretRect()` 交给 `EventLoop`，再由 `Platform::imeCaret($windowHandle, $rect)` 按各平台设备像素比落进壳里。第三方输入法靠取插入符矩形定位候选窗，自绘窗口不登记候选框就永远不出现，所以这条不是可选项。焦点判据是"焦点 state 是 `EditableText` 且 `isEditing()`"，只在 `TextEditingBridge::editingText()` 一处；取矩形由编辑面自己给**窗口坐标**（`EditableText::caretRect()`）：实现穿过包装层找真正的字段盒（`findBox()`），用 `RenderBox::absoluteOrigin()` 加绝对原点，`TextEditingBridge` 只投影成 `[x, y, h]` —— 不按焦点元素的 `effectiveBox()` 猜锚盒（带 label 时那是包装 Column 的盒，会偏一个 label 高）。`CoordinateChainTest` 把带 label 的单行 / 多行字段坐标写死。
 - **提交串**：壳只读 `GCS_RESULTSTR`，把提交结果当普通字符事件（`kEvChar`）投递，`TextField` 走既有输入路径、零改动。
 
 **未接**：预编辑串的框架侧渲染（组字过程中带下划线那段），以及 macOS / X11 的组字路径（Win32 已通）。要做得按当时的平台回调形状重新设计，不要照旧接口的形状加回来。

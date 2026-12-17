@@ -18,6 +18,7 @@ enum RenderBackend: string
 {
     case Skia = 'skia';
 
+    /** 软光栅：golden / conformance / 无桥回退（生产真机走 Skia） */
     case Soft = 'soft';
 
     /** 默认 Skia；无桥时由 {@see self::resolve()} 退化到 Soft */

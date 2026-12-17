@@ -7,6 +7,7 @@ use Drift\Geometry\Rect;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
 use Drift\Input\TextKeymap;
+use Drift\Layout\RenderBox;
 use Drift\Text\TextChange;
 use Drift\Text\TextDraft;
 use Drift\Text\TextInputFormatter;
@@ -319,6 +320,18 @@ abstract class EditableTextState extends State implements EditableText
         $this->markDirty();
     }
 
-    /** 插入符矩形（**盒内坐标**）—— 子类从自己的盒上取 */
+    /**
+     * 插入符矩形（**窗口逻辑坐标**）—— 子类找到自己的编辑盒后经 {@see windowRect()} 换算。
+     */
     abstract public function caretRect(): ?Rect;
+
+    /**
+     * 盒内插入符矩形 → 窗口逻辑坐标（`EditableText::caretRect()` 的唯一换算）。
+     */
+    final protected function windowRect(RenderBox $box, Rect $local): Rect
+    {
+        [$x, $y] = RenderBox::absoluteOrigin($box);
+
+        return new Rect($x + $local->left, $y + $local->top, $local->width, $local->height);
+    }
 }

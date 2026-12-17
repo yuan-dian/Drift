@@ -1273,9 +1273,8 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
     }
 
     /**
-     * 插入符矩形（表盒内容坐标；`null` = 不在编辑 / 还没出盒）。
-     * 只给几何，不给屏幕位置。要跨一层：插入符在编辑盒里，而 `TextEditingBridge`
-     * 加的是表盒原点 ⇒ 先减掉编辑盒原点。
+     * 插入符矩形（**窗口逻辑坐标**；`null` = 不在编辑 / 还没出盒）。
+     * 编辑盒在表内（含滚动偏移），`RenderBox::absoluteOrigin()` 一次换算到窗口。
      */
     public function caretRect(): ?Rect
     {
@@ -1285,12 +1284,6 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
 
         $element = $this->element();
         if ($element === null) {
-            return null;
-        }
-
-        /** @var RenderTable|null $tableBox */
-        $tableBox = $element->effectiveBoxOf(RenderTable::class);
-        if ($tableBox === null) {
             return null;
         }
 
@@ -1307,12 +1300,11 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
         }
 
         $local = $editorBox->caretRect();
-        [$tableX, $tableY] = RenderBox::absoluteOrigin($tableBox);
         [$editorX, $editorY] = RenderBox::absoluteOrigin($editorBox);
 
         return new Rect(
-            $editorX - $tableX - $tableBox->contentOriginX() + $local->left,
-            $editorY - $tableY - $tableBox->contentOriginY() + $local->top,
+            $editorX + $local->left,
+            $editorY + $local->top,
             $local->width,
             $local->height,
         );

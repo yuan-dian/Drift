@@ -359,6 +359,14 @@ function drift_lint_selftest(string $root, Linter $linter): bool
         'job-fields' => [
             'src/App/JobFieldsBad.php:' . Diagnostic::ERROR,
         ],
+        // 能力契约与实现 / 门面的签名对账（2026-12-17）：
+        //   AppEnvironment 两条（after 参数名漂移 + openFile 缺失），Application 一条（after 同名漂移）；
+        //   三处的 showSnackbar 对齐、AppEnvironment::hasSnackbar / Application::frame 非契约方法不报。
+        'environment-surface' => [
+            'src/App/AppEnvironment.php:' . Diagnostic::ERROR,
+            'src/App/AppEnvironment.php:' . Diagnostic::ERROR,
+            'src/App/Application.php:' . Diagnostic::ERROR,
+        ],
     ];
 
     // 三向对账：注册表 / 期望表 / 实际产出必须一一对应。

@@ -72,9 +72,9 @@ final class TextFieldState extends EditableTextState
     }
 
     /**
-     * 插入符矩形（盒内坐标）。
+     * 插入符矩形（**窗口逻辑坐标**）。
      *
-     * ★ IME 定位候选窗的几何来源；窗口坐标要沿父链累积平移，属平台层。
+     * ★ IME 定位候选窗的几何来源；绝对原点由 `windowRect()` 加，坐标契约归 `EditableText`。
      * ★ 读的是"最近一次 build 出来的盒"：编辑方法只标脏，重建发生在帧末 ⇒
      *   平台侧要在帧时读，别在事件处理中途读。
      *
@@ -84,12 +84,13 @@ final class TextFieldState extends EditableTextState
     public function caretRect(): ?Rect
     {
         // 必须穿过包装层找 `RenderTextField`：有 label 时外层是 `Column`，
-        // 用 `effectiveBox()` 判类型会得到 null ⇒ 候选框贴屏幕左上角。
+        // 用 `effectiveBox()` 会拿到 Column 的盒 ⇒ 候选框偏一个 label 高。
         $box = $this->element()?->findBox(
             static fn(RenderBox $candidate): bool => $candidate instanceof RenderTextField,
         );
 
-        return $box?->caretRect();
+        /** @var RenderTextField|null $box */
+        return $box === null ? null : $this->windowRect($box, $box->caretRect());
     }
 
     public function build(BuildContext $ctx): Widget

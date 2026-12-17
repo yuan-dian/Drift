@@ -484,9 +484,8 @@ final class TextAreaState extends EditableTextState implements Scrollable, Scrol
     // ── 渲染 ────────────────────────────────────────────────────────────
 
     /**
-     * 插入符矩形（**盒内坐标，已扣滚动偏移**）—— IME 候选窗的几何来源。
-     * 与 `TextFieldState::caretRect()` 同契约：只给几何，不假装知道屏幕位置
-     * （沿父链累积平移属平台层）。
+     * 插入符矩形（**窗口逻辑坐标**，盒内坐标已扣滚动偏移再经绝对原点换算）——
+     * IME 候选窗的几何来源；与 `TextFieldState::caretRect()` 同契约。
      * 未挂盒 / 未布局 ⇒ `null`：壳收到"无插入符"会把候选框贴左上角，编造 `(0,0)` 更坏。
      */
     #[\Override]
@@ -497,7 +496,7 @@ final class TextAreaState extends EditableTextState implements Scrollable, Scrol
             return null;
         }
 
-        return $box->caretRect();
+        return $this->windowRect($box, $box->caretRect());
     }
 
     public function build(BuildContext $ctx): Widget

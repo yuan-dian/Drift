@@ -33,7 +33,12 @@ interface EditableText
      */
     public function handleKey(KeyEvent $event): bool;
 
-    /** 插入符矩形（**盒内坐标**；IME 候选窗定位的几何来源） */
+    /**
+     * 插入符矩形（**窗口逻辑坐标**；IME 候选窗定位的几何来源）。
+     *
+     * ★ 坐标系归实现：谁找到编辑盒（含 label 包装层 / 表格行内编辑器），谁就加绝对原点
+     *   （`RenderBox::absoluteOrigin()`）；调用方不再猜锚盒。`null` = 无插入符 / 盒未布局。
+     */
     public function caretRect(): ?Rect;
 
     /** 移动插入符到 `$offset`（**字节偏移**，吸附到字符边界），折叠既有选区 */

@@ -16,14 +16,6 @@ namespace Drift\Text;
  */
 final readonly class Locale
 {
-    /**
-     * 语言级 RTL：ISO 639 主语言子标签。
-     *
-     * 表外的语言即使在某些地区用阿拉伯字母书写（脚本级 RTL）也不收 —— 那要读
-     * script subtag，判据不同。
-     */
-    private const array RTL_LANGUAGES = ['ar', 'ckb', 'dv', 'fa', 'he', 'ps', 'sd', 'ug', 'ur', 'yi'];
-
     public function __construct(public string $tag)
     {
         if ($tag === '') {
@@ -68,21 +60,6 @@ final readonly class Locale
         }
 
         return $out;
-    }
-
-    /**
-     * 是否从右往左书写。
-     *
-     * 只判**语言级** RTL。脚本级 RTL（`az-Arab` / `pa-Arab` 这种）要按 script
-     * subtag 判，当前没有消费者，别在这里堆特例。
-     *
-     * ★ `ku` 不在表里：库尔德语整体用拉丁字母，只有中库尔德语 `ckb` 是 RTL。
-     * ★ 框架内部暂无消费者 —— 布局镜像（对齐 / 图标 / 滚动条方向）还没做，
-     *   这个方法目前只供应用侧自己判方向；真做镜像时它会成为第一个消费者。
-     */
-    public function isRtl(): bool
-    {
-        return \in_array($this->language(), self::RTL_LANGUAGES, true);
     }
 
     public function equals(self $other): bool

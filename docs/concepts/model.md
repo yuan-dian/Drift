@@ -52,7 +52,7 @@ UI 线程亲和：后台结果不作为回调直接改树，而是以事件形�
 
 ## 组合根注入
 
-平台实现只出现在 `bin/<platform>/Bootstrap.php`，共享源码零平台引用。控件层拿不到 `Application`，也没有 `$this->application()` 这样的方法。
+平台实现选择只在 `PlatformFactory::create()`（按编进产物的桥选），应用组合根是单份 `bin/Bootstrap.php`、不出现平台名，共享源码零平台引用。控件层拿不到 `Application`，也没有 `$this->application()` 这样的方法。
 
 需要能力时走 `Drift\Widget\Environment`（`Application::environment()` 的实现）。**契约住 Widget 层，实现住 App 层** —— 反过来就是 `Widget → App` 成环，那等于让控件 import 帧循环。三条判据：
 
@@ -70,7 +70,7 @@ UI 线程亲和：后台结果不作为回调直接改树，而是以事件形�
 
 ## 每窗口运行时
 
-`Application` 是应用声明与兼容门面：应用只覆写 `buildRoot()` / `title()` / `commands()` / 生命周期钩子。每窗口的根树、帧循环、焦点链、输入路由与浮层栈住 `AppShell`；它实现 `TextEditingHost` / `InputHost` / `OverlayHost` / `PumpHostHost` / `FocusHost`，应用代码不直接引用。
+`Application` 是应用声明与兼容门面：应用只覆写 `buildRoot()` / `title()` / `commands()` / 生命周期钩子。每窗口的根树、帧循环、焦点链、输入路由与浮层栈住 `AppShell`；它经 `Shell*Host` 窄适配器把宿主能力喂给各片（不直接实现片接口），应用代码不直接引用。
 
 `AppScope` 是进程级服务容器：主题、度量、端口、异步提交与窗口注册表。它不暴露 `frame()` / `attach()` / 输入与浮层入口，避免“能力门面”再长成第二个组合根。`Application` 对应用声明面保留一行转发到壳；四个可覆写能力（主题 / 度量 / 加速键 / 剪贴板）的默认实现直接读 `AppScope` —— 壳反过来调 `$app->theme()` 取覆写值，这里再转发壳就是无限递归。
 
