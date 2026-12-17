@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Drift · 文档站</title>
+  <link rel="icon" href="assets/Drift-app-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">跳到正文</a>
+
+  <header class="topbar">
+    <a class="brand" href="index.html" aria-label="Drift 文档站首页">
+      <img src="assets/Drift-app-icon.svg" alt="" width="34" height="34">
+      <span class="brand-text"><strong>Drift</strong><small>PHP NATIVE GUI</small></span>
+    </a>
+    <nav aria-label="主导航">
+      <a href="#start">快速入口</a>
+      <a href="#code">代码一览</a>
+      <a href="#workflow">工作方式</a>
+      <a href="#platforms">平台进度</a>
+      <a class="active" href="#doc-nav">文档索引</a>
+    </nav>
+    <a class="top-cta" href="#doc=docs/start/first-5-minutes.md">5 分钟上手 <span aria-hidden="true">→</span></a>
+    <button id="nav-toggle" class="nav-toggle" type="button" aria-label="打开文档导航" aria-expanded="false" aria-controls="doc-nav"><span aria-hidden="true">≡</span></button>
+  </header>
+  <div id="nav-backdrop" class="nav-backdrop" hidden></div>
+
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="hero-card">
+      <div class="hero-copy">
+        <p class="eyebrow"><span></span>从 PHP 到原生窗口</p>
+        <h1 id="hero-title">会写 PHP，就能交付原生界面。</h1>
+        <p class="lede">声明式 Widget、自绘渲染、单语言 AOT。开发态保存即重启，发布态编成独立程序——目标机不需要 PHP 运行时。</p>
+        <div class="actions">
+          <a class="btn primary" href="#doc=docs/start/first-5-minutes.md">5 分钟上手 <span aria-hidden="true">→</span></a>
+          <a class="btn ghost" href="#doc=docs/start/overview.md">框架概览</a>
+        </div>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <div class="orbit one"></div>
+        <div class="orbit two"></div>
+        <div class="spark a"></div>
+        <div class="spark b"></div>
+        <div class="app-tile"><img src="assets/Drift-app-icon.svg" alt="" width="64" height="64"></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="portal">
+    <aside class="sidebar" aria-label="文档导航">
+      <label class="search">
+        <span class="sr-only">搜索文档</span>
+        <input id="doc-search" type="search" placeholder="搜索文档标题或关键词" autocomplete="off">
+        <kbd>/</kbd>
+      </label>
+      <p id="search-status" class="search-status" aria-live="polite">按问题找文档</p>
+
+      <nav id="doc-nav">
+        <h2>上手</h2>
+        <a data-doc="5 分钟上手 入门 hello 窗口 first-5-minutes" href="#doc=docs/start/first-5-minutes.md">5 分钟上手</a>
+        <a data-doc="快速开始 安装 composer 壳 工具链 quickstart" href="#doc=docs/start/quickstart.md">快速开始</a>
+        <a data-doc="环境搭建 MSVC PHP 扩展 setup" href="#doc=docs/contributing/setup.md">环境搭建</a>
+
+        <h2>建立预期</h2>
+        <a data-doc="框架概览 定位 设计公理 能力边界 overview" href="#doc=docs/start/overview.md">框架概览</a>
+        <a data-doc="平台端口 多窗口 DPI IME ABI platform-ports" href="#doc=docs/guides/platform-ports.md">平台端口</a>
+
+        <h2>写业务</h2>
+        <a data-doc="Widget 状态 受控 语义 widgets" href="#doc=docs/guides/widgets.md">Widget 与状态</a>
+        <a data-doc="布局 溢出 滚动 RenderBox layout" href="#doc=docs/guides/layout.md">布局</a>
+        <a data-doc="文本 主题 token 字体 中文 text-and-theme" href="#doc=docs/guides/text-and-theme.md">文本与主题</a>
+        <a data-doc="键盘 指针 手势 焦点 浮层 interaction" href="#doc=docs/guides/interaction.md">交互</a>
+        <a data-doc="状态与数据 Bind Each Cell Store state-and-data" href="#doc=docs/guides/state-and-data.md">状态与数据</a>
+        <a data-doc="命令 冒泡 事件 commands" href="#doc=docs/guides/commands.md">命令</a>
+        <a data-doc="异步 后台任务 取消 进度 async" href="#doc=docs/guides/async.md">异步开发</a>
+
+        <h2>排障与机制</h2>
+        <a data-doc="调试器 帧因果 检查器 debug-walkthrough" href="#doc=docs/guides/debug-walkthrough.md">调试器上手</a>
+        <a data-doc="调试 静默失败 错误码 debugging" href="#doc=docs/guides/debugging.md">调试</a>
+        <a data-doc="命令速查 verify CLI cli" href="#doc=docs/reference/cli.md">命令速查</a>
+        <a data-doc="心智模型 三棵树 身份 组合根 model" href="#doc=docs/concepts/model.md">心智模型</a>
+        <a data-doc="帧管线 时钟 事件回贴 frame-pipeline" href="#doc=docs/concepts/frame-pipeline.md">帧管线</a>
+        <a data-doc="渲染模型 约束 Canvas 文本栈 rendering" href="#doc=docs/concepts/rendering.md">渲染模型</a>
+        <a data-doc="文档索引 总览 README" href="#doc=docs/README.md">文档索引</a>
+      </nav>
+      <p class="sidebar-note">正文以 docs/ 下的 Markdown 为唯一事实源；本站直接渲染正文，并提供检索。</p>
+    </aside>
+
+    <main id="main" class="content">
+      <article id="doc-view" class="doc-article" hidden></article>
+      <section id="start">
+        <div class="section-head">
+          <p class="kicker">快速入口</p>
+          <h2>第一次来，从这三条路开始</h2>
+        </div>
+        <div class="cards">
+          <a class="card" data-doc="5 分钟体验 入门 hello 窗口" href="#doc=docs/start/first-5-minutes.md">
+            <span class="num">01</span><h3>5 分钟体验</h3>
+            <p>拿壳、跑 hello、改文字、加一个能点的按钮。</p>
+            <span class="more">开始 →</span>
+          </a>
+          <a class="card" data-doc="如何安装 composer 工具链 快速开始" href="#doc=docs/start/quickstart.md">
+            <span class="num">02</span><h3>如何安装</h3>
+            <p>装什么、怎么跑，以及独立 exe 的完整工具链。</p>
+            <span class="more">开始 →</span>
+          </a>
+          <a class="card" data-doc="能力边界 框架概览 设计公理" href="#doc=docs/start/overview.md">
+            <span class="num">03</span><h3>能力边界</h3>
+            <p>定位、三条设计公理、能力面与当前边界。</p>
+            <span class="more">建立预期 →</span>
+          </a>
+        </div>
+      </section>
+
+      <section id="code" class="code-section">
+        <div class="section-head">
+          <p class="kicker">代码一览</p>
+          <h2>十行 PHP，一个原生窗口</h2>
+          <p>Widget 描述界面，Element 管身份，RenderObject 负责约束与绘制。</p>
+        </div>
+        <div class="code-block">
+          <div class="code-head"><span></span><span></span><span></span><b>HelloApplication.php</b></div>
+          <pre><code><span class="kw">final class</span> HelloApplication <span class="kw">extends</span> Application
+{
+    <span class="kw">public function</span> buildRoot(): Widget
+    {
+        <span class="kw">return</span> Center::make(Text::make(<span class="str">'Hello Drift'</span>)-&gt;title());
+    }
+
+    <span class="kw">public function</span> title(): string
+    {
+        <span class="kw">return</span> <span class="str">'Hello Drift'</span>;
+    }
+}</code></pre>
+        </div>
+        <a class="inline-link" href="https://github.com/yuan-dian/Drift/blob/main/examples/hello/src/HelloApplication.php">看最小应用 →</a>
+      </section>
+
+      <section id="workflow">
+        <div class="section-head"><p class="kicker">工作方式</p><h2>开发态轻，发布态硬</h2></div>
+        <div class="steps">
+          <div class="step"><span>1</span><h3>写业务</h3><p>用 Widget 组合界面，靠 Cell / Bind 收窄重建粒度。</p></div>
+          <div class="step"><span>2</span><h3>保存即重启</h3><p>dev 壳加载业务 PHP，改代码不用重编工具链。</p></div>
+          <div class="step"><span>3</span><h3>编译交付</h3><p>AOT 编出独立 exe / ELF / Mach-O，不绑运行时。</p></div>
+        </div>
+      </section>
+
+      <section id="platforms">
+        <div class="section-head"><p class="kicker">平台进度</p><h2>三端同源，完整度不同</h2></div>
+        <div class="platforms">
+          <div class="platform"><span class="dot full"></span><h3>Windows 10/11 x64</h3><p>完整桌面实现 · .exe · 真机门全过</p></div>
+          <div class="platform"><span class="dot partial"></span><h3>Linux x64 / X11</h3><p>能力子集 · ELF · 公开 CI 端到端门已过</p></div>
+          <div class="platform"><span class="dot partial"></span><h3>macOS arm64 / AppKit</h3><p>能力子集 · Mach-O · 编译与真窗口探针已过</p></div>
+        </div>
+      </section>
+
+      <section class="closing">
+        <p class="kicker">深入机制</p>
+        <h2>想知道为什么这样设计？</h2>
+        <div class="closing-links">
+          <a href="#doc=docs/concepts/rendering.md">渲染模型 →</a>
+          <a href="#doc=docs/concepts/frame-pipeline.md">帧管线 →</a>
+          <a href="#doc=docs/concepts/debug-model.md">调试模型 →</a>
+          <a href="#doc=docs/concepts/evidence-model.md">证据模型 →</a>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    <span>Drift · PHP 原生 GUI 框架 · 技术预览</span>
+    <span><a href="#doc=CHANGELOG.md">变更日志</a> · <a href="#doc=docs/decisions/README.md">裁决索引</a> · <a href="https://github.com/yuan-dian/Drift">GitHub</a></span>
+  </footer>
+
+  <script src="vendor/marked.min.js"></script>
+  <script>
+    const input = document.getElementById('doc-search');
+    const status = document.getElementById('search-status');
+    const items = [...document.querySelectorAll('[data-doc]')];
+    input.addEventListener('input', () => {
+      const q = input.value.trim().toLowerCase();
+      let found = 0;
+      for (const el of items) {
+        const hit = q === '' || el.dataset.doc.toLowerCase().includes(q);
+        el.hidden = !hit;
+        if (hit) found++;
+      }
+      status.textContent = q === '' ? '按问题找文档' : `找到 ${found} 项`;
+      document.querySelectorAll('#doc-nav h2').forEach((h) => {
+        let node = h.nextElementSibling;
+        let any = false;
+        while (node && node.tagName !== 'H2') {
+          if (!node.hidden) any = true;
+          node = node.nextElementSibling;
+        }
+        h.hidden = !any;
+      });
+      const start = document.querySelector('#start');
+      start.hidden = [...start.querySelectorAll('.card')].every((el) => el.hidden);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === '/' && document.activeElement !== input) {
+        e.preventDefault();
+        input.focus();
+      }
+      if (e.key === 'Escape') setNav(false);
+    });
+
+    const navToggle = document.getElementById('nav-toggle');
+    const backdrop = document.getElementById('nav-backdrop');
+    function setNav(open) {
+      document.body.classList.toggle('nav-open', open);
+      navToggle.setAttribute('aria-expanded', String(open));
+      navToggle.setAttribute('aria-label', open ? '关闭文档导航' : '打开文档导航');
+      backdrop.hidden = !open;
+    }
+    navToggle.addEventListener('click', () => setNav(!document.body.classList.contains('nav-open')));
+    backdrop.addEventListener('click', () => setNav(false));
+    document.querySelectorAll('#doc-nav a').forEach((a) => a.addEventListener('click', () => setNav(false)));
+    const initial = new URLSearchParams(location.search).get('q');
+    if (initial) {
+      input.value = initial;
+      input.dispatchEvent(new Event('input'));
+    }
+
+    const content = document.getElementById('main');
+    const docView = document.getElementById('doc-view');
+    const nav = document.getElementById('doc-nav');
+    const normalize = (p) => {
+      const parts = [];
+      for (const seg of p.split('/')) {
+        if (!seg || seg === '.') continue;
+        if (seg === '..') parts.pop();
+        else parts.push(seg);
+      }
+      return parts.join('/');
+    };
+    async function fetchDoc(path) {
+      const urls = ['', '../'].map((base) => base + path);
+      urls.push('https://raw.githubusercontent.com/yuan-dian/Drift/main/' + path);
+      for (const url of urls) {
+        try {
+          const response = await fetch(url);
+          if (response.ok) return await response.text();
+        } catch (_) { /* 站点根 / 本地预览 / 在线原文，各试一次 */ }
+      }
+      throw new Error('找不到文档：' + path);
+    }
+    async function loadNavIndex() {
+      let text;
+      try {
+        text = await fetchDoc('docs/README.md');
+      } catch (_) {
+        return;
+      }
+      const seen = new Set([...nav.querySelectorAll('a')].map((a) => a.getAttribute('href')));
+      const added = [];
+      for (const line of text.split('\n')) {
+        for (const [, label, raw] of line.matchAll(/\[([^\]]+)\]\(([^)]+\.md)\)/g)) {
+          if (raw.startsWith('../')) continue;
+          const target = 'docs/' + raw;
+          if (seen.has(target)) continue;
+          seen.add(target);
+          const a = document.createElement('a');
+          a.dataset.doc = label + ' ' + target;
+          a.href = '#doc=' + target;
+          a.textContent = label;
+          a.addEventListener('click', () => setNav(false));
+          added.push(a);
+        }
+      }
+      if (added.length === 0) return;
+      const heading = document.createElement('h2');
+      heading.textContent = '文档索引';
+      nav.appendChild(heading);
+      for (const a of added) {
+        nav.appendChild(a);
+        items.push(a);
+      }
+      input.dispatchEvent(new Event('input'));
+    }
+    async function renderDoc() {
+      const matched = location.hash.match(/^#doc=(.+)$/);
+      document.body.classList.toggle('doc-mode', matched !== null);
+      if (!matched) {
+        content.classList.remove('doc-mode');
+        docView.hidden = true;
+        return;
+      }
+      content.classList.add('doc-mode');
+      docView.hidden = false;
+      const [path, anchor] = decodeURIComponent(matched[1]).split('#');
+      docView.innerHTML = '<p class="doc-loading">加载中…</p>';
+      try {
+        const text = await fetchDoc(path);
+        docView.innerHTML = marked.parse(text, { gfm: true, breaks: false });
+        docView.querySelectorAll('table').forEach((table) => {
+          const wrap = document.createElement('div');
+          wrap.className = 'table-wrap';
+          table.parentNode.insertBefore(wrap, table);
+          wrap.appendChild(table);
+        });
+        docView.querySelectorAll('h1,h2,h3,h4').forEach((h) => {
+          if (!h.id) h.id = h.textContent.trim().replace(/\s+/g, '-');
+        });
+        const toc = document.createElement('details');
+        toc.className = 'doc-toc';
+        toc.open = true;
+        const summary = document.createElement('summary');
+        summary.textContent = '本页目录';
+        toc.appendChild(summary);
+        let tocCount = 0;
+        docView.querySelectorAll('h2,h3').forEach((h) => {
+          const a = document.createElement('a');
+          a.href = '#' + h.id;
+          a.textContent = h.textContent.trim();
+          a.className = h.tagName === 'H3' ? 'lvl-3' : 'lvl-2';
+          toc.appendChild(a);
+          tocCount++;
+        });
+        if (tocCount > 2) docView.insertBefore(toc, docView.firstChild);
+        const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '';
+        docView.querySelectorAll('a[href]').forEach((a) => {
+          const href = a.getAttribute('href');
+          if (!href || /^(https?:|mailto:|#)/.test(href)) return;
+          const [rel, frag] = href.split('#');
+          if (!/\.md$/i.test(rel)) return;
+          a.href = '#doc=' + normalize(dir + rel) + (frag ? '#' + frag : '');
+        });
+        docView.querySelectorAll('img[src]').forEach((img) => {
+          const src = img.getAttribute('src');
+          if (src && !/^https?:/.test(src)) img.src = normalize(dir + src);
+        });
+        const heading = docView.querySelector('h1');
+        document.title = (heading ? heading.textContent + ' · ' : '') + 'Drift 文档';
+        if (anchor) {
+          const target = docView.querySelector('[id="' + anchor + '"]');
+          if (target) target.scrollIntoView();
+        } else {
+          window.scrollTo(0, 0);
+        }
+      } catch (error) {
+        docView.innerHTML = '<h2>文档加载失败</h2><p>' + error.message + '</p><p><a href="#">返回首页</a></p>';
+        document.title = '文档加载失败 · Drift';
+      }
+    }
+    window.addEventListener('hashchange', renderDoc);
+    renderDoc();
+    loadNavIndex();
+  </script>
+</body>
+</html>

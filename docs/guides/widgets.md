@@ -152,7 +152,7 @@ $this->setState(function () use ($index): void {
 
 这里 `state()->needsBuild()` 才是重建的判据，所以"值没变就不写"既省一次重建也省一次全树几何。动画另走 `State::tickFrame()` / `tickFrameStamped()`：它们由帧时钟驱动，改的是盒上的合成槽或动画相位，不该每帧 `setState` 重建子树。
 
-订阅与清理也挂在 State 上：`State::watch()` 在 `initState()` 里订阅 `Subject`，`State::onDispose()` 登记退订，卸载时统一清掉。订阅必须先到位，否则首帧读不到值。
+订阅与清理也挂在 State 上：界面读状态的主路是 `Cell` + `Bind` / `Text::of`，`State::watch()` 保留给已有的 `Subject`（多为控件内部信号）；它应在 `initState()` 里建立，`State::onDispose()` 登记退订，卸载时统一清掉。订阅必须先到位，否则首帧读不到值。
 
 ## Key 与身份
 

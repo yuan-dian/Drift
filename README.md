@@ -10,6 +10,8 @@
 [![macOS arm64](https://github.com/yuan-dian/Drift/actions/workflows/macos-build.yml/badge.svg)](https://github.com/yuan-dian/Drift/actions/workflows/macos-build.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
+> [文档站首页](docs-site/index.html) · [文档索引](docs/README.md)
+
 > **技术预览** · Windows 10/11 x64（完整桌面）与 Linux x64/X11、macOS arm64/AppKit（能力子集） · API 不保证向后兼容。
 > 源码可见，但**不是 1.0**；第三方请勿把它当作稳定依赖。
 
