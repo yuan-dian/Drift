@@ -65,6 +65,17 @@ user32 = ctypes.WinDLL("user32", use_last_error=True)
 gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
+# 句柄/BOOL 签名一次声明：默认 c_int 会把 64 位 HWND 截断（表现是"找不到窗口"）
+user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+user32.FindWindowW.restype = wintypes.HWND
+user32.IsWindow.argtypes = [wintypes.HWND]
+user32.IsWindow.restype = wintypes.BOOL
+user32.IsWindowVisible.argtypes = [wintypes.HWND]
+user32.IsWindowVisible.restype = wintypes.BOOL
+gdi32.BitBlt.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                         wintypes.HDC, ctypes.c_int, ctypes.c_int, wintypes.DWORD]
+gdi32.BitBlt.restype = wintypes.BOOL
+
 SW_RESTORE = 9
 WM_CLOSE = 0x0010
 WHEEL_DELTA = 120
@@ -131,7 +142,7 @@ def launch(exe, args=(), cwd=None, env_extra=None, pipes=False):
     return subprocess.Popen([exe, *args], cwd=cwd or ROOT, env=env, **streams)
 
 
-def wait_window(title, proc=None, timeout=20.0):
+def wait_window(title, proc=None, timeout=20.0, poll=0.02):
     """等窗口出来；进程先死就给**死因**，不是"找不到窗口"。"""
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -143,7 +154,7 @@ def wait_window(title, proc=None, timeout=20.0):
                 f"进程在窗口出现前就退出了（退出码 {proc.returncode}）—— "
                 f"通常是 PHPRC / opcache 或构建产物过期，不是窗口问题"
             )
-        time.sleep(0.1)
+        time.sleep(poll)
 
     raise NotMeasured(f"{timeout:.0f}s 内没等到窗口「{title}」")
 
@@ -227,10 +238,7 @@ def client_size(hwnd):
 
 
 def is_window(hwnd):
-    """`IsWindow` 带好签名（不设 argtypes 时 64 位下 HWND 会被截断）。"""
-    user32.IsWindow.argtypes = [wintypes.HWND]
-    user32.IsWindow.restype = wintypes.BOOL
-
+    """`IsWindow`（签名已在模块级声明）。"""
     return bool(user32.IsWindow(hwnd))
 
 
@@ -249,7 +257,10 @@ def grab(hwnd):
     bmp = gdi32.CreateCompatibleBitmap(hdc, w, h)
     old = gdi32.SelectObject(mem, bmp)
     try:
-        gdi32.BitBlt(mem, 0, 0, w, h, hdc, 0, 0, 0x00CC0020)
+        # ★ 失败必须抛：位图刚建出来是未初始化的，忽略返回值读回的是内存垃圾 ——
+        #   冷启动抓首帧时会把它当成"已出内容"（实测假读数提前 ~200ms）。
+        if not gdi32.BitBlt(mem, 0, 0, w, h, hdc, 0, 0, 0x00CC0020):
+            raise NotMeasured("BitBlt 失败 —— 窗口表面尚未就绪")
         bi = BITMAPINFOHEADER()
         bi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
         bi.biWidth = w

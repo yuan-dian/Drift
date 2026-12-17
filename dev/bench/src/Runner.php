@@ -49,6 +49,13 @@ final class Runner
             exit(2);
         });
 
+        // ★★ 首帧档：`build/m4.first.on` 存在 ⇒ 只量 attach() 那一帧（冷启动 C 面板）。
+        //   与 M4 互斥、必须排在 m4.on 之前：两者都要窗口，但量的是首帧 vs 稳态。
+        if (\is_file('build/m4.first.on')) {
+            \file_put_contents('build/bench-first.txt', \implode("\n", FirstFrame::run()) . "\n");
+            exit(0);
+        }
+
         // ★★ 真机模式：`build/m4.on` 存在 ⇒ 只跑 M4（要窗口，不能与无头基准同进程跑）。
         //   用**文件开关**而不是 `$_SERVER['argv']`：GUI 子系统的 AOT 产物拿 argv 要过
         //   CRT 的初始化，而 `main()` 是 tpc 生成的入口 —— 不值得为一行参数去赌。
