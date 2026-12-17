@@ -303,7 +303,7 @@ final class AsyncTablePage extends ShowcasePage
             }
 
             return Table::make(self::columns(), $rows)
-                ->keyOf(static fn(array $row): int => (int) $row['id'])
+                ->keyField('id')
                 ->rowHeight(self::ROW_HEIGHT)
                 ->headerHeight(self::HEADER_HEIGHT);
         })

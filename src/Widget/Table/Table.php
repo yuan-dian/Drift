@@ -15,11 +15,13 @@ use Drift\Widget\StatefulWidget;
 use Drift\Widget\States;
 
 /**
- * 表格布局核心：列宽计算 + 单元格定位 + 虚拟行窗口。
- * 业务数据以数组进入，变更靠"重建 + 按绝对序号 diff"，与总行数无关。
+ * 表格的**声明入口**：列定义 + 数据源（数组行 / `TableModel`）+ 行为回调。
  *
- * ★ 子项内不能有"随滚动保留的 UI 态"：行 Element 滚出窗口即被回收，
- *   编辑草稿必须住在 `TableState`（不随行回收）。
+ * 布局、几何、交互与渲染分层在 `TableState` / `TableGeometry` / `TableBuilder`；
+ * 本类只收集声明并由 `TableState` 封存成 `TableSpec` 快照。数据变更靠"重建 +
+ * 按绝对序号 diff"，与总行数无关。
+ *
+ * ★ 行 Element 滚出窗口即被回收 ⇒ 编辑草稿必须住在 `TableState`（不随行回收）。
  *
  * @api
  */
@@ -34,8 +36,14 @@ final class Table extends StatefulWidget
     /** @var list<TableColumn> */
     private array $columns;
 
-    /** @var list<mixed> */
+    /** @var list<mixed> 数组行（`$model === null` 时包成 `ArrayTableModel`） */
     private array $rows;
+
+    /** 自定义数据源（`null` = 用 `$rows` + `$keyField` 包 `ArrayTableModel`） */
+    private ?TableModel $model = null;
+
+    /** 数组 / 对象行的身份字段（`keyField('id')`）—— 与 `$model` 二选一 */
+    private ?string $keyField = null;
 
     /**
      * `null` = 没显式设置 ⇒ 回落主题（§43）。
@@ -46,9 +54,6 @@ final class Table extends StatefulWidget
     private ?float $rowHeightPx = null;
 
     private ?float $headerHeightPx = null;
-
-    /** 行身份（`fn(mixed $row): string|int`）—— 必填 */
-    private ?\Closure $keyMapper = null;
 
     private float $columnSpacingPx = 0.0;
 
@@ -101,13 +106,12 @@ final class Table extends StatefulWidget
 
     /**
      * @param list<TableColumn> $columns
-     * @param list<mixed> $rows
      */
-    private function __construct(array $columns, array $rows)
+    private function __construct(array $columns)
     {
         parent::__construct();
         $this->columns = $columns;
-        $this->rows = $rows;
+        $this->rows = [];
         $this->sortState = TableSort::none();
 
         $this->semantics(SemanticsRole::Table);
@@ -127,10 +131,17 @@ final class Table extends StatefulWidget
     /**
      * 唯一入口：列定义 + 行数据（其余走链式）。
      *
+     * `$rows` 收 `list<mixed>`（配合 `keyField()`）或 {@see TableModel}（自定义数据源）。
+     * ★ 数组行用 `ArrayTableModel` 包：行身份 / 取行统一走模型接口，
+     *   `TableSpec` 因此只持一个模型对象，不再持 `rows` 数组 + `keyOf` 闭包。
+     *
      * ★ 列对象会被 clone：调用方可能在 `make()` 之后继续改它或复用于第二张表，
      *   不快照的话挂载后的表会跟着列对象变，且不报错。
+     *
+     * @param list<TableColumn> $columns
+     * @param array<int, mixed>|TableModel $rows
      */
-    public static function make(array $columns, array $rows): self
+    public static function make(array $columns, array|TableModel $rows): self
     {
         if ($columns === []) {
             Errors::report('Table 至少要有一列 —— columns 是空数组');
@@ -168,7 +179,15 @@ final class Table extends StatefulWidget
             $keys[$key] = true;
         }
 
-        return new self($snapshot, \array_values($rows));
+        $table = new self($snapshot);
+
+        if ($rows instanceof TableModel) {
+            $table->model = $rows;
+        } else {
+            $table->rows = \array_values($rows);
+        }
+
+        return $table;
     }
 
     /**
@@ -219,14 +238,33 @@ final class Table extends StatefulWidget
     }
 
     /**
-     * 行身份（`fn(mixed $row): string|int`）—— 必填。
+     * 行身份字段（数组行取 `$row[$field]`，对象行取公开属性）—— 必填其一。
      *
      * ★ 表格的 key 是**状态的身份**：退化不是"跳一下"而是"选择错行"。
+     * ★ 与 `model()` 二选一：传了模型就由模型的 `rowKey()` 回答身份。
      */
-    public function keyOf(callable $keyOf): static
+    public function keyField(string $field): static
+    {
+        if ($field === '') {
+            Errors::report('Table 的 keyField 不能为空 —— 它是选择/排序/列宽的唯一身份');
+        }
+
+        $this->mutate();
+        $this->keyField = $field;
+
+        return $this;
+    }
+
+    /**
+     * 自定义数据源（行数 / 行身份 / 取行）。
+     *
+     * 与数组行 + `keyField()` 二选一；模型形态下 `make()` 的 `$rows` 传空数组即可，
+     * 或直接 `Table::make($columns, $model)`。
+     */
+    public function model(TableModel $model): static
     {
         $this->mutate();
-        $this->keyMapper = \Closure::fromCallable($keyOf);
+        $this->model = $model;
 
         return $this;
     }
@@ -345,7 +383,7 @@ final class Table extends StatefulWidget
      * `Ctrl+V` 把剪贴板里的 TSV 拆成**矩形**交出来（`list<list<string>>`，原样不裁剪）。
      *
      * ★ 左上角落在**光标格**（行 key + 列 key），与 Shift 扩选的锚点无关；整行行为下
-     *   也报列 key。行没有身份（没声明 `keyOf()`）或光标在表头 ⇒ 不粘（键放行）。
+     *   也报列 key。行没有身份（没声明 `keyField()` 或 `model()`）或光标在表头 ⇒ 不粘（键放行）。
      * ★ 控件不写数据，也不做越界裁剪：块比列多怎么办是应用侧知识（Excel 的裁剪语义
      *   由应用实现），控件只负责把"粘了什么、往哪粘"说清楚。
      * ★ 不声明 ⇒ 不吃 `Ctrl+V`（键让给应用自己的快捷键）。
@@ -464,53 +502,50 @@ final class Table extends StatefulWidget
         return $this;
     }
 
-    public function controllerValue(): ?ScrollController
+    /**
+     * 声明的只读快照 —— 状态机 / 契约 / 渲染的唯一入口（应用不该读它）。
+     * 本方法只做搬运；校验在 `TableSpec::of()` 里做，缓存由 `TableState` 按实例持有。
+     *
+     * @internal
+     */
+    public function toSpec(): TableSpec
     {
-        return $this->controller;
+        return new TableSpec(
+            columns: $this->columns,
+            model: $this->model ?? new ArrayTableModel($this->rows, $this->keyField ?? ''),
+            hasIdentity: $this->model !== null || $this->keyField !== null,
+            rowHeightPx: $this->rowHeightPx,
+            headerHeightPx: $this->headerHeightPx,
+            cacheExtentPx: $this->cacheExtentPx,
+            columnSpacingPx: $this->columnSpacingPx,
+            striped: $this->stripedOn === 1,
+            selectionSource: $this->selectionSource,
+            selectionMode: $this->selectionMode,
+            selectionBehavior: $this->selectionBehavior,
+            sort: $this->sortState,
+            columnWidths: $this->columnWidths,
+            hasRowTap: $this->onRowTap !== null,
+            controller: $this->controller,
+        );
     }
 
-    /** @return list<TableColumn> */
-    public function columnList(): array
+    /**
+     * 事件回调包 —— 留在声明对象上，**不**复制进快照（快照只装数据）。
+     *
+     * @internal 状态机 / 契约读它
+     */
+    public function handlers(): TableHandlers
     {
-        return $this->columns;
-    }
-
-    /** @return list<mixed> */
-    public function rowList(): array
-    {
-        return $this->rows;
-    }
-
-    /** `null` = 跟随主题（解析在 `TableState` 的 build 期做，那里才有 ctx） */
-    public function rowHeightPx(): ?float
-    {
-        return $this->rowHeightPx;
-    }
-
-    public function headerHeightPx(): ?float
-    {
-        return $this->headerHeightPx;
-    }
-
-    public function cacheExtentPx(): float
-    {
-        return $this->cacheExtentPx;
-    }
-
-    /** @internal 行身份（`null` = 没配 —— `TableState` 会响亮失败） */
-    public function keyMapper(): ?\Closure
-    {
-        return $this->keyMapper;
-    }
-
-    public function columnSpacingPx(): float
-    {
-        return $this->columnSpacingPx;
-    }
-
-    public function isStriped(): bool
-    {
-        return $this->stripedOn === 1;
+        return new TableHandlers(
+            onSelectionChange: $this->onSelectionChange,
+            onCopy: $this->onCopy,
+            onCut: $this->onCut,
+            onPaste: $this->onPaste,
+            onRowTap: $this->onRowTap,
+            onSortChange: $this->onSortChange,
+            onColumnResize: $this->onColumnResize,
+            onCellEdit: $this->onCellEdit,
+        );
     }
 
     /**
@@ -538,72 +573,4 @@ final class Table extends StatefulWidget
         return $this->selectionSource;
     }
 
-    public function selectionModeValue(): TableSelectionMode
-    {
-        return $this->selectionMode;
-    }
-
-    public function selectionBehaviorValue(): TableSelectionBehavior
-    {
-        return $this->selectionBehavior;
-    }
-
-    /** @internal `Ctrl+C` 往这里交 TSV（`null` = 应用没接 ⇒ 不吃这个键） */
-    public function copyHandler(): ?\Closure
-    {
-        return $this->onCopy;
-    }
-
-    /** @internal `Ctrl+X` 往这里交 TSV 与待清格（`null` = 应用没接 ⇒ 不吃这个键） */
-    public function cutHandler(): ?\Closure
-    {
-        return $this->onCut;
-    }
-
-    /** @internal `Ctrl+V` 往这里交矩形（`null` = 应用没接 ⇒ 不吃这个键） */
-    public function pasteHandler(): ?\Closure
-    {
-        return $this->onPaste;
-    }
-
-    /** @internal 点击后的新选中集往这里交（`null` = 应用没接） */
-    public function selectionChangeHandler(): ?\Closure
-    {
-        return $this->onSelectionChange;
-    }
-
-    /** @internal 行点击回调（`null` = 不关心） */
-    public function rowTapHandler(): ?\Closure
-    {
-        return $this->onRowTap;
-    }
-
-    /** 当前排序状态（永不为 `null`：没排序时是 `TableSort::none()`） */
-    public function sortState(): TableSort
-    {
-        return $this->sortState;
-    }
-
-    /** 用户拖出来的列宽（`列key ⇒ 像素`）；空数组 = 全按声明算 */
-    public function columnWidthOverrides(): array
-    {
-        return $this->columnWidths;
-    }
-
-    /** @internal 列宽拖完的回调；`null` = 应用没接（宽度只能在本帧内生效） */
-    public function columnResizeHandler(): ?\Closure
-    {
-        return $this->onColumnResize;
-    }
-
-    /** @internal 点击表头后的下一态往这里交（`null` = 应用没接） */
-    public function sortChangeHandler(): ?\Closure
-    {
-        return $this->onSortChange;
-    }
-
-    public function cellEditHandler(): ?\Closure
-    {
-        return $this->onCellEdit;
-    }
 }

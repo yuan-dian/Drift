@@ -358,7 +358,7 @@ final class HeaderKeyTest extends SmokeTestCase
             Table::make(
                 [TableColumn::make('id', 'ID')->field('id')->width(TableColumnWidth::fixed(60.0))->sortable()],
                 Fixtures::rows(6),
-            )->keyOf(static fn(array $row): int => $row['id'])
+            )->keyField('id')
                 ->rowHeight(Fixtures::ROW_H)
                 ->headerHeight(Fixtures::HEADER_H)
                 ->sort(TableSort::none())

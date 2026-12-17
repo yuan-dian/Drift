@@ -19,7 +19,7 @@ use Drift\Errors;
  * |---|---|---|
  * | ① 策略初值 | **本类** | `TableColumn::width()` |
  * | ② 每列上下夹 | `TableColumn::minWidth()` / `maxWidth()` | `TableColumn::clampWidth()` |
- * | ③ 用户拖出来的实际值 | `TableState::$widthOverrides` | `TableState` |
+ * | ③ 用户拖出来的实际值 | `TableSpec::$columnWidths`（由 `Table::columnWidths()` 传入） | `TableState::resolveWidths()` |
  *
  * 顺序是 ①②③（③ 最优先，但仍被 ② 夹）。**分三层不是形式**：策略是"设计意图"，
  * 夹是"这列再挤也不能小于 80"，拖拽是"用户此刻的要求" —— 三者来源不同，
@@ -60,7 +60,7 @@ final class TableColumnWidth
      * 按权重分**剩余空间**（`flex(2)` 拿 `flex(1)` 的两倍）。
      *
      * ★ 剩余 = 视口宽 − 固定列总和 − 列间距总和。剩余为负（固定列已经超宽）
-     *   ⇒ flex 列拿 0，溢出交给裁剪（阶段 1 无横滚，见 `Table` 类注释的诚实边界）。
+     *   ⇒ flex 列拿 0，内容宽取列宽总和，超出视口交给横向滚动（`TableGeometry::$contentW`）。
      */
     public static function flex(float $weight = 1.0): self
     {

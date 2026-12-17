@@ -111,7 +111,7 @@ final class TableDragSelectHostState extends State
                     ->field('name'),
             ],
             $rows,
-        )->keyOf(static fn(array $row): int => (int) $row['id'])
+        )->keyField('id')
             ->rowHeight(40.0)
             ->headerHeight(32.0)
             ->selection($this->selection)

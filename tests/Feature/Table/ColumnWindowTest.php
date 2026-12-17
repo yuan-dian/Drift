@@ -50,7 +50,7 @@ final class ColumnWindowTest extends SmokeTestCase
         // ★ `cacheExtent(0)`：窗口边界才可精确断言（有缓冲带时"第几列起"取决于默认值 200）。
         $el = $tableMount(
             Table::make($columns, $rows)
-                ->keyOf(static fn(array $row): int => $row['id'])
+                ->keyField('id')
                 ->rowHeight(40.0)
                 ->headerHeight(32.0)
                 ->cacheExtent(0.0),

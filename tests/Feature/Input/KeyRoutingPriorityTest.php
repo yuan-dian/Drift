@@ -92,8 +92,8 @@ final class KeyRoutingPriorityTest extends SmokeTestCase
             ],
             [['name' => '甲', 'age' => '1'], ['name' => '乙', 'age' => '2']],
         )
-            // `keyOf` 不是可选的：选择 / 键盘全选都要行身份（缺了是 FATAL，不是静默）
-            ->keyOf(static fn(array $row): string => (string) $row['name'])
+            // 行身份不是可选的：选择 / 键盘全选都要它（缺了是 FATAL，不是静默）
+            ->keyField('name')
             ->selection(TableSelection::none())
             ->onSelectionChange(static function (TableSelection $next) use (&$picked): void {
                 $picked[] = $next;
@@ -139,7 +139,7 @@ final class KeyRoutingPriorityTest extends SmokeTestCase
             [TableColumn::make('name', '名称')->field('name')->editable()],
             [['name' => '甲']],
         )
-            ->keyOf(static fn(array $row): string => (string) $row['name'])
+            ->keyField('name')
             ->onCellEdit(static function (string $rowKey, string $col, string $value) use (&$commits): void {
                 $commits[] = $value;
             });

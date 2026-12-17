@@ -126,21 +126,21 @@ final class ConfigFailureTest extends SmokeTestCase
     }
 
     /**
-     * 缺 `keyOf` ⇒ Fatal。
+     * 缺行身份（`keyField()` / `model()`）⇒ Fatal。
      *
      * ★ 若退化成"按序号当身份"，数据一变选中行就指向另一行 —— 界面上完全正常，
      *   列宽覆盖 / 选择集 / Shift 锚点全部依赖它。
      */
-    public function testMissingKeyOfIsRejected(): void
+    public function testMissingRowIdentityIsRejected(): void
     {
         $log = $this->logPath('nokey');
         fresh($log);
         [$code, $out] = runFatalCase('table-nokey', $log);
-        check('Table · 缺 keyOf ⇒ 挂载期 Fatal（退出码 3）', $code === 3, '实际 ' . $code . ' / ' . \trim($out));
+        check('Table · 缺行身份 ⇒ 挂载期 Fatal（退出码 3）', $code === 3, '实际 ' . $code . ' / ' . \trim($out));
         $this->checkLogContains(
-            'Table · 缺 keyOf 的报错给出调用形态与理由（唯一身份）',
+            'Table · 缺行身份的报错给出调用形态与理由（唯一身份）',
             logText($log),
-            'keyOf(',
+            'keyField(',
             '唯一身份'
         );
     }

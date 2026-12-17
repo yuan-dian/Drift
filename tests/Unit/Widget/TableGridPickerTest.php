@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Unit\Widget;
 
 use Drift\Widget\Table\TableGridPicker;
+use Drift\Widget\Table\TableModel;
 use Drift\Widget\Table\TableSelection;
 use Drift\Widget\Table\TableSelectionBehavior;
 use Drift\Widget\Table\TableSelectionMode;
@@ -31,6 +32,36 @@ final class TableGridPickerTest extends TestCase
 
     private const ROWS_BEHAVIOR = TableSelectionBehavior::Rows;
     private const CELLS_BEHAVIOR = TableSelectionBehavior::Cells;
+
+    /**
+     * 把 key 列表包成选择语义用的最小 `TableModel`。
+     *
+     * @param list<string|int> $keys
+     */
+    private static function keysModel(array $keys): TableModel
+    {
+        return new class ($keys) implements TableModel {
+            /** @param list<string|int> $keys */
+            public function __construct(private readonly array $keys)
+            {
+            }
+
+            public function rowCount(): int
+            {
+                return \count($this->keys);
+            }
+
+            public function rowKey(int $index): string|int
+            {
+                return $this->keys[$index] ?? '';
+            }
+
+            public function rowAt(int $index): mixed
+            {
+                return $this->keys[$index] ?? null;
+            }
+        };
+    }
 
     /**
      * @return array<string, array{0: list<string>, 1: int, 2: ?TableSelectionMode, 3: ?string, 4: bool, 5: bool, 6: list<string>, 7: ?string}>
@@ -79,7 +110,7 @@ final class TableGridPickerTest extends TestCase
     ): void {
         [$next, $nextAnchor] = TableGridPicker::pick(
             TableSelection::of($currentKeys),
-            self::KEYS,
+            self::keysModel(self::KEYS),
             self::COLS,
             $target,
             0,
@@ -166,7 +197,7 @@ final class TableGridPickerTest extends TestCase
     ): void {
         [$next, $nextAnchor] = TableGridPicker::pick(
             TableSelection::none(),
-            self::KEYS,
+            self::keysModel(self::KEYS),
             self::COLS,
             $targetRow,
             $targetCol,
@@ -197,7 +228,7 @@ final class TableGridPickerTest extends TestCase
 
         [$next, $anchor] = TableGridPicker::pick(
             $current,
-            self::KEYS,
+            self::keysModel(self::KEYS),
             self::COLS,
             3,
             2,
@@ -221,7 +252,7 @@ final class TableGridPickerTest extends TestCase
 
         [$next] = TableGridPicker::pick(
             $current,
-            self::KEYS,
+            self::keysModel(self::KEYS),
             self::COLS,
             0,
             0,
@@ -235,16 +266,16 @@ final class TableGridPickerTest extends TestCase
         self::assertSame($current, $next);
     }
 
-    /** 行没有身份 / 列 key 缺失 ⇒ 原样返回同一实例，不炸 */
-    public function testKeylessRowOrColumnReturnsSameInstance(): void
+    /** 目标行越界 / 列 key 缺失 ⇒ 原样返回同一实例，不炸 */
+    public function testOutOfRangeRowOrMissingColumnReturnsSameInstance(): void
     {
         $current = TableSelection::none();
 
         [$a] = TableGridPicker::pick(
             $current,
-            ['a', null, 'c'],
+            self::keysModel(['a', 'b', 'c']),
             self::COLS,
-            1,
+            5,
             0,
             TableSelectionMode::Multiple,
             self::CELLS_BEHAVIOR,
@@ -256,7 +287,7 @@ final class TableGridPickerTest extends TestCase
 
         [$b] = TableGridPicker::pick(
             $current,
-            self::KEYS,
+            self::keysModel(self::KEYS),
             ['name'],
             0,
             5,
@@ -269,30 +300,39 @@ final class TableGridPickerTest extends TestCase
         self::assertSame($current, $b);
     }
 
-    /** 下标不压缩：孔洞留 `null` 占位，取 key 时才滤（压缩会引入两套下标，是错位 bug 的源头） */
-    public function testBetweenSkipsHolesWithoutShiftingIndexes(): void
+    /** 行区间按模型现取 key；越界端点夹到现存行，不产生空洞 */
+    public function testBetweenRowsClampsToExistingRange(): void
     {
-        self::assertSame(['a', 'c'], TableGridPicker::between(['a', null, 'c'], 0, 2));
-        self::assertSame(['a', 'b', 'c'], TableGridPicker::between(['a', 'b', 'c'], 2, 0));
-        self::assertSame(['c'], TableGridPicker::between(['a', 'b', 'c'], 2, 9));
+        $model = self::keysModel(['a', 'b', 'c', 'd', 'e']);
+
+        self::assertSame(['a', 'b', 'c'], TableGridPicker::betweenRows($model, 0, 2));
+        self::assertSame(['a', 'b', 'c'], TableGridPicker::betweenRows($model, 2, 0));
+        self::assertSame(['c', 'd', 'e'], TableGridPicker::betweenRows($model, 2, 9));
+        self::assertSame(['b'], TableGridPicker::betweenRows($model, 1, 1));
     }
 
-    public function testIndexOfRespectsKeyType(): void
+    public function testIndexOfKeyRespectsKeyType(): void
     {
-        self::assertSame(1, TableGridPicker::indexOf([7, '7', null], '7'));
-        self::assertSame(0, TableGridPicker::indexOf([7, '7', null], 7));
-        self::assertNull(TableGridPicker::indexOf(['a'], 'zzz'));
+        $model = self::keysModel([7, '7']);
+
+        self::assertSame(1, TableGridPicker::indexOfKey($model, '7'));
+        self::assertSame(0, TableGridPicker::indexOfKey($model, 7));
+        self::assertNull(TableGridPicker::indexOfKey($model, 'zzz'));
+
+        // 列 key 仍是小数组线性查
+        self::assertSame(1, TableGridPicker::indexOf(['name', 'age'], 'age'));
+        self::assertNull(TableGridPicker::indexOf(['name', 'age'], 'city'));
     }
 
     /** `Ctrl+A`：Rows 行为给整行、Cells 行为给"所有行 × 所有列"，各自**一条** range */
     public function testSelectAllIsOneRangeInBothBehaviors(): void
     {
-        $rows = TableGridPicker::selectAll(self::KEYS, self::COLS, self::ROWS_BEHAVIOR);
+        $rows = TableGridPicker::selectAll(self::keysModel(self::KEYS), self::COLS, self::ROWS_BEHAVIOR);
         self::assertSame(self::KEYS, $rows->keys());
         self::assertCount(1, $rows->ranges());
         self::assertTrue($rows->ranges()[0]->isWholeRow());
 
-        $cells = TableGridPicker::selectAll(self::KEYS, self::COLS, self::CELLS_BEHAVIOR);
+        $cells = TableGridPicker::selectAll(self::keysModel(self::KEYS), self::COLS, self::CELLS_BEHAVIOR);
         self::assertSame(self::KEYS, $cells->keys());
         self::assertCount(1, $cells->ranges());
         self::assertTrue($cells->covers('c', 'city'));
@@ -302,7 +342,7 @@ final class TableGridPickerTest extends TestCase
     /** 空表 `Ctrl+A` ⇒ 空选区（不是"一条空 range"，那会让 `isEmpty()` 与 `ranges()` 打架） */
     public function testSelectAllOnEmptyTableIsNone(): void
     {
-        $none = TableGridPicker::selectAll([null, null], self::COLS, TableSelectionBehavior::Rows);
+        $none = TableGridPicker::selectAll(self::keysModel([]), self::COLS, TableSelectionBehavior::Rows);
 
         self::assertTrue($none->isEmpty());
         self::assertSame([], $none->ranges());

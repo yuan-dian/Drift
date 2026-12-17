@@ -22,17 +22,15 @@ namespace Drift\Widget\Table;
  * ★ `Ctrl` 在两种行为下不同不是疏漏：整行是勾选（可反选），格是加一块（不反选）。
  *   要让格矩形能反选，存储就得支持矩形挖洞 ⇒ 选区变成非矩形，收益不抵复杂度。
  *
- * ★ 入参是**行 / 列的 key 序列**而不是 `Table`：锚点与区间都按"当前行序"算
- *   （排序 / 过滤后行号会变），所以需要的是"某一刻的 key 序列"，不是控件本身。
- * ★ 下标**不压缩**：`$rowKeys` 与行一一对应，没 key 的行留 `null` 占位，
- *   这样调用方可以直接用行下标索引（压缩会引入两套下标，是错位 bug 的源头）。
+ * ★ 入参是**数据模型 + 列 key 序列**而不是整份行 key 表：行序随排序 / 过滤变，
+ *   所以每次点击按当前模型现取；普通点击只取目标行 key（O(1)），只有 Shift 区间
+ *   才按区间遍历 `rowKey()`。行 key 恒存在（`TableModel` 契约），没有空洞占位。
  *
  * @internal 应用只认 `Table`
  */
 final class TableGridPicker
 {
     /**
-     * @param list<string|int|null> $rowKeys 当前行序的 key（`null` = 该行没有身份）
      * @param list<string> $colKeys 当前列序的 key（`TableColumn::keyName()`）
      * @param ?TableSelectionMode $mode `null` = 表没启用选择
      * @param ?array{row: string|int, col: ?string} $anchor 上一次落下的锚点
@@ -41,7 +39,7 @@ final class TableGridPicker
      */
     public static function pick(
         TableSelection $current,
-        array $rowKeys,
+        TableModel $model,
         array $colKeys,
         int $targetRow,
         int $targetCol,
@@ -56,30 +54,29 @@ final class TableGridPicker
         }
 
         if ($behavior === TableSelectionBehavior::Rows) {
-            return self::pickRows($current, $rowKeys, $targetRow, $mode, $anchor, $ctrl, $shift);
+            return self::pickRows($current, $model, $targetRow, $mode, $anchor, $ctrl, $shift);
         }
 
-        return self::pickCells($current, $rowKeys, $colKeys, $targetRow, $targetCol, $mode, $anchor, $ctrl, $shift);
+        return self::pickCells($current, $model, $colKeys, $targetRow, $targetCol, $mode, $anchor, $ctrl, $shift);
     }
 
     /**
      * 整行：锚点到目标扩成区间。
      *
-     * @param list<string|int|null> $rowKeys
      * @param ?array{row: string|int, col: ?string} $anchor
      *
      * @return array{0: TableSelection, 1: ?array{row: string|int, col: ?string}}
      */
     private static function pickRows(
         TableSelection $current,
-        array $rowKeys,
+        TableModel $model,
         int $targetRow,
         TableSelectionMode $mode,
         ?array $anchor,
         bool $ctrl,
         bool $shift,
     ): array {
-        $key = $rowKeys[$targetRow] ?? null;
+        $key = self::rowKeyAt($model, $targetRow);
         if ($key === null) {
             return [$current, $anchor];
         }
@@ -102,9 +99,9 @@ final class TableGridPicker
         }
 
         if ($shift && $anchorRow !== null) {
-            $anchorIndex = self::indexOf($rowKeys, $anchorRow);
+            $anchorIndex = self::indexOfKey($model, $anchorRow);
             if ($anchorIndex !== null) {
-                return [TableSelection::of(self::between($rowKeys, $anchorIndex, $targetRow)), $nextAnchor];
+                return [TableSelection::of(self::betweenRows($model, $anchorIndex, $targetRow)), $nextAnchor];
             }
         }
 
@@ -114,7 +111,6 @@ final class TableGridPicker
     /**
      * 单元格：锚点到目标扩成矩形（行 / 列各自按当前顺序取区间）。
      *
-     * @param list<string|int|null> $rowKeys
      * @param list<string> $colKeys
      * @param ?array{row: string|int, col: ?string} $anchor
      *
@@ -122,7 +118,7 @@ final class TableGridPicker
      */
     private static function pickCells(
         TableSelection $current,
-        array $rowKeys,
+        TableModel $model,
         array $colKeys,
         int $targetRow,
         int $targetCol,
@@ -131,7 +127,7 @@ final class TableGridPicker
         bool $ctrl,
         bool $shift,
     ): array {
-        $rowKey = $rowKeys[$targetRow] ?? null;
+        $rowKey = self::rowKeyAt($model, $targetRow);
         $colKey = $colKeys[$targetCol] ?? null;
         if ($rowKey === null || $colKey === null) {
             return [$current, $anchor];
@@ -154,12 +150,12 @@ final class TableGridPicker
         }
 
         if ($shift && $anchorRow !== null && $anchorCol !== null) {
-            $rowFrom = self::indexOf($rowKeys, $anchorRow);
+            $rowFrom = self::indexOfKey($model, $anchorRow);
             $colFrom = self::indexOf($colKeys, $anchorCol);
             if ($rowFrom !== null && $colFrom !== null) {
                 return [
                     TableSelection::ofCells(
-                        self::between($rowKeys, $rowFrom, $targetRow),
+                        self::betweenRows($model, $rowFrom, $targetRow),
                         self::betweenKeys($colKeys, $colFrom, $targetCol),
                     ),
                     $nextAnchor,
@@ -186,19 +182,14 @@ final class TableGridPicker
      *   一块矩形一条 range 就够，且 `Ctrl+A` 之后再 `Shift+点` 的语义
      *   （替换成区间）也一致。
      *
-     * @param list<string|int|null> $rowKeys
      * @param list<string> $colKeys
      */
-    public static function selectAll(
-        array $rowKeys,
-        array $colKeys,
-        TableSelectionBehavior $behavior,
-    ): TableSelection {
+    public static function selectAll(TableModel $model, array $colKeys, TableSelectionBehavior $behavior): TableSelection
+    {
         $rows = [];
-        foreach ($rowKeys as $key) {
-            if ($key !== null) {
-                $rows[] = $key;
-            }
+        $count = $model->rowCount();
+        for ($i = 0; $i < $count; $i++) {
+            $rows[] = $model->rowKey($i);
         }
 
         if ($rows === []) {
@@ -213,11 +204,34 @@ final class TableGridPicker
     }
 
     /**
-     * @param list<string|int|null> $rowKeys
+     * 某行下标 ⇒ key（越界 ⇒ `null`，不触发模型的 `rowKey()`）。
      */
-    public static function indexOf(array $rowKeys, string|int $key): ?int
+    private static function rowKeyAt(TableModel $model, int $row): string|int|null
     {
-        foreach ($rowKeys as $index => $candidate) {
+        return $row >= 0 && $row < $model->rowCount() ? $model->rowKey($row) : null;
+    }
+
+    /**
+     * 某个 key 在**当前行序**里的下标（排序 / 过滤后行序会变，不缓存）。
+     */
+    public static function indexOfKey(TableModel $model, string|int $key): ?int
+    {
+        $count = $model->rowCount();
+        for ($index = 0; $index < $count; $index++) {
+            if ($model->rowKey($index) === $key) {
+                return $index;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param list<string> $keys
+     */
+    public static function indexOf(array $keys, string|int $key): ?int
+    {
+        foreach ($keys as $index => $candidate) {
             if ($candidate === $key) {
                 return $index;
             }
@@ -227,22 +241,23 @@ final class TableGridPicker
     }
 
     /**
-     * 两个行下标之间的所有 key（含两端，跳过无身份的孔洞）。
-     *
-     * @param list<string|int|null> $rowKeys
+     * 两个行下标之间的所有 key（含两端；越界端点夹到现存行）。
      *
      * @return list<string|int>
      */
-    public static function between(array $rowKeys, int $from, int $to): array
+    public static function betweenRows(TableModel $model, int $from, int $to): array
     {
-        $low = \min($from, $to);
-        $high = \max($from, $to);
+        $count = $model->rowCount();
+        if ($count <= 0) {
+            return [];
+        }
+
+        $low = \max(0, \min($from, $to));
+        $high = \min($count - 1, \max($from, $to));
+
         $keys = [];
         for ($i = $low; $i <= $high; $i++) {
-            $key = $rowKeys[$i] ?? null;
-            if ($key !== null) {
-                $keys[] = $key;
-            }
+            $keys[] = $model->rowKey($i);
         }
 
         return $keys;

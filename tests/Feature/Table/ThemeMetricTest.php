@@ -34,7 +34,7 @@ final class ThemeMetricTest extends TestCase
         ];
 
         return Table::make($columns, Fixtures::rows($count))
-            ->keyOf(static fn(array $row): int => $row['id']);
+            ->keyField('id');
     }
 
     private static function mount(ThemeData $theme, ?Table $table = null): Element

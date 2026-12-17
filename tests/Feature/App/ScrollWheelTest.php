@@ -294,7 +294,7 @@ final class ScrollWheelTest extends SmokeTestCase
                 TableColumn::make('name', '姓名')->field('name')->width(TableColumnWidth::fixed(60.0)),
             ],
             [['id' => 1, 'name' => 'a'], ['id' => 2, 'name' => 'b']],
-        )->keyOf(static fn(array $row): int => (int) $row['id'])
+        )->keyField('id')
             ->rowHeight(40.0)->headerHeight(32.0));
 
         $state = Fixtures::stateOf($narrow);
