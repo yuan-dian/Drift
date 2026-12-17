@@ -570,7 +570,7 @@ final class Pipeline
 
     /**
      * 登记单元是 `object`（`Core` 不能依赖 `Widget`，依赖方向 lint）；真语义在
-     * `Drift\Widget\FocusHost`，`Element` 侧做 `instanceof` —— 与
+     * `Drift\Widget\Interaction\FocusHost`，`Element` 侧做 `instanceof` —— 与
      * `constraintObservers` 同一形状。
      *
      * ★ 为什么不放 `Element` 的字段：那要"根设一次、子树继承"的传播，而传播有

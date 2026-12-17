@@ -10,7 +10,7 @@ use Drift\Layout\RenderBox;
 use Drift\Layout\TextInputBox;
 use Drift\Platform\Clipboard;
 use Drift\Widget\EditableText;
-use Drift\Widget\PasteTarget;
+use Drift\Widget\Interaction\PasteTarget;
 use Drift\Widget\States;
 
 /**

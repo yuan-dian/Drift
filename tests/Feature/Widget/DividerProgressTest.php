@@ -15,7 +15,7 @@ use Drift\Rendering\ColorToken;
 use Drift\Widget\Column;
 use Drift\Widget\Divider;
 use Drift\Widget\Progress;
-use Drift\Widget\SemanticsBuilder;
+use Drift\Widget\Semantics\SemanticsBuilder;
 use Drift\Widget\Text;
 
 /**

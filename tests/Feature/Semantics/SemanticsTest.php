@@ -12,7 +12,7 @@ use Drift\Widget\Element;
 use Drift\Widget\LazyColumn;
 use Drift\Widget\Modal;
 use Drift\Widget\Opacity;
-use Drift\Widget\SemanticsBuilder;
+use Drift\Widget\Semantics\SemanticsBuilder;
 use Drift\Widget\Text;
 use Drift\Widget\TextField;
 use Drift\Widget\Widget;

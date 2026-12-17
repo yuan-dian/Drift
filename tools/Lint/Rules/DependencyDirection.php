@@ -41,6 +41,9 @@ final class DependencyDirection implements Rule, RepoScope
         // 不写进 ALLOWED 的理由：那要列 18 个目标层，其中 15 条是零流量/以后可能 ——
         // 正是本表注释要避免的"没人审的宽表"。层内方向改由目录表达：Protocol ← Session ← App。
         'DevTools',
+        // 测试夹具库（`Drift\Testing`，`testing/`）：Finder / Harness / RecordingSurface，
+        // 被 tests 与示例消费、不进产物 —— 与 `Dev` 同侧的**消费者**，允许依赖任意层。
+        'Testing',
         'Bench',               // dev/bench 与 tools/Bench 的基准夹具
         'ConformanceSelfTest', // M2 conformance 自检夹具
     ];
@@ -166,7 +169,7 @@ final class DependencyDirection implements Rule, RepoScope
         'src/Widget/BuildContext.php' => ['Theme'],
         'src/Widget/State.php' => ['Commands'],
         'src/Widget/Button.php' => ['Commands'],
-        'src/Widget/ActivationContext.php' => ['Commands'],
+        'src/Widget/Interaction/ActivationContext.php' => ['Commands'],
         'src/Input/ThemeChangedEvent.php' => ['Theme'],
     ];
 

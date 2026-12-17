@@ -6,7 +6,7 @@ namespace Drift\Dev\Tests\Feature\Widget;
 use Drift\Dev\Tests\Support\ScrollFixtures;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\Axis;
-use Drift\Widget\Curve;
+use Drift\Widget\Animation\Curve;
 
 /**
  * 单轴容器的**按轴语义**（`Scrollable::scrollByAxis`）。

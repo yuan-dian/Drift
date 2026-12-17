@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Unit\Widget;
 
 use Drift\Dev\Tests\Support\SmokeTestCase;
-use Drift\Widget\SemanticsValueEditable;
+use Drift\Widget\Semantics\SemanticsValueEditable;
 use Drift\Widget\TextArea;
 use Drift\Widget\TextField;
 

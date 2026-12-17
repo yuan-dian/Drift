@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Semantics;
 
 use Drift\Input\SemanticsNode;
 use Drift\Input\SemanticsRole;

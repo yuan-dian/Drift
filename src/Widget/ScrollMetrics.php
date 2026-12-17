@@ -5,6 +5,7 @@ namespace Drift\Widget;
 
 use Drift\Geometry\Axis;
 use Drift\Geometry\Size;
+use Drift\Widget\Animation\Curve;
 
 /**
  * 滚动容器的**位置读数 + 绝对定位**（`ScrollController` 挂载时认的就是它）。

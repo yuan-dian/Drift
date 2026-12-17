@@ -23,7 +23,7 @@ use Drift\Rendering\SliderStyle;
 use Drift\Theme\ThemeData;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Element;
-use Drift\Widget\SemanticsBuilder;
+use Drift\Widget\Semantics\SemanticsBuilder;
 use Drift\Widget\Slider;
 
 /**

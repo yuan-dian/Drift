@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Semantics;
 
 /**
  * 能响应"无障碍客户端要求展开 / 折叠某一行"的控件。

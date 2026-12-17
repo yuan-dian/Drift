@@ -3,6 +3,9 @@ declare(strict_types=1);
 
 namespace Drift\Widget;
 
+use Drift\Widget\Animation\AnimationController;
+use Drift\Widget\Animation\Curve;
+
 /**
  * 一根轴的滚动状态机：偏移 + 动画节律 + 滚动条淡出。
  * ★ 偏移住这里不住盒上：盒每帧重造，住盒上进度每帧清零，动画永远走不完。

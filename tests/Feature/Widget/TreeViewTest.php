@@ -11,7 +11,7 @@ use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
 use Drift\Input\SemanticsRole;
 use Drift\Layout\RenderButton;
-use Drift\Widget\ActivationContext;
+use Drift\Widget\Interaction\ActivationContext;
 use Drift\Widget\Button;
 use Drift\Widget\Element;
 use Drift\Widget\IconButton;

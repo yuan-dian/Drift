@@ -27,7 +27,7 @@ final class CalendarPickerStateTest extends SmokeTestCase
         $out = [];
 
         foreach (['DatePicker.php' => 'DatePickerState', 'DateTimePicker.php' => 'DateTimePickerState'] as $file => $class) {
-            $path = \repoRoot() . '/src/Widget/' . $file;
+            $path = \repoRoot() . '/src/Widget/Picker/' . $file;
             if (\is_file($path)) {
                 $out[$file] = [$class, (string) \file_get_contents($path)];
             }
@@ -74,7 +74,7 @@ final class CalendarPickerStateTest extends SmokeTestCase
 
     public function testBaseReallyOwnsTheSkeleton(): void
     {
-        $path = \repoRoot() . '/src/Widget/CalendarPickerState.php';
+        $path = \repoRoot() . '/src/Widget/Picker/CalendarPickerState.php';
         check('骨架文件存在', \is_file($path));
 
         $code = self::codeOnly((string) \file_get_contents($path));

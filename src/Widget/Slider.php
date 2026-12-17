@@ -14,6 +14,7 @@ use Drift\Rendering\Color;
 use Drift\Rendering\ColorToken;
 use Drift\Rendering\MetricToken;
 use Drift\Rendering\SliderStyle;
+use Drift\Widget\Semantics\SemanticsValueEditable;
 
 /**
  * 滑杆（W8-2）：连续取值的受控控件。

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Widget;
 
 use Drift\Rendering\AnimationHost;
+use Drift\Widget\Animation\AnimatedScalar;
 
 /**
  * 滚动的**动画节律**：把"一次大位移"摊成"若干帧小位移"。

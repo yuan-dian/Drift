@@ -1,9 +1,20 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Picker;
 
 use Drift\Errors;
+use Drift\Text\LocalDate;
+use Drift\Text\LocalDateTime;
+use Drift\Text\LocalTime;
+use Drift\Text\YearMonth;
+use Drift\Widget\BuildContext;
+use Drift\Widget\Button;
+use Drift\Widget\ButtonVariant;
+use Drift\Widget\Row;
+use Drift\Widget\State;
+use Drift\Widget\StatefulWidget;
+use Drift\Widget\Widget;
 
 /**
  * 日期时间选择器 —— 触发框 + 浮层里**并排**的月历与时分秒列。
@@ -136,7 +147,7 @@ final class DateTimePicker extends StatefulWidget
     public function onChanged(callable $handler): static
     {
         $this->mutate();
-        $this->onChanged = $handler(...);
+        $this->onChanged = \Closure::fromCallable($handler);
 
         return $this;
     }

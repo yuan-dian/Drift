@@ -104,7 +104,7 @@ final class ComboBox extends StatefulWidget
     public function onChanged(callable $handler): static
     {
         $this->mutate();
-        $this->onChanged = $handler(...);
+        $this->onChanged = \Closure::fromCallable($handler);
 
         return $this;
     }

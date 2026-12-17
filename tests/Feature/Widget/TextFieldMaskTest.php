@@ -12,7 +12,7 @@ use Drift\Rendering\DisplayList;
 use Drift\Rendering\RecordingCanvas;
 use Drift\Text\Paragraph;
 use Drift\Widget\Element;
-use Drift\Widget\SemanticsBuilder;
+use Drift\Widget\Semantics\SemanticsBuilder;
 use Drift\Widget\TextField;
 
 /**

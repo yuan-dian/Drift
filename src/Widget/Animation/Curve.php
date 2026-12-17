@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Animation;
 
 /**
  * 缓动曲线 —— 把**线性进度**映射成**缓动进度**（定义域与值域都是 `0..1`）。

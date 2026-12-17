@@ -12,7 +12,7 @@ use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
 use Drift\Platform\Win32\Win32Platform;
 use Drift\Rendering\RenderBackend;
-use Drift\Widget\AnimationController;
+use Drift\Widget\Animation\AnimationController;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Element;
 use Drift\Widget\Progress;

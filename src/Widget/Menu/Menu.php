@@ -7,7 +7,7 @@ use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
 use Drift\Input\KeyResult;
 use Drift\Input\SemanticsRole;
-use Drift\Widget\ActivationContext;
+use Drift\Widget\Interaction\ActivationContext;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Button;
 use Drift\Widget\Column;

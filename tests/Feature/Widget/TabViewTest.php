@@ -10,7 +10,7 @@ use Drift\Dev\Smoke\Tree\CounterWidget;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
-use Drift\Widget\ActivationContext;
+use Drift\Widget\Interaction\ActivationContext;
 use Drift\Widget\Column;
 use Drift\Widget\Element;
 use Drift\Widget\Offstage;

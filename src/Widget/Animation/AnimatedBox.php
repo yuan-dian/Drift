@@ -1,10 +1,13 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Animation;
 
 use Drift\Layout\RenderAnimatedProxy;
 use Drift\Layout\RenderBox;
+use Drift\Widget\BuildContext;
+use Drift\Widget\SingleChildRenderObjectWidget;
+use Drift\Widget\Widget;
 
 /**
  * **隐式动画的盒修饰**：只写目标值，修饰变了它自己滑过去。

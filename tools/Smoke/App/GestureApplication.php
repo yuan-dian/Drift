@@ -6,7 +6,7 @@ namespace Drift\Dev\Smoke\App;
 use Drift\App\Application;
 use Drift\Widget\Button;
 use Drift\Widget\Column;
-use Drift\Widget\Drag\Draggable;
+use Drift\Widget\Interaction\Draggable;
 use Drift\Widget\Widget;
 
 /**

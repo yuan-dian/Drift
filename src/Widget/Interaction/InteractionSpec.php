@@ -1,10 +1,8 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Interaction;
 
-use Drift\Widget\Drag\Draggable;
-use Drift\Widget\Drag\DragTarget;
 use Drift\Widget\Menu\ContextMenu;
 
 /**

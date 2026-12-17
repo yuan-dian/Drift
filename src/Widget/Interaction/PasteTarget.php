@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Interaction;
 
 /**
  * **可粘贴面**的 State：焦点在它身上、又没在编辑时，`Ctrl+V` 的纯文本归它（A102）。

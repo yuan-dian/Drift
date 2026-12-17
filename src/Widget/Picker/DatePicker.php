@@ -1,9 +1,17 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Picker;
 
 use Drift\Errors;
+use Drift\Text\LocalDate;
+use Drift\Text\YearMonth;
+use Drift\Widget\BuildContext;
+use Drift\Widget\Button;
+use Drift\Widget\ButtonVariant;
+use Drift\Widget\State;
+use Drift\Widget\StatefulWidget;
+use Drift\Widget\Widget;
 
 /**
  * 日期选择器 —— 触发框 + 浮层月历（A3 第三件的第三前半，2026-10-29）。
@@ -116,7 +124,7 @@ final class DatePicker extends StatefulWidget
     public function onChanged(callable $handler): static
     {
         $this->mutate();
-        $this->onChanged = $handler(...);
+        $this->onChanged = \Closure::fromCallable($handler);
 
         return $this;
     }

@@ -16,6 +16,8 @@ use Drift\Rendering\ColorToken;
 use Drift\Rendering\Elevation;
 use Drift\Rendering\MetricToken;
 use Drift\Rendering\Path;
+use Drift\Widget\Interaction\Activatable;
+use Drift\Widget\Interaction\ActivationContext;
 
 /**
  * 按钮：`onPressed()` 是纯 UI 回调，`command()` 走命令系统（冒泡链）；按下即激活。

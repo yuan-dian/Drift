@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Drift\Widget\Traits;
 
 use Drift\Input\SemanticsRole;
-use Drift\Widget\SemanticsSpec;
+use Drift\Widget\Semantics\SemanticsSpec;
 
 /**
  * `Widget` 的**语义面**：给无障碍（UIA）看的名字/角色/值/范围/状态。

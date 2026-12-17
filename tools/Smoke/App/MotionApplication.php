@@ -4,10 +4,10 @@ declare(strict_types=1);
 namespace Drift\Dev\Smoke\App;
 
 use Drift\App\Application;
-use Drift\Widget\AnimationController;
+use Drift\Widget\Animation\AnimationController;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Element;
-use Drift\Widget\Curve;
+use Drift\Widget\Animation\Curve;
 use Drift\Widget\Padding;
 use Drift\Widget\Progress;
 use Drift\Widget\State;

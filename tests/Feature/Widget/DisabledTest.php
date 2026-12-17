@@ -14,7 +14,7 @@ use Drift\Input\SemanticsRole;
 use Drift\Layout\RenderBox;
 use Drift\Widget\Button;
 use Drift\Widget\Element;
-use Drift\Widget\SemanticsBuilder;
+use Drift\Widget\Semantics\SemanticsBuilder;
 use Drift\Widget\Widget;
 
 /**

@@ -10,6 +10,8 @@ use Drift\Rendering\ColorToken;
 use Drift\Rendering\MetricToken;
 use Drift\Rendering\SegmentedStyle;
 use Drift\Text\TextRole;
+use Drift\Widget\Interaction\Activatable;
+use Drift\Widget\Interaction\ActivationContext;
 
 /**
  * 分段控件的一段（`SegmentedControl` 的孩子，一般不单独用）。

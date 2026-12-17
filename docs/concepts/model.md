@@ -26,7 +26,9 @@ UI 线程亲和：后台结果不作为回调直接改树，而是以事件形�
 | 身份 / State | `Element` | 持 `State`；按身份调和；帧末 `settle()` 脏重建；不画、不算几何 |
 | 几何 / 绘制 | `RenderObject` → `RenderBox` | `layout()` 算尺寸与子盒相对位置；`paint()` 绘制；`hitTest()` 命中 |
 
-`Element` 住在 `src/Widget/` 而不是独立的目录，它是三棵树的中间一层，归 Widget 层管。
+`Element` 住在 `src/Widget/` 而不是独立的目录，它是三棵树的中间层，归 Widget 层管。
+
+控件层命名空间按「族 / 角色 / 值域」分：根目录平铺通用控件与核心机制（`Widget` / `Element` / `State` / `BuildContext`），`src/Widget/<族>/` 是共享协议或值对象的控件族（`Table` / `Picker` / `Menu` / `Animation`），跨族协议与值对象进角色命名空间（`Semantics` / `Interaction`），能力面与宿主 helper 的 trait 在 `Traits/`；时间值对象（`LocalDate` 一族与 `DateFormat`）住 `Drift\Text`。一个控件的 widget / state / box / element 同目录同前缀、整组搬；分组的登记表与最小规模由 `WidgetNamespaceTest` 守。
 
 造谁有唯一入口：`Widget::createElement()` 是唯一造元素入口，内部一处判断决定造哪种 Element；`Element::syncBox()` 是唯一造盒 / 换盒入口。这样避免每个控件各抄一句、漏抄却静默走错类型。挂载即封存：`Element::mount()` 先 `seal()` 掉 Widget，之后任何链式修改都会响亮失败，因此刷新只能整体换新描述，不会出现字段级半同步。
 

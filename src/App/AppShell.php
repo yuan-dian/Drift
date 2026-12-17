@@ -37,7 +37,7 @@ use Drift\Theme\ThemeData;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Element;
 use Drift\Widget\EnvironmentValues;
-use Drift\Widget\FocusHost;
+use Drift\Widget\Interaction\FocusHost;
 use Drift\Widget\Modal;
 use Drift\Widget\Snackbar;
 use Drift\Widget\State;
