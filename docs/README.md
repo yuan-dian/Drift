@@ -1,6 +1,6 @@
 # Drift 文档
 
-> 按"你要做什么"组织，不按目录分区。这里只回答"去哪看"；每页只描述现在是什么、怎么做。开发过程与失效判断进[变更日志](../CHANGELOG.md)和[裁决索引](decisions/README.md)。
+> 按"你要做什么"组织，不按目录分区。这里只回答"去哪看"；每页只描述现在是什么、怎么做或为什么。开发过程与失效判断进[变更日志](../CHANGELOG.md)和[裁决索引](decisions/README.md)。网页入口见[文档站](../docs-site/index.html)（深色顶栏 + 紫色主视觉，带文档检索）。
 
 ## 六条主线：从这里选一条
 
@@ -59,6 +59,8 @@
 
 ## 出问题：按症状查
 
+调试相关页先分清职责：概念看[调试模型](concepts/debug-model.md)（一帧怎么被记下来、如何查询回放）与[证据模型](concepts/evidence-model.md)（证据形态、投影与消费者）；能力现状看[调试器成熟度路线](concepts/debugger-roadmap.md)；动手操作看[调试器上手](guides/debug-walkthrough.md)；错误码与退化日志看[诊断体系与静默坑](guides/debugging.md)。
+
 | 症状 | 去哪 |
 |---|---|
 | 画面不对，想知道哪一帧、哪个节点导致的 | [调试器上手](guides/debug-walkthrough.md)——5 分钟从简报定位到节点 |
@@ -71,7 +73,7 @@
 
 ## 深入机制：理解为什么这样设计
 
-这四页解释机制，不是使用说明。先看前两页，遇到具体问题再回到上面按任务查。
+这五页解释机制，不是使用说明。先看前三页，遇到具体问题再回到上面按任务查。
 
 | 你想搞懂 | 去哪 |
 |---|---|
@@ -86,7 +88,7 @@
 | 主题 | 去哪 |
 |---|---|
 | `@api` / `@internal` 口径与公开面审查 | [API 面](reference/api-surface.md) |
-| 现行裁决与失效条件；新结论必须登记在这里 | [裁决索引](decisions/README.md) |
+| 现行裁决与失效条件；新结论按主题登记 | [裁决索引](decisions/README.md) · [架构与表达](decisions/architecture.md) · [编译器与代码纪律](decisions/compiler.md) · [异步与资源](decisions/async.md) · [平台与能力](decisions/platform.md) · [工程与知识](decisions/engineering.md) |
 | 调试器还差什么、按什么顺序补 | [调试器成熟度路线](concepts/debugger-roadmap.md) |
 | 提交、验证与发布纪律 | [协作流程](contributing/workflow.md) |
 | 示例、教程、控件图鉴与完整业务的定位 | [`examples/` 示例总览](../examples/README.md) |

@@ -32,7 +32,7 @@ const STALE_CLAIMS = [
     'docs/start/first-5-minutes.md' => [
         'yuan-dian/drift:@dev' => '安装口径保持 v0.1.0，不引入开发分支约束',
     ],
-    'docs/decisions/README.md' => [
+    'docs/decisions/platform.md' => [
         '| P5 | i18n 与 RTL | 不做。' => 'i18n 已落地，P5 不能再写不做',
     ],
     'docs/concepts/model.md' => [
@@ -254,19 +254,21 @@ foreach ($files as $file) {
     }
 }
 
-$decisions = (string) file_get_contents($docs . '/decisions/README.md');
-foreach (explode("\n", $decisions) as $line) {
-    if (!preg_match('/^\|\s*[ACNPE]\d+\s*\|/u', $line)) {
-        continue;
-    }
-    $decisionCount++;
-    $cells = explode('|', $line);
-    $expiry = isset($cells[4]) ? trim($cells[4]) : '';
-    if ($expiry === '' || $expiry === '-') {
-        $errors[] = 'docs/decisions/README.md: 裁决缺少失效条件 ' . trim($cells[1] ?? '');
-    }
-    if (preg_match('/^\|\s*A162\s*\|/u', $line) === 1 && !str_contains($line, 'ofCtx')) {
-        $errors[] = 'docs/decisions/README.md: A162 必须写清 of / ofCtx 的 arity 分工';
+foreach (glob($docs . '/decisions/*.md') ?: [] as $decisionFile) {
+    $label = substr($decisionFile, strlen($root) + 1);
+    foreach (explode("\n", (string) file_get_contents($decisionFile)) as $line) {
+        if (!preg_match('/^\|\s*[ACNPE]\d+\s*\|/u', $line)) {
+            continue;
+        }
+        $decisionCount++;
+        $cells = explode('|', $line);
+        $expiry = isset($cells[4]) ? trim($cells[4]) : '';
+        if ($expiry === '' || $expiry === '-') {
+            $errors[] = $label . ': 裁决缺少失效条件 ' . trim($cells[1] ?? '');
+        }
+        if (preg_match('/^\|\s*A162\s*\|/u', $line) === 1 && !str_contains($line, 'ofCtx')) {
+            $errors[] = $label . ': A162 必须写清 of / ofCtx 的 arity 分工';
+        }
     }
 }
 

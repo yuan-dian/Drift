@@ -1,0 +1,56 @@
+name: Pages
+
+# 发布文档站：docs-site/ 是站点根，页面用 assets/Drift-app-icon.svg（站点根相对），
+# 正式图标从仓库 assets/ 复制到产物 /assets/，本地预览用 docs-site/assets/ 的同名副本。
+# 首次使用需在仓库 Settings → Pages 把 Source 选为 GitHub Actions。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs-site/**
+      - docs/**
+      - CHANGELOG.md
+      - assets/Drift-app-icon.svg
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Stage site
+        run: |
+          mkdir -p _site/assets
+          cp -R docs-site/. _site/
+          cp -R docs _site/
+          cp CHANGELOG.md _site/
+          cp assets/Drift-app-icon.svg _site/assets/
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
