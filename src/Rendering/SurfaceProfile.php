@@ -50,6 +50,8 @@ final class SurfaceProfile
      *
      * ★ 为什么必须与耗时一起看：`op:shape 6.9µs/次` 混着全窗背景（百万像素）与
      *   16px 图标（几百像素），按次比较没有意义；除以面积才知道"每个像素多少钱"。
+     * ★ 单位是**设备像素**（已乘 dpr，与真实光栅工作量同量纲）：dpr≠1 时同一笔面积
+     *   是逻辑面积的 dpr² 倍，跨 dpr 比 `ms/Mpx` 需先按 dpr² 归一。
      * ★ `op:clip` / `op:layer` 不是像素操作 ⇒ 不进这个桶（面积恒 0 会让平均值失真）。
      *
      * @var array<string, int>
@@ -66,7 +68,7 @@ final class SurfaceProfile
      * 记一笔绘制原语耗时（`op:*`）。与 {@see self::add()} 分开两个桶，理由见 `$ops`。
      *
      * ★ 键名不带 `op:` 前缀也认，但调用方统一带 —— 量具里 `op:` 是"这不是帧段"的记号。
-     * ★ `$area` 是这一笔覆盖的像素数（逻辑像素，未乘 dpr）：只有像素类 op 传，
+     * ★ `$area` 是这一笔覆盖的**设备像素**数（已乘 dpr，设备几何直接相乘）：只有像素类 op 传，
      *   诊断时要看的是"每百万像素多少钱"，不是"每次多少钱"。
      */
     public static function addOp(string $key, int $elapsedNs, int $area = 0): void

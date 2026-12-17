@@ -350,6 +350,7 @@ struct XdndAtoms
     Atom uriList = 0;
     Atom actionCopy = 0;
     Atom dropProp = 0;
+    Atom typeList = 0;
 };
 
 static XdndAtoms g_xdndAtoms;
@@ -377,6 +378,7 @@ static const XdndAtoms &xdndAtoms()
             g_xdndAtoms.uriList = XInternAtom(d, "text/uri-list", 0);
             g_xdndAtoms.actionCopy = XInternAtom(d, "XdndActionCopy", 0);
             g_xdndAtoms.dropProp = XInternAtom(d, "_DRIFT_XDND_DROP", 0);
+            g_xdndAtoms.typeList = XInternAtom(d, "XdndTypeList", 0);
             g_xdndAtomsReady = true;
         }
     }
@@ -448,21 +450,22 @@ static long xdndPair(int a, int b)
 
 static bool xdndOffersUriList(Display *d, Window source, const XEvent &ev, const XdndAtoms &atoms)
 {
-    for (int i = 2; i <= 4; i++) {
-        if (ev.client.data[i] != 0 && (Atom)ev.client.data[i] == atoms.uriList) {
-            return true;
-        }
-    }
-    const Atom typeList = (Atom)(ev.client.data[1] & 0x00ffffffL);
-    if (typeList != 0) {
+    // 规范：data[1] 高字节是协议版本、bit0 是「源支持超过三种类型」标志，不是属性名；
+    // >3 种时完整列表在源窗口的 XdndTypeList 属性（type=XA_ATOM），data[2..4] 仍可能给出前三种。
+    if ((ev.client.data[1] & 1L) != 0) {
         long list[128];
         int count = 0;
-        if (getLongProperty(d, source, typeList, 0, list, 128, &count)) {
+        if (getLongProperty(d, source, atoms.typeList, XA_ATOM_TYPE, list, 128, &count)) {
             for (int i = 0; i < count; i++) {
                 if ((Atom)list[i] == atoms.uriList) {
                     return true;
                 }
             }
+        }
+    }
+    for (int i = 2; i <= 4; i++) {
+        if (ev.client.data[i] != 0 && (Atom)ev.client.data[i] == atoms.uriList) {
+            return true;
         }
     }
     return false;

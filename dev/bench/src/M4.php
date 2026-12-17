@@ -262,7 +262,9 @@ final class M4
             $v = (int) $row[1];
             $sum += $v;
             // 单位面积成本：`op:shape 6.9µs/次` 混着全窗背景与图标，按次比不可行动；
-            //   除以覆盖面积才知道这一笔是"像素多"还是"操作贵"。没有面积的原语显示 —。
+            //   除以覆盖面积才知道这一笔是"像素多"还是"操作贵"。面积按设备像素记
+            //   （A266）：dpr≠1 的 ms/Mpx 比逻辑口径小 dpr²，跨 dpr 对比先乘回 dpr²。
+            //   没有面积的原语显示 —。
             $area = SurfaceProfile::$opArea[(string) $row[0]] ?? 0;
             $perFrameArea = $frames > 0 ? (float) $area / (float) $frames : 0.0;
             $unit = $perFrameArea > 0.0
