@@ -24,6 +24,11 @@ use Drift\Widget\Widget;
  * ② **路由表** —— 首次挂载时冻结。表是数据、一次给定；跟着重建换表会让已缓存的
  *    页面与表不同源（旧表造的页留在缓存里，新表却以为自己是权威）。
  *
+ * ★ **懒挂载**：未访问的页不构造、不挂载（`$visited` 只登记首次成为当前页的
+ *   页名），首帧只付当前页的成本；访问过的页留在槽里 `Offstage` 保活。
+ *   与 Flutter `Navigator` / WinUI `NavigationCacheMode` 同向：**保活的是状态，
+ *   不是预建**。页槽仍按路由表顺序排，`key('page:' . $name)` 保证插页 / 重排不错位。
+ *
  * ★ **页名不是字段状态**：`build()` 里读一次源（`Readable::get()`）就是订阅，
  *   源变 ⇒ 本 State 标脏 ⇒ 重建时重新读。以前这里是 `watch()` + 手工同值门控，
  *   与 `State` 的依赖收集是同一件事的两份实现（2026-11-22 删掉）。
@@ -46,6 +51,9 @@ final class PageHostState extends State
     /** @var array<string, Widget> 页名 → 页面 Widget。**只造一次** */
     private array $pages = [];
 
+    /** @var array<string, true> 已访问页名集合（首次成为当前页时登记） */
+    private array $visited = [];
+
     /** @var array<string, AnimationController> 页名 → 出场进度（仅转场模式，懒建） */
     private array $fades = [];
 
@@ -61,7 +69,7 @@ final class PageHostState extends State
         return $this->page;
     }
 
-    /** @internal 冒烟夹具读它，证明缓存真的只造一次 */
+    /** @internal 冒烟夹具读它：已访问（已构造）页面实例数，证明缓存只造一次 */
     public function cachedCount(): int
     {
         return count($this->pages);
@@ -91,15 +99,23 @@ final class PageHostState extends State
         }
 
         $names = $table->names();
+        $inTable = \in_array($current, $names, true);
+        if ($inTable) {
+            $this->visited[$current] = true;
+        }
+
         $hosted = [];
         foreach ($names as $name) {
+            // ★ 未访问的页不建槽：构造工厂与子树挂载都推迟到首次进入。
             // ★ Key 是刚需：所有 Offstage 同类，无 Key 时 diff 退化为按位置配对，
             //   路由表顺序一变（插页/重排）State 就跟着错位到别的页。
-            $hosted[] = $this->slot($name, $name === $current);
+            if (isset($this->visited[$name])) {
+                $hosted[] = $this->slot($name, $name === $current);
+            }
         }
 
         // 当前页不在表里 ⇒ 什么都不显示（开放域，§12.1 第 2 条）
-        if (!\in_array($current, $names, true)) {
+        if (!$inTable) {
             $hosted[] = Offstage::make(new NoPage(), true);
         }
 

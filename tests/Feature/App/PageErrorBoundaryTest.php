@@ -49,12 +49,12 @@ final class PageErrorBoundaryTest extends SmokeTestCase
             (string) $caught?->caughtMessage(),
         );
         check('页面边界 · 坏页子树换成占位', $caught?->childAt(0)?->widget() instanceof ErrorPlaceholder);
-        check('页面边界 · 兄弟页照常构建（不是整窗占位）', $ok->builds === 1, 'builds=' . $ok->builds);
+        check('页面边界 · 未访问的兄弟页首帧不构建（懒挂载）', $ok->builds === 0, 'builds=' . $ok->builds);
 
-        // 切到兄弟页：窗口还活着，且兄弟页的 State 没被坏页牵连重建。
+        // 切到兄弟页：窗口还活着，且兄弟页只构建一次（不被坏页牵连重建）。
         $host->update(PageHost::make()->current('ok')->table($table));
         $host->settle();
-        check('页面边界 · 切到兄弟页仍可用', $ok->builds === 1, 'builds=' . $ok->builds);
+        check('页面边界 · 切到兄弟页仍可用（只构建一次）', $ok->builds === 1, 'builds=' . $ok->builds);
         $this->flushChecks();
     }
 
@@ -67,9 +67,12 @@ final class PageErrorBoundaryTest extends SmokeTestCase
 
         $host = PageHost::make()->current('ok')->table($table)->createElement();
         $host->mount(null, \smokeContext());
-        check('页面边界 · 前提：隐藏页不参与首帧可见遍历', $ok->builds === 1, 'builds=' . $ok->builds);
+        check('页面边界 · 前提：当前页首帧构建一次', $ok->builds === 1, 'builds=' . $ok->builds);
+        $caughtBefore = $host->findElement(static fn (Element $e): bool =>
+            $e instanceof ErrorBoundaryElement && $e->hasCaught());
+        check('页面边界 · 前提：未访问的坏页首帧不挂载（懒挂载）', $caughtBefore === null, \get_debug_type($caughtBefore));
 
-        // 隐藏页在切过去时才挂载；其构造期异常仍归该页的边界，不冒到窗口。
+        // 未访问页在切过去时才挂载；其构造期异常仍归该页的边界，不冒到窗口。
         $host->update(PageHost::make()->current('bad')->table($table));
         $host->settle();
 

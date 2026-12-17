@@ -99,9 +99,9 @@ RouteTable::make()->route('buttons', static fn(): Widget => new ButtonsPage());
 PageHost::make()->current($pageId)->table($table)->expanded();
 ```
 
-`RouteTable` 是数据（名字 → 工厂），`PageHost` 是容器：按名字缓存页面实例，换页走 `Offstage` 隐藏而非卸载。页名是稳定身份，和侧栏第几项无关，插页 / 重排不影响既有页。纯 UI 页切换用 `current()` 直接给页名；页名住在 Store 里就给一个可读通道（`->from($store->pageSource())`，`Cell` / `Computed` 都行，读它 = 订它）。`expanded()` 让页根 `ScrollView` 量到可视高。
+`RouteTable` 是数据（名字 → 工厂），`PageHost` 是容器：未访问的页不构造也不挂载，首次进入才调工厂、建子树，首帧只付当前页的成本；访问过的页按名字缓存实例，换页走 `Offstage` 隐藏而非卸载（保活）。页名是稳定身份，和侧栏第几项无关，插页 / 重排不影响既有页。纯 UI 页切换用 `current()` 直接给页名；页名住在 Store 里就给一个可读通道（`->from($store->pageSource())`，`Cell` / `Computed` 都行，读它 = 订它）。`expanded()` 让页根 `ScrollView` 量到可视高。
 
-全常驻容器在首帧就把所有页 mount 完，`initState()` 因此不再等于"用户进过这一页"。首次取数、注册日志槽这类"进页面才开始"的副作用放 `State::onActivate()`，它只跑一次。
+`TabView` 等常驻容器仍在首帧 mount 全部子页，`initState()` 因此不等于"用户进过这一页"。首次取数、注册日志槽这类"进页面才开始"的副作用放 `State::onActivate()`，它只在该页首次可见时跑一次（与容器是否懒挂载无关）。
 
 ## composer.json：每个应用自己一份
 
