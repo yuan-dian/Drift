@@ -155,6 +155,19 @@ final class X11CapabilitiesTest extends TestCase
         self::assertStringContainsString('text/uri-list', $cc);
         self::assertStringContainsString('files-dropped', $cc);
 
+        // XdndEnter 的 data[1] 是「版本 + bit0 = 有类型列表」标志，不是属性 Atom 名；
+        // >3 种类型时须读源窗口的 XdndTypeList 属性（type=XA_ATOM），否则 text/uri-list
+        // 排在前三种之后会被误判拒收（A266）。
+        self::assertStringContainsString('"XdndTypeList"', $cc);
+        $enterAt = strpos($cc, 'static bool xdndOffersUriList(');
+        $enterEnd = strpos($cc, 'static void handleXdndClientMessage(', $enterAt === false ? 0 : $enterAt);
+        $enterBody = $enterAt === false || $enterEnd === false
+            ? ''
+            : substr($cc, $enterAt, $enterEnd - $enterAt);
+        self::assertStringContainsString('ev.client.data[1] & 1', $enterBody);
+        self::assertStringContainsString('atoms.typeList, XA_ATOM_TYPE', $enterBody);
+        self::assertStringNotContainsString('0x00ffffff', $enterBody);
+
         // wait() 必须把壳内消化掉的 noop 事件吞掉，并用统一截止时刻兜住超时。
         $waitAt = strpos($cc, 'Array php_drift_x11_wait(');
         $waitBody = $waitAt === false ? '' : substr($cc, $waitAt, 8000);
