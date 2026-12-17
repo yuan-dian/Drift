@@ -6,7 +6,7 @@ namespace Drift\Widget\Table;
 use Drift\Errors;
 
 /**
- * `Table` 的**声明契约**：哪些写法在挂载期就该响亮失败，以及失败时说哪句话。
+ * `Table` 的**声明契约**：哪些写法在声明期就该响亮失败，以及失败时说哪句话。
  *
  * ## 为什么收口在一张表
  *
@@ -18,6 +18,11 @@ use Drift\Errors;
  * `capabilities()` 是能力名单，每条走 `read()` 的 `match` 取"声明 / 上报 / 修法"。
  * 加一种能力须同时补 `match` 分支与 `tests/Support/fatal_cases.php` 的 case：
  * 前者漏了会 `UnhandledMatchError`，后者漏了 `ConfigFailureTest` 会失败。
+ *
+ * ## 调用点
+ *
+ * 只由 `TableSpec::of()` 调 —— 即**声明变化时**跑一次，不落在 build / 滚动 / 悬停
+ * 的热路径上（旧实现挂在 `TableState::build()` 里，每帧重扫列数组）。
  *
  * @internal 应用只认 `Table`
  */
@@ -34,21 +39,19 @@ final class TableContract
     }
 
     /**
-     * 挂载期检查。任何一条不满足 ⇒ `Errors::report()`（退出码 3）。
+     * 声明期检查。任何一条不满足 ⇒ `Errors::report()`（退出码 3）。
      *
      * ★ 顺序有讲究：**结构问题先报**（`cell()` 列声明 editable）—— 它比"忘了接
      *   上报"更彻底，用户改完前者可能根本不需要后者。
-     *
-     * @param list<TableColumn> $columns
      */
-    public static function assert(Table $view, array $columns): void
+    public static function assert(TableSpec $spec, TableHandlers $handlers): void
     {
-        self::assertKeyOf($view);
-        self::assertEditableColumnsHaveField($columns);
-        self::assertNumericColumnsHaveField($columns);
+        self::assertKeyOf($spec);
+        self::assertEditableColumnsHaveField($spec->columns);
+        self::assertNumericColumnsHaveField($spec->columns);
 
         foreach (self::capabilities() as $capability) {
-            [$declared, $owner, $reported, $handler, $fix] = self::read($capability, $view, $columns);
+            [$declared, $owner, $reported, $handler, $fix] = self::read($capability, $spec, $handlers);
             if (!$declared || $reported) {
                 continue;
             }
@@ -67,44 +70,43 @@ final class TableContract
             );
         }
 
-        self::assertSortTargetsExist($view, $columns);
+        self::assertSortTargetsExist($spec);
     }
 
     /**
      * 一种能力的四个事实：声明了吗 / 声明者是谁 / 接上报了吗 / 缺的话怎么改。
      *
-     * @param list<TableColumn> $columns
      * @return array{0: bool, 1: string|null, 2: bool, 3: string, 4: string}
      */
-    private static function read(string $capability, Table $view, array $columns): array
+    private static function read(string $capability, TableSpec $spec, TableHandlers $handlers): array
     {
         return match ($capability) {
             // 表级声明：没有"哪一列"，文案里就不带列名。
             'selection' => [
-                $view->selectionSet() !== null,
+                $spec->selectionSource !== null,
                 null,
-                $view->selectionChangeHandler() !== null,
+                $handlers->onSelectionChange !== null,
                 'onSelectionChange',
                 'onSelectionChange(fn(TableSelection $next) => ...)',
             ],
             'sortable' => self::columnCapability(
-                $columns,
+                $spec->columns,
                 static fn(TableColumn $c): bool => $c->isSortable(),
-                $view->sortChangeHandler() !== null,
+                $handlers->onSortChange !== null,
                 'onSortChange',
                 'onSortChange(fn(TableSort $next) => ...)'
             ),
             'resizable' => self::columnCapability(
-                $columns,
+                $spec->columns,
                 static fn(TableColumn $c): bool => $c->isResizable(),
-                $view->columnResizeHandler() !== null,
+                $handlers->onColumnResize !== null,
                 'onColumnResize',
                 'onColumnResize(fn(string $key, float $w, bool $done) => ...)'
             ),
             'editable' => self::columnCapability(
-                $columns,
+                $spec->columns,
                 static fn(TableColumn $c): bool => $c->isEditable(),
-                $view->cellEditHandler() !== null,
+                $handlers->onCellEdit !== null,
                 'onCellEdit',
                 'onCellEdit(fn($rowKey, string $col, string $value) => ...)'
             ),
@@ -136,19 +138,20 @@ final class TableContract
     }
 
     /**
-     * `keyOf` 必填：它是列宽覆盖 / 选择集 / Shift 锚点的**唯一身份**。
+     * 行身份必填：它是列宽覆盖 / 选择集 / Shift 锚点的**唯一身份**。
      *
      * ★ 退化成"按序号当身份"时，数据一变选中行就指向另一行 —— 界面上完全正常。
+     * ★ 两种给法：数组/对象行用 `keyField('字段名')`；自定义数据源实现 `TableModel`。
      */
-    private static function assertKeyOf(Table $view): void
+    private static function assertKeyOf(TableSpec $spec): void
     {
-        if ($view->keyMapper() !== null) {
+        if ($spec->hasIdentity) {
             return;
         }
 
         Errors::report(
-            'Table 没有 keyOf —— 必须调 keyOf(fn(mixed $row): string|int => ...)。'
-            . "\n" . '理由：它是列宽覆盖、选择集、Shift 锚点的唯一身份（阶段 2~4 全靠它）。'
+            'Table 没有行身份 —— 必须调 keyField(\'字段名\')，或传入实现 TableModel 的数据源。'
+            . "\n" . '理由：行身份是列宽覆盖、选择集、Shift 锚点的唯一身份。'
         );
     }
 
@@ -156,7 +159,7 @@ final class TableContract
      * `cell()` 列不能编辑：编辑要"起始文本 + 提交到哪个字段"，而 `cell()` 只给
      * 一个任意 Widget。
      *
-     * ★ 在挂载期就说 —— 等到用户按 Enter 才报，那时候他已经在等结果了。
+     * ★ 在声明期就说 —— 等到用户按 Enter 才报，那时候他已经在等结果了。
      *
      * @param list<TableColumn> $columns
      */
@@ -184,7 +187,7 @@ final class TableContract
      *
      * ★ 不静默忽略：声明了 `numeric()` 而数字照样不带分组符，用户只会以为"这个语言
      *   不分组"，而真正的原因是这条列根本没走格式化。与 `editable()` + `cell()`
-     *   同一条纪律（结构上办不到 ⇒ 挂载期就说）。
+     *   同一条纪律（结构上办不到 ⇒ 声明期就说）。
      *
      * @param list<TableColumn> $columns
      */
@@ -213,18 +216,11 @@ final class TableContract
      *
      * ★ 反过来**不**检查 `columnWidths()` 里的多余 key：那是**历史偏好**（列删了、
      *   存盘的旧值还在），静默忽略才是对的。两条的差别在"这是历史还是现在"。
-     *
-     * @param list<TableColumn> $columns
      */
-    private static function assertSortTargetsExist(Table $view, array $columns): void
+    private static function assertSortTargetsExist(TableSpec $spec): void
     {
-        $known = [];
-        foreach ($columns as $column) {
-            $known[$column->keyName()] = true;
-        }
-
-        foreach ($view->sortState()->keys() as [$key, $_direction]) {
-            if (isset($known[$key])) {
+        foreach ($spec->sort->keys() as [$key, $_direction]) {
+            if (isset($spec->columnKeys[$key])) {
                 continue;
             }
 
@@ -232,7 +228,7 @@ final class TableContract
                 sprintf(
                     'Table 的排序指向了不存在的列 "%s"。现有列：%s',
                     $key,
-                    \implode(', ', \array_keys($known)),
+                    \implode(', ', \array_keys($spec->columnKeys)),
                 )
             );
         }

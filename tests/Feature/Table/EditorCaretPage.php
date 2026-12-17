@@ -34,7 +34,7 @@ final class EditorCaretPage extends Application
                     ->editable(),
             ],
             [['id' => 1, 'name' => '甲']],
-        )->keyOf(static fn(array $row): int => (int) $row['id'])
+        )->keyField('id')
             ->rowHeight(Fixtures::ROW_H)
             ->headerHeight(Fixtures::HEADER_H)
             ->onCellEdit(static function (int $rowKey, string $column, string $value): void {

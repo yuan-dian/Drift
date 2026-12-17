@@ -194,7 +194,7 @@ final class TablePage extends ShowcasePage
     private function table(): Table
     {
         $table = Table::make(self::columns(), $this->rowsNow())
-            ->keyOf(static fn(array $row): int => $row['id'])
+            ->keyField('id')
             ->rowHeight(self::ROW_HEIGHT)
             ->headerHeight(self::HEADER_HEIGHT)
             ->selectionFrom($this->selection)
@@ -269,7 +269,7 @@ final class TablePage extends ShowcasePage
      *
      * ★ 块的第 j 列落在光标列右侧第 j 列 ⇒ 落到 name 的是 `nameIndex - startIndex`。
      *   光标在 name 右侧（email / city / status）时块整段在不写列 ⇒ 一个字节都不写。
-     * ★ 行号直接 `+ $i`：本页 10000 行按 id 连续编号，`keyOf` 就是行号。
+     * ★ 行号直接 `+ $i`：本页 10000 行按 id 连续编号，行身份就是 `id`。
      *
      * @param list<list<string>> $block
      */

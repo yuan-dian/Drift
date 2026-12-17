@@ -271,7 +271,7 @@ $cases = [
     // 共同理由（G2）：这些错的形态都是"界面看起来正常，但某个交互永远不发生"
     // —— 比崩溃难查得多，所以必须当场响。
 
-    // `keyOf` 是列宽覆盖 / 选择集 / Shift 锚点的**唯一身份**。缺了若退化成"按序号"，
+    // 行身份是列宽覆盖 / 选择集 / Shift 锚点的**唯一身份**。缺了若退化成"按序号"，
     // 数据一变选中行就指向另一行，而界面上完全正常。
     'table-nokey' => static function () use ($mountTable): void {
         $mountTable(Table::make(
@@ -294,7 +294,7 @@ $cases = [
                     ->cell(static fn(array $row): Widget => Text::make('x')),
             ],
             [['a' => 1]],
-        )->keyOf(static fn(array $row): int => (int) $row['a']));
+        )->keyField('a'));
     },
 
     // 字段拼错 ⇒ 必须报"第几行 / 缺哪个 / 有哪些"，不是整列空白。
@@ -302,7 +302,7 @@ $cases = [
         $mountTable(Table::make(
             [TableColumn::make('a', 'A')->field('nmae')],
             [['name' => 'x']],
-        )->keyOf(static fn(array $row): string => (string) $row['name']));
+        )->keyField('name'));
     },
 
     // 声明了 selection 却没接 onSelectionChange ⇒ 点了没人收到（选中色停在旧值，
@@ -311,7 +311,7 @@ $cases = [
         $mountTable(Table::make(
             [TableColumn::make('a', 'A')->field('a')],
             [['a' => 1]],
-        )->keyOf(static fn(array $row): int => (int) $row['a'])
+        )->keyField('a')
             ->selection(TableSelection::none()));
     },
 
@@ -320,7 +320,7 @@ $cases = [
         $mountTable(Table::make(
             [TableColumn::make('a', 'A')->field('a')->sortable()],
             [['a' => 1]],
-        )->keyOf(static fn(array $row): int => (int) $row['a']));
+        )->keyField('a'));
     },
 
     // 列声明了 resizable() 却没接 onColumnResize ⇒ 手柄在、光标也变，拖半天列宽不动。
@@ -328,7 +328,7 @@ $cases = [
         $mountTable(Table::make(
             [TableColumn::make('a', 'A')->field('a')->resizable()],
             [['a' => 1]],
-        )->keyOf(static fn(array $row): int => (int) $row['a']));
+        )->keyField('a'));
     },
 
     // sort() 指向不存在的列 ⇒ 箭头永远画不出来（列 key 拼错时完全静默）。
@@ -336,7 +336,7 @@ $cases = [
         $mountTable(Table::make(
             [TableColumn::make('a', 'A')->field('a')->sortable()],
             [['a' => 1]],
-        )->keyOf(static fn(array $row): int => (int) $row['a'])
+        )->keyField('a')
             ->sort(TableSort::by('nope'))
             ->onSortChange(static function (TableSort $next, int $columnIndex): void {
             }));
@@ -353,7 +353,7 @@ $cases = [
         $mountTable(Table::make(
             [TableColumn::make('a', 'A')->field('a')->editable()],
             [['a' => 'x']],
-        )->keyOf(static fn(array $row): string => (string) $row['a']));
+        )->keyField('a'));
     },
 
     // `cell()` 列没有"起始文本 + 提交到哪个字段"，编辑结构上无从谈起。
@@ -361,7 +361,7 @@ $cases = [
         $mountTable(Table::make(
             [TableColumn::make('a', 'A')->cell(static fn(array $row): Widget => Text::make('x'))->editable()],
             [['a' => 'x']],
-        )->keyOf(static fn(array $row): string => (string) $row['a'])
+        )->keyField('a')
             ->onCellEdit(static function (): void {
             }));
     },
@@ -371,7 +371,7 @@ $cases = [
         $mountTable(Table::make(
             [TableColumn::make('a', 'A')->cell(static fn(array $row): Widget => Text::make('1'))->numeric()],
             [['a' => 1]],
-        )->keyOf(static fn(array $row): string => (string) $row['a']));
+        )->keyField('a'));
     },
 
     // ── 布局失败路径（§13.1 的 C5 / C6 与 G2；迁自 `tools/smoke.php` 的 ⑮ 段）──

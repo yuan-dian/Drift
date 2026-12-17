@@ -165,7 +165,7 @@ final class SortTest extends SmokeTestCase
             Table::make(
                 [TableColumn::make('id', 'ID')->field('id')->sortable()],
                 Fixtures::rows(6),
-            )->keyOf(static fn(array $row): int => $row['id'])
+            )->keyField('id')
                 ->rowHeight(Fixtures::ROW_H)
                 ->headerHeight(Fixtures::HEADER_H)
                 ->selection(TableSelection::none())

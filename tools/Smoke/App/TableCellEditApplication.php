@@ -86,7 +86,7 @@ final class TableCellEditApplication extends Application
                         ->editable(),
                 ],
                 $this->store->rows->get(),
-            )->keyOf(static fn(array $row): int => (int) $row['id'])
+            )->keyField('id')
                 ->rowHeight(40.0)
                 ->headerHeight(32.0)
                 ->onSortChange(function (mixed $sort, int $columnIndex): void {

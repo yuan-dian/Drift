@@ -28,6 +28,20 @@ namespace Drift\Widget\Table;
 final readonly class TableRange
 {
     /**
+     * 归一化行 key 集（O(1) 命中；`rows` 仍是原始顺序的 list，两份一致）。
+     *
+     * @var array<string, true>
+     */
+    private array $rowSet;
+
+    /**
+     * 归一化列 key 集（`null` = 整行）。
+     *
+     * @var array<string, true>|null
+     */
+    private ?array $colSet;
+
+    /**
      * @param list<string|int> $rows 行 key（摊平，顺序 = 选区建立时的行序）
      * @param ?list<string> $cols 列 key；`null` = **整行**（所有列，含将来新增的列）
      */
@@ -35,6 +49,23 @@ final readonly class TableRange
         public array $rows,
         public ?array $cols = null,
     ) {
+        $rowSet = [];
+        foreach ($rows as $key) {
+            $rowSet[self::norm($key)] = true;
+        }
+
+        $this->rowSet = $rowSet;
+
+        if ($cols === null) {
+            $this->colSet = null;
+        } else {
+            $colSet = [];
+            foreach ($cols as $key) {
+                $colSet[self::norm($key)] = true;
+            }
+
+            $this->colSet = $colSet;
+        }
     }
 
     /** 整行选区（Rows 行为的唯一形态） */
@@ -56,38 +87,26 @@ final readonly class TableRange
     /**
      * 这一行在不在选区里。
      *
-     * ★ 逐项 `===`：`in_array(..., true)` 语义也对，但元素通常 1~3 个，
-     *   手写循环顺手再挡一次 key 类型混用。
+     * ★ 构造时已归一化成哈希集 —— 命中是 O(1)。选区可能覆盖上万行（全选 / 长距离
+     *   Shift），渲染期每格都要查，线性扫会把每帧成本抬成可见格 × 选中行数。
      */
     public function coversRow(string|int $rowKey): bool
     {
-        foreach ($this->rows as $each) {
-            if ($each === $rowKey) {
-                return true;
-            }
-        }
-
-        return false;
+        return isset($this->rowSet[self::norm($rowKey)]);
     }
 
     /** 这一**格**在不在选区里（整行选区恒看行；列选区还要列 key 命中） */
     public function covers(string|int $rowKey, string $colKey): bool
     {
-        if (!$this->coversRow($rowKey)) {
+        if (!isset($this->rowSet[self::norm($rowKey)])) {
             return false;
         }
 
-        if ($this->cols === null) {
+        if ($this->colSet === null) {
             return true;
         }
 
-        foreach ($this->cols as $each) {
-            if ($each === $colKey) {
-                return true;
-            }
-        }
-
-        return false;
+        return isset($this->colSet[self::norm($colKey)]);
     }
 
     /**
@@ -97,5 +116,11 @@ final readonly class TableRange
     public function equals(self $other): bool
     {
         return $this->rows === $other->rows && $this->cols === $other->cols;
+    }
+
+    /** 与 `TableSelection::norm()` 同口径：PHP 数组键会把 int 与数字串合并，必须带类型前缀 */
+    private static function norm(string|int $key): string
+    {
+        return \is_int($key) ? 'i:' . $key : 's:' . $key;
     }
 }

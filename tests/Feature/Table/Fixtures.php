@@ -70,7 +70,7 @@ final class Fixtures
         ];
 
         return Table::make($columns, self::rows($count))
-            ->keyOf(static fn(array $row): int => $row['id'])
+            ->keyField('id')
             ->rowHeight(self::ROW_H)
             ->headerHeight(self::HEADER_H);
     }
@@ -291,7 +291,7 @@ final class Fixtures
                 TableColumn::make('name', '姓名')->field('name'),
             ],
             self::rows(6),
-        )->keyOf(static fn(array $row): int => $row['id'])
+        )->keyField('id')
             ->rowHeight(self::ROW_H)
             ->headerHeight(self::HEADER_H)
             ->selection($sel)
@@ -350,7 +350,7 @@ final class Fixtures
                 TableColumn::make('city', '城市')->field('city'),
             ],
             self::rows(6),
-        )->keyOf(static fn(array $row): int => $row['id'])
+        )->keyField('id')
             ->rowHeight(self::ROW_H)
             ->headerHeight(self::HEADER_H)
             ->sort($sort)
@@ -377,7 +377,7 @@ final class Fixtures
                 TableColumn::make('city', '城市')->field('city'),   // ← 不 resizable：不该有手柄
             ],
             self::rows(4),
-        )->keyOf(static fn(array $row): int => $row['id'])
+        )->keyField('id')
             ->rowHeight(self::ROW_H)
             ->headerHeight(self::HEADER_H)
             ->columnWidths($overrides)
@@ -470,7 +470,7 @@ final class Fixtures
                 TableColumn::make('city', '城市')->field('city')->width(TableColumnWidth::flex(1.0)),
             ],
             self::rows($count),
-        )->keyOf(static fn(array $row): int => $row['id'])
+        )->keyField('id')
             ->columnWidths(['id' => 500.0, 'name' => 400.0, 'city' => 300.0])
             ->rowHeight(self::ROW_H)
             ->headerHeight(self::HEADER_H);

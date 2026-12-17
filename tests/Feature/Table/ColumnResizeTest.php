@@ -194,7 +194,7 @@ final class ColumnResizeTest extends SmokeTestCase
                         ->width(TableColumnWidth::flex(1.0)),
                 ],
                 Fixtures::rows(3),
-            )->keyOf(static fn(array $row): int => $row['id'])
+            )->keyField('id')
                 ->rowHeight(Fixtures::ROW_H)
                 ->headerHeight(Fixtures::HEADER_H),
         );

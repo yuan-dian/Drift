@@ -72,7 +72,7 @@ final class TableResizeApplication extends Application
                 ['id' => 2, 'name' => 'b'],
                 ['id' => 3, 'name' => 'c'],
             ],
-        )->keyOf(static fn(array $row): int => (int) $row['id'])
+        )->keyField('id')
             ->rowHeight(40.0)
             ->headerHeight(32.0)
             ->sort(TableSort::none())

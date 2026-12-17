@@ -274,7 +274,7 @@ if (str_starts_with($caseArg, '--case=')) {
         $widget->background(Color::white()); // 封存后改样式 ⇒ 必须响亮失败
     }
 
-// Table 的 11 个配置面 case（缺 keyOf / fixed(0) / field+cell / 字段拼错 /
+// Table 的 11 个配置面 case（缺行身份 / fixed(0) / field+cell / 字段拼错 /
 //   tests/Feature/Table/ConfigFailureTest.php · tests/Support/fatal_cases.php
     if ($case === 'taskerr') {
         // 后台任务失败且**没给 onError** ⇒ 必须走 Fatal 序列（§17.4.2 的错误通道）：

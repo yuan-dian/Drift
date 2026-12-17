@@ -62,7 +62,7 @@ final class ScrollHandleTest extends SmokeTestCase
             TableColumn::make('id', 'ID')->field('id')->width(TableColumnWidth::fixed(300.0)),
             TableColumn::make('name', '姓名')->field('name')->width(TableColumnWidth::fixed(300.0)),
         ], $rows)
-            ->keyOf(static fn(array $row): int => (int) $row['id'])
+            ->keyField('id')
             ->rowHeight(40.0)
             ->headerHeight(32.0)
             ->controller($ctl);

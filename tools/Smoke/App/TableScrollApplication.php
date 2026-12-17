@@ -69,7 +69,7 @@ final class TableScrollApplication extends Application
                     ->width(TableColumnWidth::fixed(300.0)),
             ],
             $rows,
-        )->keyOf(static fn(array $row): int => (int) $row['id'])
+        )->keyField('id')
             ->rowHeight(40.0)
             ->headerHeight(32.0);
 

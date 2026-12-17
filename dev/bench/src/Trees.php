@@ -80,7 +80,7 @@ final class Trees
         [$columns, $data] = self::tableData($rows, $cols, $colWidth);
 
         return Table::make($columns, $data)
-            ->keyOf(static fn(array $row): int => (int) $row['id']);
+            ->keyField('id');
     }
 
     /** @var array<string, array{0: list<TableColumn>, 1: list<array<string, mixed>>}> */
