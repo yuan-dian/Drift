@@ -1,14 +1,16 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Semantics;
 
 use Drift\Core\Pipeline;
 use Drift\Geometry\Axis;
 use Drift\Input\SemanticsNode;
-use Drift\Input\SemanticsRole;
 use Drift\Input\SemanticsTree;
 use Drift\Layout\RenderBox;
+use Drift\Widget\Element;
+use Drift\Widget\Key;
+use Drift\Widget\Widget;
 
 /**
  * 语义树构建器。

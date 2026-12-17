@@ -13,6 +13,7 @@ use Drift\Input\TextKeymap;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderTextArea;
 use Drift\Text\Paragraph;
+use Drift\Widget\Animation\Curve;
 use Drift\Widget\Traits\ScrollControllerHost;
 use Drift\Widget\Traits\SingleAxisScrollHost;
 

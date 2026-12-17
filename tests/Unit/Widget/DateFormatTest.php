@@ -6,13 +6,13 @@ namespace Drift\Dev\Tests\Unit\Widget;
 use Drift\Text\DateFormatData;
 use Drift\Text\Locale;
 use Drift\Widget\BuildContext;
-use Drift\Widget\DateFormat;
-use Drift\Widget\DatePicker;
-use Drift\Widget\DateTimePicker;
+use Drift\Text\DateFormat;
+use Drift\Widget\Picker\DatePicker;
+use Drift\Widget\Picker\DateTimePicker;
 use Drift\Widget\EnvironmentValues;
-use Drift\Widget\LocalDate;
-use Drift\Widget\LocalDateTime;
-use Drift\Widget\LocalTime;
+use Drift\Text\LocalDate;
+use Drift\Text\LocalDateTime;
+use Drift\Text\LocalTime;
 use PHPUnit\Framework\TestCase;
 
 /**

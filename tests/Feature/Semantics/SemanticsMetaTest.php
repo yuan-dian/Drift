@@ -8,7 +8,7 @@ use Drift\Geometry\Size;
 use Drift\Input\SemanticsNode;
 use Drift\Widget\Button;
 use Drift\Widget\Element;
-use Drift\Widget\SemanticsBuilder;
+use Drift\Widget\Semantics\SemanticsBuilder;
 use Drift\Widget\Widget;
 use PHPUnit\Framework\TestCase;
 

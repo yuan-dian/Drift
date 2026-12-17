@@ -6,7 +6,7 @@ namespace Drift\Dev\Tests\Feature\Table;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Input\SemanticsTree;
 use Drift\Widget\Element;
-use Drift\Widget\SemanticsBuilder;
+use Drift\Widget\Semantics\SemanticsBuilder;
 use Drift\Widget\Table\Table;
 use Drift\Widget\Table\TableSelection;
 use Drift\Widget\Table\TableSelectionBehavior;

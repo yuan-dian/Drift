@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Semantics;
 
 /**
  * 控件接受"语义层写入一个值"（UIA `IValueProvider::SetValue` /

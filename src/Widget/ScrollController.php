@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Drift\Widget;
 
+use Drift\Widget\Animation\Curve;
+
 /**
  * 滚动的**外部句柄**：读位置、命令滚动、收位置回调。
  *

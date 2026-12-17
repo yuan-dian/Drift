@@ -20,7 +20,7 @@ use Drift\Widget\Checkbox;
 use Drift\Widget\Column;
 use Drift\Widget\Element;
 use Drift\Widget\Radio;
-use Drift\Widget\SemanticsBuilder;
+use Drift\Widget\Semantics\SemanticsBuilder;
 use Drift\Widget\Toggle;
 
 /**

@@ -3,9 +3,9 @@ declare(strict_types=1);
 
 namespace Drift\Widget\Traits;
 
-use Drift\Widget\Drag\Draggable;
-use Drift\Widget\Drag\DragTarget;
-use Drift\Widget\InteractionSpec;
+use Drift\Widget\Interaction\Draggable;
+use Drift\Widget\Interaction\DragTarget;
+use Drift\Widget\Interaction\InteractionSpec;
 use Drift\Widget\Menu\ContextMenu;
 
 /**

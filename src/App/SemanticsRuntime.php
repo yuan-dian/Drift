@@ -13,9 +13,9 @@ use Drift\Input\SemanticsScrollEvent;
 use Drift\Input\SemanticsSetValueEvent;
 use Drift\Input\SemanticsTree;
 use Drift\Widget\Element;
-use Drift\Widget\SemanticsBuilder;
-use Drift\Widget\SemanticsExpandable;
-use Drift\Widget\SemanticsValueEditable;
+use Drift\Widget\Semantics\SemanticsBuilder;
+use Drift\Widget\Semantics\SemanticsExpandable;
+use Drift\Widget\Semantics\SemanticsValueEditable;
 
 /**
  * 语义树推送与 UIA 动作：一个窗口一份。

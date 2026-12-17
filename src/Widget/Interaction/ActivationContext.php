@@ -1,9 +1,10 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Interaction;
 
 use Drift\Commands\CommandArg;
+use Drift\Widget\Element;
 
 /**
  * 一次"激活"的上下文 —— 控件被激活时，框架能告诉它什么。

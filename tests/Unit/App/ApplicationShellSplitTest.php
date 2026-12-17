@@ -32,7 +32,7 @@ use Drift\Geometry\Size;
 use Drift\Input\InputEvent;
 use Drift\Input\ThemeChangedEvent;
 use Drift\Input\WindowDeactivatedEvent;
-use Drift\Widget\FocusHost;
+use Drift\Widget\Interaction\FocusHost;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 

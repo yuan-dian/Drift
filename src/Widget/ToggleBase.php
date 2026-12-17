@@ -10,6 +10,8 @@ use Drift\Rendering\ColorToken;
 use Drift\Rendering\MetricToken;
 use Drift\Rendering\ToggleStyle;
 use Drift\Text\TextRole;
+use Drift\Widget\Interaction\Activatable;
+use Drift\Widget\Interaction\ActivationContext;
 
 /**
  * 开关类控件的共同基座：`Checkbox` / `Radio` / `Toggle`。

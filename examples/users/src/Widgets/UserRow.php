@@ -7,7 +7,7 @@ use Drift\Commands\CommandArg;
 use Drift\Input\CursorShape;
 use Drift\Widget\Button;
 use Drift\Widget\BuildContext;
-use Drift\Widget\Drag\Draggable;
+use Drift\Widget\Interaction\Draggable;
 use Drift\Widget\Menu\ContextMenu;
 use Drift\Widget\Menu\MenuItem;
 use Drift\Widget\Row;

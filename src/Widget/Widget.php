@@ -9,6 +9,8 @@ use Drift\Input\CursorShape;
 use Drift\Input\FocusNode;
 use Drift\Rendering\Color;
 use Drift\Rendering\Modifier;
+use Drift\Widget\Interaction\InteractionSpec;
+use Drift\Widget\Semantics\SemanticsSpec;
 use Drift\Widget\Traits\WidgetFocus;
 use Drift\Widget\Traits\WidgetInteraction;
 use Drift\Widget\Traits\WidgetModifiers;

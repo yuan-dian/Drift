@@ -1,7 +1,9 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Interaction;
+
+use Drift\Widget\Element;
 
 /**
  * 能把焦点交给别的 Element 的宿主（一个应用一份，由 `Application` 实现）。

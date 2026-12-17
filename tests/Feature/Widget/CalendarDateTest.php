@@ -4,8 +4,8 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Feature\Widget;
 
 use Drift\Dev\Tests\Support\SmokeTestCase;
-use Drift\Widget\LocalDate;
-use Drift\Widget\YearMonth;
+use Drift\Text\LocalDate;
+use Drift\Text\YearMonth;
 
 /**
  * `YearMonth` / `LocalDate`：日历的两个值对象（A3 第三件的前置，2026-10-29）。

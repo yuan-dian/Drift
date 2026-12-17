@@ -1,7 +1,12 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Animation;
+
+use Drift\Widget\BuildContext;
+use Drift\Widget\Opacity;
+use Drift\Widget\State;
+use Drift\Widget\Widget;
 
 /**
  * `AnimatedOpacity` 的节律（细节见那边的类注释）。

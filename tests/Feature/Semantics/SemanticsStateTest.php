@@ -10,7 +10,7 @@ use Drift\Input\SemanticsTree;
 use Drift\Widget\Button;
 use Drift\Widget\Column;
 use Drift\Widget\Element;
-use Drift\Widget\SemanticsBuilder;
+use Drift\Widget\Semantics\SemanticsBuilder;
 use Drift\Widget\SizedBox;
 use Drift\Widget\TreeNode;
 use Drift\Widget\TreeView;

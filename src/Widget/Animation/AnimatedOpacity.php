@@ -1,10 +1,13 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Animation;
 
 use Drift\Errors;
 use Drift\Layout\RenderAnimatedProxy;
+use Drift\Widget\State;
+use Drift\Widget\StatefulWidget;
+use Drift\Widget\Widget;
 
 /**
  * **隐式动画**的不透明度：只写目标值，值变了它自己滑过去。

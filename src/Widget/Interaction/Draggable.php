@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget\Drag;
+namespace Drift\Widget\Interaction;
 
 /**
  * 拖动**源**的声明（§A.3.5，应用内拖放，零平台端口）。

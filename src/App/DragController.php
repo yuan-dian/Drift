@@ -3,8 +3,8 @@ declare(strict_types=1);
 
 namespace Drift\App;
 
-use Drift\Widget\Drag\Draggable;
-use Drift\Widget\Drag\DragTarget;
+use Drift\Widget\Interaction\Draggable;
+use Drift\Widget\Interaction\DragTarget;
 use Drift\Widget\Element;
 
 /**

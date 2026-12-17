@@ -6,7 +6,7 @@ namespace Drift\Testing;
 use Drift\Layout\RenderText;
 use Drift\Widget\Button;
 use Drift\Widget\Element;
-use Drift\Widget\SemanticsSpec;
+use Drift\Widget\Semantics\SemanticsSpec;
 use Drift\Widget\Text;
 
 /**

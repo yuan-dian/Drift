@@ -7,7 +7,7 @@ use Drift\Geometry\Axis;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Size;
 use Drift\Layout\RenderScrollView;
-use Drift\Widget\Curve;
+use Drift\Widget\Animation\Curve;
 
 /**
  * `ScrollView` / `LazyList` 共用的 `Scrollable` + `ScrollMetrics` 面。

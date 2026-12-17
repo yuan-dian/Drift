@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Drift\Dev\Smoke\App;
 
 use Drift\App\Application;
-use Drift\Widget\AnimatedOpacity;
+use Drift\Widget\Animation\AnimatedOpacity;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Column;
 use Drift\Widget\Element;

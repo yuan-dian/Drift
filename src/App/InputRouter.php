@@ -16,8 +16,8 @@ use Drift\Input\PointerEvent;
 use Drift\Input\ScrollEvent;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderObject;
-use Drift\Widget\Activatable;
-use Drift\Widget\ActivationContext;
+use Drift\Widget\Interaction\Activatable;
+use Drift\Widget\Interaction\ActivationContext;
 use Drift\Widget\Element;
 
 /**

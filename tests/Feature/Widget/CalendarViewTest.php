@@ -9,13 +9,13 @@ use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
-use Drift\Widget\ActivationContext;
+use Drift\Widget\Interaction\ActivationContext;
 use Drift\Widget\Button;
-use Drift\Widget\CalendarView;
+use Drift\Widget\Picker\CalendarView;
 use Drift\Widget\Element;
 use Drift\Widget\IconButton;
-use Drift\Widget\LocalDate;
-use Drift\Widget\YearMonth;
+use Drift\Text\LocalDate;
+use Drift\Text\YearMonth;
 
 /**
  * `CalendarView`：月历网格（A3 第三件的前半，2026-10-29）。

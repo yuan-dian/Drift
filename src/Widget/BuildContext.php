@@ -5,6 +5,7 @@ namespace Drift\Widget;
 
 use Drift\Rendering\Color;
 use Drift\Text\BuiltinMessages;
+use Drift\Text\DateFormat;
 use Drift\Text\Locale;
 use Drift\Text\Messages;
 use Drift\Text\NumberFormat;

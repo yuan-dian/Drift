@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Drift\App;
 
 use Drift\Widget\Element;
-use Drift\Widget\FocusHost;
+use Drift\Widget\Interaction\FocusHost;
 
 /**
  * `FocusHost` / `FocusReadHost` 的窄适配器：前者供控件层请求移焦，后者供只要焦点链

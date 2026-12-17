@@ -15,10 +15,10 @@ use Drift\Widget\ComboBox;
 use Drift\Widget\Element;
 use Drift\Widget\EnvironmentValues;
 use Drift\Widget\ErrorPlaceholder;
-use Drift\Widget\LocalTime;
+use Drift\Text\LocalTime;
 use Drift\Widget\Select;
 use Drift\Widget\Text;
-use Drift\Widget\TimeView;
+use Drift\Widget\Picker\TimeView;
 use Drift\Widget\Widget;
 use PHPUnit\Framework\TestCase;
 

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Animation;
 
 use Drift\Rendering\AnimatedValue;
 use Drift\Rendering\AnimationHost;

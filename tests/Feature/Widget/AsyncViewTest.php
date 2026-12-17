@@ -7,7 +7,7 @@ use Drift\Async\AsyncValue;
 use Drift\Errors;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\State\Cell;
-use Drift\Widget\ActivationContext;
+use Drift\Widget\Interaction\ActivationContext;
 use Drift\Widget\AsyncView;
 use Drift\Widget\Button;
 use Drift\Widget\Element;

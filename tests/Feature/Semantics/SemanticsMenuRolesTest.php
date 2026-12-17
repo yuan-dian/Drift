@@ -14,7 +14,7 @@ use Drift\Widget\Element;
 use Drift\Widget\Menu\Menu;
 use Drift\Widget\Menu\MenuBar;
 use Drift\Widget\Menu\MenuItem;
-use Drift\Widget\SemanticsBuilder;
+use Drift\Widget\Semantics\SemanticsBuilder;
 use Drift\Widget\Text;
 use Drift\Widget\Widget;
 

@@ -3,10 +3,10 @@ declare(strict_types=1);
 
 namespace Drift\Routing;
 
-use Drift\Widget\AnimationController;
+use Drift\Widget\Animation\AnimationController;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Column;
-use Drift\Widget\Curve;
+use Drift\Widget\Animation\Curve;
 use Drift\Widget\ErrorBoundary;
 use Drift\Widget\Expanded;
 use Drift\Widget\Offstage;

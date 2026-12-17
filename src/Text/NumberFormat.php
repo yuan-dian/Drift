@@ -17,8 +17,8 @@ namespace Drift\Text;
  * - **小数位按语言收窄**：全部 locale 的 `standard` 都是 `#,##0.###`（最多 3 位、
  *   最少 0 位）。要固定位数自己传 `$decimals`。
  *
- * 住 `Text`（只依赖 `Locale`）—— 与 `Widget\DateFormat` 的差别是后者要读 `LocalDate`，
- * 而 `Text` 层不许反向依赖 `Widget`。
+ * 住 `Text`（只依赖 `Locale`）；`DateFormat` 也住这里（读 `LocalDate` / `Locale`），
+ * `Text` 层不反向依赖 `Widget`。
  *
  * @api
  */

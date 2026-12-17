@@ -1,12 +1,24 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Picker;
 
 use Drift\Geometry\EdgeInsets;
 use Drift\Input\SemanticsRole;
 use Drift\Layout\ScrollBarGeometry;
+use Drift\Text\LocalTime;
+use Drift\Widget\BuildContext;
+use Drift\Widget\Button;
+use Drift\Widget\ButtonVariant;
+use Drift\Widget\Center;
+use Drift\Widget\Column;
+use Drift\Widget\LazyColumn;
+use Drift\Widget\Row;
 use Drift\Widget\ScrollView;
+use Drift\Widget\SizedBox;
+use Drift\Widget\StatelessWidget;
+use Drift\Widget\Text;
+use Drift\Widget\Widget;
 
 /**
  * 时分秒列选择器（受控：值住应用的 State，点选只回调 `onChanged`）。

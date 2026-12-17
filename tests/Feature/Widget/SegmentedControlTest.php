@@ -24,11 +24,11 @@ use Drift\Input\PointerEvent;
 use Drift\Input\SemanticsRole;
 use Drift\Text\TextRole;
 use Drift\Text\TextStyle;
-use Drift\Widget\ActivationContext;
+use Drift\Widget\Interaction\ActivationContext;
 use Drift\Widget\Element;
 use Drift\Widget\Segment;
 use Drift\Widget\SegmentedControl;
-use Drift\Widget\SemanticsBuilder;
+use Drift\Widget\Semantics\SemanticsBuilder;
 
 /**
  * 分段控件（㊺，W8-2 第一个控件，2026-10-23）。

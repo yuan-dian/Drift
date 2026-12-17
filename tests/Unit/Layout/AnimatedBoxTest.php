@@ -10,7 +10,7 @@ use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
 use Drift\Layout\RenderAnimatedProxy;
-use Drift\Widget\AnimatedBox;
+use Drift\Widget\Animation\AnimatedBox;
 use Drift\Widget\Element;
 use Drift\Widget\SizedBox;
 use Drift\Widget\Widget;

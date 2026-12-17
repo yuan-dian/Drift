@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Widget;
 
 use Drift\Input\SemanticsRole;
+use Drift\Widget\Semantics\SemanticsValueEditable;
 use Drift\Widget\Traits\TextInputConfig;
 
 /**

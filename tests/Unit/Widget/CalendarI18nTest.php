@@ -7,11 +7,11 @@ use Drift\Text\ArrayMessages;
 use Drift\Text\Locale;
 use Drift\Text\Messages;
 use Drift\Widget\BuildContext;
-use Drift\Widget\CalendarView;
+use Drift\Widget\Picker\CalendarView;
 use Drift\Widget\Element;
 use Drift\Widget\EnvironmentValues;
 use Drift\Widget\Text;
-use Drift\Widget\YearMonth;
+use Drift\Text\YearMonth;
 use PHPUnit\Framework\TestCase;
 
 /**

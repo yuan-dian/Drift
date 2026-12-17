@@ -17,7 +17,7 @@ final class Project
     public const FRAMEWORK_PREFIX = 'Drift\\';
 
     /** 默认扫描根（相对仓库根） */
-    public const DEFAULT_DIRS = ['src', 'devtools', 'tools', 'tests', 'examples', 'dev'];
+    public const DEFAULT_DIRS = ['src', 'devtools', 'tools', 'tests', 'examples', 'dev', 'testing'];
 
     /**
      * 应用工程的受检根（相对工程根）。

@@ -7,6 +7,7 @@ use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
 use Drift\Input\SemanticsRole;
 use Drift\State\Subject;
+use Drift\Widget\Semantics\SemanticsValueEditable;
 
 /**
  * 下拉选择。交出一个「Button（Default 变体）+ 三条声明」：overlayPanel 浮出选项面板、
@@ -99,7 +100,7 @@ final class Select extends StatefulWidget implements SemanticsValueEditable
     public function onChanged(callable $handler): static
     {
         $this->mutate();
-        $this->onChanged = $handler(...);
+        $this->onChanged = \Closure::fromCallable($handler);
 
         return $this;
     }

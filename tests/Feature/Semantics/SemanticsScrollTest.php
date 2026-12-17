@@ -11,7 +11,7 @@ use Drift\Widget\Column;
 use Drift\Widget\Element;
 use Drift\Widget\ScrollController;
 use Drift\Widget\ScrollView;
-use Drift\Widget\SemanticsBuilder;
+use Drift\Widget\Semantics\SemanticsBuilder;
 use Drift\Widget\SizedBox;
 use Drift\Widget\Table\Table;
 use Drift\Widget\Table\TableColumn;

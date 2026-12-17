@@ -4,8 +4,8 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Unit\Widget;
 
 use Drift\Dev\Tests\Support\SmokeTestCase;
-use Drift\Widget\AnimationController;
-use Drift\Widget\Curve;
+use Drift\Widget\Animation\AnimationController;
+use Drift\Widget\Animation\Curve;
 
 /**
  * 动画纯逻辑：Curve（缓动曲线）与 AnimationController（时钟）。

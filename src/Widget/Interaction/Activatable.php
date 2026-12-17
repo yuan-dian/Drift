@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
+namespace Drift\Widget\Interaction;
 
 /**
  * 可激活控件：键盘 Enter/Space 与指针按下的共同落点。

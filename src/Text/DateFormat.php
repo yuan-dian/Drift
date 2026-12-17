@@ -1,10 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Drift\Widget;
-
-use Drift\Text\DateFormatData;
-use Drift\Text\Locale;
+namespace Drift\Text;
 
 /**
  * 按 locale 排版日期与时刻 —— 「怎么排」查 CLDR 表，「填进去」在这里。
