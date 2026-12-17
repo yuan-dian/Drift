@@ -63,11 +63,17 @@ final class AnimationScanCostTest extends SmokeTestCase
         $app->attach(new SurfaceProbe(), $c);
         $app->frame(16.0, $c);
 
+        // 首次访问 b 会新挂子树（结构变更 ⇒ 下一帧允许一次全树发现），先预热到两页都已挂载；
+        // 本判据量的是转场起手本身，不是首次挂载后的那次全树发现。
         $app->switchPage('b');
-        $app->frame(32.0, $c);   // 本帧 settle 里起手转场（tick 段在 settle 之前）
+        $app->frame(32.0, $c);
+        $app->frame(48.0, $c);
+
+        $app->switchPage('a');
+        $app->frame(64.0, $c);   // 本帧 settle 里起手转场（tick 段在 settle 之前）
 
         $before = $app->frameStats()->animationVisits;
-        $app->frame(48.0, $c);
+        $app->frame(80.0, $c);
 
         $delta = $app->frameStats()->animationVisits - $before;
         check(

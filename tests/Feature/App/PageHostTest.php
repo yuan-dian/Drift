@@ -19,11 +19,11 @@ use Drift\Widget\Text;
 use Drift\Widget\Widget;
 
 /**
- * PageHost：换页 = 旧页 Offstage 化（§12.1 第 4/7 条）。
+ * PageHost：懒挂载 + 换页 = 旧页 Offstage 化（§12.1 第 4/7 条）。
  *
  * ## 四条判据互相补位，缺一条就留一个静默失效点
  *
- * 1. **首帧就两页都挂上** —— 懒挂载会让"切过去是首帧"和"切过去是保留态"看起来一样。
+ * 1. **未访问页不构造不挂载** —— 懒挂载的全部意义：首帧只付当前页成本，工厂首次进入才调。
  * 2. **旧页进 Offstage、新页可见** —— 换页的最小可见事实。
  * 3. **切回来是同一个实例** —— `State` 留住的充要条件；工厂被调第二次就说明缓存没生效
  *    （判据同时读 `cachedCount()`，从两头发力）。
@@ -53,13 +53,13 @@ final class PageHostTest extends SmokeTestCase
         /** @var \Drift\Routing\PageHostState $hostState */
         $hostState = $hostElement->state();
         check('PageHost · 首帧选出当前页', $hostState !== null && $hostState->page() === 'users');
-        check('PageHost · 初始就两页都挂上（各一个 Offstage）', $hostElement->childCount() === 1);
-        $usersOffstage = $hostElement->childAt(0)?->childAt(0);
-        $signupOffstage = $hostElement->childAt(0)?->childAt(1);
+        $stack = $hostElement->childAt(0);
+        check('PageHost · 首帧只挂当前页（未访问页无槽位）', $stack?->childCount() === 1);
+        check('PageHost · 首帧只缓存当前页', $hostState !== null && $hostState->cachedCount() === 1);
+        $usersOffstage = $stack?->childAt(0);
         check(
-            'PageHost · 当前页可见、另一页隐藏',
+            'PageHost · 当前页可见',
             $usersOffstage instanceof OffstageElement && $usersOffstage->childCount() === 1
-                && $signupOffstage instanceof OffstageElement && $signupOffstage->childCount() === 0
         );
 
         // 换页：旧页隐藏但**不卸载**（State 留着），新页可见
@@ -106,6 +106,57 @@ final class PageHostTest extends SmokeTestCase
         $this->flushChecks();
     }
 
+    public function testUnvisitedPagesStayUnbuiltUntilFirstVisit(): void
+    {
+        $context = smokeContext();
+        $calls = new \stdClass();
+        $calls->a = 0;
+        $calls->b = 0;
+        $table = RouteTable::make()
+            ->route('a', static function () use ($calls): Widget {
+                ++$calls->a;
+
+                return Text::make('A');
+            })
+            ->route('b', static function () use ($calls): Widget {
+                ++$calls->b;
+
+                return Text::make('B');
+            });
+
+        $element = PageHost::make()->current('a')->table($table)->createElement();
+        $element->mount(null, $context);
+        $state = $element->state();
+        check(
+            'PageHost · 首帧只调当前页工厂、只缓存 1 页',
+            $calls->a === 1 && $calls->b === 0
+                && $state instanceof \Drift\Routing\PageHostState && $state->cachedCount() === 1,
+            \sprintf('a=%d b=%d', $calls->a, $calls->b),
+        );
+        check('PageHost · 未访问页不占槽位', $element->childAt(0)?->childCount() === 1);
+
+        $element->update(PageHost::make()->current('b')->table($table));
+        $element->settle();
+        check(
+            'PageHost · 首次进入才调工厂、槽位按路由表顺序补上',
+            $calls->a === 1 && $calls->b === 1
+                && $element->childAt(0)?->childAt(0)?->widget()->identity()?->value === 'page:a'
+                && $element->childAt(0)?->childAt(1)?->widget()->identity()?->value === 'page:b'
+                && $state?->cachedCount() === 2,
+            \sprintf('a=%d b=%d', $calls->a, $calls->b),
+        );
+
+        $element->update(PageHost::make()->current('a')->table($table));
+        $element->settle();
+        check(
+            'PageHost · 切回已访问页不再调工厂',
+            $calls->a === 1 && $calls->b === 1,
+            \sprintf('a=%d b=%d', $calls->a, $calls->b),
+        );
+
+        $this->flushChecks();
+    }
+
     public function testDirectCurrentModeKeepsPagesAlive(): void
     {
         $context = smokeContext();
@@ -118,7 +169,7 @@ final class PageHostTest extends SmokeTestCase
         $element->mount(null, $context);
         $first = $element->childAt(0)?->childAt(0);
 
-        check('PageHost · current() 无需 Subject 也能选出当前页', $element->childAt(0)?->childCount() === 2);
+        check('PageHost · current() 无需 Subject 也能选出当前页', $element->childAt(0)?->childCount() === 1);
         check('PageHost · 每个 Offstage 带稳定 Key', $first?->widget()->identity()?->value === 'page:a');
 
         $element->update(PageHost::make()->current('b')->table($table));
@@ -148,7 +199,7 @@ final class PageHostTest extends SmokeTestCase
         // 默认错误边界包在页槽内，activation 控件在边界的下一层
         $a = $element->childAt(0)?->childAt(0)?->childAt(0)?->childAt(0)?->state();
         check('PageHost · 首帧可见页激活一次', $a instanceof ActivationState && $a->activations === 1);
-        check('PageHost · 首帧隐藏页不在树里（ parked 不参与可见遍历）', $element->childAt(0)?->childAt(1)?->childCount() === 0);
+        check('PageHost · 首帧隐藏页没有槽位（懒挂载不建）', $element->childAt(0)?->childCount() === 1);
 
         $element->update(PageHost::make()->current('b')->table($table));
         $element->settle();

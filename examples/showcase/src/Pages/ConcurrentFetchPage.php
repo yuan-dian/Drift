@@ -102,7 +102,7 @@ final class ConcurrentFetchPage extends ShowcasePage
 
     public function onActivate(): void
     {
-        // 全常驻容器首帧就 mount 完所有页 ⇒ 并发任务留到首次可见才发。
+        // 并发任务留到首次可见才发（与容器是否懒挂载无关）。
         $this->dash->run(self::PAGES);
     }
 
