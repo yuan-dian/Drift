@@ -20,6 +20,8 @@
 
 ## Unreleased
 
+## v0.2.0（2026-12-18）
+
 - **PageHost 懒挂载（A271，Breaking：首帧只挂当前页）**：`PageHostState` 只为访问过的页建槽（按路由表顺序、Key 稳定），未访问页不调工厂、不构造、不挂载，首帧只付当前页成本；访问过的页仍走 `Offstage` 保活。`PageHost` 页的 `initState()` 改为首次进入才跑（`onActivate()` 语义不变：首次可见跑一次），未访问页的挂载异常推迟到首次进入才出现。`Offstage` / `TabView` 语义不变。
 - **删除零消费者 `Locale::isRtl()`（Breaking，A129）**：RTL 已裁决不做，`isRtl()` 在框架与示例中零消费者（仅单测调用），按「零消费者不预留」删除 `Locale::isRtl()` 与 `RTL_LANGUAGES` 表；真做 RTL 时按 A129 的方向化类型 + 布局期解析重做，不复活这个只按语言级判的辅助方法。
 - **IME 光标坐标契约修正（A270，Breaking：`EditableText::caretRect()` 语义）**：`EditableText::caretRect()` 改为返回**窗口逻辑坐标**，由各实现自己找到编辑盒并加绝对原点（`EditableTextState::windowRect()` 走 `RenderBox::absoluteOrigin()`；`TableState` 对行内编辑盒同法），`TextEditingBridge::imeCaretRect()` 只投影成 `[x, y, h]`，不再按焦点元素 `effectiveBox()` 猜锚盒。修复带 `label` 的 `TextField` / `TextArea` IME 候选窗纵向偏一个 label 高（实测 `[77, 28, 16.8]` → `[77, 46.4, 16.8]`）；`CoordinateChainTest` 改为精确坐标并补带 label 的 `TextArea`。第三方 `EditableText` 实现需自行加绝对原点。

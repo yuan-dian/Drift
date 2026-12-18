@@ -5,14 +5,14 @@
 # ★ 从仓库根调用：`php tools/drift-build.php pacing`，产物 pacing.exe 落仓库根。
 
 name: pacing
-version: 0.1.0
+version: 0.2.0
 
 resource:
   version-info:
     internal-name: pacing
     original-filename: pacing.exe
-    file-version: 0.1.0
-    product-version: 0.1.0
+    file-version: 0.2.0
+    product-version: 0.2.0
     file-description: Drift frame pacing probe
 
 info:

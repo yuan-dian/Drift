@@ -8,7 +8,7 @@
 # ★ no-console 盖掉 base.yml 的 true：dev 要 stdout/stderr 看热更日志与 Fatal。
 
 name: dev
-version: 0.1.0
+version: 0.2.0
 
 resource:
   # 开发壳在 dev/ 根，比 bench/pacing 浅一层；dev/base.yml 的 ../../assets 不适用。
@@ -16,8 +16,8 @@ resource:
   version-info:
     internal-name: dev
     original-filename: dev.exe
-    file-version: 0.1.0
-    product-version: 0.1.0
+    file-version: 0.2.0
+    product-version: 0.2.0
     file-description: Drift Dev Shell
 
 info:

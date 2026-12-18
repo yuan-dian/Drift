@@ -1,5 +1,5 @@
 {
-    "driftVersion": "0.1.0",
+    "driftVersion": "0.2.0",
     "depsTag": "deps-v3",
     "skiaRevision": "13ffba253fc7854fd3b34f67c82dfb2418dc2944",
     "provenance": "ci",
