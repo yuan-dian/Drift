@@ -36,28 +36,28 @@ def send(buf, typ):
 
 
 def key(sym):
-    """KeyPress + KeyRelease（XKeyEvent 布局：state@72, keycode@76）。"""
+    """KeyPress + KeyRelease（真实 XKeyEvent：state@80, keycode@84, same_screen@88）。"""
     code = x11.XKeysymToKeycode(d, sym)
     if code == 0:
         print("no keycode for keysym=%#x" % sym)
         return
     for typ in (2, 3):                       # KeyPress / KeyRelease
         buf = ctypes.create_string_buffer(192)
-        struct.pack_into("I", buf, 72, 0)    # state
-        struct.pack_into("I", buf, 76, code)
-        struct.pack_into("i", buf, 80, 1)    # same_screen
+        struct.pack_into("I", buf, 80, 0)    # state
+        struct.pack_into("I", buf, 84, code)
+        struct.pack_into("i", buf, 88, 1)    # same_screen
         send(buf, typ)
 
 
 def button(n):
-    """ButtonPress + ButtonRelease（XButtonEvent 布局：state@72, button@76）。"""
+    """ButtonPress + ButtonRelease（真实 XButtonEvent：state@80, button@84）。"""
     for typ in (4, 5):                       # ButtonPress / ButtonRelease
         buf = ctypes.create_string_buffer(192)
-        struct.pack_into("i", buf, 56, 10)   # x
-        struct.pack_into("i", buf, 60, 10)   # y
-        struct.pack_into("I", buf, 72, 0)    # state
-        struct.pack_into("I", buf, 76, n)    # button 4/5 = 竖轮
-        struct.pack_into("i", buf, 80, 1)    # same_screen
+        struct.pack_into("i", buf, 64, 10)   # x
+        struct.pack_into("i", buf, 68, 10)   # y
+        struct.pack_into("I", buf, 80, 0)    # state
+        struct.pack_into("I", buf, 84, n)    # button 4/5 = 竖轮
+        struct.pack_into("i", buf, 88, 1)    # same_screen
         send(buf, typ)
 
 

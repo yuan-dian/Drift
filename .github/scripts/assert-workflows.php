@@ -1055,9 +1055,11 @@ fwrite(STDOUT, "  ok     后端选择收口：enum + 可注入探测，3 平台�
 // 这两样几何和颜色全对也看不出来，必须有端到端锚点。
 $x11SendInputPy = (string) @file_get_contents($root . '/probes/linux_x11/send_input.py');
 $x11InputAnchors = [
-    // C++ 桥：文本来自 KeySym，不用随 locale 漂移的 XLookupString
+    // C++ 桥：有 XIC 走 XIM（XFilterEvent / Xutf8LookupString），无 XIC 退回 KeySym 键位表
     [$x11PresentCc, 'utf8FromKeySym', 'X11 桥缺 KeySym→UTF-8 映射'],
-    [$x11PresentCc, 'g_pendingChar', 'X11 桥缺 key→char 暂存（一次 XNextEvent 只吐一条事件）'],
+    [$x11PresentCc, 'g_pendingText', 'X11 桥缺 key→char 暂存（一次 XNextEvent 只吐一条事件）'],
+    [$x11PresentCc, 'XFilterEvent', 'X11 桥缺 XIM 组字键过滤 —— 组字中的键会漏进输入框'],
+    [$x11PresentCc, 'Xutf8LookupString', 'X11 桥缺 XIM 提交串读取 —— 输入法上屏会丢字'],
     [$x11PresentCc, '0x01000000UL', 'X11 桥缺 Unicode keysym 映射（输入法上屏会丢字）'],
     [$x11PresentCc, 'out.set("type", "char")', 'X11 桥不吐 char 事件 —— TextField 永远打不了字'],
     [$x11PresentCc, 'out.set("type", "wheel")', 'X11 桥不吐 wheel 事件 —— 滚轮退化成假点击'],
@@ -1079,7 +1081,7 @@ $x11InputAnchors = [
     [$linuxBuildSh, "grep -q '\\[INPUT\\] scroll delta=1 axis=vertical'", 'build.sh 没断言竖轮后推及符号'],
     [$x11SendInputPy, 'XSendEvent', '注入脚本必须直接投递原生事件（XTest 会被 WM 抢走焦点）'],
     [$x11SendInputPy, 'XKeysymToKeycode', '按键注入必须用 keysym→keycode 映射'],
-    [$x11SendInputPy, 'struct.pack_into', '必须按 XEvent 布局填字段（state@72 / keycode@76）'],
+    [$x11SendInputPy, 'struct.pack_into', '必须按真实 XKeyEvent 布局填字段（state@80 / keycode@84）'],
 ];
 foreach ($x11InputAnchors as [$text, $needle, $label]) {
     if (!str_contains($text, $needle)) {
@@ -1448,8 +1450,8 @@ foreach ([
         fail('X11Platform ' . $label);
     }
 }
-// 反向锚点 2：IME 不许把"只定位候选窗"写成"完整 IME 已接"。
-if (!str_contains($x11PlatformPhp, '组合文字/预编辑事件需要')) {
+// 反向锚点 2：IME 不许把"XIM 提交串已接"写成"完整 IME 已接"。
+if (!str_contains($x11PlatformPhp, '框架侧预编辑串事件尚未实现')) {
     fail('X11Platform::imeCaret 丢了能力边界说明 —— 会被误读成完整 IME 已实现');
 }
 // 反向锚点 3：假助手必须先全扫描 argv 再分派。真 yad 把 --file-selection
