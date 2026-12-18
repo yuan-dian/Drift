@@ -36,11 +36,6 @@ final class TableColumnDrag
         return $this->hoverKey;
     }
 
-    public function dragKey(): ?string
-    {
-        return $this->dragKey;
-    }
-
     public function resizing(): bool
     {
         return $this->startX !== null;

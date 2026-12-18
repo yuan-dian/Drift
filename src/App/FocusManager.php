@@ -22,6 +22,8 @@ use Drift\Widget\States;
  *
  * 键盘六环由 `InputRouter::dispatch()` 编排（顺序见那里的注释），本类只实现其中的
  * ① 焦点链：`dispatchKey()` 与"没人认领"时的两条默认动作。
+ * 指针侧还持有悬停 / 按下 / 光标（`hoverTo()` / `pressTo()` / `cursorOf()`）：
+ * 它们与焦点共用同一次命中与"元素 → 盒"解析，拆开只会把这份解析复制两遍。
  *
  * ① 先于加速键：控件认得就吃、认不得返回 `false` 自然落给加速键；反过来靠逐键白名单必然漏键。
  * 焦点链是渲染态：只存 `?Element`，切焦点经 `State::didChangeFocus()` 同步编辑态。

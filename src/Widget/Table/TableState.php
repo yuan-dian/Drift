@@ -529,12 +529,6 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
             return $this->headerKey($event);
         }
 
-        [$rows, $cols] = $this->cellCounts();
-
-        if ($rows === 0 || $cols === 0) {
-            return false;   // 空格子表：方向键让给上层（页面滚动）
-        }
-
         $chord = $event->chord;
 
         // 全表快捷键先于方向键（与光标在哪一格无关）；空表也要吃掉，别漏给上层滚页面。
@@ -552,6 +546,12 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
 
         if ($chord->is(KeyChord::ctrl('X'))) {
             return $this->cutSelection();
+        }
+
+        [$rows, $cols] = $this->cellCounts();
+
+        if ($rows === 0 || $cols === 0) {
+            return false;   // 空格子表：方向键让给上层（页面滚动）
         }
 
         // 进入编辑：`Enter` / `F2`，**只在当前列可编辑时才吃**（否则堵死应用语义）。
@@ -1598,7 +1598,7 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
             return;
         }
 
-        $this->rowDrag->begin($index, $col, $event->y);
+        $this->rowDrag->begin($index, $col, $event->x, $event->y);
 
         $this->noteRowTap($row, $index, $col, $contentX, $event);
     }
@@ -1682,7 +1682,7 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
         $col = $this->columnAtContentX($this->pointerContentX($event->x), $anchor['col']);
 
         $wasDragging = $drag->dragging();
-        $changed = $drag->extend($row, $col, $event->y);
+        $changed = $drag->extend($row, $col, $event->x, $event->y);
         if ($changed) {
             $this->markDirty();
 

@@ -25,7 +25,9 @@ final class TableRowDrag
     /** @var array{row: int, col: int}|null 正在拖到的格（`null` = 按住了但还没过阈值 ⇒ 仍是普通点击） */
     private ?array $to = null;
 
-    /** 按下时的根坐标 y（判阈值用；拖动中不再需要） */
+    /** 按下时的根坐标（判阈值用；拖动中不再需要） */
+    private float $startX = 0.0;
+
     private float $startY = 0.0;
 
     /** @return array{row: int, col: int}|null */
@@ -50,24 +52,30 @@ final class TableRowDrag
         return $this->to !== null;
     }
 
-    public function begin(int $row, int $col, float $startY): void
+    public function begin(int $row, int $col, float $x, float $y): void
     {
         $this->anchor = ['row' => $row, 'col' => $col];
         $this->to = null;
-        $this->startY = $startY;
+        $this->startX = $x;
+        $this->startY = $y;
     }
 
     /**
      * 推进拖动：过了阈值才置 `$to`。返回 `true` = `$to` 真的变了（调用方要标脏）。
+     *
+     * 阈值按**总位移**判（欧氏距离），不是单轴：格级选择的主手势是同一行内横拖，
+     * 只看 y 会让它永远停在点击。
      */
-    public function extend(int $row, int $col, float $y): bool
+    public function extend(int $row, int $col, float $x, float $y): bool
     {
         if ($this->anchor === null) {
             return false;
         }
 
         if ($this->to === null) {
-            if (\abs($y - $this->startY) < self::SLOP) {
+            $dx = $x - $this->startX;
+            $dy = $y - $this->startY;
+            if ($dx * $dx + $dy * $dy < self::SLOP * self::SLOP) {
                 return false;   // 还在"手抖"范围内：这一次仍然是点击
             }
 
@@ -97,6 +105,7 @@ final class TableRowDrag
 
         $this->anchor = null;
         $this->to = null;
+        $this->startX = 0.0;
         $this->startY = 0.0;
 
         return [$anchor, $to];
@@ -107,6 +116,7 @@ final class TableRowDrag
     {
         $this->anchor = null;
         $this->to = null;
+        $this->startX = 0.0;
         $this->startY = 0.0;
     }
 
