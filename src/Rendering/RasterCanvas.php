@@ -427,9 +427,16 @@ final class RasterCanvas implements Canvas
         $dashPhase = $dash !== null ? $dash->phase : 0.0;
 
         for ($y = $ya; $y < $yb; $y++) {
+            $spans = $this->clipRowSpansForRow($y);
+            if ($spans === []) {
+                continue; // 该行被路径裁光
+            }
             $py = $y + 0.5;
             for ($x = $xa; $x < $xb; $x++) {
                 $px = $x + 0.5;
+                if ($spans !== null && !$this->spanHasPixel($spans, $x)) {
+                    continue;
+                }
                 if ($len2 <= 0.0) {
                     $dx = $px - $ax;
                     $dy = $py - $ay;

@@ -103,6 +103,34 @@ final class BoxReuseTest extends SmokeTestCase
     }
 
     /**
+     * 带尺寸修饰的盒，同约束再排一次必须命中缓存。
+     *
+     * `appliedConstraints` 存的是 `mods->tighten()` 之后的值 ⇒ 缓存判据也必须拿收紧后的
+     * 入参去比；否则 `SizedBox` 这类每帧都带的盒永远重排 + 重绘。
+     */
+    public function testSizeModifierStillHitsLayoutCache(): void
+    {
+        $element = SizedBox::make()->size(40.0, 20.0)->createElement();
+        $element->mount(null, smokeContext());
+        $box = $element->renderObject();
+        check('尺寸修饰 · 造出渲染盒', $box instanceof RenderBox, $box === null ? 'null' : $box::class);
+
+        // 松约束：定尺寸真把入参收紧了（父给 tight 时会被夹回去，判据失明）
+        $loose = BoxConstraints::loose(new Size(200.0, 120.0));
+        $box?->layout($loose);
+
+        $pipeline = $element->pipelineOf();
+        $before = $pipeline->layoutCount();
+        $box?->layout($loose);
+        $again = $pipeline->layoutCount() - $before;
+        check(
+            '尺寸修饰 · 同约束再排一次 ⇒ 命中缓存（0 次重排）',
+            $again === 0,
+            'layouts=' . $again,
+        );
+    }
+
+    /**
      * 只改颜色 ⇒ 盒复用、**不**标布局脏，但必须请求重绘。
      *
      * `Frame::run()` 的 paint 门控是"本帧 layout 跑过 或 paintEpoch 变"。复用盒不会

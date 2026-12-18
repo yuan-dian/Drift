@@ -55,21 +55,30 @@ final class TableValueObjectsTest extends TestCase
         self::assertNull($drag->rowSpan());
         self::assertNull($drag->cellRange());
 
-        $drag->begin(2, 1, 100.0);
+        $drag->begin(2, 1, 0.0, 100.0);
         self::assertTrue($drag->active());
         // 阈值内 ⇒ 仍是点击，不进入拖动
-        self::assertFalse($drag->extend(3, 1, 103.0));
+        self::assertFalse($drag->extend(3, 1, 0.0, 103.0));
         self::assertFalse($drag->dragging());
 
-        self::assertTrue($drag->extend(3, 1, 110.0));
+        self::assertTrue($drag->extend(3, 1, 0.0, 110.0));
         self::assertTrue($drag->dragging());
-        self::assertFalse($drag->extend(3, 1, 111.0)); // 同一格不重复标脏
+        self::assertFalse($drag->extend(3, 1, 0.0, 111.0)); // 同一格不重复标脏
 
-        self::assertTrue($drag->extend(1, 2, 50.0));
+        self::assertTrue($drag->extend(1, 2, 0.0, 50.0));
         self::assertSame([1, 2], $drag->rowSpan());
         self::assertSame(
             ['rowLow' => 1, 'rowHigh' => 2, 'colLow' => 1, 'colHigh' => 2],
             $drag->cellRange(),
+        );
+
+        // 同行内横拖（y 不动）也必须起拖：格级选择的主手势
+        $flat = new TableRowDrag();
+        $flat->begin(0, 0, 10.0, 50.0);
+        self::assertTrue($flat->extend(0, 3, 60.0, 50.0));
+        self::assertSame(
+            ['rowLow' => 0, 'rowHigh' => 0, 'colLow' => 0, 'colHigh' => 3],
+            $flat->cellRange(),
         );
 
         [$anchor, $to] = $drag->end();
@@ -79,12 +88,12 @@ final class TableValueObjectsTest extends TestCase
         self::assertSame([null, null], $drag->end());
 
         // 纯点击（没拖过）⇒ 交出锚点与 null，没有要报的区间
-        $drag->begin(0, 0, 10.0);
+        $drag->begin(0, 0, 0.0, 10.0);
         self::assertSame([['row' => 0, 'col' => 0], null], $drag->end());
 
         // cancel 清干净
-        $drag->begin(1, 0, 0.0);
-        $drag->extend(2, 0, 9.0);
+        $drag->begin(1, 0, 0.0, 0.0);
+        $drag->extend(2, 0, 0.0, 9.0);
         $drag->cancel();
         self::assertFalse($drag->active());
         self::assertNull($drag->rowSpan());

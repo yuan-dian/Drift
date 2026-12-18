@@ -339,6 +339,15 @@ abstract class RenderBox extends RenderObject
      */
     final public function layout(BoxConstraints $constraints): Size
     {
+        $m = $this->mods;
+
+        // ① 尺寸修饰收紧约束（设了的那一轴变成紧的）。
+        // ★ 必须在缓存判据之前：`appliedConstraints` 存的是收紧后的值，拿未收紧的入参去比
+        //   ⇒ 带尺寸修饰的盒永远不命中（每帧重排 + 重绘）。
+        if ($m !== null) {
+            $constraints = $m->tighten($constraints);
+        }
+
         // 快速路径：未标脏且约束与上次相同 ⇒ 尺寸必然一样（对约束是纯函数）。
         // 父层仍会逐个调 `child->layout()`，但干净子树在这里 O(1) 返回 ⇒ 代价只跟脏路径走。
         // 自校验开着时不走：`LayoutSelfCheck` 靠"同约束连排两遍比尺寸"判纯函数，
@@ -356,13 +365,6 @@ abstract class RenderBox extends RenderObject
         // 去掉全局 epoch 后，换盒/换内容靠这条兜底：新盒缓存虽空，祖先边界的命令
         // 仍录着旧子树 ⇒ 真重排过的盒上溯失效祖先链。干净盒走上面的快速路径，不付代价。
         $this->markPaintChanged();
-
-        $m = $this->mods;
-
-        // ① 尺寸修饰收紧约束（设了的那一轴变成紧的）
-        if ($m !== null) {
-            $constraints = $m->tighten($constraints);
-        }
 
         // ② padding 内缩：给子类的约束是**内容盒**的
         $padded = $m !== null && $m->hasPadding();
