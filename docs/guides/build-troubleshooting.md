@@ -102,7 +102,7 @@ Fatal error: Duplicate class App\Music\Bootstrap
 构建根本没开始 —— 是 tpc 在翻译期发现同一个 FQCN 被两份文件声明。
 
 **原因**：`sources` 收得太宽，把两份声明同名符号的文件一起收进来。组合根已收成单份
-`bin/Bootstrap.php`（A263），不再按平台分家；现在常见的同名形态是 C++ 桥的两套 stub：
+`bin/Bootstrap.php`，不再按平台分家；现在常见的同名形态是 C++ 桥的两套 stub：
 
 ```
 cpp-src 下 win32 的 drift_win32.stub.php     ← drift_thread_id / drift_io_*

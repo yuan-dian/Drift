@@ -2,6 +2,17 @@
 
 > 按"你要做什么"组织，不按目录分区。这里只回答"去哪看"；每页只描述现在是什么、怎么做或为什么。开发过程与失效判断进[变更日志](../CHANGELOG.md)和[裁决索引](decisions/README.md)。网页入口见[文档站](../docs-site/index.html)（深色顶栏 + 紫色主视觉，带文档检索）。
 
+## 四条路径：按你的目的进
+
+| 你是来… | 从这里开始 |
+|---|---|
+| **跑起来**：第一次接触，想看到窗口 | [5 分钟上手](start/first-5-minutes.md) → [快速开始](start/quickstart.md) |
+| **做判断**：评估能不能用、边界在哪 | [框架概览](start/overview.md) · [平台端口](guides/platform-ports.md) |
+| **解决问题**：出了错、界面不对 | [调试器上手](guides/debug-walkthrough.md) · [诊断体系](guides/debugging.md) |
+| **深入实现**：想知道为什么这样设计 | [心智模型](concepts/model.md) → [裁决索引](decisions/README.md) |
+
+四条路径只是入口，下面的六条主线是完整索引。
+
 ## 六条主线：从这里选一条
 
 文档按六个问题组织。第一次来按左列顺序走一遍，之后按问题直接跳。
@@ -64,6 +75,7 @@
 | 症状 | 去哪 |
 |---|---|
 | 画面不对，想知道哪一帧、哪个节点导致的 | [调试器上手](guides/debug-walkthrough.md)——5 分钟从简报定位到节点 |
+| 像素、几何叠加、网络泳道要看画面 | [浏览器里的真机视面](guides/debug-web.md) |
 | 静默失败、错误码看不懂、日志退化 | [调试](guides/debugging.md) |
 | 构建卡住：真卡 / 假卡 / 孤儿进程 | [构建卡住怎么办](guides/build-troubleshooting.md) |
 | 改完不知道该跑哪层验证 | [测试与验证](guides/testing.md) |
@@ -99,6 +111,6 @@
 1. **一页一主题**：新增主题先加导航，再写页面；不写跨主题的大杂烩。
 2. **不写行号锚点**：定位用类名、方法名、小节标题。行号每次改代码都会漂。
 3. **正文不写开发史**：日期更新段、分期表、完成记录不进指南与概念页，统一进 CHANGELOG 与裁决索引；裁决号只在解释"为什么"时作溯源引用，不拿来记功。
-4. **不手抄会漂的清单**：判据清单只在 `php bin/drift verify --list`，公开面清单只在 `php tools/lint.php --api`。能力按语义分家、不另建矩阵（A180）：ABI 看 `.stub.php`，运行期能力看 `debug capabilities`，平台现状看[平台端口](guides/platform-ports.md)。
+4. **不手抄会漂的清单**：判据清单只在 `php bin/drift verify --list`，公开面清单只在 `php tools/lint.php --api`。能力按语义分家、不另建矩阵：ABI 看 `.stub.php`，运行期能力看 `debug capabilities`，平台现状看[平台端口](guides/platform-ports.md)。
 5. **裁决要写失效条件**：写进[裁决索引](decisions/README.md)时同时回答"什么条件下这条结论需要重评"。
 6. **提交前跑文档检查**：`php tools/doccheck.php`。它守链接可达、页面结构、无行号锚点、无旧路径、裁决表完整、导航无孤儿，并阻止开发史回流正文。

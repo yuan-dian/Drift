@@ -36,7 +36,7 @@
 
 `php bin/drift lint` 跑全量 lint 规则，覆盖 AOT 纪律里能静态判定的部分，例如 `callback-arity`、`attribute-unqualified`、`str-concat-loop`、`internal-leak`。composer 别名是 `composer lint`。lint 规则的适用边界与已知盲区见[AOT 约束与代码纪律](./aot-constraints.md)。
 
-**作用域跟着你站在哪走**（A132）：在仓库根调用 = 全仓；在应用工程里调用 = 只判这个工程的 `src/` 与 `bin/`（世界仍是"框架 + 工程"，所以 `extends` 框架类、`use` 框架类型都判得准）。装成依赖后 `vendor/bin/drift lint` 走的就是后者 —— 它不会去判框架包自己。要显式指定：`php tools/lint.php --project=<工程根>`。输出最后一行会印出这次判了谁：
+**作用域跟着你站在哪走**：在仓库根调用 = 全仓；在应用工程里调用 = 只判这个工程的 `src/` 与 `bin/`（世界仍是"框架 + 工程"，所以 `extends` 框架类、`use` 框架类型都判得准）。装成依赖后 `vendor/bin/drift lint` 走的就是后者 —— 它不会去判框架包自己。要显式指定：`php tools/lint.php --project=<工程根>`。输出最后一行会印出这次判了谁：
 
 ```text
 --- 应用工程 <你的工程根>（世界 = 框架 src + 工程） · N 个文件 · M 条规则 · 0 error · 0 warn ---
@@ -58,21 +58,21 @@
 
 以下命令不进验证计划、不进 CI，需要时手动跑：
 
-`debug eval` 是对**活宿主**求任意 PHP 表达式的兜底出口——固定出口答不了的一次性问题用它。先起一个开了开关的宿主（`drift debug serve --page=table --frames=1 --allow-eval`），再在另一个终端 `drift debug eval '$app->root()->id()'`；作用域注入 `$app` / `$session` / `$node`（`--node=N` 时）。默认关、只绑 loopback、结果不是证据；表达式若改了应用状态，回执会报 `evidenceChanged=true`。详见[调试器路线](../concepts/debugger-roadmap.md)与裁决 A55 / A56。
+`debug eval` 是对**活宿主**求任意 PHP 表达式的兜底出口——固定出口答不了的一次性问题用它。先起一个开了开关的宿主（`drift debug serve --page=table --frames=1 --allow-eval`），再在另一个终端 `drift debug eval '$app->root()->id()'`；作用域注入 `$app` / `$session` / `$node`（`--node=N` 时）。默认关、只绑 loopback、结果不是证据；表达式若改了应用状态，回执会报 `evidenceChanged=true`。详见[调试器路线](../concepts/debugger-roadmap.md)与
 
-`debug probe` 是两个高频内省问题的结构化快捷方式：`--what=memory` 用 `gc_status()` / `memory_get_usage()` 报进程标量，并用 `WeakMap` 台账给出每个类型的对象从哪一帧起还活着（跨多次查询累积，`maxAge` 越大越可疑）；`--what=source --source=file:line` 用 `ReflectionMethod::getFileName()` 把 `debug report` 给出的调用点翻译成"哪个类的哪个方法、定义在第几行"。两者都是 A55 的 L2 内省——当场读、不进证据包、不进指纹；内存是进程级（含同进程其他窗口），源码只看已加载类。报文原文走证据面的独立出口（`bodies` 开关），不在这里旁路。
+`debug probe` 是两个高频内省问题的结构化快捷方式：`--what=memory` 用 `gc_status()` / `memory_get_usage()` 报进程标量，并用 `WeakMap` 台账给出每个类型的对象从哪一帧起还活着（跨多次查询累积，`maxAge` 越大越可疑）；`--what=source --source=file:line` 用 `ReflectionMethod::getFileName()` 把 `debug report` 给出的调用点翻译成"哪个类的哪个方法、定义在第几行"。两者都是 L2 内省——当场读、不进证据包、不进指纹；内存是进程级（含同进程其他窗口），源码只看已加载类。报文原文走证据面的独立出口（`bodies` 开关），不在这里旁路。
 
-`debug pick-live` 是活窗口拾取：布防之后到真窗口里点一下，回执给节点号 / Widget 类型 / 树路径，可直接接 `debug-props --node=N` 追问。先以 `DRIFT_DEBUG_LIVE=1` 起开发壳，再在另一个终端 `drift debug pick-live`；被拾取的点击不进应用（否则选中一个按钮会顺手把它按下）；想提前收手可以撤防（参数见出口帮助）。只对 dev 态有意义，自走宿主回 `not_applicable`。裁决 A58。
+`debug pick-live` 是活窗口拾取：布防之后到真窗口里点一下，回执给节点号 / Widget 类型 / 树路径，可直接接 `debug-props --node=N` 追问。先以 `DRIFT_DEBUG_LIVE=1` 起开发壳，再在另一个终端 `drift debug pick-live`；被拾取的点击不进应用（否则选中一个按钮会顺手把它按下）；想提前收手可以撤防（参数见出口帮助）。只对 dev 态有意义，自走宿主回 `not_applicable`。
 
-`debug targets` 把所有活会话并列成一份只读视图：发现文件里每个进程一行，给发现数、最慢帧与指纹；连接不上的单独标成不可达并附诊断，其他会话照常。它只并列、不按节点号或帧号合并 —— 两个窗口的节点编号不是同一个节点；深挖仍走既有出口并点名会话。裁决 A59。
+`debug targets` 把所有活会话并列成一份只读视图：发现文件里每个进程一行，给发现数、最慢帧与指纹；连接不上的单独标成不可达并附诊断，其他会话照常。它只并列、不按节点号或帧号合并 —— 两个窗口的节点编号不是同一个节点；深挖仍走既有出口并点名会话。
 
-`debug a11y` 是读屏视角的出口：把生产 `SemanticsBuilder` 当场建出的语义树投影成前序行，也可以按 `--index=N` 看单个节点、按 `--x=N --y=N` 看那个坐标命中的控件（取**最后一个**包含该点的节点，即画在最上面的那个——前序下标就是绘制顺序，浮层接在主树之后）。三态字段（`selectState` / `expandState`）各自成列，不合成 bool（滚动轴是位掩码 `scrollAxes`：`1` 水平 / `2` 垂直 / `3` 两根都有）；下标是 UIA 快照下标，**不是**结构节点号，不能拿去 `debug node --node=N`。它是 A55 的 L2 内省——不进证据包、不进指纹，离线包问它会明确回 `semantics-unavailable`。裁决 A77。
+`debug a11y` 是读屏视角的出口：把生产 `SemanticsBuilder` 当场建出的语义树投影成前序行，也可以按 `--index=N` 看单个节点、按 `--x=N --y=N` 看那个坐标命中的控件（取**最后一个**包含该点的节点，即画在最上面的那个——前序下标就是绘制顺序，浮层接在主树之后）。三态字段（`selectState` / `expandState`）各自成列，不合成 bool（滚动轴是位掩码 `scrollAxes`：`1` 水平 / `2` 垂直 / `3` 两根都有）；下标是 UIA 快照下标，**不是**结构节点号，不能拿去 `debug node --node=N`。它是 L2 内省——不进证据包、不进指纹，离线包问它会明确回 `semantics-unavailable`。
 
-`debug capabilities` 回答"这个调试面说什么协议、有哪些能力、现在哪些能用"：不带参数只读本地声明（不用起应用、不用证据包），带 `--session=ID` 才接活会话取宿主的可用性（`eval` 开没开、帧谁推、拾取有没有窗口）。方法名来自动词表、查询形状来自查询规格表、错误码来自协议错误表，不在出口里另抄一份；客户端也可在 `open` 之前发 `capabilities` 消息做同样的事。老宿主回 `unknown_method`，那是"版本太老"而不是"没有能力"。裁决 A71。
+`debug capabilities` 回答"这个调试面说什么协议、有哪些能力、现在哪些能用"：不带参数只读本地声明（不用起应用、不用证据包），带 `--session=ID` 才接活会话取宿主的可用性（`eval` 开没开、帧谁推、拾取有没有窗口）。方法名来自动词表、查询形状来自查询规格表、错误码来自协议错误表，不在出口里另抄一份；客户端也可在 `open` 之前发 `capabilities` 消息做同样的事。老宿主回 `unknown_method`，那是"版本太老"而不是"没有能力"。
 
-`debug tree` 是结构树的导航出口：把节点注册表投影成扁平先序行，按 `--root` / `--depth` / `--limit` 收敛。`--frame` 决定**回放哪一帧**——那时还没出生的节点不出现，那时已经离开的节点同样不出现，而现在已回收、当时还活着的节点照样画出来并标 `已回收`；行尾的 `重建` 说明这一帧重建过它。默认帧是最新一帧，所以不带 `--frame` 时看到的就是当下。几何按同一帧在查询层贴好（几何窗口只有 60 帧且"有变化才记"，超出时夹到窗口内并标"沿用旧记录"）。断父链、孤儿与成环都会单独标出并计入覆盖率，不会静默丢节点；旧证据包缺出生帧时整张表会标 `生命周期 不完整`，不把"不知道"显示成"没有"。裁决 A64 / A67。
+`debug tree` 是结构树的导航出口：把节点注册表投影成扁平先序行，按 `--root` / `--depth` / `--limit` 收敛。`--frame` 决定**回放哪一帧**——那时还没出生的节点不出现，那时已经离开的节点同样不出现，而现在已回收、当时还活着的节点照样画出来并标 `已回收`；行尾的 `重建` 说明这一帧重建过它。默认帧是最新一帧，所以不带 `--frame` 时看到的就是当下。几何按同一帧在查询层贴好（几何窗口只有 60 帧且"有变化才记"，超出时夹到窗口内并标"沿用旧记录"）。断父链、孤儿与成环都会单独标出并计入覆盖率，不会静默丢节点；旧证据包缺出生帧时整张表会标 `生命周期 不完整`，不把"不知道"显示成"没有"。
 
-`debug tree-diff` 回答另一个问题：两帧之间**发生了什么**（A70）。`--base` 是不含的起点、`--frame` 是含的终点，所以 `(2,4]` 与 `(4,6]` 拼起来正好是 `(2,6]`。事件取生命周期两端与帧记录：出生、离开、区间内重建；同一节点在区间内既出生又离开会给两条事件。它不是"两次 tree() 相减"——后者拿到的是两份被 depth / limit 截断的投影。没有逐帧父 / 类型快照，移位与改型不报；缺帧记录或起点早于节点保留期时，第二行会把缺口写出来，空结果不等于"没发生"。裁决 A70。
+`debug tree-diff` 回答另一个问题：两帧之间**发生了什么**。`--base` 是不含的起点、`--frame` 是含的终点，所以 `(2,4]` 与 `(4,6]` 拼起来正好是 `(2,6]`。事件取生命周期两端与帧记录：出生、离开、区间内重建；同一节点在区间内既出生又离开会给两条事件。它不是"两次 tree() 相减"——后者拿到的是两份被 depth / limit 截断的投影。没有逐帧父 / 类型快照，移位与改型不报；缺帧记录或起点早于节点保留期时，第二行会把缺口写出来，空结果不等于"没发生"。
 
 <!-- drift-cli-reference:start -->
 下表由 `php tools/gen-cli-doc.php` 从出口注册表与参数 schema 生成，勿手改。
@@ -146,7 +146,7 @@
 | `composer codegen` | T1 的 tpc 翻译层门，秒级、不编译，需要源码树里的 `bin/tpc.php` |
 | `composer preview` | T0 无头跑完整 layout + paint，输出 SVG 或 PNG。**字模是内置点阵子集**（拉丁 5×8 + CJK 16×16，按本仓字面量生成），真机走系统字体 ⇒ 缺字是预览的边界，不是应用 bug；每次运行都会在 stderr 说明这一点 |
 | `composer aot-equiv` | T2 解释器与全 AOT 的几何逐值等价，退出码 0/1/2 |
-| `composer aot-micro` | 微基准阶梯：默认量解释器侧（15 级，每级只比上一级多一种操作）；`--aot=<捕获>` 与 AOT 侧的捕获逐级相除，回答"AOT 的减速落在哪一层"。AOT 侧另起一条 `bash probes/aot_micro/build.sh && ./aot_micro_probe.exe > aot.txt`（要 MSVC）。退出码 0/1/2：**不可比是"没量成"，不是红**。判据与读数见裁决 A98 |
+| `composer aot-micro` | 微基准阶梯：默认量解释器侧（15 级，每级只比上一级多一种操作）；`--aot=<捕获>` 与 AOT 侧的捕获逐级相除，回答"AOT 的减速落在哪一层"。AOT 侧另起一条 `bash probes/aot_micro/build.sh && ./aot_micro_probe.exe > aot.txt`（要 MSVC）。退出码 0/1/2：**不可比是"没量成"，不是红**。判据与读数见裁决索引 |
 | `composer dual-equiv` | T2 解释器与 dev 壳的语义逐值等价 |
 | `composer fingerprint` | 解释器侧双通道指纹，供等价比对 |
 | `composer debug -- <AppClass｜路由id>` | 无头跑 N 帧，看哪些节点重建、因为谁。目标可以是冒烟夹具类名，也可以是示例台路由 id（`--page=table`、`async-table` 等，依赖页经页面工厂表自动装配）。动作用 `--key=` / `--text=` / `--click=x,y` / `--wheel=x,y,格` / `--resolve`（结算异步取数），`--hold=N` 决定每个动作后推几帧；`--why=<节点id>` 单点追问重建链路（默认取最近一次重建它的帧，`--frame=N` 指定）；报告含最慢帧的分段耗时与"段外"耗时、按控件类型的重建构成、因果覆盖树（结构根 / 子树规模 / state 写入点 / `×N` 同形折叠 / `>` 单链折叠，`--depth=N` 决定展开几层）；`--json` 出机器可读结果。**`--save=<脚本.json>`** 把这次驱动存成可重放脚本（帧边界 + 输入 + 具名副作用 + 目标 / 视口 / 环境）；**`--replay=<脚本.json>`** 照它重跑（目标与视口取自脚本，命令行显式给了就校验一致），`--at=N` 只跑到第 N 帧；**`--verify`** 把同一脚本跑两遍并比对节点表与逐帧因果，不同则退出码 3（判据不通过，与 `--assert` 同口径；`--verify` 与 `--save` 不能同用）。**`--remote`** 把这次会话交给一个宿主子进程跑（同样的脚本、同样的查询），报告由同一段代码组装 —— 它的用途不是省时间，而是让"跨进程读到的值与同进程一致"成为一条可执行的判据，也是"一次驱动、多次追问"的地基 |
@@ -178,7 +178,7 @@
 
 ## 维护与清理
 
-`php bin/drift clean`（composer 别名 `composer clean`）清构建与调试产物。**默认只列出清单与体积，不删**：看过清单再加 `--yes`。默认档清 `_build/`、`_codegen/`、`.drift/`、`build/*.out`；`--all` 才把 `examples/<name>/build` 与仓库根的 exe / lib / exp / map / obj 一并计入。清单是写死的白名单，`build/base.yml`、`build/app.manifest` 这类**构建输入永远不在里面**。它不进验证计划、也不进 CI——一次误删几个 G 的代价远大于多敲一次确认。裁决 A85。
+`php bin/drift clean`（composer 别名 `composer clean`）清构建与调试产物。**默认只列出清单与体积，不删**：看过清单再加 `--yes`。默认档清 `_build/`、`_codegen/`、`.drift/`、`build/*.out`；`--all` 才把 `examples/<name>/build` 与仓库根的 exe / lib / exp / map / obj 一并计入。清单是写死的白名单，`build/base.yml`、`build/app.manifest` 这类**构建输入永远不在里面**。它不进验证计划、也不进 CI——一次误删几个 G 的代价远大于多敲一次确认。
 
 ## 相关
 

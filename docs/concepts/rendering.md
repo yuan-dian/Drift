@@ -62,7 +62,7 @@ $canvas->assertFrameBalanced();
 
 缺位怎么处置由调用方决定：有的降级形状，有的跳过这一笔，只有不查位直接发 Optional op 才走 `unsupportedOp` 响亮失败。这三条不是同一条规则。
 
-阴影是最完整的一处例外：`ShadowPainter::paint()` 把「真模糊」与「三层递减外扩」两条路都收在自己里面，调用方不查位、也不写降级形状（见 A133）。理由是这个 op 的语义只有一种（矩形 + 圆角 + 偏移 + 扩散），降级不该由每个控件重写一遍；而 `ShadowPainter` 的入参里没有「盒内已扣多少留白」，所以两种留白模型都能直接用它。
+阴影是最完整的一处例外：`ShadowPainter::paint()` 把「真模糊」与「三层递减外扩」两条路都收在自己里面，调用方不查位、也不写降级形状。理由是这个 op 的语义只有一种（矩形 + 圆角 + 偏移 + 扩散），降级不该由每个控件重写一遍；而 `ShadowPainter` 的入参里没有「盒内已扣多少留白」，所以两种留白模型都能直接用它。
 
 逐位的语义档与降级说明登记在 `CanvasCapabilities::SEMANTICS`（src 侧唯一事实源，上表三档就是它的 `tier` 列），契约测试消费它做对账；新增位不登记、后端返回与登记不符，都会咬红。每行的前两列是**期望值**，实际能力以各后端 `capabilities()` 返回为准。
 
@@ -81,7 +81,7 @@ $canvas->assertFrameBalanced();
 - `TextMetricsProvider` / `DeterministicMetricsProvider` 负责度量，`TextShaper` / `DeterministicShaper` 负责字形归属与定位。
 - `FontCollection` / `DeterministicFontCollection` 管字体回退链，`FontManager` / `FontLocator` 定位与加载。
 - `FontFace` 有三种实现：`TtfFace` 解析真 TTF 做步进度量，`BitmapFontFace` 走位图路径，`NotdefFontFace` 是链尾兜底——缺字画占位而不崩。不做 GPOS kerning、bidi 与断行禁则。
-- `TextLayout` 把文本、样式、最大宽与缩放排成 `Paragraph`；字形位图在**回放时**才产生，录制代价与字形数无关。IME 只管候选窗定位：编辑面找到真正的文本盒并加绝对原点给出窗口坐标（`EditableText::caretRect()`），`TextEditingBridge::imeCaretRect()` 只投影成 `[x, y, h]`；组字窗交给系统画（A188）。
+- `TextLayout` 把文本、样式、最大宽与缩放排成 `Paragraph`；字形位图在**回放时**才产生，录制代价与字形数无关。IME 只管候选窗定位：编辑面找到真正的文本盒并加绝对原点给出窗口坐标（`EditableText::caretRect()`），`TextEditingBridge::imeCaretRect()` 只投影成 `[x, y, h]`；组字窗交给系统画。
 
 ## 确定性来源
 

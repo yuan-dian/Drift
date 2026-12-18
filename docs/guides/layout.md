@@ -6,7 +6,7 @@
 
 布局是单遍的。`RenderBox::layout(BoxConstraints)` 是 `final`，子类只实现 `performLayout(BoxConstraints): Size`：父把约束递下来，子在这一遍里算出自己的尺寸并给自己的子定位，尺寸再往上回。没有 `measure` / `place` 两步分离。
 
-`layout()` 做三件事：调 `performLayout()` 拿测量尺寸；检查 C6——只有**超过上界**才算违规，下界提升不算（父把尺寸定死是本职工作）；把结果用 `constraints->constrain()` 钳回约束内。所以在 `performLayout()` 里拿到 `Size` 后，真正被采用的是钳过的尺寸，算子节点位置要基于它。
+`layout()` 做三件事：调 `performLayout()` 拿测量尺寸；检查上界约束——只有**超过上界**才算违规，下界提升不算（父把尺寸定死是本职工作）；把结果用 `constraints->constrain()` 钳回约束内。所以在 `performLayout()` 里拿到 `Size` 后，真正被采用的是钳过的尺寸，算子节点位置要基于它。
 
 方向是单向的：父给子 `layout()` 和 `setOffset()`，子永远不自己定位。`Element::adoptBoxes()` 后序把子盒收进父盒；绝对原点只有 `RenderBox::absoluteOrigin()` 一处沿父链累加，命中测试、IME 候选框、菜单锚点、语义几何都走它——自己沿 Element 链累加会重复算。
 
@@ -54,7 +54,7 @@ DIP → 设备像素有三类量，口径不同，别混：
 
 `SizedBox` 本身是"空盒"：`SizedBox::make()` 无子用作空位与色块，`SizedBox::zero()` 表示"这一帧不显示"。
 
-`->width()` 只给宽度、让高度交给内容更稳：高度小于内容会触发 C6，把整帧拖垮。
+`->width()` 只给宽度、让高度交给内容更稳：高度小于内容会触发上界约束，把整帧拖垮。
 
 ### 四种对齐，各管一层
 
@@ -111,7 +111,7 @@ SplitView::make($this->sidebar(), $this->content())
 
 绝不拿 `0` 当"不限"的哨兵：0 是合法的上界，把它和无界混用会让"这段内容有多长"变成"这段内容不占地方"。也不要在调用点手写 `BoxConstraints::INFINITY`——只限宽走 `capWidth()`，让 `INF` 与数字的约定集中在一处。`constrain()` / `tighten()` 是纯函数，布局是纯函数的前提也靠它们。
 
-`tight()` 把尺寸定死不是违反 C6；`maxWidth` 超了才是。窗口帧会把违规降级为裁剪加诊断，纯布局（测试、快照）仍然中止。
+`tight()` 把尺寸定死不是违反上界约束；`maxWidth` 超了才是。窗口帧会把违规降级为裁剪加诊断，纯布局（测试、快照）仍然中止。
 
 ## 溢出策略必须显式
 
@@ -146,7 +146,7 @@ SplitView::make($this->sidebar(), $this->content())
 
 1. 按约束算本盒尺寸（`constrain()` 后再用）；
 2. 对每个子调 `child->layout($childConstraints)`，再用 `setOffset()` 给它相对位置；
-3. 返回尺寸；超上界交给 `layout()` 的 C6 检查，不要自己吞。
+3. 返回尺寸；超上界交给 `layout()` 的上界约束检查，不要自己吞。
 
 需要时再覆写 `intrinsicWidth($height)` / `intrinsicHeight($width)`（父盒问固有高度的另一条路径）、`flex()`（默认 0）、`overflow()`（默认 `Clip`）。`RenderText::performLayout()` 按 `maxWidth` 只度量一次并留下 paragraph，是"度量一次、多处复用"的样板。
 

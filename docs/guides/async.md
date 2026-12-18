@@ -12,6 +12,25 @@
 
 `Job::run()` 里**不许碰 Widget / Element / State**，只处理业务数据；要改界面就在回调里改（那一段在 UI 线程的帧内执行）。`Future::resolve()` / `reject()` 也只在 UI 线程的帧内调，后端只能把结算入队。
 
+```mermaid
+flowchart LR
+    UI[UI 线程 submit Job] --> D{TaskDispatch}
+    D -->|sync| S[当前栈同步跑]
+    D -->|reject| R[rejected Future]
+    D -->|background| H[TaskHost]
+    H --> H1[Sync 同步]
+    H --> H2[Process 进程池]
+    H --> H3[Thread 原生线程池]
+    S --> Q[结果入队]
+    H1 --> Q
+    H2 --> Q
+    H3 --> Q
+    Q --> P[帧内 pump 回贴]
+    P --> F[Future resolve/reject]
+    F --> ST[setState 标脏]
+    ST --> SE[settle 重建]
+```
+
 ## 定义任务
 
 一个普通后台动作实现 `Job` 即可。需要跨进程或跨线程时实现 `NamedJob`（名字 + JSON 可表达的参数），需要墙钟上限时再实现 `TimedJob`。三者正交，业务类通常同时实现后两个。
@@ -178,7 +197,7 @@ AsyncView::of($command, $dataBuilder)
 - `ProcessTaskHost`：**立即停**。先 `proc_terminate()` 再 `proc_close()` —— worker 跑长任务时不读 stdin，只 fclose 管道不会中断它，`proc_close` 会一直等。
 - `ThreadTaskHost`：**跑完再退**。`io_pool.cc` 的退出条件是"stop 且队列空"；原生 IO 任务短，中断在途请求没有收益。
 
-要"跑完再退"的业务，在 `WindowSet` 的 `release` 闭包里 await 关键 `Future`，再让框架收尾。**不要**依赖"不调 `shutdown()`、靠进程退出时 fclose 管道"：worker 跑长任务时 UI 已退出，它会跑完才退，任务管理器里留孤儿进程；且帧循环已停、`sweepTimeouts()` 不跑，卡死的 worker 永远不会被杀（N8）。
+要"跑完再退"的业务，在 `WindowSet` 的 `release` 闭包里 await 关键 `Future`，再让框架收尾。**不要**依赖"不调 `shutdown()`、靠进程退出时 fclose 管道"：worker 跑长任务时 UI 已退出，它会跑完才退，任务管理器里留孤儿进程；且帧循环已停、`sweepTimeouts()` 不跑，卡死的 worker 永远不会被杀。
 
 ## 组合根怎么把能力递给控件
 
@@ -222,11 +241,11 @@ $http->request('POST', $url, [
 
 门面把 `onProgress` 挂到 `TaskDispatch::submit()` 返回的**根** Future 上（worker 侧 `JobProgress::report()` 经 `Future` 转接），进度由此回贴 UI。★ 别把回调挂在 `then()` 之后的派生 Future 上——进度只喂根任务，派生链上的订阅永远收不到（见 `Future::onProgress()` 的 `progress/derived-chain` 诊断）。
 
-**两条支路都有 showcase 真机消费者**：`DRIFT_SHOWCASE_HTTP=1` 时「异步表格」页取数走小 JSON（帧内 curl_multi）、「上传示例」按钮走 multipart（进程池 + 进度回贴），由 `probe-async.py` 在 AOT 产物上各验一遍。零消费者的分支会退化成潜伏假实现——P12 的 `curl_close()` 崩溃正是只有真消费者才暴露得出来。
+**两条支路都有 showcase 真机消费者**：`DRIFT_SHOWCASE_HTTP=1` 时「异步表格」页取数走小 JSON（帧内 curl_multi）、「上传示例」按钮走 multipart（进程池 + 进度回贴），由 `probe-async.py` 在 AOT 产物上各验一遍。零消费者的分支会退化成潜伏假实现——`curl_close()` 崩溃正是只有真消费者才暴露得出来。
 
 ### 多窗口：一条请求的回调归发起它的那一帧
 
-轮询器、`curl_multi` 句柄、后台任务队列都是**进程一份**，而帧是**一窗一份**。所以结算不就地发生：`CurlMultiTransport` 泵到别人窗口的完成项先算完，进 `SettleQueue`；`PumpHost` 收到归属别的窗的 `Completion` 也转交。只有归属窗自己的帧才 `resolve()`（`setState` 同帧生效靠的就是这个）。裁决 A184 / A185。
+轮询器、`curl_multi` 句柄、后台任务队列都是**进程一份**，而帧是**一窗一份**。所以结算不就地发生：`CurlMultiTransport` 泵到别人窗口的完成项先算完，进 `SettleQueue`；`PumpHost` 收到归属别的窗的 `Completion` 也转交。只有归属窗自己的帧才 `resolve()`（`setState` 同帧生效靠的就是这个）。
 
 窗口没了，归属它的项就**丢**（不 `resolve` 不 `reject` —— 没人接的失败会走 Fatal，而窗口已关时应用通常不再挂 `catch`）：`EventLoop` 在 `destroy()` 之前调 `Application::willDestroy()`，管线在关闭那一刻把三个持有者（结算队列 / 在途 handle / socket 监听）里属于本窗的项清掉 —— **不等下一帧**，最后一窗关掉后没有下一帧（壳直接销毁的窗口走显式存活查询，同一条收尾）。丢弃会留一条 `[DX]`：`settle/abandoned-owner`（已算完的）或 `http/abandoned-inflight`（还在途的）。
 
@@ -248,7 +267,7 @@ $http->useMiddleware(new class implements HttpMiddleware {
 
 不调 `$next` 就是短路（mock / 离线响应）：`return Future::resolved(new HttpResponse(200, [], '{}', $req->url, 0.0));`。短路会被记成 `mock=true`，不会伪装成一次真实往返（回放是重新执行，假的 200 会让结论失真）。
 
-★ **边界**：中间件只挂在异步门面。Job 里直接调 `Http::get()` 的路径**不经过它** —— worker 进程只跑 `jobs()`、不执行 `start()`，UI 侧注册的中间件在 worker 里不存在。要拦截请走 `AsyncHttp`（见裁决 A94）。
+★ **边界**：中间件只挂在异步门面。Job 里直接调 `Http::get()` 的路径**不经过它** —— worker 进程只跑 `jobs()`、不执行 `start()`，UI 侧注册的中间件在 worker 里不存在。要拦截请走 `AsyncHttp`。
 
 **传输后端可换**：`AppScope::setHttpTransport()` 接受 `HttpTransport` 接口（`submit` / `pump` / `inFlight`）。当前只有 curl_multi 实现；**Swoole 后端刻意不实现**——`Co\Http\Client` 单用无 hook、帧循环协程化也跑通了，但把 reactor 关进 `Swoole\Thread` 在 AOT 产物里会重入主入口（线程要重新加载 `.php`，与"源码全编进 exe"冲突），见[裁决](../decisions/README.md)。没有 AOT 线程入口支持之前，不埋一个在真机上跑不通的后端。
 

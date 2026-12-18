@@ -6,10 +6,13 @@
 
 先把整体形状记住，再拆细节：
 
-```text
-平台泵 pumpEvents() → tick（动画 / IO / 任务 / 定时器）
-  → settle（脏 Element 重建）→ layout（单遍约束）
-  → paint（Canvas op 流）→ present()
+```mermaid
+flowchart LR
+    P[平台泵 pumpEvents] --> T[tick 动画/IO/任务/定时器]
+    T --> S[settle 脏 Element 重建]
+    S --> L[layout 单遍约束]
+    L --> A[paint Canvas op 流]
+    A --> V[present]
 ```
 
 UI 线程亲和：后台结果不作为回调直接改树，而是以事件形式**回贴**，在帧内 `settle` 之前落地，让同一帧的重建消费掉。不在事件中途重排，是后面所有确定性结论的前提。
@@ -25,6 +28,15 @@ UI 线程亲和：后台结果不作为回调直接改树，而是以事件形�
 | 配置 | `Widget` | 不可变描述；fluent 链式修饰；`seal()` 封存 |
 | 身份 / State | `Element` | 持 `State`；按身份调和；帧末 `settle()` 脏重建；不画、不算几何 |
 | 几何 / 绘制 | `RenderObject` → `RenderBox` | `layout()` 算尺寸与子盒相对位置；`paint()` 绘制；`hitTest()` 命中 |
+
+```mermaid
+flowchart LR
+    W[Widget 不可变描述] -->|createElement| E[Element 身份 + State]
+    E -->|syncBox| R[RenderObject / RenderBox]
+    R --> L[layout 尺寸与位置]
+    R --> P[paint 绘制]
+    R --> H[hitTest 命中]
+```
 
 `Element` 住在 `src/Widget/` 而不是独立的目录，它是三棵树的中间层，归 Widget 层管。
 
@@ -87,7 +99,7 @@ UI 线程亲和：后台结果不作为回调直接改树，而是以事件形�
 | 机制 | 为什么不做 |
 |---|---|
 | `BuildContext::of` / `InheritedWidget` 式查找 | 环境是只读快照，向上查找破坏单向下行与静态可判定性 |
-| Vue `reactive()` 式读写拦截 | 读**已**自动登记（`Cell` / `Computed` 读点，A2）；不借的是"改属性即追踪"的可变代理 |
+| Vue `reactive()` 式读写拦截 | 读**已**自动登记（`Cell` / `Computed` 读点）；不借的是"改属性即追踪"的可变代理 |
 | `v-model` 式双向绑定 | 控件受控，值只由应用改 |
 | CSS 层叠与流式布局 | 布局是 `RenderBox` 约束下行的纯函数结果 |
 | 原生控件包装 | 一律自绘，保证跨后端一致的像素与行为 |

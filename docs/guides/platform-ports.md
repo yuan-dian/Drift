@@ -1,8 +1,8 @@
 # 平台能力端口
 
-> 本篇解决：框架怎样通过 `Platform` 端口集合拿到窗口、表面、事件、DPI、主题与壳服务，Win32 与 X11 两侧壳在边界上各承担什么，以及哪些"没有"必须被显式处理。
+> 本篇解决：框架怎样通过 `Platform` 端口集合拿到窗口、表面、事件、DPI、主题与壳服务，Win32、X11 与 macOS 三侧壳在边界上各承担什么，以及哪些"没有"必须被显式处理。
 
-`Platform` 是**能力端口的集合**，不是上帝接口：平台实现的选择收在框架 `PlatformFactory::create()` 一处（A263），应用组合根只写它、不认识平台名，`src/` 其余部分只依赖端口。窗口级能力一律用不透明句柄参数化，有两套"指定窗口"的写法能力相同，多一层状态对象只会增加歧义；有状态的服务由平台按句柄缓存，句柄就是状态 key。
+`Platform` 是**能力端口的集合**，不是上帝接口：平台实现的选择收在框架 `PlatformFactory::create()` 一处，应用组合根只写它、不认识平台名，`src/` 其余部分只依赖端口。窗口级能力一律用不透明句柄参数化，有两套"指定窗口"的写法能力相同，多一层状态对象只会增加歧义；有状态的服务由平台按句柄缓存，句柄就是状态 key。
 
 ## 平台现状一览
 
@@ -10,7 +10,7 @@
 |---|---|---|---|
 | Win32 x64 | 完整桌面实现 | `drift-build`（增量）+ `probe-window`；发版用 `--full` | 触控 / 笔未做；`tray()` / `notifier()` 已接（`Shell_NotifyIconW`；回调走 `NOTIFYICON_VERSION_4`，Explorer 重启按 `TaskbarCreated` 重加图标；通知走 `NIF_INFO` 气泡，未装托盘时自动补默认图标；托盘右键菜单 `Tray::setMenu()` 走原生 `TrackPopupMenuEx`，设了菜单后右键不再发 `context`）；`Screen::monitors()` 已接（含每屏缩放与可用区） |
 | Linux x64（X11） | 已过公开 CI 端到端门，桌面窗口能力齐全 | `bash probes/linux_x11/build.sh`（Xvfb + fluxbox + xclip + yad + Linux Skia `.a`） | 无 Wayland / AT-SPI / 完整 IME 组合输入 / per-monitor DPI（每屏一值）；全屏 / 置顶 / 单实例锁 / 显示器枚举（含逐屏工作区）/ XDND 文件拖放已接并经门探针验（单实例的跨进程唤起与拖放未真机验证）；系统色靠 HC 兜底配色；材质空实现；剪贴板仅 UTF-8 纯文本，对话框/托盘/打开地址/系统通知分别依赖 zenity 或 yad、托盘宿主、xdg-open、notify-send（缺失时 `notifier()` 为 `null`）；`fatalBox()` 先写 stderr，有 zenity/xmessage 时再弹助手；托盘右键菜单已接（`Tray::setMenu()` 走 yad 原生菜单 + 桥内 FIFO 回灌；仍是 XEmbed/GtkStatusIcon，无 XEmbed 宿主的桌面不保证图标出现） |
-| macOS arm64（AppKit） | 已过编译 + 真窗口探针门（**未做人工真机验收，不作为稳定平台承诺**） | `bash probes/macos_apple/build.sh`（clang + Objective-C++ + macOS Skia `.a`）+ `probes/macos_apple/app-gate.sh`（hello 编译可达性）；CI 见 `macos-build.yml` | 键位已收口 ⌘/⌃ 分离、方向键名（A172）、`⌘←/→` 行首行尾与 `⌥` 特殊字符（A174）、`⌃` Emacs 键（A175）、编辑动作走 `TextIntent`（A176，`⌘Backspace/Delete` 行级）；`⌃Y` 未接（kill ring）；菜单快捷键按平台显示（A173）；渲染已接 Skia CPU 光栅（`CanvasSurface` + `MacosPresenter` 直读 Skia 位图指针，省掉逐像素 swizzle 与 PHP 字符串；`view.image` 仍需复制一份长期持有；不做 Metal 直贴，deps 包未开 Ganesh）；`dialog()` 走同步 `NSOpenPanel` / `NSSavePanel` / `NSAlert`（`runModal`，模态时长入 `consumeModalBlockedMs()`）；`notifier()` 走 `UNUserNotificationCenter`（需 bundle id，裸可执行文件 `notify()` 返回 `false`）；`tray()` 已接 `NSStatusItem + NSMenu` 原生托盘与右键菜单，与 Win32 / X11 共用五键 IR（含框架分配的 `id`）与 `tray` / `tray-menu` 事件；`instanceLock()` 走 `flock` 文件锁 + `NSRunningApplication` 唤起；全屏保存 / 恢复 styleMask 与 frame（`NSApp.presentationOptions` 按窗口引用计数）而非 `toggleFullScreen:`（避免嵌套 runloop）；置顶走 `NSFloatingWindowLevel`；`Screen::monitors()` 读 `NSScreen.screens`；文件拖放走 `NSDraggingDestination`（`text/uri-list` 等价的文件 URL，客户区物理坐标）；完整 IME 未接（`imeCaret()` 是显式空实现 —— 候选窗定位与组字都要 `NSTextInputClient` 全套）；`NSAccessibility` 未接；材质空实现；`Wait` 光标回落箭头（macOS 无公开的 busy 光标 API） |
+| macOS arm64（AppKit） | 已过编译 + 真窗口探针门（**未做人工真机验收，不作为稳定平台承诺**） | `bash probes/macos_apple/build.sh`（clang + Objective-C++ + macOS Skia `.a`）+ `probes/macos_apple/app-gate.sh`（hello 编译可达性）；CI 见 `macos-build.yml` | 键位已收口 ⌘/⌃ 分离、方向键名、`⌘←/→` 行首行尾与 `⌥` 特殊字符、`⌃` Emacs 键、编辑动作走 `TextIntent`；`⌃Y` 未接（kill ring）；菜单快捷键按平台显示；渲染已接 Skia CPU 光栅（`CanvasSurface` + `MacosPresenter` 直读 Skia 位图指针，省掉逐像素 swizzle 与 PHP 字符串；`view.image` 仍需复制一份长期持有；不做 Metal 直贴，deps 包未开 Ganesh）；`dialog()` 走同步 `NSOpenPanel` / `NSSavePanel` / `NSAlert`（`runModal`，模态时长入 `consumeModalBlockedMs()`）；`notifier()` 走 `UNUserNotificationCenter`（需 bundle id，裸可执行文件 `notify()` 返回 `false`）；`tray()` 已接 `NSStatusItem + NSMenu` 原生托盘与右键菜单，与 Win32 / X11 共用五键 IR（含框架分配的 `id`）与 `tray` / `tray-menu` 事件；`instanceLock()` 走 `flock` 文件锁 + `NSRunningApplication` 唤起；全屏保存 / 恢复 styleMask 与 frame（`NSApp.presentationOptions` 按窗口引用计数）而非 `toggleFullScreen:`（避免嵌套 runloop）；置顶走 `NSFloatingWindowLevel`；`Screen::monitors()` 读 `NSScreen.screens`；文件拖放走 `NSDraggingDestination`（`text/uri-list` 等价的文件 URL，客户区物理坐标）；完整 IME 未接（`imeCaret()` 是显式空实现 —— 候选窗定位与组字都要 `NSTextInputClient` 全套）；`NSAccessibility` 未接；材质空实现；`Wait` 光标回落箭头（macOS 无公开的 busy 光标 API） |
 
 ## 光栅后端怎么选
 
@@ -73,7 +73,7 @@ PlatformFactory::create(RenderBackend::Skia);  // 强制 Skia；无桥时降级 
 窗口级能力的两条通用纪律：
 
 - IME 光标由 `EventLoop` 调 `imeCaret($windowHandle, $rect)` 上报，`null` 表示无插入符；框架永远给逻辑像素，量化（× DPI）在平台侧做（Win32 / X11 都已接）。插入符是线程级资源，"贴哪个窗口"必须由调用方指定。
-- `applyMaterial()` 可 `no-op`：不支持的旋钮不报错，要问走 `materialCapabilities()` 的能力位，应用据此自适应（例如亚克力不支持就退回模糊）。X11 材质恒空、能力位为 0；`setFrameless()` / `beginDrag()` / `setCursor()` 两平台都已真接，不是空实现。能力位是 ABI，改位值必须与 C++ 实现同步。
+- `applyMaterial()` 可 `no-op`：不支持的旋钮不报错，要问走 `materialCapabilities()` 的能力位，应用据此自适应（例如亚克力不支持就退回模糊）。X11 材质恒空、能力位为 0；Win32 / X11 两端的 `setFrameless()` / `beginDrag()` / `setCursor()` 都已真接，不是空实现。能力位是 ABI，改位值必须与 C++ 实现同步。
 
 ## 表面与 surface 选择
 
@@ -85,7 +85,7 @@ PlatformFactory::create(RenderBackend::Skia);  // 强制 Skia；无桥时降级 
 
 ## DPI 与缩放
 
-`Screen::scale()` 是 DPR（1.0 = 96dpi，125% → 1.25），分数缩放**全程保留小数**；量化只在 `Scale::quantizeRect()` / `RenderSurface::resize()` 一处发生。每个平台各有一个全仓唯一入口（Win32 `Dpr::of()` / X11 `X11Dpr::of()`）：句柄无效或桥读不到时兜底为 `1.0`，避免 `0.0` 传进除法后变成 NaN 铺满整棵布局且不报错。都不缓存：Win32 跨屏拖动会变 DPI，X11 的 XSETTINGS dpi 可被用户中途改。X11 是**每屏一值**（`Xft.dpi`），非 per-monitor，跨屏拖动不换 DPR。该入口还被 clientSize / position / setMinSize / place / imeCaret / resize 事件复用——窗口级逻辑↔物理换算只此一处，别再写 `/ 1.0` 字面量。
+`Screen::scale()` 是 DPR（1.0 = 96dpi，125% → 1.25），分数缩放**全程保留小数**；量化只在 `Scale::quantizeRect()` / `RenderSurface::resize()` 一处发生。每个平台各有一个全仓唯一入口（Win32 `Dpr::of()` / X11 `X11Dpr::of()` / macOS `MacosDpr::of()`）：句柄无效或桥读不到时兜底为 `1.0`，避免 `0.0` 传进除法后变成 NaN 铺满整棵布局且不报错。都不缓存：Win32 跨屏拖动会变 DPI，X11 的 XSETTINGS dpi 可被用户中途改，macOS 取 `backingScaleFactor`（每窗一值，跨屏会变）。X11 是**每屏一值**（`Xft.dpi`），非 per-monitor，跨屏拖动不换 DPR。该入口还被 clientSize / position / setMinSize / place / imeCaret / resize 事件复用——窗口级逻辑↔物理换算只此一处，别再写 `/ 1.0` 字面量。
 
 `Screen::viewport()` 是根约束的**唯一出处**：窗口客户区的逻辑尺寸、紧约束。物理像素的换算只发生在表面 resize 里。`scale()` 变化会产生 `DpiChanged` 事件，触发**全树重建**（不是 relayout）——它改的是 `build()` 的输入，字号与间距 token 都会变。
 

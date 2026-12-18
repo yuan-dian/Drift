@@ -27,7 +27,7 @@
 
 `GestureArena`（`src/Input/`）仲裁多个手势竞争同一指针，`GestureRecognizer` 各自申报意向。**Tap 必须居首**：指针 down 先声明 Tap 意向，拖动后到再仲裁；反过来拖到第二步就会断。合成鼠标移动必须真挪物理光标，只投递消息不挪光标会让 `TrackMouseEvent(TME_LEAVE)` 立刻回 `Leave`。
 
-竞技场的粒度是**一次按下**（`leave` / `up` 即关闭），所以跨两次按下的手势（双击、长按）不归它管：判定落点是点击链（`TapTracker` 给"这是第几次"，窗口就是 `intervalMs`）。双击 / 长按目前**没有识别器**，理由与将来的形状见 A230：要"双击行打开"的控件自己用 `pointer(ownsPress: true)` 读 `$event->clickCount`。
+竞技场的粒度是**一次按下**（`leave` / `up` 即关闭），所以跨两次按下的手势（双击、长按）不归它管：判定落点是点击链（`TapTracker` 给"这是第几次"，窗口就是 `intervalMs`）。双击 / 长按目前**没有识别器**，理由与将来的形状见裁决索引：要"双击行打开"的控件自己用 `pointer(ownsPress: true)` 读 `$event->clickCount`。
 
 `Esc` 在键盘链之前拦：浮层打开时先关可关闭的顶层，拖动中取消拖动，竞技场未裁决时丢弃这次手势意图并消费该键。
 

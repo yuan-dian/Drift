@@ -20,7 +20,7 @@
 php tools/fetch-deps.php                          # 按宿主 OS 取当前平台包
 php tools/fetch-deps.php --platform=linux-x64     # 显式指定平台（cross 场景/回验）
 php tools/fetch-deps.php --latest                 # 改用仓库最新 release
-php tools/fetch-deps.php --tag=deps-v2            # 临时钉别的版本
+php tools/fetch-deps.php --tag=<tag>             # 临时钉别的版本
 php tools/fetch-deps.php --url=./drift-deps-win-x64.zip
 DRIFT_DEPS_URL=https://mirror.example.com/drift php tools/fetch-deps.php
 ```
@@ -77,7 +77,7 @@ php tools/pack-deps.php --platform=win-x64
 
 输入文件：`SKIA_REVISION`（pinned commit）、`tools/skia/args.gn.tpl`（平台无关的 GN 策略）、`tools/skia/headers.txt`（包内头 / 元数据路径清单，保证产物与既有布局一致）、`tools/skia/build-skia.sh`（clone → checkout → `git-sync-deps` → `gn gen` → `ninja skia modules` → 组装 `cpp/skia`）。gn / ninja 的调用形态照抄 Skia 官方 CI 的 `infra/bots/recipe_modules/build/default.py`：`gn gen` 必须在 Skia 源码目录内执行（它靠当前目录的 `.gn` 定位 source root），工具用仓库自带的 `bin/fetch-gn` / `bin/fetch-ninja`。机器相关的 VC / SDK / LLVM 路径不入库，走 `SKIA_WIN_VC` 等环境变量。`--replace` 是显式确认：默认不覆盖非空 `cpp/skia`，免得删掉本机现成的包。
 
-`SKIA_REVISION` 当前 pin 到 Skia M148 的真实 commit，lock 的 `skiaRevision` 与 `provenance: ci` 与之同步；该 commit 的 `SkMilestone.h` 为 148，与包内一致。`unpinned` / `provenance: legacy` 只用于来源不可考的历史包，构建脚本与 CI 都拒绝它。`deps-v1` 曾由 `windows-deps.yml` 从这个 commit 实际重建并发布（610 条目 / 49.5 MB）；当前 `deps-v2` 由 `deps.yml` 从同一 commit 双平台真编并回验（各 599 条目 / win 21.5 MB、linux 21.3 MB）。来源声明与产物一致：拿到包就能按该 commit 复现。
+`SKIA_REVISION` 当前 pin 到 Skia M148 的真实 commit，lock 的 `skiaRevision` 与 `provenance: ci` 与之同步；该 commit 的 `SkMilestone.h` 为 148，与包内一致。`unpinned` / `provenance: legacy` 只用于来源不可考的历史包，构建脚本与 CI 都拒绝它。当前 `deps-v3` 由 `deps.yml` 在 Windows / Linux / macOS 三平台从同一 commit 真编并回验；`deps-v1` / `deps-v2` 是历史包，不作为当前取包口径。来源声明与产物一致：拿到包就能按该 commit 复现。
 
 字体不随 Skia 变，两个 Noto Sans SC 字重（Regular / Bold，OFL 授权）**入库**（`cpp/fonts/`，`.gitignore` 用 `/cpp/*` + 白名单放行）。托管 runner 没有持久盘，字体不入库就得再引一条下载链路加版本锚点，等于给重建多加一个会漂的部件；入库后来源就是 commit 本身。字体许可全文在 `licenses/OFL-NotoSansSC.txt`，打包时随附。字体只参与确定性渲染：AOT 运行时默认查系统字体，随包发布由 `windows-build.yml` 的 `with_fonts` 输入决定。
 
@@ -111,7 +111,7 @@ php tools/pack-deps.php --platform=win-x64
 
 **前置条件**：`SKIA_REVISION` 必须是 40 位 commit；当前 `deps-v3` 已由该 commit 在 Windows / Linux / macOS 三平台上真编、回验并发布，`DEPS_VERSION` 与 Release tag 一致。后续换版只能升 `DEPS_VERSION` 触发 `deps.yml` 的完整多平台构建与发布，不能手动改文件冒充发布完成。
 
-**平台自哪个 tag 起随包发布**由 `Platforms.php` 的 `sinceTag` 声明，不是「表里有就发」（A170）。macOS 的通道已就位、资产自 `deps-v3` 起随包发布：在 `deps-v2` 的锁里它不该有条目，`version --check` 也就不要求它；升到 `deps-v3` 后同一份锁必须报缺 macOS。判据双向 —— 早要求会让当时那个版本发不出去，晚要求会让半份锁照样发。build-only 通道可以在 tag 到位前先打包（那是发布编排的输入），但那份锁一旦被提交，`version --check` 会把它判红：闸门在提交前，不在产物链上。
+**平台自哪个 tag 起随包发布**由 `Platforms.php` 的 `sinceTag` 声明，不是「表里有就发」。macOS 的通道已就位、资产自 `deps-v3` 起随包发布：在 `deps-v2` 的锁里它不该有条目，`version --check` 也就不要求它；升到 `deps-v3` 后同一份锁必须报缺 macOS。判据双向 —— 早要求会让当时那个版本发不出去，晚要求会让半份锁照样发。build-only 通道可以在 tag 到位前先打包（那是发布编排的输入），但那份锁一旦被提交，`version --check` 会把它判红：闸门在提交前，不在产物链上。
 
 从零重建一次多平台包的顺序：
 

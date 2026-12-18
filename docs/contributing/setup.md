@@ -9,7 +9,7 @@
 - **档 A，跑判据 / 读代码**：只要 PHP。公开 CI runner 跑的就是这档，`php bin/drift verify` 应全绿，不需要 MSVC / tpc / PHPX。
 - **档 B，编出独立 exe**：在档 A 之上补一整套原生工具链，才能做 T2 真机构建。
 
-桌面端覆盖 Windows 10/11 x64 与 Linux x64（X11，能力子集）。本页的档位表与工具链细节以 Windows 为主；Linux X11 的 T2 门走 `probes/linux_x11/build.sh`，依赖 `deps-v3` 的 linux-x64 包、Xvfb + fluxbox + xclip + yad（壳服务助手），能力缺口见[框架概览](../start/overview.md)。
+桌面端覆盖 Windows 10/11 x64 与 Linux x64/X11（缺 Wayland / AT-SPI / 完整 IME / per-monitor DPI）、macOS arm64/AppKit（缺完整 IME / NSAccessibility，未人工真机验收）。本页的档位表与工具链细节以 Windows 为主；Linux X11 的 T2 门走 `probes/linux_x11/build.sh`，依赖 `deps-v3` 的 linux-x64 包、Xvfb + fluxbox + xclip + yad（壳服务助手），逐端缺口见[平台能力端口](../guides/platform-ports.md)。
 
 `php tools/doctor.php` 是环境判据的单一真相源，它和构建脚本共用同一份路径推导逻辑，不会各写一套。不要按记忆配环境——缺什么 doctor 会逐项打印修法。
 
@@ -31,13 +31,13 @@
 |---|---|---|---|
 | PHPX | 含 `include` / `lib` / `src`，须与 tpc 同源 | `php.exe` 所在目录的 `phpx/` | `DRIFT_PHPX_HOME` |
 | tpc | 编译器源码树入口 `bin/tpc.php` | 与本仓同级的 `../typephp/bin/tpc.php` | `DRIFT_TPC_ENTRY` |
-| MSVC | VS 2022 / 18，工具集 `14.51.36231`，需 `cl.exe` | Visual Studio 的 `VC/Tools/MSVC/14.51.36231` | `DRIFT_MSVC` / `DRIFT_MSVC_VERSION` |
+| MSVC | VS 2026（18），工具集 `14.51.36231`，需 `cl.exe` | Visual Studio 的 `VC/Tools/MSVC/14.51.36231` | `DRIFT_MSVC` / `DRIFT_MSVC_VERSION` |
 | Windows SDK | `10.0.26100.0`，`include/um`、`include/ucrt`、`lib/um/x64` 三处齐全 | Windows Kits 的 `10` 目录 | `DRIFT_KITS` / `DRIFT_SDK_VERSION` |
 | Skia 预编译包（字体可选） | Skia M148，头文件与 `out/Release-x64` 下的 `.lib`；字体只用于确定性渲染 | `cpp/skia/`；可选 `cpp/fonts/` | 见下 |
 
 几个必须注意的点：
 
-- MSVC 只需独立的 [**C++ 生成工具**](https://visualstudio.microsoft.com/zh-hans/visual-cpp-build-tools/)，不必装完整 Visual Studio IDE：勾选「使用 C++ 的桌面开发」工作负载（含 MSVC x64 工具集、Windows SDK、CMake、vcpkg）。本机实测版本 `14.51.36231` 写在 `Environment.php`，只是默认值；Build Tools 装出的版本/路径不同就用 `DRIFT_MSVC` 指向实际 `VC/Tools/MSVC/<版本>`，并用 `DRIFT_MSVC_VERSION` 同步展示值，不要为凑版本号去装全版。
+- MSVC 只需独立的 [Build Tools for Visual Studio 2026](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2026)（官方[直链 `vs_BuildTools.exe`](https://aka.ms/vs/stable/vs_BuildTools.exe)），不必装完整 Visual Studio IDE：勾选「使用 C++ 的桌面开发」工作负载（含 MSVC x64 工具集、Windows SDK、CMake、vcpkg）。本机实测版本 `14.51.36231` 写在 `Environment.php`，只是默认值；Build Tools 装出的版本/路径不同就用 `DRIFT_MSVC` 指向实际 `VC/Tools/MSVC/<版本>`，并用 `DRIFT_MSVC_VERSION` 同步展示值，不要为凑版本号去装全版。
 - tpc 要的是**编译器源码树**，不要用 release 包里的 `tpc.exe`，也不要 `composer require swoole/typephp`——发行版的可执行文件缺本仓依赖的编译期修复。`drift-build` 和 `drift-codegen` 只认源码树的 `bin/tpc.php`。放别处就用 `DRIFT_TPC_ENTRY` 指过去。
 - PHP + PHPX 运行时来自 TypePHP 的 Windows x64、PHP 8.4/8.5 ZTS 发行资产，解压后把目录加进 `PATH`；包里自带 `php.ini`、`ext/` 与 `phpx/`。已有 PHP 时可只补 `phpx/`，但必须与编译器同源。
 - doctor 用 git 祖先判定核对 tpc 源码树是否含最低修复基线（`bff46481`）；源码树不是 git 或基线不在历史里时报 WARN，不静默放行。`--version` 固定报 v0.10.0，区分不了 commit 级修复。
@@ -62,11 +62,11 @@
 
 ## 取包：Release 与离线
 
-依赖包托管在 GitHub Releases，仓库公开，资产匿名可下载：当前 `deps-v3` 三平台资产已发布，`php tools/fetch-deps.php` 直接可取。**取包没有任何 token 路径** —— 没有 `--token=`、不读环境变量与凭据文件；多一条路就多一处"这台机器恰好走通了另一条"的假绿（A159）。
+依赖包托管在 GitHub Releases，仓库公开，资产匿名可下载：当前 `deps-v3` 三平台资产已发布，`php tools/fetch-deps.php` 直接可取。**取包没有任何 token 路径** —— 没有 `--token=`、不读环境变量与凭据文件；多一条路就多一处"这台机器恰好走通了另一条"的假绿。
 
 ```bash
 php tools/fetch-deps.php                     # 按宿主 OS 取 DEPS_VERSION 的 tag
-php tools/fetch-deps.php --platform=linux-x64 # 显式指定平台（deps-v2 起）
+php tools/fetch-deps.php --platform=linux-x64 # 显式指定平台（deps-v3 当前口径）
 php tools/fetch-deps.php --tag=<tag>         # 临时钉别的版本；--force 重下
 php tools/fetch-deps.php --latest            # 改取仓库最新 release
 ```
