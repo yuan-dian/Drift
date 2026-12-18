@@ -21,8 +21,7 @@ use Drift\Errors;
  *
  * ## 调用点
  *
- * 只由 `TableSpec::of()` 调 —— 即**声明变化时**跑一次，不落在 build / 滚动 / 悬停
- * 的热路径上（旧实现挂在 `TableState::build()` 里，每帧重扫列数组）。
+ * 只由 `TableSpec::of()` 调 —— **声明变化时**跑一次，不落在 build / 滚动 / 悬停的热路径上。
  *
  * @internal 应用只认 `Table`
  */

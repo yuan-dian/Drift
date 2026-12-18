@@ -8,28 +8,16 @@ namespace win32 {
  *
  * ## 为什么必须有
  *
- * 2026-11-02 真机：`watermark.exe` 在"任务完成"之后静默消失。Windows 只留下一条
- * 事件日志 —— `php8ts.dll+0x24b30`、`0xc0000005`，而那个偏移落在
- * `zend_object_std_dtor` 之后 0x2c0（**对象析构路径**）。没有栈，就没法判断
- * "谁在释放什么"，只能对着模块名猜。
- *
- * 本仓的纪律是"未被消费的分支 = 未实现"；崩溃这条路径此前**一条判据都没有**，
- * 症状就是"用户说崩了，我们只有一条事件日志"。
+ * 真机 `watermark.exe` 任务完成后静默消失，只留一条 `php8ts.dll+0x24b30 / 0xc0000005`
+ * 事件日志（对象析构路径，没有栈）。崩溃路径此前零判据 —— 没栈就无法判断谁在释放什么。
  *
  * ## 写什么、写到哪
  *
  * `%APPDATA%\Drift\crash-latest.log`（固定名，每次崩溃覆盖 —— 要找最近一次不必
  * 翻目录）+ 同内容的 `crash-<pid>-<tick>.log`（保留现场）。内容：
  *
- * ```text
- * exception=0xC0000005 (access violation) addr=0x7ff... php8ts.dll+0x24b30
- * access=write target=0x0000000000000018
- * thread=1234
- * stack:
- *   #0 php8ts.dll+0x24b30
- *   #1 watermark.exe+0x1a2b3c
- *   ...
- * ```
+ * 格式：`exception=... addr=<模块+RVA>` / `access=... target=...` / `thread=...` /
+ * `stack:`（逐帧 `模块+RVA`）。
  *
  * 末尾另附 `cwd/.drift/blackbox-*.json` 原文（每应用一份，PHP 侧原子替换）。
  * 原生日志给"崩在哪"，sidecar 给"崩之前最近 30 帧发生了什么"；两者不互相解析。

@@ -471,9 +471,8 @@ final class LazyListState extends State implements Scrollable, ScrollMetrics, Co
     /**
      * 视口主轴长度：取**本帧布局要拿到的约束**（`RenderBox::constraints()`）。
      *
-     * ★ 以前读"上一帧盒的 size"：首帧没有盒 ⇒ 只能拿窗口尺寸当上界 ⇒ 窗口宽 ≠
-     *   视口宽时首帧多造/少造内容，下一帧才纠正（一帧可见的错版式）。
-     *   约束是布局的**入参**，与 `RenderScrollView` 自己算视口用的是同一份数。
+     * ★ 读布局的入参约束，不读"上一帧盒的 size"：首帧没有盒时拿窗口尺寸当上界 ⇒
+     *   窗口宽 ≠ 视口宽时首帧错版式。约束与 `RenderScrollView` 算视口用的是同一份数。
      * ★ 无界 ⇒ 退回"自己声明的视口"再退回 `ctx`：浮层里主轴是无界的，退到
      *   `ctx` 会把 60 格全部造出来（虚拟化静默失效）。
      */

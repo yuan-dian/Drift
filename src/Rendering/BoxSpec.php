@@ -110,8 +110,7 @@ final readonly class BoxSpec
      * 声明叠在主题基线上 ⇒ 解析值。**全仓唯一的盒样式合并点**。
      *
      * 逐轴 `??`：没设取基线，设了就整轴替换。没有"组"的概念 —— `withBorder()` 一次写
-     * 颜色与宽度，`withBorderDash()` 只写图案，所以不存在"用户只设了半个边框"要和基线
-     * 拼的情况（旧 `BoxStyle::mergedOver()` 的整组取边就是在补这个，已删）。
+     * 颜色与宽度，`withBorderDash()` 只写图案，不存在"用户只设了半个边框"要和基线拼。
      */
     public function resolve(BoxStyle $theme): BoxStyle
     {

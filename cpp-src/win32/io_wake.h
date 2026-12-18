@@ -1,16 +1,11 @@
 /**
  * IO 线程池的**唤醒通道（Win32 实现）** —— `core/io_pool` 的 `WakeFn` 钩子。
  *
- * ★★ 为什么唤醒不能跟着池体走（2026-10-30）：池体是纯 C++20（线程 / 互斥量 /
- *   条件变量 / 队列），"叫醒 UI 线程"却必然是平台的 —— Windows 是
- *   `PostMessageW` 到一个 `HWND_MESSAGE` 窗口，macOS 是
- *   `dispatch_async(dispatch_get_main_queue())`，Linux/GTK 是 `g_idle_add` 或
- *   "自管道 + select"。⇒ **这一半按平台各写一份，池体一行不改**。
+ * ★★ "叫醒 UI 线程"必然是平台的（Win32 `PostMessageW` / macOS `dispatch_async(main)` /
+ *   Linux `g_idle_add`）⇒ **这一半按平台各写一份，池体一行不改**。
  *
- * ★ 为什么用消息而不是 `SetEvent` + 一个等待句柄：本仓的消息泵是
- *   `GetMessageW(NULL, …)`（取本线程**任意窗口**的消息），一个消息专用窗就够，
- *   不需要再造一条"等谁"的分支。`SetEvent` 那套要给 `MsgWaitForMultipleObjects`
- *   加一个句柄参数，并且"事件 + 消息"两种唤醒要在泵里合流 —— 多一处能错的地方。
+ * ★ 用消息不用 `SetEvent` + 等待句柄：本仓消息泵是 `GetMessageW(NULL, …)`，一个消息专用窗
+ *   就够；`SetEvent` 那套要给 `MsgWaitForMultipleObjects` 加句柄、还要在泵里合流两种唤醒。
  *
  * ★ 优先级：**真事件 > 唤醒**。唤醒只是个闹钟（无载荷），活在后端自己的完成队列里。
  */

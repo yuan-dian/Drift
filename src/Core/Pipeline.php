@@ -22,7 +22,7 @@ final class Pipeline
 
     /** 当前管线（没有帧跑过时返回进程默认实例，见 `$current`）。
      *
-     * ★ 只给**树外观察者**用（`FocusManager` / 探针 / 纯单测）。树内对象
+     * 只给**树外观察者**用（`FocusManager` / 探针 / 纯单测）。树内对象
      *   （`Element` / `State` / `RenderObject`）自带所属管线引用，多窗口交错
      *   时记账永远落到自己那棵树 —— 不依赖"帧入口记得 `enter()`"。
      */
@@ -75,7 +75,7 @@ final class Pipeline
 
     /**
      * @internal 节点增删或重排了（`Element` 的 `$this->pipeline()->bumpStructure()`）
-     * ★ **只在真的变了时 +1**：`updateChildren()` 每次 rebuild 都会被调，
+     * **只在真的变了时 +1**：`updateChildren()` 每次 rebuild 都会被调，
      *   无条件 +1 会让版本号每帧都变 ⇒ "结构没变"永远判不出来（等于没做）。
      */
     public function bumpStructure(): void
@@ -110,9 +110,9 @@ final class Pipeline
     /**
      * 语义节点 id 的发号器（`Element::$semanticsId` 从这里取）。
      *
-     * ★ **单调、不复用**：读屏会把节点 id 攥在手里跨很多次推送再用（`Invoke` 回传的
+     * **单调、不复用**：读屏会把节点 id 攥在手里跨很多次推送再用（`Invoke` 回传的
      *   就是它），复用一次就是"点到了别人"。所以只发不收。
-     * ★ 一应用一份：窗口之间重复不要紧（各推各的 `uiaNodes`），**跨时间**重复才是灾难。
+     * 一应用一份：窗口之间重复不要紧（各推各的 `uiaNodes`），**跨时间**重复才是灾难。
      */
     public function nextSemanticsId(): int
     {
@@ -128,7 +128,7 @@ final class Pipeline
     /**
      * 自上次 settle 以来有没有新标脏。
      *
-     * ★ 不记"只增序号"：序号要求读侧保存上一帧的值做比对，新增变更点漏推进就静默
+     * 不记"只增序号"：序号要求读侧保存上一帧的值做比对，新增变更点漏推进就静默
      *   跳过整帧；登记位由写侧一处置位、settle 一处清位，漏登记只影响它自己。
      */
     private bool $pendingBuild = false;
@@ -140,17 +140,16 @@ final class Pipeline
      * 自上次 paint 以来主树像素变过（`RenderObject::markPaintChanged()` 经
      * `bumpPaintEpoch()` 置位）。
      *
-     * ★ 与 `pendingBuild` 同一形状：写侧置位、画成清位。以前读侧保存 `paintEpoch`
-     *   做比对，新增一个像素变更通道忘了推进就静默漏画一帧。
+     * 与 `pendingBuild` 同一形状：写侧置位、画成清位。读侧不比对，
+     *   新增像素变更通道忘了推进就静默漏画一帧。
      */
     private bool $pendingPaint = false;
 
     /**
      * 自上次 paint 以来**树外**的合成变了：浮层增删 / 焦点环 / 调试叠加 / 面板落后。
      *
-     * ★ 这些都不进主树，`pendingBuild` / `pendingLayout` / `pendingPaint` 一个都不动。
-     *   以前靠 `Frame::run()` 的一个布尔参数 + 一份浮层 id 列表比对硬塞，新增一类树外
-     *   失效就要回去改 `Frame`；现在写侧举手，`Frame` 只问"有没有人举手"。
+     * 这些都不进主树，`pendingBuild` / `pendingLayout` / `pendingPaint` 一个都不动。
+     *   写侧举手，`Frame` 只问"有没有人举手" —— 新增失效源不必改 `Frame`。
      */
     private bool $pendingComposite = false;
 
@@ -161,7 +160,7 @@ final class Pipeline
 
     /**
      * @internal 标脏一次（`State::markDirty()` 里"已脏就早退"之后调）
-     * ★ **帧外必须自己叫醒帧时钟**：帧外的脏没有任何泵会顺带消费它 ——
+     * **帧外必须自己叫醒帧时钟**：帧外的脏没有任何泵会顺带消费它 ——
      *   不 schedule 就是"改了状态、画面不动、不报错"。
      */
     public function markDirty(): void
@@ -215,7 +214,7 @@ final class Pipeline
     /**
      * 自上次 `beginFrame()` 以来有没有"要立刻一帧"的账。
      *
-     * ★ 不用计数比较：`urgent > served` 拿"急账总数"比"已服务总数"，两个量纲不同 ——
+     * 不用计数比较：`urgent > served` 拿"急账总数"比"已服务总数"，两个量纲不同 ——
      *   帧前有普通账时，帧内新增一笔急账会被判成"不急"，白等一帧。
      */
     private bool $pendingUrgent = false;
@@ -271,7 +270,7 @@ final class Pipeline
      * 三条通道（标脏 / 树外合成 / 像素变更）以前各抄一份 `if (!$inFrame) scheduleFrame()`；
      * 抄第 4 份时漏掉不报错，只会"改了状态、画面不动"。收在这里，新通道默认就是对的。
      *
-     * ★ `markNeedsPaint()` 刻意不接：它是绘制失败后的补位，那时本帧正在跑，
+     * `markNeedsPaint()` 刻意不接：它是绘制失败后的补位，那时本帧正在跑，
      *   再叫醒一次只会白多一帧。
      */
     private function wakeOutsideFrame(): void
@@ -347,10 +346,10 @@ final class Pipeline
     /**
      * **本窗已销毁**：不再有帧，于是"归属本窗的异步完成事件"永远不会被派发。
      *
-     * ★ 为什么需要这个标记：轮询器与 `curl_multi` 是**进程一份**、完成事件按窗归属
+     * 为什么需要这个标记：轮询器与 `curl_multi` 是**进程一份**、完成事件按窗归属
      *   （A184），而关窗只发生在 `EventLoop` 里 —— 没有标记，那些事件会挂在队列里
      *   等一个再也不存在的帧，`inFlight()` 永不为 0 ⇒ 帧时钟永不休息。
-     * ★ 清场由持有者**登记在 `onClose()` 上**、在这里同栈跑完：不留给
+     * 清场由持有者**登记在 `onClose()` 上**、在这里同栈跑完：不留给
      *   "存活窗下一次 pump / poll 顺带扫" —— 最后一窗关掉后没有下一帧，条目连同它
      *   钉住的整棵树留到进程退出，丢弃诊断也永远不出。
      *
@@ -382,11 +381,11 @@ final class Pipeline
     /**
      * 登记"本窗关闭时"的清场（`$source` 是登记者身份：同一对象在一份管线上只占一位）。
      *
-     * ★ 登记者是**进程级共享表**：表里属于本窗的条目只有它们自己摘得掉，而它们不知道
+     * 登记者是**进程级共享表**：表里属于本窗的条目只有它们自己摘得掉，而它们不知道
      *   窗什么时候关（关窗不经过表，只经过 `EventLoop`）。
-     * ★ 已关闭 ⇒ **当场跑一次**：登记与关窗可能在同一段代码里（关窗回调里发起的请求），
+     * 已关闭 ⇒ **当场跑一次**：登记与关窗可能在同一段代码里（关窗回调里发起的请求），
      *   那时表已清空，晚到的登记必须自己生效，否则条目照样留着。
-     * ★ 钩子收本管线当参数 —— 不要在闭包里捕 `$this`，那是给管线自己上一圈引用。
+     * 钩子收本管线当参数 —— 不要在闭包里捕 `$this`，那是给管线自己上一圈引用。
      *
      * @param callable(self): void $hook
      * @internal 只给持有"按窗归属的进程级表"的那几处用
@@ -524,7 +523,7 @@ final class Pipeline
 
     /**
      * @internal 登记（`LayoutBuilderState::initState()` 调）
-     * ★ 重复登记会让同一节点被问两次、标两次脏 ⇒ 身份去重。
+     * 重复登记会让同一节点被问两次、标两次脏 ⇒ 身份去重。
      */
     public function addConstraintObserver(object $observer): void
     {
@@ -573,7 +572,7 @@ final class Pipeline
      * `Drift\Widget\Interaction\FocusHost`，`Element` 侧做 `instanceof` —— 与
      * `constraintObservers` 同一形状。
      *
-     * ★ 为什么不放 `Element` 的字段：那要"根设一次、子树继承"的传播，而传播有
+     * 为什么不放 `Element` 的字段：那要"根设一次、子树继承"的传播，而传播有
      *   三个静默缺口（`attach()` 与 `mount()` 的先后、根被自己的 `mount()` 抹掉、
      *   浮层是第二棵根）。记在管线上三个缺口都不存在。
      */
@@ -620,7 +619,7 @@ final class Pipeline
 
     /**
      * @internal 换过盒（`Element::syncBox()` 经 `$this->pipeline()->bumpLayoutEpoch()`）
-     * ★ 盒就地更新时（如滚动偏移推给盒）本帧没 rebuild 也没换盒，
+     * 盒就地更新时（如滚动偏移推给盒）本帧没 rebuild 也没换盒，
      *   不 bump 就是画面停在旧位置（且不报错）。
      * **不触发绘制**，也**不走滚动偏移**：滚动偏移只改子盒 `offset`，
      * 借这条通道会让 `Frame` 重排整棵树。
@@ -670,7 +669,7 @@ final class Pipeline
     /**
      * @internal 树外合成变了（浮层栈 / 应用级叠加）—— 不改主树，但必须重画。
      *
-     * ★ 帧外自动叫醒帧时钟：这类变更不经过 `setState`，没有泵会顺带消费它。
+     * 帧外自动叫醒帧时钟：这类变更不经过 `setState`，没有泵会顺带消费它。
      *   帧内不 schedule：本帧的 paint 门控读的就是这一位。
      */
     public function markNeedsComposite(): void
@@ -898,7 +897,7 @@ final class Pipeline
 
     /**
      * @internal 本帧 `settle → layout` 跑了几轮（稳态 1，约束真变 2）。
-     * ★ 自动机制必须可 inspect：只收敛不记账 ⇒ 没人看得出"这帧排了两遍"。
+     * 自动机制必须可 inspect：只收敛不记账 ⇒ 没人看得出"这帧排了两遍"。
      */
     public function noteConstraintRounds(int $rounds): void
     {

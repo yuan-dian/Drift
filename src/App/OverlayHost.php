@@ -23,9 +23,8 @@ use Drift\Widget\Element;
  * ★ **为什么 `after` / `cancelAfter` 也走 host**：定时器队列是宿主的帧循环资产
  *   （`tickTimers()` 在 Application 里），片只表达"排一个 / 撤一个"的意图，
  *   不持队列副本（同 `InputHost::dispatch()` 的口径）。
- * ★ **浮层栈不在这里**：第 8 步起栈由 `OverlayManager` 自持，宿主与
- *   `OverlayLayout` / `InputRouter` 两片都经 `OverlayManager::overlays()` 现读 ——
- *   删掉第 7 步 `OverlayLayoutHost` 的两口子小接口，host 收窄成这一个。
+ * ★ **浮层栈不在这里**：由 `OverlayManager` 自持，`OverlayLayout` / `InputRouter`
+ *   都经 `OverlayManager::overlays()` 现读 —— 宿主收窄成这 6 个口子。
  *
  * @internal S1 的拆分片接口，同 `TextEditingHost` / `InputHost` —— 不是应用契约
  */

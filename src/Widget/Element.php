@@ -185,9 +185,8 @@ abstract class Element implements AnimationHost
     /**
      * 本节点是否**有效在树里**：自己与每个祖先都处于活跃生命周期。
      *
-     * 旧实现逐层 `in_array($node, $up->children, true)`：宽列表里每次 O(兄弟数)，
-     * 且 mount 期间自己还没进父的 children —— 子控件的 onActivate 因此静默不跑。
-     * 活跃性改由 mount / unmount / Offstage 三个转换点写。
+     * 活跃性由 mount / unmount / Offstage 三个转换点写，不逐层查父的 children：
+     * 宽列表里每次 O(兄弟数)，且 mount 期间自己尚未入列，子控件 onActivate 会静默不跑。
      *
      * @internal
      */
@@ -741,10 +740,8 @@ abstract class Element implements AnimationHost
     /**
      * 按调试节点号在**本子树**里找元素（先序，自身优先，命中即返回）。
      *
-     * ★ 递归，不是只看一层。曾经只有"根 + 直接子节点"一层（`Query::findElement` 的
-     *   老写法），于是任何深度 ≥ 2 的节点都查不到 —— 而失败理由是
-     *   `node-unmounted`，那句话是**错的**：节点明明挂着，是查找没往下走。
-     *   表象是"读到一半的 props 突然没了"，看着像反射坏了。
+     * ★ 递归，不是只看一层：只看一层时深度 ≥ 2 的节点查不到，而失败理由
+     *   `node-unmounted` 是**错的** —— 节点明明挂着，是查找没往下走。
      *
      * ★ `$owns` 判"这个号是不是本会话发的"（{@see \Drift\Core\TraceSink}）：
      *   两个会话可能把同一个号发给不同元素，只比数字会把证据串味。

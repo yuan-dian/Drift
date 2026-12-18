@@ -19,11 +19,9 @@ use Drift\Text\TextStyle;
 /**
  * 富文本盒（W8-5，2026-10-24）—— `RenderText` 的多 span 版本。
  *
- * ★ 与 `RenderText` 的差别只有两点：
- *   ① 排版入口是 `layoutSpans()`（每个 span 各自整形，cluster 抬到全文偏移）；
- *   ② 绘制仍是一次 `drawParagraph()` —— **颜色与字号由 run 自带**
- *      （`GlyphRun::$argb` / `$run->style`），不是在这里逐段画。
- *   于是"断行跨 span、光标/选中用全文字节偏移"这两件白拿。
+ * ★ 与 `RenderText` 的差别：排版入口是 `layoutSpans()`（各 span 整形，cluster 抬到全文偏移）；
+ *   绘制仍是一次 `drawParagraph()`（颜色字号由 run 自带 `GlyphRun::$argb` / `$run->style`，
+ *   不逐段画）。于是断行跨 span、光标/选中用全文字节偏移都白拿。
  *
  * ★ 行高按**最大 span 字号**算（`TextLayout::layoutSpans()` 把段落 style 的
  *   size 抬上去）—— 大字号 span 不会被段落行高压扁。

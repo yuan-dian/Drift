@@ -31,9 +31,8 @@ final class Expanded extends SingleChildRenderObjectWidget
     /**
      * 份额（默认 1）。同层两个 `Expanded` 一个 1 一个 2 ⇒ 1:2 分。
      *
-     * ★ 份额现在只有**一个**住处：`mods.grow`（`Element::syncBox()` 递给盒）。
-     *   `RenderFlexible` 在 M2-4 删掉，它构造器里的守卫搬到这里 —— `< 1` 分不到
-     *   空间，静默夹紧只会让"给了 `Expanded` 却不生效"更难查。
+     * ★ 份额只有**一个**住处：`mods.grow`（`Element::syncBox()` 递给盒）。
+     *   `< 1` 在这里响亮拒绝 —— 静默夹紧只会让"给了 `Expanded` 却不生效"更难查。
      */
     public function flex(int $share): static
     {

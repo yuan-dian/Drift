@@ -18,9 +18,7 @@ use Drift\Text\TextStyle;
  *
  * 三种形状共用一个盒（`int $kind` + 分支），**不是三个子类**：
  * 布局（控件 + 间距 + 标签）与命中完全同构，差别只在 `paint()` 里的几个图元。
- * 三个子类会立刻撞上 tpc 的去虚化缺陷（`11` C6：静态类型已知时子类覆写被静默
- * 忽略）—— 与 `RenderSpinner` 用方向表而不是 `cos()/sin()` 是同一种"把不确定性
- * 从代码里删掉"。
+ * 三个子类会撞上 tpc 的去虚化缺陷（静态类型已知时子类覆写被静默忽略）—— 把不确定性从代码里删掉。
  *
  * ★ **只用 Core / Extended 层 op**（`drawRect` / `drawEllipse` / `drawLine`）：
  *   `drawPath` 是 Optional 层、`RasterCanvas` 显式报 `E-OP-UNSUPPORTED` ⇒ 一旦

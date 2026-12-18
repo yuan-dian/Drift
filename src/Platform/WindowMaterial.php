@@ -6,23 +6,14 @@ namespace Drift\Platform;
 use Drift\Rendering\Color;
 
 /**
- * 窗口外观材质 —— **一个值对象说全三件事**（2026-10-26 收敛裁决）。
+ * 窗口外观材质 —— **一个值对象说全三件事**，三者耦合故收成一份快照。
  *
- * 收敛前它们散在两个对象的三个方法上：`RenderSurface::setBackground()`（底色 /
- * 逐像素 alpha）、`WindowHost::setOpacity()`（整窗 alpha）、`WindowHost::setBackdrop()`
- * （背后材质）。问题是三者的**耦合关系**应用完全看不见：
+ * ① **逐像素 alpha 要无边框**：`UpdateLayeredWindow` 把位图贴窗口左上角，有标题栏时
+ *    位图上移；壳在"帧尺寸 ≠ 窗口矩形"时回落 GDI。漏设不黑屏，只是"透明没生效"且无报错。
+ * ② **背后材质只能透过 alpha 看见**：DWM 把模糊画在窗口背后，不透明窗口设了等于没设。
+ * ③ **整窗 alpha（LWA）与逐像素 alpha（ULW）互斥**：壳按完整快照调和，与调用顺序无关。
  *
- * ① **逐像素 alpha 要无边框** —— `UpdateLayeredWindow` 把位图贴在窗口左上角，
- *    有标题栏时客户区比窗口矩形矮一个标题栏 ⇒ 位图整体上移；壳在"帧尺寸 ≠
- *    窗口矩形"时回落 GDI。漏设不黑屏，但"透明没生效"且无任何报错。
- * ② **背后材质只能透过 alpha 看见** —— DWM 把模糊画在窗口**背后**，应用像素
- *    压在上面；不透明窗口设了等于没设（没有观察通道，不是失败）。
- * ③ **整窗 alpha（LWA）与逐像素 alpha（ULW）互斥** —— 壳侧要按完整快照调和，
- *    三个 setter 分开调就必须靠"调用顺序对了才对"。
- *
- * 收敛后这三条从"组合根里的注释"变成**可执行的契约**：① 由
- * `Win32WindowHost::applyMaterial()` 硬校验（没 `setFrameless()` 就 Fatal）；
- * ②③ 由壳一次拿到完整快照、按值调和，与调用顺序无关。
+ * ① 由 `Win32WindowHost::applyMaterial()` 硬校验（没 `setFrameless()` 就 Fatal）；②③ 由壳按值调和。
  *
  * ★ **底色像素仍归 `RenderSurface` 画**：`setBackground()` 那条"底色是'画出来
  *   是什么像素'、不是'合成器怎么合成'"的裁决不动 —— 材质只把**模式声明**

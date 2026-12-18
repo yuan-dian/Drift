@@ -4,16 +4,11 @@ declare(strict_types=1);
 namespace Drift\Platform;
 
 /**
- * 平台 = 能力端口的集合，不是上帝接口。
- * 五类必有子端口（`screen` / `window` / `surface` / `input` / `hooks`）、
- * 五项可空壳服务（不支持 ⇒ `null`）、循环与时钟四项（`waitEvents` / `pumpEvents` /
- * `now` / `consumeModalBlockedMs`）、进程级事实三项（`configDir` / `uiLanguages` /
- * `instanceLock`）、`fatalBox` 与 `imeCaret` 各一项 —— 共 19 个方法，方法集由
- * `PlatformContractTest` 钉住，三个实现 + `HeadlessPlatform` 全部实现。
- * 新增平台 = 实现本接口 + 五类子端口（+ 需要的壳服务）；业务层只经 `Environment`
- * 消费能力，不认识本接口。
- * 窗口级能力一律句柄参数化：两套"指定窗口"写法能力相同，多一层对象只增歧义；
- *   有状态对象由平台按句柄缓存，句柄即状态 key。
+ * 平台 = 能力端口的集合，不是上帝接口。五类必有子端口（`screen` / `window` / `surface` /
+ * `input` / `hooks`）、五项可空壳服务、循环与时钟四项、进程级事实三项、`fatalBox` / `imeCaret`
+ * 各一项 —— 共 19 个方法，方法集由 `PlatformContractTest` 钉住。
+ * 新增平台 = 实现本接口 + 五类子端口；业务层只经 `Environment` 消费能力。
+ * 窗口级能力一律句柄参数化（句柄即状态 key），不另造对象。
  *
  * @api platform
  */
