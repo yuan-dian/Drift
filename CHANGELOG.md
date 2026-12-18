@@ -20,6 +20,8 @@
 
 ## Unreleased
 
+- **X11 IME 组字走 XIM，修正 `XEvent` 字段错位（A275）**：X11 编辑态（`imeCaret` 可见）建 XIC，`XNextEvent` 后 `XFilterEvent` 过滤组字中的键，KeyPress 经 `Xutf8LookupString` 取提交串（多字符提交串暂存为 `char` 事件，`XBufferOverflow` 按所需字节重试）与键名；预编辑串与候选窗由 XIM 输入法自绘，不新增 `ImeEvent` / `TextDraft` 组合区间。`XOpenIM` 前先 `setlocale(LC_CTYPE, "")` + `XSetLocaleModifiers("")`（PHP 进程默认 POSIX locale 下必返 null），spot 坐标缓存避免每帧重发 XIM 协议消息；无 XIC / 无输入法服务器（Xvfb 门）退回 `XKeycodeToKeysym` 键位表（含 Shift / CapsLock）。顺带修正 `union XEvent` 漏写 `root`（key / button / motion）与 `event`（configure）导致字段整体错位 8 字节（真实键鼠事件的 `state` / `keycode` / `button` 与 `x` / `y` 此前读错），探针 `probes/linux_x11/send_input.py` 同步改到真实偏移。
+
 ## v0.2.0（2026-12-18）
 
 - **PageHost 懒挂载（A271，Breaking：首帧只挂当前页）**：`PageHostState` 只为访问过的页建槽（按路由表顺序、Key 稳定），未访问页不调工厂、不构造、不挂载，首帧只付当前页成本；访问过的页仍走 `Offstage` 保活。`PageHost` 页的 `initState()` 改为首次进入才跑（`onActivate()` 语义不变：首次可见跑一次），未访问页的挂载异常推迟到首次进入才出现。`Offstage` / `TabView` 语义不变。

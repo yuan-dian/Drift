@@ -366,8 +366,8 @@ final class X11Platform implements Platform
 
     public function imeCaret(int $windowHandle, ?array $rect): void
     {
-        // 只把框架算好的插入符矩形交给 XIM 定位候选窗；组合文字/预编辑事件需要
-        // 框架层 ImeEvent，当前还没有，不能在平台层伪造"完整 IME 已接"。
+        // 把插入符矩形交给 XIM 定位候选窗并维持 XIC（可见时才建）；组字与提交串
+        // 由 XIM 输入法接管，框架侧预编辑串事件尚未实现。
         if (!\function_exists('drift_x11_ime_set_caret')) {
             return;
         }

@@ -174,4 +174,30 @@ final class X11CapabilitiesTest extends TestCase
         self::assertStringContainsString('if (isNoopEvent(evt))', $waitBody);
         self::assertStringContainsString('deadlineMs', $waitBody);
     }
+
+    #[Test]
+    public function testXimCompositionAndKeyEventLayout(): void
+    {
+        $root = dirname(__DIR__, 3);
+        $cc = (string) file_get_contents($root . '/cpp-src/x11/drift_x11.cc');
+
+        // 组字键归输入法、提交串经 XIM 读回；不修 locale，XOpenIM 在 PHP 进程里恒 null。
+        self::assertStringContainsString('XFilterEvent', $cc);
+        self::assertStringContainsString('Xutf8LookupString', $cc);
+        self::assertStringContainsString('XUnsetICFocus', $cc);
+        self::assertStringContainsString('XSetLocaleModifiers', $cc);
+        self::assertStringContainsString('setlocale(LC_CTYPE, "")', $cc);
+        self::assertStringContainsString('g_pendingText', $cc);
+
+        // 真实 XKeyEvent / XButtonEvent / XMotionEvent 有 root、XConfigureEvent 有 event；
+        // 少写一个 Window 字段 ⇒ 后续字段整体错位 8 字节。
+        self::assertStringContainsString('Window window, root, subwindow;', $cc);
+        self::assertStringContainsString('Window event, window;', $cc);
+
+        // 探针按真实偏移写合成事件，否则两边同错会掩盖桥的字段错位。
+        $probe = (string) file_get_contents($root . '/probes/linux_x11/send_input.py');
+        self::assertStringContainsString('buf, 80, 0', $probe);
+        self::assertStringContainsString('buf, 84, code', $probe);
+        self::assertStringContainsString('buf, 84, n', $probe);
+    }
 }

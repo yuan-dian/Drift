@@ -9,6 +9,7 @@
 #include <sys/select.h>
 #include <sys/time.h>
 #include <time.h>
+#include <locale.h>
 #include <dlfcn.h>
 #include <deque>
 #include <string>
@@ -58,14 +59,21 @@ extern "C" {
     union XEvent {
         long pad[24];
         struct { int type; unsigned long serial; Bool_ send_event; Display *display; Window window; } any;
-        struct { int type; unsigned long serial; Bool_ send_event; Display *display; Window window;
-                 int x, y, width, height, border_width; Window above; Bool_ override_redirect; } configure;
-        struct { int type; unsigned long serial; Bool_ send_event; Display *display; Window window;
-                 Window subwindow; Time time; int x, y, x_root, y_root; unsigned int state, button; Bool_ same_screen; } button;
-        struct { int type; unsigned long serial; Bool_ send_event; Display *display; Window window;
-                 Window subwindow; Time time; int x, y, x_root, y_root; unsigned int state; char is_hint; Bool_ same_screen; } motion;
-        struct { int type; unsigned long serial; Bool_ send_event; Display *display; Window window;
-                 Window subwindow; Time time; int x, y, x_root, y_root; unsigned int state, keycode; Bool_ same_screen; } key;
+        // ★ 字段与 Xlib.h 逐字节一致：button/motion/key 的 window 后还有 root，configure
+        //   还有 event。少写一个 Window ⇒ 之后全部错位 8 字节（真实键盘/鼠标读出 x_root
+        //   和 y_root；合成探针若两边同错则看不出来）。
+        struct { int type; unsigned long serial; Bool_ send_event; Display *display;
+                 Window event, window; int x, y, width, height, border_width;
+                 Window above; Bool_ override_redirect; } configure;
+        struct { int type; unsigned long serial; Bool_ send_event; Display *display;
+                 Window window, root, subwindow; Time time; int x, y, x_root, y_root;
+                 unsigned int state, button; Bool_ same_screen; } button;
+        struct { int type; unsigned long serial; Bool_ send_event; Display *display;
+                 Window window, root, subwindow; Time time; int x, y, x_root, y_root;
+                 unsigned int state; char is_hint; Bool_ same_screen; } motion;
+        struct { int type; unsigned long serial; Bool_ send_event; Display *display;
+                 Window window, root, subwindow; Time time; int x, y, x_root, y_root;
+                 unsigned int state; unsigned int keycode; Bool_ same_screen; } key;
         struct { int type; unsigned long serial; Bool_ send_event; Display *display; Window window;
                  Atom message_type; int format; long data[5]; } client;
         struct { int type; unsigned long serial; Bool_ send_event; Display *display; Window window;
@@ -124,12 +132,12 @@ extern "C" {
                            unsigned char **prop_return);
     int XFree(void *data);
 
-    // XIM：只做"候选窗贴插入符"这一件事。组合文字事件框架层还没有 ImeEvent，
-    // 这里不假装实现输入，只把 EventLoop 已经算好的矩形交给 XIM 的 spot location。
+    // XIM：候选窗定位 + 组字（提交串）；预编辑串与候选窗由输入法自绘。
     typedef struct _XIM *XIM;
     typedef struct _XIC *XIC;
     typedef unsigned long XIMStyle;
     typedef void *XVaNestedList;
+    typedef int Status;
     struct XPoint { short x, y; };
     struct XRectangle { short x, y; unsigned short width, height; };
     XIM XOpenIM(Display *d, void *rms, char *res_name, char *res_class);
@@ -137,8 +145,13 @@ extern "C" {
     XIC XCreateIC(XIM im, ...);
     void XDestroyIC(XIC ic);
     int XSetICFocus(XIC ic);
+    int XUnsetICFocus(XIC ic);
     int XSetICValues(XIC ic, ...);
     XVaNestedList XVaCreateNestedList(int unused, ...);
+    char *XSetLocaleModifiers(const char *modifier_list);
+    int XFilterEvent(XEvent *event, Window window);
+    int Xutf8LookupString(XIC ic, const XEvent *event, char *buffer_return, int bytes_buffer,
+                          KeySym *keysym_return, Status *status_return);
 
     // X resource manager：Xft.dpi 是 X11 事实上的缩放比例来源（XSETTINGS 会同步写它）。
     char *XGetDefault(Display *d, const char *program, const char *option);
@@ -204,15 +217,30 @@ static const char *const XNSpotLocation = "spotLocation";
 static const XIMStyle XIM_PREEDIT_POSITION = 0x0004L;
 static const XIMStyle XIM_STATUS_NOTHING = 0x0400L;
 
+// Xutf8LookupString 状态（XBufferOverflow / XLookupKeySym / XLookupBoth 的稳定数值）。
+static const int LOOKUP_OVERFLOW = -1;
+static const int LOOKUP_KEYSYM = 3;
+static const int LOOKUP_BOTH = 4;
+
 static Display *g_display = nullptr;
 static Atom g_wmDelete = 0;
 static XIM g_xim = nullptr;
-static std::unordered_map<Window, XIC> g_ics;
+
+/** 一个窗口的 XIC：只在正在编辑输入框时存在；spot 缓存避免每帧重发 XIM 协议消息。 */
+struct XicSlot
+{
+    XIC ic = nullptr;
+    bool spotSet = false;
+    float x = 0.0f;
+    float y = 0.0f;
+    float h = 0.0f;
+};
+static std::unordered_map<Window, XicSlot> g_ics;
 
 // KeyPress 一次要吐两条事件（key 给加速键 / char 给文本），而 XNextEvent
 // 一次只返回一条 ⇒ 文本暂存到下一次 wait()。与 Win32 的 WM_KEYDOWN→WM_CHAR
-// 同序；ctrl/alt 组合不产生文本（与 WM_CHAR 的行为一致）。
-static char g_pendingChar[8] = {0};
+// 同序；ctrl/alt 组合不产生文本（与 WM_CHAR 的行为一致）。XIM 提交串可多字符。
+static std::string g_pendingText;
 
 // IO 唤醒与文本同理：一次 wait 只吐一条事件，select 可能同时被真 X 事件和
 // 唤醒管道叫醒 ⇒ 真事件优先，唤醒先记在这里，下一轮 wait 吐（与 Win32 的
@@ -252,6 +280,13 @@ static Display *display()
 static XIM xim()
 {
     if (g_xim == nullptr && g_display != nullptr) {
+        // XOpenIM 看进程 locale 与 XMODIFIERS：PHP 进程默认 POSIX locale 下必返 null。
+        static bool localeReady = false;
+        if (!localeReady) {
+            localeReady = true;
+            setlocale(LC_CTYPE, "");
+            XSetLocaleModifiers("");
+        }
         g_xim = XOpenIM(g_display, nullptr, nullptr, nullptr);
     }
     return g_xim;
@@ -718,36 +753,67 @@ static Array eventToArray(const XEvent &ev)
             out.set("shift", (Bool)((ev.motion.state & 1) != 0));
             break;
         case 2: { // KeyPress
-            const KeySym sym = XKeycodeToKeysym(ev.any.display, ev.key.keycode, 0);
-            const char *name = keyName(sym);
             const Bool_ ctrl = (ev.key.state & 4) != 0;
             const Bool_ alt = (ev.key.state & 8) != 0;
             const Bool_ shift = (ev.key.state & 1) != 0;
-            char text[8] = {0};
+
+            KeySym sym = 0;
+            std::string text;
+            const auto slot = g_ics.find(ev.key.window);
+            if (slot != g_ics.end()) {
+                // 有 XIC：键先归输入法（组字中的键已被 XFilterEvent 吞掉）。提交串和
+                // 键名都经 Xutf8LookupString 取；XLookupChars 只带文本、不带 keysym。
+                char buf[128];
+                Status status = 0;
+                int n = Xutf8LookupString(slot->second.ic, &ev, buf, (int)sizeof buf, &sym, &status);
+                if (status == LOOKUP_OVERFLOW && n > 0) {
+                    std::vector<char> big((size_t)n);
+                    n = Xutf8LookupString(slot->second.ic, &ev, big.data(), n, &sym, &status);
+                    if (n > 0) {
+                        text.assign(big.data(), (size_t)n);
+                    }
+                } else if (n > 0) {
+                    text.assign(buf, (size_t)n);
+                }
+                if (status != LOOKUP_BOTH && status != LOOKUP_KEYSYM) {
+                    sym = 0;
+                }
+            } else {
+                // 无 XIC（非编辑态 / 没有输入法服务器）：按键位表确定性映射，不依赖 locale。
+                sym = XKeycodeToKeysym(ev.any.display, ev.key.keycode, 0);
+                const Bool_ caps = (ev.key.state & 2) != 0;
+                const KeySym textSym = (shift != caps)
+                    ? XKeycodeToKeysym(ev.any.display, ev.key.keycode, 1) : sym;
+                char one[8] = {0};
+                const int n = utf8FromKeySym(textSym, one);
+                if (n > 0) {
+                    text.assign(one, (size_t)n);
+                }
+            }
             // Ctrl/Alt 组合不产生文本（与 WM_CHAR 一致）：Ctrl+A 只该是加速键，
             // 不该顺手往输入框里插一个 'a'。
-            const int len = (ctrl || alt) ? 0 : utf8FromKeySym(sym, text);
-
-            // 有文本 + 有键名（如 'a'）：先吐 key，文本暂存给下一次 wait，
-            // 与 Windows 的 WM_KEYDOWN → WM_CHAR 同序。只有文本（标点 / 非 Latin）
-            // 没有键名时直接吐 char。
-            if (len > 0 && name[0] == '\0') {
+            if (ctrl || alt) {
+                text.clear();
+            }
+            const char *name = sym != 0 ? keyName(sym) : "";
+            if (text.empty() && name[0] == '\0') {
+                out.set("type", "noop");
+                break;
+            }
+            if (name[0] == '\0') {
                 out.set("type", "char");
                 out.set("text", String(text));
                 break;
             }
-            if (len > 0) {
-                memcpy(g_pendingChar, text, (size_t) len + 1);
+            // 有键名：吐 key；有文本时先暂存，下一次 wait 吐 char（key → char）。
+            if (!text.empty()) {
+                g_pendingText = text;
             }
-            if (name[0] != '\0') {
-                out.set("type", "key");
-                out.set("key", String(name));
-                out.set("ctrl", ctrl);
-                out.set("alt", alt);
-                out.set("shift", shift);
-            } else {
-                out.set("type", "noop");
-            }
+            out.set("type", "key");
+            out.set("key", String(name));
+            out.set("ctrl", ctrl);
+            out.set("alt", alt);
+            out.set("shift", shift);
             break;
         }
         case 33: // ClientMessage
@@ -760,7 +826,21 @@ static Array eventToArray(const XEvent &ev)
             break;
         case SELECTION_NOTIFY:
             return handleXdndSelection(ev, ev.any.display);
+        case 9: { // FocusIn：只恢复 XIC 焦点，不发事件（A15 无消费者不发明语义）
+            const auto slot = g_ics.find(ev.focus.window);
+            if (slot != g_ics.end()) {
+                XSetICFocus(slot->second.ic);
+            }
+            out.set("type", "noop");
+            break;
+        }
         case FOCUS_OUT:
+            {
+                const auto slot = g_ics.find(ev.focus.window);
+                if (slot != g_ics.end()) {
+                    XUnsetICFocus(slot->second.ic);
+                }
+            }
             // 窗口失焦 = 用户切走了（Alt+Tab / 点别的应用），对应 Win32 WM_ACTIVATE/WA_INACTIVE。
             // ★ 只发"真的切走"：NotifyInferior(detail=2) 是焦点移到子窗口（窗口内部控件间移动），
             //   Grab/Ungrab(mode!=0) 是菜单 grab 的临时失焦 —— 两者都不是"用户切走"，否则会误收口手势。
@@ -838,7 +918,7 @@ void php_drift_x11_destroy(Int hwnd)
         }
         const auto it = g_ics.find(win);
         if (it != g_ics.end()) {
-            XDestroyIC(it->second);
+            XDestroyIC(it->second.ic);
             g_ics.erase(it);
         }
         XDestroyWindow(d, win);
@@ -1551,11 +1631,11 @@ Array php_drift_x11_wait(Float timeoutMs)
 
     // 上一次 KeyPress 暂存的文本先吐：这样 wait() 的调用方看到的顺序与
     // Windows 一致（key → char），且不会让文本卡在下一个真实事件之后。
-    if (g_pendingChar[0] != '\0') {
+    if (!g_pendingText.empty()) {
         Array out;
         out.set("type", "char");
-        out.set("text", String(g_pendingChar));
-        g_pendingChar[0] = '\0';
+        out.set("text", String(g_pendingText));
+        g_pendingText.clear();
         return out;
     }
 
@@ -1584,6 +1664,11 @@ Array php_drift_x11_wait(Float timeoutMs)
         if (d != nullptr && XPending(d) > 0) {
             XEvent ev;
             XNextEvent(d, &ev);
+            // XIM：组字中的键归输入法（返回 true = 已消费，不吐事件）；提交串由
+            // 随后的 KeyPress 经 Xutf8LookupString 取回。
+            if (XFilterEvent(&ev, 0)) {
+                continue;
+            }
             Array evt = eventToArray(ev);
             // 壳内已消化的事件（XDND 悬停 / 滚轮 release / MapNotify 等）直接跳过：
             // 交给 PHP 会变成一次 Message 唤醒，让事件循环白跑一整帧。
@@ -1957,9 +2042,10 @@ Array php_drift_x11_system_appearance()
     return out;
 }
 
-// ── IME 插入符定位（XIM spot location）──
-// ★ 仅定位候选窗：框架层还没有 ImeEvent，组合文字/预编辑串不在这里处理。
-//   Xvfb 无输入方法时 XOpenIM 返回 null ⇒ 安静 no-op，不能因为没 IM 就崩。
+// ── IME：XIM 组字 + 候选窗定位 ──
+// ★ 预编辑串与候选窗由输入法自绘（XIMPreeditPosition）：这里只喂 spot 与 XIC 生命周期；
+//   提交串在 KeyPress 处经 Xutf8LookupString 取。Xvfb 无输入法服务器时 XOpenIM 返回
+//   null ⇒ 安静 no-op，不能因为没 IM 就崩。
 void php_drift_x11_ime_set_caret(Int hwnd, Bool visible, Float x, Float y, Float h)
 {
     Display *d = display();
@@ -1970,7 +2056,7 @@ void php_drift_x11_ime_set_caret(Int hwnd, Bool visible, Float x, Float y, Float
     auto it = g_ics.find(win);
     if (!visible) {
         if (it != g_ics.end()) {
-            XDestroyIC(it->second);
+            XDestroyIC(it->second.ic);
             g_ics.erase(it);
         }
         return;
@@ -1980,6 +2066,7 @@ void php_drift_x11_ime_set_caret(Int hwnd, Bool visible, Float x, Float y, Float
     if (im == nullptr) {
         return;
     }
+    XicSlot *slot = nullptr;
     if (it == g_ics.end()) {
         XIC ic = XCreateIC(im,
                            XNInputStyle, (XIMStyle)(XIM_PREEDIT_POSITION | XIM_STATUS_NOTHING),
@@ -1989,9 +2076,20 @@ void php_drift_x11_ime_set_caret(Int hwnd, Bool visible, Float x, Float y, Float
         if (ic == nullptr) {
             return;   // 这个 IM 不支持 position 风格，留空比乱贴候选窗好
         }
-        it = g_ics.emplace(win, ic).first;
+        auto ins = g_ics.emplace(win, XicSlot{});
+        ins.first->second.ic = ic;
+        slot = &ins.first->second;
+        XSetICFocus(slot->ic);
+    } else {
+        slot = &it->second;
     }
-    XSetICFocus(it->second);
+    if (slot->spotSet && slot->x == x && slot->y == y && slot->h == h) {
+        return;   // 每帧重设会重复发 XIM 协议消息
+    }
+    slot->spotSet = true;
+    slot->x = x;
+    slot->y = y;
+    slot->h = h;
 
     XRectangle area;
     area.x = (short)x;
@@ -2005,7 +2103,7 @@ void php_drift_x11_ime_set_caret(Int hwnd, Bool visible, Float x, Float y, Float
     XVaNestedList attrs = XVaCreateNestedList(
         0, XNArea, &area, XNSpotLocation, &spot, nullptr);
     if (attrs != nullptr) {
-        XSetICValues(it->second, XNPreeditAttributes, attrs, nullptr);
+        XSetICValues(slot->ic, XNPreeditAttributes, attrs, nullptr);
         XFree(attrs);
     }
 }
