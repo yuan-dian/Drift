@@ -22,7 +22,7 @@ final class AsyncViewTest extends SmokeTestCase
         $view = AsyncView::of(
             $cell,
             static fn (AsyncValue $v): Widget => Text::make('data:' . (string) $v->dataOr('')),
-        )->widget();
+        );
 
         $element = $view->createElement();
         $element->mount(null, smokeContext());
@@ -48,7 +48,7 @@ final class AsyncViewTest extends SmokeTestCase
         $view = AsyncView::of(
             $cell,
             static fn (AsyncValue $v): Widget => Text::make('data:' . (string) $v->dataOr('空')),
-        )->widget();
+        );
 
         $element = $view->createElement();
         $element->mount(null, smokeContext());
@@ -71,8 +71,7 @@ final class AsyncViewTest extends SmokeTestCase
             $cell,
             static fn (AsyncValue $v): Widget => Text::make('data'),
         )
-            ->retryOn(static function () use (&$fired): void { $fired++; })
-            ->widget();
+            ->retryOn(static function () use (&$fired): void { $fired++; });
 
         $element = $view->createElement();
         $element->mount(null, smokeContext());
@@ -91,8 +90,7 @@ final class AsyncViewTest extends SmokeTestCase
         $cell = Cell::of(AsyncValue::idle());
         $view = AsyncView::of($cell, static fn (AsyncValue $v): Widget => Text::make('data'))
             ->error(static fn (AsyncValue $v): Widget => Text::make('定制错误'))
-            ->retryOn(static function (): void {})
-            ->widget();
+            ->retryOn(static function (): void {});
 
         $element = $view->createElement();
         $element->mount(null, smokeContext());
@@ -108,7 +106,7 @@ final class AsyncViewTest extends SmokeTestCase
     public function testWrongSourceTypeIsReported(): void
     {
         $cell = Cell::of('不是 AsyncValue');
-        $view = AsyncView::of($cell, static fn (AsyncValue $v): Widget => Text::make('data'))->widget();
+        $view = AsyncView::of($cell, static fn (AsyncValue $v): Widget => Text::make('data'));
 
         $element = $view->createElement();
         $element->mount(null, smokeContext());
@@ -116,33 +114,6 @@ final class AsyncViewTest extends SmokeTestCase
             'AsyncView · 源类型错 ⇒ 诊断 + 可见错误文本（不静默空白）',
             self::hasText($element, '异步状态不可用') && Errors::recentDiagnostics() !== [],
         );
-
-        $element->unmount();
-        $this->flushChecks();
-    }
-
-    /**
-     * `AsyncView` 本身是 Widget ⇒ 直接挂，不需要 `->widget()` 收尾。
-     *
-     * ★ 与上面四个用例走**两条**路：那边经 `widget()` 别名，这边不经 —— 别名若被
-     *   误改成返回包装节点，只有这一条会红。
-     */
-    public function testMountsWithoutTheWidgetAlias(): void
-    {
-        $cell = Cell::of(AsyncValue::data('直接挂'));
-        $view = AsyncView::of(
-            $cell,
-            static fn (AsyncValue $v): Widget => Text::make('data:' . (string) $v->dataOr('')),
-        );
-
-        check('AsyncView · 自己就是 Widget（不必再收尾）', $view instanceof Widget);
-
-        $element = $view->createElement();
-        $element->mount(null, smokeContext());
-        check('AsyncView · 直接挂载即画出 data 支', self::hasText($element, 'data:直接挂'));
-
-        $this->advance($element, $cell, AsyncValue::error('挂了'));
-        check('AsyncView · 直接挂载时源变化照常重建', self::hasText($element, '挂了'));
 
         $element->unmount();
         $this->flushChecks();

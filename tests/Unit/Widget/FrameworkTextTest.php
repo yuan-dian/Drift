@@ -80,7 +80,7 @@ final class FrameworkTextTest extends TestCase
         $view = AsyncView::of(
             new Literal(AsyncValue::loading()),
             static fn (AsyncValue $v): Widget => Text::make('ignored'),
-        )->widget();
+        );
 
         self::assertSame(
             'Loading…',

@@ -312,8 +312,7 @@ final class AsyncTablePage extends ShowcasePage
                     Text::make('正在从后台取数…（UI 线程空闲）')->caption(),
                 ])
             ))
-            ->retryOn($this->retry(...))
-            ->widget();
+            ->retryOn($this->retry(...));
     }
 
     /** 总页数（`data` 态从 `total` 算；其余三态未知 ⇒ 0，用于"下一页"的禁用判据） */

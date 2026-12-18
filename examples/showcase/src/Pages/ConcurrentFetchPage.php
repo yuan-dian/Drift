@@ -154,8 +154,7 @@ final class ConcurrentFetchPage extends ShowcasePage
                     Text::make(\count(self::PAGES) . ' 条同时在途…（UI 线程空闲）')->caption(),
                 ])
             ))
-            ->retryOn($this->dash->retry(...))
-            ->widget();
+            ->retryOn($this->dash->retry(...));
     }
 
     /** 三张卡并排 —— 一条就是一格，成败各自算数 */
