@@ -21,7 +21,6 @@ final class DeterministicShaper implements TextShaper
         // 链只取决于样式，不取决于码位 ⇒ 一次 resolve 就够。
         // ★ 链首覆盖时直接用链首：`faceFor()` 的契约就是"链上第一个含该字形的 face"，
         //   链首既是最优先又覆盖 ⇒ 两者必然同解。只有链首不覆盖才走完整回退。
-        //   （旧实现每字符都 `faceFor()`，等于每字符重做一次链解析 + 排序键。）
         $chain = $collection->resolve($style->family, $style->weight, $style->slant);
         $primary = $chain === [] ? null : $chain[0];
 

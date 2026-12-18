@@ -10,9 +10,8 @@ use Drift\Layout\RenderBox;
  * 多子控件的 Element（§DEBT D2）—— `Flex` / `Stack` / `Wrap` / `AppBar` /
  * `SegmentedControl` 共用。
  *
- * 原来这五个控件各有一个 Element 类（`FlexElement` / `StackElement` / `WrapElement` /
- * `AppBarElement` / `SegmentedControlElement`），每个都只做两件事，且 `adoptBoxes()`
- * 的 13 行**逐字相同**（只差局部变量名）。五个文件合起来 200 多行，删掉零损失。
+ * 这五个控件此前各有一个 Element 类，`adoptBoxes()` 逐字相同（只差局部变量名），
+ * 合成一类零损失。
  *
  * `TableBox` **不在**这里：它的两个子有名字（header / body），挂法不是"按顺序 add"，
  * 继续用自己的 `TableElement`。抽象只覆盖同形的多数。

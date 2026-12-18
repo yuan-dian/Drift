@@ -22,13 +22,11 @@ use Drift\Dev\Lint\SourceQuery;
  *
  * ## 真事故（2026-11-02）
  *
- * `WatermarkStore` 里有四行 `use App\Watermark\Jobs\*Job`，唯独漏了
- * `DownloadResultsJob` ⇒ `new DownloadResultsJob($urls)` 解析成
- * `App\Watermark\Store\DownloadResultsJob`。真机任务完成、点下载时报
- * `class ... is undefined`。**四道闸门全绿**：`php -l` 只查语法；lint 当时只查
- * `instanceof`；smoke / phpunit 走的是 `$host === null` 的降级分支。
- * 这正是本仓反复记录的同一类病：**未被消费的分支 = 未实现**，而"漏 use"是它
- * 最便宜的触发器。
+ * `WatermarkStore` 当时漏 `use DownloadResultsJob`（类已随下载职责迁到 `Image`
+ * 删除，规则守的是同构风险）⇒ `new DownloadResultsJob($urls)` 解析成
+ * `App\Watermark\Store\DownloadResultsJob`，真机点下载报 `class ... is undefined`。
+ * **四道闸门全绿**：`php -l` 只查语法；lint 当时只查 `instanceof`；smoke / phpunit
+ * 走 `$host === null` 的降级分支。病根仍是**未被消费的分支 = 未实现**。
  *
  * ## 判据（三条，缺一不可）
  *

@@ -85,9 +85,9 @@ final class Linter
             new StrConcatLoop(),
             new NestedSubscribe(),
             // 短名漏 use（G1）：`new` / `::` / `catch` / `instanceof` 是同一判据的四个落点
-            //   ★ 2026-11-02 真事故：`WatermarkStore` 漏 `use DownloadResultsJob` ⇒
-            //     真机点下载报 `class ... is undefined`；四道闸门全绿，因为该分支
-            //     只在 `$host !== null`（真机）可达，smoke / phpunit 走同步降级路径。
+            //   ★ 2026-11-02 真事故：`WatermarkStore` 当时漏 `use DownloadResultsJob`
+            //     （类已删除，同构风险仍在）⇒ 真机点下载报 `class ... is undefined`；
+            //     四道闸门全绿，因为该分支只在 `$host !== null`（真机）可达。
             //   ★ `instanceof` 那处是**静默恒 false**（本仓咬过 ≥3 次），另三处是炸/不命中。
             new ClassMissingUse(),
             // I2 闸门（2026-10-25 S1 第 10 步）：App 层不得认下层实现的具体类

@@ -7,10 +7,9 @@
  *   声明头，真正的实现住在同目录各 `.cc`，函数名加 `php_` 前缀
  *   （`drift_win_create` ⇄ `php_drift_win_create`）。
  *
- * ★ **改一边必须同步另一边**：签名不一致时 tpc 链接期会「静默失败」—— 不是编译错误，
- *   是运行期行为不对。这条纪律现在由 `tools/abi-check.php` 机器校验（gate 的
- *   `abi` 项 + `drift-build` 的 preflight）：本文件是唯一事实源，改了它却忘了
- *   `.cc` / `tools/fakes/`，T0 就红并报出具体函数与期望 / 实际签名。
+ * ★ **改一边必须同步另一边**：签名不一致 tpc 链接期「静默失败」（运行期行为不对）。
+ *   `tools/abi-check.php`（gate `abi` + `drift-build` preflight）机器校验：本文件是唯一事实源，
+ *   忘了同步 `.cc` / `tools/fakes/` 则 T0 红并报出函数与期望 / 实际签名。
  *
  * ★ 与 GUI 仓 `gui_win32.stub.php` / markdown-editor `win32.stub.php` 同一条边界纪律：
  *   ① **只传原语**（`int` / `float` / `string` / `bool` / `array`）—— 跨接口后不得
@@ -21,11 +20,8 @@
  *   ③ **零回调、零闭包**跨边界（AOT 红线）：WndProc 收下的东西一律进队列，
  *      由 `drift_win_pump()` 取出。
  *
- * ★ 与两个参考实现最大的差别：**本桥不建控件、不做布局、不画任何东西**。
- *   GUI 仓的 `gui_win32.cc` 要建工具栏 / 分隔条 / 状态栏，markdown-editor 的
- *   `win32.cc` 要建 RichEdit —— 那些是"原生控件当界面"。Drift 的界面**全部自绘**
- *   （§18：原生控件与自绘主题无法统一），所以壳只做四件事：
- *   **建窗 / 泵消息 / 贴一帧像素 / 定时器**。
+ * ★ 与参考实现最大的差别：**本桥不建控件、不做布局、不画任何东西**（界面全自绘，
+ *   §18：原生控件与自绘主题无法统一）。壳只做四件事：建窗 / 泵消息 / 贴一帧像素 / 定时器。
  */
 
 // ---- 窗口生命周期（"生"与"活"分开，§5.1 纪律 3） ----
@@ -36,12 +32,9 @@
  * `$width` / `$height` 是**逻辑**像素的客户区尺寸，壳按当前 DPI 缩放后反推外框
  * （客户区 ≠ 窗口尺寸：标题栏与边框不算）。
  *
- * ★ **建窗会把本进程设成 Per-Monitor DPI Aware V2**（§6）：这是 Windows 的**进程级**
- *   属性，必须在**任何窗口 / DC 之前**设定，所以它落在建窗这一步（§24.1 #43）。
- *   不设成 per-monitor 的后果：跨屏时系统把内容**位图拉伸**（糊），且
- *   `WM_DPICHANGED` **不会发** ⇒ `Screen::scale` 停在系统 DPI、§6 的"跨屏 = 布局事件"落空。
- * ★ 外框换算走 `AdjustWindowRectExForDpi`：分数缩放下老的 `AdjustWindowRectEx` 按
- *   **系统** DPI 算边框厚度 ⇒ 客户区对不上请求的逻辑尺寸。
+ * ★ 建窗把本进程设为 Per-Monitor DPI Aware V2（进程级属性，必须在任何窗口 / DC 之前）。
+ *   不设 ⇒ 跨屏时内容被位图拉伸（糊）且 `WM_DPICHANGED` 不发 ⇒ `Screen::scale` 停在系统 DPI。
+ * ★ 外框换算走 `AdjustWindowRectExForDpi`：老 API 按系统 DPI 算边框 ⇒ 分数缩放时客户区对不上。
  */
 function drift_win_create(string $title, int $width, int $height): int {}
 
@@ -128,12 +121,9 @@ function drift_win_set_min_size(int $hwnd, int $width, int $height): void {}
  *   （accent 策略）：`DWMWA_SYSTEMBACKDROP_TYPE` 要 Win11 22621+，本机是
  *   **Win10 19045**（实测该属性返回失败、画面零变化）⇒ 这是唯一一条路，
  *   `GetProcAddress` 动态取，取不到静默 no-op。
- *   ★ 真机实测（Win10 19045，`--screen --detail`，全透明底 + 无边框，窗口 900×560，
- *   判据 = 相对同一块矩形的桌面基准，读数逐位可复现）：基准 `detail=4.80`；
- *   对照组 `4.65`；磨砂 **1.57**（33%）；轻模糊 **0.87**（18%）；改尺寸后模糊仍在；
- *   与 `$opacity=0.6` 叠加两者同时生效。色调（`GradientColor`）四档 alpha 同背景
- *   连测 `detail` 一致 ⇒ **强度旋钮不发货**，固定 `0x99000000`；轻模糊传 `0`
- *   （alpha=0 时 `BLURBEHIND` 照样生效）。`0`（关）只验了"调用不出错"。
+ *   ★ 真机（Win10 19045，`--screen --detail`，相对桌面基准）：基准 4.80 / 对照 4.65 /
+ *   磨砂 1.57（33%）/ 轻模糊 0.87（18%）；改尺寸后仍在，与 `opacity=0.6` 叠加生效。
+ *   色调四档 alpha 读数一致 ⇒ **强度旋钮不发货**，固定 `0x99000000`；轻模糊传 `0`。
  * ★ 失败静默（外观增强，不是正确性）：返回 `void`，调用方不需要分支。
  */
 function drift_win_apply_material(int $hwnd, bool $pixelAlpha, float $opacity, int $backdropKind): void {}
@@ -222,14 +212,10 @@ function drift_win_is_maximized(int $hwnd): bool {}
 /**
  * 客户区左上角的屏幕坐标（**物理**像素，`['x'=>float,'y'=>float]`）。
  *
- * 空数组 = **当前位置不可信**：① 窗口最小化（`IsIconic` —— 那时 Windows 把它
- * 挪在屏幕外，照抄回来下次启动"窗口消失"）；② `GetClientRect`/`ClientToScreen`
- * 失败。⇒ PHP 侧译成 `null`（`WindowStateStore::position()`），由持久化方
- * 选择跳过。**这不是错误返回值**，是一个有语义的"别记"。
- *
- * ★ 为什么给**物理**而不是逻辑：`ClientToScreen` 的结果恒为物理（屏幕坐标没有
- *   DPI 感知一说），壳在这里做除法只会多一个取整点（§6.1）。逻辑化在
- *   `Win32WindowHost::position()` 按当前窗口 DPI 做一次。
+ * 空数组 = **位置不可信**（最小化时 Windows 把窗口挪到屏幕外，或查询失败）⇒ PHP 译成
+ * `null` 跳过持久化。**不是错误**，是有语义的"别记"。
+ * ★ 给**物理**像素：`ClientToScreen` 恒为物理，壳做除法只多一个取整点；逻辑化在
+ *   `Win32WindowHost::position()` 按窗口 DPI 做。
  */
 function drift_win_window_position(int $hwnd): array {}
 
@@ -240,12 +226,10 @@ function drift_win_window_position(int $hwnd): array {}
  * 壳负责剩下全部：外框换算（`AdjustWindowRectExForDpi`）、显示器夹取、
  * 最大化状态（`SetWindowPlacement` 的 `WINDOWPLACEMENT` 一次给全）。
  *
- * ★ **一次到位的理由**：分两次（先尺寸后位置）会让用户看到窗口跳一下，
- *   且"以最大化启动、还原后回到哪"这两件事在 Windows 里本来就是一起给的。
- * ★ **夹取归壳**：目标矩形与任何显示器工作区都不相交 ⇒ 落到最近显示器的工作区；
- *   部分越界 ⇒ 整体挪回来（保尺寸）。屏幕几何是平台知识，PHP 不该有。
- * ★ 尺寸非正（调用方传了垃圾）⇒ 直接返回不动窗口；**不报错**：调用方紧接下来
- *   会读 `clientSize()` 拿实际几何，对不对当下就知道。
+ * ★ **一次到位**：分两次（先尺寸后位置）用户会看到窗口跳一下，且最大化态与还原几何
+ *   在 Windows 里本就一起给。
+ * ★ **夹取归壳**：与所有工作区不相交 ⇒ 落到最近显示器；部分越界 ⇒ 整体挪回（保尺寸）。
+ * ★ 尺寸非正 ⇒ 返回不动窗口，**不报错**：调用方随后读 `clientSize()` 即知。
  */
 function drift_win_place_window(
     int $hwnd,
@@ -259,13 +243,9 @@ function drift_win_place_window(
 /**
  * 平台基础配置目录（`%APPDATA%`；失败 = 空字符串，§5.4）。
  *
- * ★ **不含应用身份**：框架不把品牌名写死进用户目录。组合根把应用名交给
- *   `WindowSet`，由它经 `AppPaths` 拼出 `<base>\<appname>\<file>`，
- *   与 Qt / Electron / Tauri 的"平台给基础目录、应用给身份"两层模型一致。
- * ★ **只给路径，不创建目录**：问一次路径不该有副作用；创建归写入方。
- * ★ 空字符串 = 平台答不出来 ⇒ `WindowStateStore` 静默跳过持久化。
- * ★ 为什么 PHP 侧不能自己 `getenv('APPDATA')`：§16.7 的 `nano-hygiene`
- *   编译期就拒 `getenv` ⇒ "用户的文件放哪"是**平台能力**，只能由壳回答。
+ * ★ **不含应用身份**：组合根经 `AppPaths` 拼 `<base>\<appname>\<file>`（平台给目录、应用给身份）。
+ * ★ **只给路径不创建**：问路径无副作用；空字符串 = 平台答不出 ⇒ `WindowStateStore` 跳过持久化。
+ * ★ PHP 侧不能自己 `getenv('APPDATA')`：`nano-hygiene` 编译期拒绝 ⇒ 这是平台能力。
  */
 function drift_win_config_dir(): string {}
 
@@ -287,14 +267,10 @@ function drift_win_ui_languages(): array {}
 /**
  * 拿单实例锁：`true` = 本进程是主实例（继续启动），`false` = 已有实例在跑。
  *
- * ★ 互斥用**命名内核 mutex**（`Local\` 命名空间），不用 pid 文件：句柄随进程消失
- *   （含崩溃、被杀），pid 文件会残留且会被 pid 复用骗过。判存在性用
- *   `ERROR_ALREADY_EXISTS`，不请求所有权 —— abandoned mutex 在这里没有语义。
- * ★ `$id` 是**应用身份**（组合根给），不是框架名：多个第三方应用共用同一框架时
- *   互不相撞，与 `drift_win_config_dir()` 的两层模型同一条纪律。
- * ★ 主实例的 pid 在**拿锁那一刻**写进命名共享内存，不等建窗 ⇒ 没有
- *   "PHP 侧忘了 publish 窗口句柄"这种漏接线。
- * ★ 拿不到内核对象（权限 / 资源耗尽）⇒ 返回 `true` 放行：宁可多开，不要起不来。
+ * ★ 互斥用**命名内核 mutex**（`Local\`）：句柄随进程消失（含崩溃），pid 文件会残留且被复用骗过。
+ *   判存在用 `ERROR_ALREADY_EXISTS`；abandoned mutex 无语义。
+ * ★ `$id` 是**应用身份**（组合根给），与 `drift_win_config_dir()` 同两层模型。
+ * ★ pid 在拿锁那刻写进命名共享内存（不等建窗）；拿不到内核对象 ⇒ 返回 `true` 放行：宁可多开。
  */
 function drift_win_instance_acquire(string $id): bool {}
 
@@ -368,15 +344,12 @@ function drift_win_ime_caret(int $hwnd, float $x, float $y, float $h): void {}
  * | `files-dropped` | `x` `y`（**物理**像素，客户区原点 = `DragQueryPoint` 落点） `paths`（UTF-8，`'\n'` 分隔的多路径原始串；空串 = 零个文件） | `WM_DROPFILES`（`DragAcceptFiles` 开窗接受拖放） |
  * | `close-requested` | — | `WM_CLOSE`（**仅当该窗 `drift_win_set_close_guard(hwnd, true)`**；否则直接销毁、不出事件） |
  *
- * ★ **壳不关心的事件就地派发后丢掉**（绘制、焦点切换…），绝不交给 PHP
- *   去忽略 —— GUI 仓的教训：把不关心的事件也回传，泵就成了"每帧几百次跨边界调用"。
- *   ★ 鼠标移动**是关心的**（2026-10-17 move/up/leave 通路：光标刷新 / 悬停派发 /
- *   拖放过程三消费者）—— 入队前经 `TrackMouseEvent(TME_LEAVE)` 请求离开跟踪。
- * ★ **`WM_SIZE` 不是队列消息**：它是 `DefWindowProc` 在窗口尺寸变化时**同步**调进
- *   WndProc 的，`PeekMessage` 取不到。壳在 WndProc 里把它转成一条自定义队列消息，
- *   泵才看得见（GUI 仓同名坑，注释写在 `gui_win32.cc` 第 540 行附近）。
- * ★ 泵**不做帧节流**：它只回答"下一条事件是什么"。帧率由 PHP 的循环结构决定
- *   （§5.2 裁决 1：循环归平台、派发归框架）。
+ * ★ **壳不关心的事件就地派发后丢掉**（绘制、焦点切换…），绝不回传 PHP —— 否则
+ *   泵成了"每帧几百次跨边界调用"。鼠标移动**是关心的**（光标 / 悬停 / 拖放三消费者），
+ *   入队前经 `TrackMouseEvent(TME_LEAVE)` 请求离开跟踪。
+ * ★ **`WM_SIZE` 不是队列消息**：`DefWindowProc` 同步调进 WndProc，`PeekMessage` 取不到；
+ *   壳在 WndProc 里转成自定义队列消息泵才看得见。
+ * ★ 泵**不做帧节流**：只回答"下一条事件是什么"，帧率由 PHP 循环结构决定。
  */
 function drift_win_pump(): array {}
 
@@ -389,14 +362,10 @@ function drift_win_wait(float $timeout_ms): array {}
 /**
  * **单调**毫秒时钟（`QueryPerformanceCounter`）。只做减法用，绝对原点无意义（§5.2 裁决 2）。
  *
- * ★★ 2026-10-30 从 `GetTickCount64` 换成 QPC：前者的粒度是**系统时钟中断**
- *   （~15.6ms）⇒ 小于一帧的时间差被量化成 0 / 15.6 / 31.2，于是"帧耗时"在一帧
- *   3ms 的规模上恒为 0、"唤醒延迟 < 5ms"这类判据**根本不可能成立**（实测 32ms
- *   全是量化误差）。QPC 是 100ns 计数，通常 < 1µs 分辨率。
- *   ★ 契约不变：仍是**单调毫秒**、只做减法、绝对原点无意义。
- *
- * ★ 不用 `microtime()`：AOT 标准库的 `time()` 粒度是秒且会被系统时间调整，
- *   而动画相位 = f(帧时间戳) ⇒ 时间倒流就是动画倒放。
+ * ★★ 用 QPC 不用 `GetTickCount64`：后者粒度是系统时钟中断（~15.6ms），
+ *   一帧 3ms 的耗时恒量化成 0、"唤醒延迟 < 5ms"这类判据根本不可能成立。
+ *   QPC 是 100ns 计数（< 1µs 分辨率）。契约不变：单调毫秒、只做减法。
+ * ★ 不用 `microtime()`：`time()` 粒度是秒且会被系统时间调整 ⇒ 时间倒流 = 动画倒放。
  */
 function drift_win_now_ms(): float {}
 
@@ -443,15 +412,10 @@ function drift_win_present(int $hwnd, string $rgba, int $width, int $height): vo
 /**
  * 把 **Skia 画布**直接贴到窗口客户区 —— 不经过 PHP 的像素形态。
  *
- * ★★ 为什么要有它（而不是复用 `drift_win_present`）：旧路径每帧把同一批像素做
- *   两次**方向相反**的 swizzle，外加一次 4MB 跨界：
- *   ```
- *   drift_skia_read_pixels()   BGRA → RGBA  （为了喂 present 的入参格式）
- *   php_drift_win_present()    RGBA → BGRA  （为了喂 32bpp DIB）
- *   ```
- *   而 Skia 的 N32 在小端上**本来就是 BGRA**，32bpp `BI_RGB` DIB 要的也是 BGRA
- *   ⇒ 两次交换纯属白做。实测它们合计占端到端 **50%+**（`26` §5：
- *   toRgba 30% + present 20.5%）。本函数把这条链缩成一次 `memcpy`。
+ * ★★ 不走 `drift_win_present`：旧路径每帧做两次反向 swizzle（读像素 BGRA→RGBA、
+ *   present RGBA→BGRA）加一次 4MB 跨界，而 Skia N32 与 32bpp DIB **本来都是 BGRA**
+ *   —— 两次交换白做，实测占端到端 **50%+**（toRgba 30% + present 20.5%）。
+ *   本函数把它缩成一次 `memcpy`。
  *
  * ★ `$canvas` 是 `SkiaCanvas` 的**不透明句柄**（拿到它要 `SkiaCanvas::handle()`）。
  *   无效 / 已销毁 ⇒ 这一帧没贴（与 `drift_win_present` 的"整帧丢弃"同档，
@@ -661,16 +625,12 @@ function drift_io_stop(): int {}
  *   - 解不出 ⇒ **空数组**（不是抛）。"用户选了个 .psd" 是预期内的结果，
  *     不是异常 —— PHP 侧的降级是"1×1 透明占位 + 一条 DIAGNOSTIC"。
  *
- * ★ 为什么在壳里而不是 PHP 里：`PngDecoder` 是纯 PHP 且只认 PNG，而
- *   `examples/watermark` 要显示服务端返回的 JPEG。四条路的取舍见
- *   `cpp-src/win32/image_decode.h` 的表格。
- *
- * ★ 支持格式取决于系统装了哪些 WIC 解码器（Win10+ 至少 jpg/png/gif/bmp/tiff，
- *   通常还有 webp/heif）。**不要**在调用方硬编码格式列表 —— 解不出就是空数组。
- *
- * ★ `$maxWidth`：目标宽度上限（`0` = 原尺寸）。原图更宽时在**解码期**等比缩小
- *   （WIC scaler），返回的 `w`/`h` 是**缩小后**的尺寸。缩放在解码期做而不是
- *   解完再缩，见 `image_decode.h` 的同名参数说明 —— 内存差一个数量级。
+ * ★ 在壳里解码：`PngDecoder` 纯 PHP 且只认 PNG，而 watermark 要显示 JPEG。
+ *   取舍见 `image_decode.h` 的表格。
+ * ★ 支持格式取决于系统装的 WIC 解码器（Win10+ 至少 jpg/png/gif/bmp/tiff）。
+ *   **不要**硬编码格式列表 —— 解不出就是空数组。
+ * ★ `$maxWidth`（`0` = 原尺寸）：原图更宽时在**解码期**等比缩小，返回的 `w`/`h`
+ *   是缩小后的尺寸。解码期缩而非解完再缩，内存差一个数量级（见 `image_decode.h`）。
  *
  * @param string $path UTF-8 路径（壳内部转 UTF-16）
  * @param int $maxWidth 目标宽度上限（像素），`0` = 原尺寸

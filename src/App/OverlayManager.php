@@ -491,8 +491,8 @@ final class OverlayManager
      *   · `blocksOutsidePointer()` 为真 ⇒ 没命中就终止，外面不可穿透。
      *
      * 只回答"谁被点到了"，不回答"点到了怎么办" —— 那要看事件类型（按 / 滚 / 拖），
-     * 归 `InputRouter`。判据只读几何与策略，不碰 `FocusManager`：它没有状态，
-     * 此前三处循环把它当依赖纯属借道（`hitTest()` 只是 `effectiveBox()?->hitTest()`）。
+     * 归 `InputRouter`。判据只读几何与策略，不碰 `FocusManager`（`hitTest()` 只是
+     * `effectiveBox()?->hitTest()` 的转发，它没有状态）。
      */
     public function hitAt(float $x, float $y): ?OverlayHit
     {

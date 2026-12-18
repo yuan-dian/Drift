@@ -17,9 +17,8 @@ use Drift\Geometry\Alignment;
  *   ⑦（按锚点算偏移）施加。所以本类**没有自己的布局代码**，与
  *   `Align::make($x, Alignment::center())` 是同一个东西。
  *
- * ★ 2026-10-29 由"独立类"收敛为 `Align` 的子类：两者原本把子槽那套管线
- *   （`make` / `child` / `expandChildren` / `createRenderObject` /
- *   `createElement`）各抄一遍，抄漏一处就是"内容不显示、也不报错"。现在只有一份。
+ * ★ 是 `Align` 的子类，不独立重抄子槽管线（`make` / `child` / `expandChildren` / …）：
+ *   抄漏一处就是"内容不显示、也不报错"，收敛后只有一份。
  *
  * @api
  */

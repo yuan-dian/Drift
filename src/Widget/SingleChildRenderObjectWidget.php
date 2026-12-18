@@ -29,9 +29,8 @@ namespace Drift\Widget;
  * - **结构不可变** —— `Padding::make($child)` 的子只在构造期落一次。`Widget` 重建时
  *   整体换新（§13.2 盒换新），所以没有"就地换子"的需求。
  *
- * Flutter 全员不可变（`copyWith`），本仓没有那个语法糖、AOT 下也不愿多分配一次；
- * 但单子控件的子**本来就是不可变的**（`Padding` / `Center` / `SizedBox` 一直是
- * `readonly` 构造器注入）。这里跟随本仓既有事实，不是跟随 Flutter。
+ * 子槽 `readonly` 跟随本仓既有事实（`Padding` / `Center` / `SizedBox` 一直是构造器注入），
+ * 不是抄 Flutter 的全员 `copyWith`。
  *
  * ★ **子不可空**：`->child()` 的调用方全部直接当非空用
  *   （`[$widget->child()]`、`->createElement()`）。可空子的控件（`Spacer` 之类）

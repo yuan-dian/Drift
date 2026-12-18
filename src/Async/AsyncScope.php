@@ -45,7 +45,7 @@ final class AsyncScope
      *
      * ★ `$body` 在**本栈上同步跑到第一个真正要等的点**就返回，不在这里等结果；
      *   之后每次结算由内部回调把它推进一步。全部同步完成时（如 `null` TaskHost），
-     *   整段会在这里一口气跑完，**不产生额外帧** —— 与原来的同步路径时序一致。
+     *   整段会在这里一口气跑完，**不产生额外帧**。
      *
      * @param callable(self): mixed $body 顺序代码本体
      * @param null|callable(int, \Closure): void $delay 延时函数；不给 ⇒ `sleep()` 恒返回 `false`

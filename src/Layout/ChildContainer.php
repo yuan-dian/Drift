@@ -11,9 +11,8 @@ namespace Drift\Layout;
  * 共同父类是 `RenderBox` —— 而"有没有子"在那层还是可选的。接口把这件事提升成**类型**：
  * 多子 Element 只管问 `instanceof ChildContainer`，不必知道对面是 Flex 还是 Stack。
  *
- * ★ **为什么不是抽象基类**：这四个盒的布局算法毫无共同点（主轴分配 / 层叠 / 换行 /
- *   分段等宽），硬抽一个 `RenderMultiChildBox` 只能塞两个方法进去，却要它们付
- *   "换个父类"的继承位。Flutter 那边也是接口式（`ContainerRenderObjectMixin`）。
+ * ★ **不是抽象基类**：这四个盒布局算法毫无共同点，硬抽一个基类只能塞两个方法，
+ *   却要它们付"换父类"的继承位 ⇒ 用接口（Flutter 也是接口式）。
  *
  * ★ **签名跟着现状走**：`addChild()` 收非空 `RenderBox`（调用方负责跳过 `null` 子），
  *   `clearChildren()` 无参。改成 `?RenderBox` 会让四个实现齐齐变，收益为零。

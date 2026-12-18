@@ -19,10 +19,8 @@ use Drift\Core\Tracker;
  *  - cancel() 两档：有旧值回 data，无则 idle（"不等了"≠"扔掉已看的"）。
  *  - pending 记账：duplicated() 靠 ran + 严格 === 判定，数组/对象参数不去重。
  *
- * ★ **"哪一趟是结算"不再由本类广播**（2026-11-04 删掉 `subscribeSettledFor()`）：
- *   `cancel()` 回 data 造的 `AsyncValue` 与 `land()` 造的**形状完全相同**，靠值判不出
- *   —— 那条缝因此在 `AsyncScope` 落地后失去全部消费者（迁移 watermark 时归零）。
- *   要区分"结果到了"与"值变了"就走 `AsyncScope`：`await()` 返回就是结算。
+ * ★ **"哪一趟是结算"不由本类广播**：`cancel()` 回 data 与 `land()` 造的
+ *   `AsyncValue` 形状完全相同，靠值判不出；要区分走 `AsyncScope::await()`。
  *
  * ★ **读即订阅**：实现 `Readable` ⇒ `value()` / `get()` /
  *   `isRunning()` 在 build 期读都会登记依赖，与 `Cell::get()` 走同一条采集。
@@ -403,11 +401,9 @@ final class AsyncCommand extends Subject implements Readable
         // 订阅根任务本身：`Future::onProgress()` 不沿 chain() 传递，必须挂 $future。
         // 同步/线程后端不喂进度 ⇒ hasProgress() 恒 false ⇒ 画不定长转圈（非错误）。
         //
-        // ★ 派生链**不挂**：`make()` 明确允许 `$task` 返回 `submit()->then(…)`，而那种
-        //   Future 上的进度订阅永远收不到（进度只喂根任务）。以前这里照挂不误 ⇒ 每个
-        //   走派生链的命令都白挂一次，还留一条 `progress/derived-chain` 诊断 ——
-        //   框架自己制造噪音，把真正的"应用挂错链"淹掉。收不到就不挂；要让进度真的
-        //   动，用 `AsyncScope::await($root, $onProgress)`。
+        // ★ 派生链**不挂**：进度只喂根任务，`then(…)` 上挂了收不到，还留
+        //   `progress/derived-chain` 诊断噪音，把真正的"应用挂错链"淹掉。
+        //   要让进度真的动，用 `AsyncScope::await($root, $onProgress)`。
         if (!$future->isDerived()) {
             $future->onProgress(function (float $fraction): void {
                 $this->emit($this->value->withProgress($fraction));

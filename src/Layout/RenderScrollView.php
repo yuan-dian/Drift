@@ -295,8 +295,8 @@ final class RenderScrollView extends RenderProxyBox implements ScrollBarHost
     }
 
     /**
-     * 溢出策略是 Scroll（不是默认的 Clip）：本盒会超出视口，超出部分按滚动偏移平移 + 视口裁剪 ——
-     * 这是 Overflow::Scroll 的第一次真实实现（此前只有声明，行为靠 RenderDock 的 Errors::report 兜）。
+     * 溢出策略是 Scroll（不是默认的 Clip）：本盒会超出视口，超出部分按滚动偏移平移 + 视口裁剪。
+     * 此前只有声明，越界靠 RenderDock 的 Errors::report 兜。
      */
     #[\Override]
     public function overflow(): Overflow

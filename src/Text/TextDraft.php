@@ -11,9 +11,9 @@ namespace Drift\Text;
  * ② 锚点 == 活动端 ⇔ 无选区（无第三个标志）；
  * ③ 文本一变就折叠选区。
  *
- * ★ 为什么是字素簇而不是码位：一个簇才是"用户眼里一个字符"——emoji 家庭（ZWJ 串）、
+ * 为什么是字素簇而不是码位：一个簇才是"用户眼里一个字符"——emoji 家庭（ZWJ 串）、
  *   带肤色 / 组合记号的字都是**一个簇多个码位**，按码位吸附时退格会切掉半个。
- * ★ 输入长度上限仍按**码位**计（`Utf8::length()`）：那是"还能输几个字"的容量语义，
+ * 输入长度上限仍按**码位**计（`Utf8::length()`）：那是"还能输几个字"的容量语义，
  *   与光标粒度是两件事，别顺手统一。
  *
  * 不通知、不重画、不认识焦点 / 键位；每个动作返回 {@see TextChange}。
@@ -37,7 +37,7 @@ final class TextDraft
     /**
      * 撤销栈：每项 = 一次可撤销动作之前的完整状态 `[文本, 插入符, 锚点, 活动端]`。
      *
-     * ★ 快照而非逆操作：逆操作写错的表现是"撤销之后文本坏了"，比多占内存坏得多。
+     * 快照而非逆操作：逆操作写错的表现是"撤销之后文本坏了"，比多占内存坏得多。
      *
      * @var list<array{0: string, 1: int, 2: int, 3: int}>
      */
@@ -57,7 +57,7 @@ final class TextDraft
     /**
      * 输入长度上限（码位）；`null` = 不限。
      *
-     * ★ 只截用户输入，不截 `setText()`：后者是外部受控值，应用是真相源。
+     * 只截用户输入，不截 `setText()`：后者是外部受控值，应用是真相源。
      */
     private ?int $maxLength = null;
 
@@ -140,7 +140,7 @@ final class TextDraft
     /**
      * 外部推新值 ⇒ 采纳，插入符移到末尾、选区作废。
      *
-     * ★ 同值不动：否则每帧重传同一值会把插入符打回末尾，用户中间插入跟手不丢失效。
+     * 同值不动：否则每帧重传同一值会把插入符打回末尾，用户中间插入跟手不丢失效。
      * 不进撤销栈且清空栈：受控组件每次重建都灌 value，留旧历史会让撤销退到已被外部
      * 取代的文本（"撤销把新数据撤没了"）；浏览器对 input.value = x 也重置 undo 栈。
      */
@@ -250,7 +250,7 @@ final class TextDraft
     {
         $snapped = $this->snap($offset);
 
-        // ★ 早退要带着选区看：偏移没变但有选区时也得走（再点一下取消选择是可见变化）。
+        // 早退要带着选区看：偏移没变但有选区时也得走（再点一下取消选择是可见变化）。
         if ($snapped === $this->caret && !$this->hasSelection()) {
             return TextChange::None;
         }
@@ -326,10 +326,10 @@ final class TextDraft
      *
      * 活动端落 end，与 extendSelectionTo() 同模型；start === end ⇒ 折叠不报错。
      *
-     * ★ 小的那头**向下**吸附、大的那头**向上**吸附。两头都向下时，落点若在簇内
+     * 小的那头**向下**吸附、大的那头**向上**吸附。两头都向下时，落点若在簇内
      *   （双击一个 emoji 家庭、拖选到簇中间）选区会缩成空 —— 用户看到"选了个寂寞"；
      *   两头都向上则会让选区凭空多吃掉右侧半个簇。
-     * ★ 折叠不适用上面的规则：`start === end` 就是"落在一点"，不能因为那点在簇内
+     * 折叠不适用上面的规则：`start === end` 就是"落在一点"，不能因为那点在簇内
      *   就展开成整簇。
      */
     public function selectRange(int $start, int $end): TextChange
@@ -448,8 +448,7 @@ final class TextDraft
      * 不能写成 moveCaret($caret - 1)：字节差 1 可能落字符中间，吸附会吸回原地
      * （按了没反应）。向左必须自己找上一个边界。
      *
-     * ★ 复杂度 **O(簇长)**，不是 O(1)：emoji 家庭 / 组合记号要整簇跳过。旧实现按码位
-     *   局部回退（A106 为了省掉整串解码），于是退格会切掉半个簇。
+     * 复杂度 **O(簇长)**，不是 O(1)：emoji 家庭 / 组合记号要整簇跳过，按码位回退会切掉半个簇。
      */
     public function previousBoundary(): int
     {
@@ -465,7 +464,7 @@ final class TextDraft
     /**
      * 所有合法插入点的字节偏移（含 0 与末尾），升序。
      *
-     * ★ 这是"字素边界"的**参照定义**：`snap()` / `previousBoundary()` / `nextBoundary()`
+     * 这是"字素边界"的**参照定义**：`snap()` / `previousBoundary()` / `nextBoundary()`
      *   为了 O(簇长) 不走它，各自局部扫描；三者逐值等价由 `TextDraftTest` 穷举钉住。
      *   别在热路径里调它。
      *
@@ -515,7 +514,7 @@ final class TextDraft
      * @param int $selectedStart 将被替换掉的选区的字节起止（无选区传相等值）
      * @param int $selectedEnd
      *
-     * ★ 按码位截：按字节截会切出半个汉字（与 snap() 同一条红线）。
+     * 按码位截：按字节截会切出半个汉字（与 snap() 同一条红线）。
      */
     private function clampInput(string $text, int $selectedStart = 0, int $selectedEnd = 0): string
     {
@@ -544,9 +543,9 @@ final class TextDraft
     /**
      * 把任意字节偏移夹进 [0, len] 并吸附到不大于它的最近**字素簇**边界。
      *
-     * ★ 这是**唯一漏斗**：鼠标落点、方向键、选区端点、外部推值全走这里，所以改吸附
+     * 这是**唯一漏斗**：鼠标落点、方向键、选区端点、外部推值全走这里，所以改吸附
      *   口径只改这一行，不必去 `Paragraph::indexAt()` 之类的上游补对齐。
-     * ★ 代价 O(簇长)，不是 O(1)：`Grapheme::before()` 要整簇回退（见其类注释）。
+     * 代价 O(簇长)，不是 O(1)：`Grapheme::before()` 要整簇回退（见其类注释）。
      *   `snap()` 在每次改文本 / 移光标时都调，是编辑热路径。
      */
     private function snap(int $offset): int
@@ -557,7 +556,7 @@ final class TextDraft
     /**
      * 吸附到**不小于** `$offset` 的最近字素边界 —— 只给选区终点用（见 `selectRange()`）。
      *
-     * ★ 与 `snap()` 成对：起点向下、终点向上，选区才覆盖整个簇而不是其中的半截。
+     * 与 `snap()` 成对：起点向下、终点向上，选区才覆盖整个簇而不是其中的半截。
      */
     private function snapCeil(int $offset): int
     {
@@ -638,7 +637,7 @@ final class TextDraft
     /**
      * 用户输入的唯一落点：先格式化，再入撤销栈。
      *
-     * ★ `setText()`（外部受控值）与 `undo()` / `redo()` 都不走这里 ⇒ 应用是真相源，
+     * `setText()`（外部受控值）与 `undo()` / `redo()` 都不走这里 ⇒ 应用是真相源，
      *   撤销也不会被格式化重排。格式化后的整次输入只占一步撤销。
      */
     private function commitInput(string $next, int $caret, string $kind): TextChange

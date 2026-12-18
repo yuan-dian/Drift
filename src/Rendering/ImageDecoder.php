@@ -23,13 +23,9 @@ use Drift\Errors;
  * | 没有 WIC（`php.exe` 里跑单测 / golden） | `PngDecoder`（纯 PHP） | 输出**逐字节确定** ⇒ golden 可复现 |
  * | PNG 但 WIC 解不出 | `PngDecoder` 兜底 | 宁可慢一点也别显示占位图 |
  *
- * ★★ **为什么不是"PNG 一律先走 PngDecoder"**：那个顺序在真机上崩过一次。
- *   一张 16 位色深 1792×2390 的服务端结果图，纯 PHP 解码实测 **6.6 秒 / 峰值
- *   92MB**，而它跑在 UI 线程的 `createRenderObject()` 里；再叠上 `ImageLoader`
- *   缓存里每张 17MB 的 RGBA，多张就顶穿 128M 默认上限 ⇒ OOM ⇒ `zend_bailout`
- *   打断消息循环 ⇒ `main` 返回 ⇒ 崩在 `php_request_shutdown`。
- *   表现是"任务完成后程序自己消失、图没显示"，栈却指向 shutdown，
- *   **看起来与图片毫无关系**。完整推理见 `ImageLoader::load()` 的分派表注释。
+ * ★★ **WIC 优先**：真机上一张 16 位 1792×2390 图走纯 PHP 解码耗 6.6s / 峰值 92MB，
+ *   跑在 UI 线程，叠上缓存的 RGBA 顶穿 128M ⇒ OOM ⇒ 崩在 `php_request_shutdown`
+ *   —— 栈指向 shutdown，**看似与图片无关**。完整推理见 `ImageLoader::load()`。
  *
  * ★ "逐字节确定"服务的是 **golden 测试**，不是生产：golden 跑在 `php.exe`
  *   （没有 WIC）⇒ 恒定走 `PngDecoder`，确定性一点没丢。生产里没有任何判据
@@ -41,12 +37,9 @@ use Drift\Errors;
  * ## 输出契约：**恒为 32bppRGBA**（行优先，每像素 4 字节）
  *
  * 这不只是"本类这么打算"，是壳里 `decodeImageToRgba()` 逐个像素保证的。
- * ★ 它曾经在这个类**看不见的地方**破掉过一次：`maxWidth` 那条路上，
- *   `IWICBitmapScaler` 不接受 `32bppRGBA`，会自己转成 `32bppBGRA` 再缩 ——
- *   于是"缩过的图"通道序反了，红色变蓝、暖白变冷蓝，而它不报错、长度也对。
- *   现在的做法是在**取像素之前**用 `GetPixelFormat()` 复核、不符就再转一次；
- *   判据是 `tools/decode-selftest`（色带图，期望值手写），进闸门的 `decode` 项 ——
- *   原来那六条"同一张图两个尺寸互相比"的判据对这个 bug **全绿**。
+ * ★ `maxWidth` 路的 `IWICBitmapScaler` 会把 RGBA 转成 BGRA —— 缩过的图通道序反了
+ *   （红变蓝），不报错、长度也对。取像素前用 `GetPixelFormat()` 复核、不符再转；
+ *   判据 `tools/decode-selftest`（色带图，进闸门 `decode` 项）。
  *
  * ## 解释器里没有这个能力
  *

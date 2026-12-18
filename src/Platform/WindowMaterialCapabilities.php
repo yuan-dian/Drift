@@ -6,12 +6,9 @@ namespace Drift\Platform;
 /**
  * 当前平台对 `WindowMaterial` 各旋钮的**实际支持情况**（P1 收敛裁决的能力半边）。
  *
- * ★ **为什么需要它**：这套能力反复踩"本机验不了就不发货"的墙 ——
- *   `DWMWA_SYSTEMBACKDROP_TYPE` 要 Win11 22621+（Win10 实测返回失败、画面零变化）、
- *   `DWMWCP_ROUND` 在 Win10 上是**静默 no-op**（API 返回 S_OK 但不裁角，
- *   2026-10-26 真机证伪过"分层窗照样裁角"的误判）。没有能力查询，Win11 分支
- *   的唯一安全策略就是"永远不写"。`capabilities()` 把"平台能不能"变成应用
- *   可问的事实，Win11 分支才写得出来（写了也在不支持的机器上自动关）。
+ * ★ 把"平台能不能"变成应用可问的事实：`DWMWA_SYSTEMBACKDROP_TYPE` 要 Win11 22621+，
+ *   `DWMWCP_ROUND` 在 Win10 是**静默 no-op**（返回 S_OK 但不裁角）。没有能力查询，
+ *   Win11 分支只能"永远不写"；有了它，写了也会在不支持的机器上自动关。
  *
  * ★★ **位的编号就是桥的 ABI**（与 `Backdrop::value` / `CursorShape::value`
  *   同一条纪律）：`drift_win_material_caps(): int` 返回的位掩码按下面各属性

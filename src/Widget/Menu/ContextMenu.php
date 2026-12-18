@@ -24,9 +24,8 @@ use Drift\Widget\Widget;
  *   一个可点的标题（有渲染形态 ⇒ 必须是 `Widget`）；`ContextMenu` **没有固定的
  *   渲染形态**（它的触发是右键命中），所以它是**声明对象** —— 与 `Draggable` 同型。
  *
- * ★ **右键入口 = 最小集**（§9.1，用户 2026-10-16 拍板）：`PointerEvent` 的
- *   `button` 判据 + `down` 即弹，刻意不进 `GestureArena`（它只裁决 tap / drag）。
- *   代价：没有"按下后位移超过阈值 ⇒ 取消"这条消歧（那要 `move` 事件，M4）。
+ * ★ **右键入口 = 最小集**：`PointerEvent` 的 `button` 判据 + `down` 即弹，刻意不进
+ *   `GestureArena`（它只裁决 tap / drag）。代价：没有"按下后位移超阈值 ⇒ 取消"这条消歧。
  *
  * @api
  */

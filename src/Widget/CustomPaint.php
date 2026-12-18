@@ -28,8 +28,7 @@ use Drift\Layout\RenderCustomPaint;
  *   没给的轴量到 0 —— 画家对"我该多大"没有意见，要参与自然尺寸度量就给值
  *   （或外层 `SizedBox` 定尺寸）。
  *
- * ★ **构造器即终态**（readonly，无 fluent setter）：与 `PopupPanel` /
- *   `Card(?:child)` 的新控件线一致；Widget 不可变 ⇒ 参数只会整体换新（§13.2）。
+ * ★ **构造器即终态**（readonly，无 fluent setter）：Widget 不可变 ⇒ 参数只会整体换新。
  *
  * @api
  */

@@ -40,7 +40,7 @@ final class Frame
      * 上一次 layout 用的约束，摊平存四个 float（不包成 ?BoxConstraints）：AOT 下可选对象
      * 字段退化成 Variant，相等判断变慢且类型不确定，这里只做相等判断无需对象。
      *
-     * ★ 叫 `prev*` 而不是 `last*`：比的是**输入**（约束）变没变，不是"上一帧看到了什么"。
+     * 叫 `prev*` 而不是 `last*`：比的是**输入**（约束）变没变，不是"上一帧看到了什么"。
      *   `last*` 在本类已被禁用 —— 那种观测位每加一个失效源就要回来改读侧，漏一次就是
      *   静默漏画一帧（见 A107）。
      */
@@ -151,7 +151,7 @@ final class Frame
             // 必须用 effectiveBox() 而不是 renderObject()：应用根常是 StatelessWidget，
             // 自己没有盒、只有底下的 Column 有；用 renderObject() 拿 null ⇒ 直接返回
             // ⇒ 整屏空白且不报错（不画任何东西也不算违反）。
-            // ★ 每轮都重取：settle 可能换了盒（新盒 size 恒 null ⇒ 命中测试全落空）。
+            // 每轮都重取：settle 可能换了盒（新盒 size 恒 null ⇒ 命中测试全落空）。
             $box = $root->effectiveBox();
             if ($box === null) {
                 return false; // 整棵子树没有任何可绘制内容（例如空页）⇒ 这一帧无事可做
@@ -186,7 +186,7 @@ final class Frame
             }
 
             // ②c 约束反馈：布局之后才知道"这层实际拿到多大"。变了 ⇒ 同帧重建。
-            // ★ 表通常为空（只有登记过的节点），不遍历树、不 instanceof 具体控件。
+            // 表通常为空（只有登记过的节点），不遍历树、不 instanceof 具体控件。
             $drift = '';
             foreach ($this->pipeline->constraintObservers() as $observer) {
                 if (!$observer instanceof ConstraintObserver) {
@@ -242,9 +242,7 @@ final class Frame
         //   ② 有人登记过要重画：主树像素（`setCompose()` / `setOffset()` / `setBase()` /
         //      `setBarOpacity()` / `tickAnimations()` 都走 `bumpPaintEpoch()` 置位）或
         //      树外合成（浮层增删 / 焦点环 / 调试叠加 / 面板落后，写侧举手）。
-        // ★ 登记制：写侧置位、画成清位。以前这里是"比对上一帧的 paintEpoch + 浮层 id 序列
-        //   + 一个外面说进来的布尔"，每加一类树外失效都要回来改本类；现在 `Frame` 只问
-        //   "有没有人举手"，新增失效源只改写侧。
+        // 登记制：写侧置位、画成清位。`Frame` 只问"有没有人举手"，新增失效源只改写侧。
         if (
             !$layoutRan
             && !$this->pipeline->pendingPaint()

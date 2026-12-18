@@ -1224,14 +1224,10 @@ void php_drift_skia_pop_layer(Int canvas) {
  * 模糊在矩形边缘要取样"矩形外"的像素。默认的 `kDecal` 把界外当透明 ⇒ 结果是
  * 一圈**往透明褪的暗边**（sigma 越大越明显）。
  *
- * 先写的第一版靠"把层 bounds 放大 3σ"绕开它，**那是错的**：`saveLayer` 的种子
- * 内容来自当前画布，而当前裁剪（调用方为了收口压的那层）会把种子一起裁到可见
- * 矩形 ⇒ 放大出来的那一圈是空的，褪色暗边原样还在。想在层里"去掉裁剪"是做不到的
- * （Skia 的 `clipRect` 只做求交，没有"临时取消"）。
- *
- * 正解是换平铺模式：`kClamp` 让界外取样**钳到边缘像素**（Flutter 的
- * `ImageFilter.blur` 默认也是 clamp）⇒ 层 bounds 就等于可见矩形，既没有褪色
- * 暗边、又天然满足"矩形外一个像素都不动"，还省掉一次 save/clip。
+ * 不能用"放大层 bounds 3σ"绕开：`saveLayer` 种子来自当前画布，当前裁剪会把种子一起
+ * 裁到可见矩形 ⇒ 放大那圈是空的，暗边还在；Skia 的 clipRect 只求交，无法临时取消。
+ * 正解是 `kClamp`：界外取样钳到边缘像素（Flutter `ImageFilter.blur` 默认也是 clamp）⇒
+ * 层 bounds 等于可见矩形，无暗边、矩形外一个像素不动，还省一次 save/clip。
  *
  * ★ `sigma <= 0` / 矩形退化 ⇒ 直接返回：模糊半径 0 就是不模糊（同
  *   `drawShadow` 的 `blur == 0` 走硬边捷径），不是错误。
@@ -1288,14 +1284,10 @@ void php_drift_skia_push_clip_path(
  * （PHP 侧按 toDevice 同变换把逻辑端点转设备），与 draw 函数收到的设备坐标一致。
  * 最多 4 个色标；色标表升序、长度与颜色数一致由 PHP 侧 Gradient 构造期保证。
  *
- * ★★ **C2653（2026-10-17 实测，只在本文件这类"手写 Skia 调用"处会踩）**：
- *    旧 API 写 `SkGradientShader::MakeLinearGradient(...)` ⇒ MSVC 报
- *    **C2653「`SkGradientShader`: 不是类或命名空间」** —— 新 Skia 把它从
- *    "一个类 + 静态工厂"改成"`SkShaders` 命名空间下的自由函数"。
- *    径向同理：`SkShaders::RadialGradient`。
- *    ⇒ 判据：**照旧版 Skia 教程/文档写桥，编译期就炸**；而 PHP 侧 smoke 有假桥
- *      （`if (!function_exists)` 兜底）⇒ **T1 全绿，只有 T2 真机构建看得见**。
- *      这也是"改 Skia C++ 桥必须过 T2"的第一条理由。
+ * ★★ **C2653（只在手写 Skia 调用处踩）**：旧 API `SkGradientShader::MakeLinearGradient(...)`
+ *    在新 Skia 下报 **C2653「不是类或命名空间」** —— 它已改成 `SkShaders` 命名空间下的
+ *    自由函数（径向 `SkShaders::RadialGradient`）。照旧教程写桥编译期就炸，但 PHP smoke
+ *    有假桥兜底 ⇒ **T1 全绿，只有 T2 真机构建看得见**（改 Skia 桥必须过 T2）。
  * ★ 色标数组必须 `SkColor4f` 且位置**严格递增**（重复位置会被 Skia 整表丢掉）；
  *    PHP 侧 `Gradient` 会把不足 4 槽的补齐成 4 槽 —— 补齐值若重复就是静默丢表。
  */

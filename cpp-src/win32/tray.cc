@@ -6,9 +6,9 @@
  * ★ 回调走隐藏顶层 helper 窗（`WS_EX_TOOLWINDOW`、不显示、不绑业务窗）：托盘是
  *   应用级，窗口关掉 / 重建后图标还在；顶层才能 `SetForegroundWindow` 当菜单
  *   owner（A243），也才能收到 `TaskbarCreated` 广播（消息专用窗收不到，同 Qt / Electron）。
- * ★ 回调协议 `NOTIFYICON_VERSION_4`（同 Qt）：`LOWORD(lParam)` 是事件、`HIWORD(lParam)`
- *   是图标 id、`wParam` 是锚点坐标。v0 的双击会发 `UP, DBLCLK, UP` ⇒ 两次 click，
- *   键盘激活还会被当成右键；v4 一并解决（双击后多出的 `NIN_SELECT` 用标志吞掉）。
+ * ★ 回调协议 `NOTIFYICON_VERSION_4`：`LOWORD(lParam)` 事件、`HIWORD(lParam)` 图标 id、
+ *   `wParam` 锚点坐标。v0 双击会发 `UP, DBLCLK, UP` ⇒ 两次 click、键盘激活被当右键；
+ *   v4 解决（多出的 `NIN_SELECT` 用标志吞掉）。
  * ★ 壳里不跑 PHP：回调只把命名事件入队（`drift::win32::enqueueTrayActivation`）。
  */
 

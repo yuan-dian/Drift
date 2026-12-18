@@ -22,19 +22,16 @@ use Drift\Layout\RenderProxy;
  * `SizedBox::make($x)->alignContent($a)->boxSize(120, 80)` 与
  * `Align::make($x, $a)->boxSize(120, 80)` **完全等价** —— 两者走同一段代码。
  *
- * ★ **不"撑满有界轴"**（这是与 Flutter `Align` 的唯一语义差异，也是刻意的）：
- *   Drift 的 `RenderFlex::childConstraints()` 给非弹性子**有界主轴**，而 Flutter 给
- *   `0..INF` ⇒ 撑满会在 `Row` 里吃掉整行、把兄弟挤出去（2026-10-23 实测 C6 Fatal）。
- *   要撑满请让父给 tight 约束（`Stack(Expand)` / `Dock` 的 center 槽 / 应用根），
- *   或直接 `boxSize()` / `width()`。
+ * ★ **不"撑满有界轴"**（与 Flutter `Align` 的唯一语义差异，刻意）：撑满会在 `Row` 里
+ *   吃掉整行、把兄弟挤出去（实测 C6 Fatal）。要撑满让父给 tight 约束（`Stack(Expand)` /
+ *   `Dock` center 槽 / 应用根），或直接 `boxSize()` / `width()`。
  *
  * ★ **不支持 `widthFactor` / `heightFactor`**：那两个参数的用途是"在没有父约束时
  *   按孩子尺寸的倍数给自己定尺寸"，而 Drift 的盒**本来就等于内容尺寸**（同一个
  *   前提下 Flutter 也收缩）⇒ 倍数在 Drift 里只有 `1.0` 有意义，多写一个参数是
  *   假配置。要放大用 `boxSize()`。
  *
- * ★ 构造参数写 `?Alignment = null` 而不是 `Alignment $a = new Alignment()`：
- *   "默认参数里 `new`"在 `src/` 里**零先例**，tpc 是否支持未验证 ⇒ 不赌。
+ * ★ 构造参数用 `?Alignment = null` 而非默认参数里 `new`：tpc 未验证，不赌。
  *
  * @api
  */
