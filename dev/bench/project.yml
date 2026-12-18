@@ -22,7 +22,7 @@
 #   时表现为**能链上**而不是一堆 LNK2019 —— 量具不该死在构建期。
 
 name: bench
-version: 0.1.0
+version: 0.2.0
 
 info:
   Author: Drift

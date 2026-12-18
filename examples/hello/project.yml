@@ -16,7 +16,7 @@
 #   名字 / 版本 / 描述 / 源码集。框架走 Composer，所以 sources 与 base 都用 vendor 路径。
 
 name: hello
-version: 0.1.0
+version: 0.2.0
 
 # PE 属性页里的四项（其余三项在 base.yml 的 resource.version-info）。
 # ★ file-version 与上面的 version 是两处真相，改版本时一起改。
@@ -24,8 +24,8 @@ resource:
   version-info:
     internal-name: hello
     original-filename: hello.exe
-    file-version: 0.1.0
-    product-version: 0.1.0
+    file-version: 0.2.0
+    product-version: 0.2.0
     file-description: Hello Drift
 
 info:

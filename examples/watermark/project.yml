@@ -10,14 +10,14 @@
 #   是把散落的框架能力拼起来验一次"能不能用"，而不是再列一遍控件。
 
 name: watermark
-version: 0.1.0
+version: 0.2.0
 
 resource:
   version-info:
     internal-name: watermark
     original-filename: watermark.exe
-    file-version: 0.1.0
-    product-version: 0.1.0
+    file-version: 0.2.0
+    product-version: 0.2.0
     file-description: AI 图片处理工具
 
 info:

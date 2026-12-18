@@ -12,7 +12,7 @@
 #   本文件只留本应用独有的：名字 / 版本 / 描述 / 源码集。
 
 name: users
-version: 0.1.0
+version: 0.2.0
 
 # PE 属性页里的四项（其余三项在 build/base.yml 的 resource.version-info，
 # 靠 include 的递归合并拼起来）。
@@ -22,8 +22,8 @@ resource:
   version-info:
     internal-name: users
     original-filename: users.exe
-    file-version: 0.1.0
-    product-version: 0.1.0
+    file-version: 0.2.0
+    product-version: 0.2.0
     file-description: 用户管理
 
 info:
