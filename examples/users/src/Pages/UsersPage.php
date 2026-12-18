@@ -88,8 +88,7 @@ final class UsersPage extends StatelessWidget
                             ->error(static fn(AsyncValue $v): Widget => Row::make()->spacing(8)->children([
                                 Text::make('加载失败')->error(),
                                 Button::primary('重试')->command('users.refresh'),
-                            ]))
-                            ->widget(),
+                            ])),
                     ])
                 )
             );

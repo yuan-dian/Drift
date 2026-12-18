@@ -14,9 +14,7 @@ use Drift\Core\Readable;
  * ```
  *
  * ★ **它是 Widget，不是 Widget 工厂**：`build()` 里读源 ⇒ 依赖采集与订阅由基座
- *   `State` 统一做、只重建这一段。早先的 `widget()` 返回一个内部 `Bind`，等于同一
- *   件事多一层闭包 + 一层 Element，且调用点必须记得收尾。`widget()` 保留为
- *   `return $this` 的兼容别名。
+ *   `State` 统一做、只重建这一段；直接当子控件挂即可。
  * ★ **`StatefulWidget` 而不是 `StatelessWidget`**：后者没有重进入口，`build()` 里
  *   的读**不订阅**（`Tracker` 只在 `State::build()` 里开帧）⇒ 值变了永远不重建。
  *   这与 `TabView` / `TreeView` 的处境不同：它们的入参由父 `State` 传进来。
@@ -102,16 +100,6 @@ final class AsyncView extends StatefulWidget
         $this->mutate();
         $this->error = $builder;
 
-        return $this;
-    }
-
-    /**
-     * 兼容别名：`AsyncView` 现在是真 Widget，直接挂即可。
-     *
-     * @deprecated 直接把 `AsyncView` 当子控件传；保留它只为不破坏既有调用点。
-     */
-    public function widget(): Widget
-    {
         return $this;
     }
 

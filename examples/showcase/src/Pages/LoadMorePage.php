@@ -236,8 +236,7 @@ final class LoadMorePage extends ShowcasePage
                             ->onPressed(fn() => $this->rows->retry()),
                     ])
                 );
-            })
-            ->widget();
+            });
     }
 
     /** 列表 + 页脚（页脚说"正在忙"或"失败了"；都空闲时什么都不说） */
