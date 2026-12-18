@@ -23,7 +23,7 @@ Drift 分两层使用者：应用开发者和框架维护者。公开 API 面就
 
 **没有标注就默认不进公共面。** 只有显式标了 `@api` 的成员才算公开；没标的、标了 `@internal` 的，都按内部处理。新增一个成员却不标注，它不会自动变成公开承诺——这是刻意的保守默认。
 
-**唯一的继承例外：`@api` 类的 `public static function`（静态工厂）跟着类进面**（A224）。
+**唯一的继承例外：`@api` 类的 `public static function`（静态工厂）跟着类进面**。
 理由不是"顺手扩大"，而是静态工厂的参数名是**唯一没有 `@deprecated` 通道**的 API 元素——
 PHP 不能给参数起别名，改名即断下游的命名实参，没有中间态可走。所以
 `Column::make(children:, spacing:)`、`EdgeInsets::symmetric(horizontal:, vertical:)`、

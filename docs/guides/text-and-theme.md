@@ -71,7 +71,7 @@ Card::make($x)->border($c, 0.0) // 明确无边框
 「没设」与「设成 0」是两件事 —— 这正是它们能各自表达的原因。内部形状：声明住
 `BoxSpec`（每根轴三态：没设 / 某值 / 明确无），解析值住 `BoxStyle`（每根轴都有值，
 没有 null）。**合并只有 `BoxSpec::resolve()` 一处**：控件只声明
-`themeBoxStyle()` 基线，别自己拼（A177）。
+`themeBoxStyle()` 基线，别自己拼。
 
 **阴影用 `BoxShadow` 声明，不用裸浓度**。常用档位：
 
@@ -151,7 +151,7 @@ php tools/font-scan-chars.php && python tools/font-gen-glyphs.py
 
 ## IME 接入点
 
-**组字交给系统画，框架只管两件事：候选窗放哪、接住提交串。** 这是有意的取舍 —— 自绘组字（框架自己画预编辑串与下划线）要接管 `WM_IME_COMPOSITION` / `NSTextInputClient` 全套回调，而系统绘制的组字窗在第三方输入法（搜狗 / QQ 拼音）下更稳。所以没有"编辑器实现一个 IME 接口"这层：`Drift\Text` 里曾有的 `TextInputClient` 是旧设计的残留，零实现零调用，已删（A188）。
+**组字交给系统画，框架只管两件事：候选窗放哪、接住提交串。** 这是有意的取舍 —— 自绘组字（框架自己画预编辑串与下划线）要接管 `WM_IME_COMPOSITION` / `NSTextInputClient` 全套回调，而系统绘制的组字窗在第三方输入法（搜狗 / QQ 拼音）下更稳。所以没有"编辑器实现一个 IME 接口"这层：`Drift\Text` 里曾有的 `TextInputClient` 是旧设计的残留，零实现零调用，已删。
 
 两条真实路径：
 

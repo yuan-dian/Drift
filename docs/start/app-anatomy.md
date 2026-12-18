@@ -12,6 +12,21 @@
 | `src/<Name>Application.php` | 应用本体：`buildRoot()` / `title()` 等 | 主要写这里 |
 | 仓库根 `composer.json` | PSR-4 登记 `App\<Name>\` | 加一行 |
 
+```mermaid
+flowchart LR
+    M[main.php 全局 main] --> B[bin/Bootstrap.php 组合根]
+    B --> PF[PlatformFactory::create 选平台]
+    B --> WS[WindowSet::open 开窗]
+    B --> AS[AppScope::make 进程作用域]
+    WS --> A[Application attach/frame]
+    A --> RUN[WindowSet::run 主循环]
+    Y[project.yml 源码清单] --> BLD[构建]
+    B --> BLD
+    BLD --> DEV[dev 壳 保存即重启]
+    BLD --> AOT[AOT exe 独立产物]
+    C[composer.json PSR-4] --> A
+```
+
 `examples/` 下每个目录是一个应用示例；`dev/` 下放开发态壳与量具（`bench`、`pacing`），它们不是应用示例。示例分别承担最小窗口、教学、控件图鉴、完整业务广度与业务深度等角色。
 
 ## main.php：全局 main

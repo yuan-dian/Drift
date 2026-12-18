@@ -40,15 +40,16 @@ CI 分几种触发，各跑不同档位：
 
 - **PR / push main**：`verify.yml` 的 `gate-fast` 在 `windows-2022` 上按 8.4 / 8.5 双版本跑静态与 unit 快项；`gate-behavior` 单版本跑 `verify --layer=behavior --tier=pr`，补 `feature` / `smoke`。都不需要 MSVC / tpc；`linux-build.yml` 在 `src/` / `cpp-src/x11/` / `probes/linux_x11/` 变动时跑 X11 端到端门。
 - **手动全量**：需要时手动触发，`verify --full --json`，补 `reopen` 这类交互慢项（`pages` / `smoke` 已在 PR 门里跑），不设定时任务。
-- **发版**：`v*` tag 由 `release.yml` 跑全量同一档并建 draft release，复用 `windows-build.yml` 编出 dev 壳，上传 `drift-dev-shell-win-x64-php8.4.zip` / `...php8.5.zip` 两个包；开发态按产品 `v*` Release 取包，`releases/latest` 可能指向 `deps-v*`，不能当作开发壳直链。draft 转正式后才算公开可用。依赖包由 `deps.yml` 按 `DEPS_VERSION` 双平台发布，不随 tag 重发。
+- **发版**：`v*` tag 由 `release.yml` 跑全量同一档并建 draft release，复用 `windows-build.yml` 编出 dev 壳，上传 `drift-dev-shell-win-x64-php8.4.zip` / `...php8.5.zip` 两个包；开发态按产品 `v*` Release 取包，`releases/latest` 可能指向 `deps-v*`，不能当作开发壳直链。draft 转正式后才算公开可用。依赖包由 `deps.yml` 按 `DEPS_VERSION` 在 Windows / Linux / macOS 三平台发布，不随 tag 重发。
 - **真 AOT（Win32）**：`windows-build.yml` 在 push main / PR / 手动触发时从源码构建 tpc 与 PHPX，全量编译 `hello` 并跑 `probe-window`；依赖包取不到就红，不用纯 PHP 判据冒充 AOT 通过。它同时是可复用工作流：发版以 `target=dev` 调用同一份工具链编开发壳，工具链配方只有一处。
 - **真 AOT（Linux X11）**：`linux-build.yml` 在 `ubuntu-24.04` 上按 PHP 8.4 / 8.5 双矩阵跑，取 Linux Skia artifact，编出 ELF，在 Xvfb + fluxbox 下跑窗口 / 输入 / 事件 / IO / 解码 / 剪贴板 / 干净退出判据；工具链取 swoole 官方源钉死 commit，不用 fork；缺 Skia artifact 即红，不用软光栅冒充。
+- **真 AOT（macOS arm64）**：`macos-build.yml` 在 `macos-15`（Apple Silicon）原生编译并跑 `probes/macos_apple/build.sh` 的真窗口 / 消息泵 / 剪贴板 / ImageIO 探针与 hello 全量可达性；取 macOS Skia `.a`，未做人工真机验收，不作稳定承诺。
 
 CI 的三条硬纪律：
 
 - **不写判据白名单**。判据集合自动跟随 `tests/Verify/VerifyPlan.php`，`--list` 是唯一事实源。手写白名单不会随新增判据增长，会漏掉最该进 CI 的"接线对账 + 变异自证"那一批。
 - **runner 镜像 pin 到具体版本**（Windows 为 `windows-2022`，Linux 为 `ubuntu-24.04`），不用 `latest`；装完 PHP 还要断言版本与扩展，不信任安装结果。
-- **报告要独立断言**。verify 跑完调检查脚本按 step 读 `items[].status`，把"没测到"判红——例如 PHPUnit 没装要记成失败而不是 skip，让整份报告保持通过。T2 / AOT 在 `windows-build.yml` 的公开 runner 上从源码构建工具链并跑真机探针，`verify.yml` 的结构判据确认那条通道没被关掉。
+- **报告要独立断言**。verify 跑完调检查脚本按 step 读 `items[].status`，把"没测到"判红——例如 PHPUnit 没装要记成失败而不是 skip，让整份报告保持通过。T2 / AOT 在 `windows-build.yml` / `linux-build.yml` / `macos-build.yml` 的 CI runner 上从源码构建工具链并跑真机探针，`verify.yml` 的结构判据确认三条通道没被关掉。
 
 ## 提交与发布
 

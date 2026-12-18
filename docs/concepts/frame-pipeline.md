@@ -28,10 +28,19 @@
 
 `Application::frame()` 把段按上表推进；`Frame::run()` 内部是 `settle → layout → paint → present`：
 
-```text
-pumpIo → pumpTasks → pumpTimers → tickAnimations → placeOverlays
-  → Frame::run（settle → layout → paint → present）
-  → tickLateMount → focusCollect → pumpSemantics
+```mermaid
+flowchart LR
+    subgraph before[settle 前]
+      I[pumpIo] --> K[pumpTasks] --> M[pumpTimers] --> N[tickAnimations] --> O[placeOverlays]
+    end
+    subgraph core[Frame.run]
+      S[settle] --> L[layout] --> P[paint] --> V[present]
+    end
+    subgraph after[settle 后]
+      T[tickLateMount] --> F[focusCollect] --> A[pumpSemantics]
+    end
+    O --> S
+    V --> T
 ```
 
 所有会在 `settle` 里产脏的工作——IO 回调、后台结果、定时器、动画——都排在 `settle` 之前，保证同帧生效。`settle` 之后的三段观察的是**新**树：`tickLateMount` 补刚挂上来的 State，`focusCollect` 重建焦点链，`pumpSemantics` 推语义树，顺序有依赖，不能颠倒。

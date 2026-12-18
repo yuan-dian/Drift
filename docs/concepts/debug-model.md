@@ -1,8 +1,6 @@
 # 调试模型：一帧的因果
 
-> 调试器记录的不是"某一刻长什么样"，而是"这一帧为什么变成这样"。本页说明这套记录的四个原语、三个挂点、因果方向、查询面与回放边界。
-
-> **本页边界**：这里回答"一帧怎么被记下来、如何查询与回放"。证据包如何定义、投影与分发见[证据模型](evidence-model.md)；现在做到哪一步见[调试器成熟度路线](debugger-roadmap.md)；动手排查一个具体页面见[调试器上手](../guides/debug-walkthrough.md)。
+> 调试器记录的不是"某一刻长什么样"，而是"这一帧为什么变成这样"。**本页只回答一帧怎么被记下来、如何查询与回放**：四个原语、三个挂点、因果方向、查询面与回放边界。证据包如何定义与投影见[证据模型](evidence-model.md)，能力现状见[调试器成熟度路线](debugger-roadmap.md)，动手排查见[调试器上手](../guides/debug-walkthrough.md)。
 
 ## 为什么不是快照
 
@@ -54,6 +52,20 @@ Chrome、Flutter、React Profiler 都在往"时间 + 因果"走，但它们的�
 
 `setState` 多数发生在帧外——输入回调、定时器、异步结算。它标记脏，但要等下一帧 settle 才被消费。
 
+```mermaid
+sequenceDiagram
+    participant U as 输入 / 定时器 / 异步
+    participant S as State
+    participant R as Recorder
+    participant N as 下一帧
+    U->>S: setState 标脏（帧外）
+    S->>R: markDirty 挂点 攒边
+    N->>N: settle 消费脏标记
+    N->>R: settlePass 挂点 记重建
+    N->>R: frame 挂点 落帧记录
+    R-->>U: why() 查因果
+```
+
 所以边先攒着，帧末统一归到"消费它的那一帧"。方向是 **写入 → 未来某一帧**，不是"本帧写入本帧重建"。反过来记会丢掉绝大多数真实的起因。
 
 `why()` 的 `kind` 只有三种，含义写死：
@@ -93,7 +105,7 @@ Chrome、Flutter、React Profiler 都在往"时间 + 因果"走，但它们的�
 
 缺口只有一种，而且必须自报：缺 `f` 的旧证据包、缺 `g` 且没开几何采集的会话。两处都让
 `coverage.lifecycle.complete = false` 并给出条数 —— 宁可交一张标着"部分靠估计"的图，
-也不交一张看起来完整、实际删掉了半个应用的图（A67）。
+也不交一张看起来完整、实际删掉了半个应用的图。
 
 结构与几何是**两个窗口**（帧 600、几何 60，且几何按"有变化才落记录"跳帧），所以它们各有
 默认值：结构取最新帧、几何取几何窗口最新帧。一个默认值不可能同时落在两个窗口里 ——
@@ -118,7 +130,7 @@ Chrome、Flutter、React Profiler 都在往"时间 + 因果"走，但它们的�
 `lifetimeComplete=false`；区间里有帧记录不在窗口 → `rebuiltComplete=false` 与缺帧数；
 帧记录提到、节点表已查不到的重建节点 → `unknownRebuilt` 条数。三者合成 `complete`。
 空结果配上"不完整"不等于"没发生"。CLI `debug tree-diff` 与 Web 两帧对比面板共用这个
-查询（A70）。
+查询。
 
 ## 查询的形状
 
@@ -151,8 +163,8 @@ Chrome、Flutter、React Profiler 都在往"时间 + 因果"走，但它们的�
 | 绘制 | `PaintQuery` | 绘制窗口（60） |
 | 外部工作 | `TrafficQuery` | 网络 500 / 报文 200 / 异步 200 |
 | 结构 | `StructureQuery` | 节点注册表（+ 几何注解） |
-| 内省 | `LiveQuery` | 活树（不是证据，A55） |
-| 语义 | `SemanticsQuery` | 生产语义树（L2 内省，A77） |
+| 内省 | `LiveQuery` | 活树（不是证据） |
+| 语义 | `SemanticsQuery` | 生产语义树（L2 内省） |
 
 分界线跟着**写侧的那几份记录**走，不跟着行数走。理由是这里最常见的漂移方式：
 几何窗口只有 60 帧而帧窗口 600，"缺省帧该落在哪个窗口"是个只对某个域成立的口径——
@@ -190,7 +202,7 @@ Chrome、Flutter、React Profiler 都在往"时间 + 因果"走，但它们的�
 - **结构根**＝结构父没有重建的节点。森林因此不重叠，`Σ(根.subtree × 根.count) + hidden == rebuilt` 是可判据的。结构父是**元素树上的父**，与"谁让它重建"无关：自己写状态的节点仍然是父的孩子，只是那一行多了个 `←`。
 - **写入点不另起根**，只标 `kind` + 调用点。它常常嵌在另一个写入点的子树里（表格页：`PageShell ← TablePage ⊃ Expanded > Table ← TableState`），另起根会把嵌套关系抹平。
 - **`byType` 按 Widget 类型聚合**（`SizedBox×88 / Text×69 / …`）：360 行压成十几类，同类控件的重复路径也就不再需要区分。
-- **同形兄弟折叠**（`count`）：子树形状相同的兄弟折成一行 `SizedBox ×12`。这是 perf / WPA 折叠相同调用栈、Instruments 折叠递归的同一手法，见 A34。
+- **同形兄弟折叠**（`count`）：子树形状相同的兄弟折成一行 `SizedBox ×12`。这是 perf / WPA 折叠相同调用栈、Instruments 折叠递归的同一手法，见裁决索引。
 
 结构根的旧实现只认 `kind=parent` 的边，于是"自己写了状态"的节点在树里没有父，被画成第二个根——表格页因此看起来是两棵并行的树（`PageShell 18` 与 `Table 342`），而实际上 Table 就在 PageShell 的子树里。看到的两个数都是真的，错的是"并行"这个读法。修法是把结构父记在 `state` 边自己身上：因果链的终点由 `kind` 决定，嵌套由 `from` 决定。
 
@@ -250,7 +262,7 @@ Chrome、Flutter、React Profiler 都在往"时间 + 因果"走，但它们的�
 |---|---|---|
 | headless | 显式 `frame(ts)`，虚拟时钟 | CI 断言、脚本回放 |
 | live | 真窗口帧循环 | 开发期人看 |
-| attach | 另一个进程读已有会话：宿主子进程，或 dev 壳里正在跑的真窗口（A57，`DRIFT_DEBUG_LIVE=1`） | 一次运行多次追问、面板与崩溃取证；宿主自走时还能叫停与单步 |
+| attach | 另一个进程读已有会话：宿主子进程，或 dev 壳里正在跑的真窗口（`DRIFT_DEBUG_LIVE=1`） | 一次运行多次追问、面板与崩溃取证；宿主自走时还能叫停与单步 |
 | web | 浏览器读同一个会话（`debug web` 起本机 HTTP，`/api/events` 用 SSE 说“该看一眼了”，帧号变化后再取查询与几何） | 把几何画出来：终端只能印数字，而矩形能被看见 |
 
 三者的查询代码完全相同：`DebugSession` 与 `RemoteSession` 实现同一对接口
@@ -277,7 +289,7 @@ Chrome、Flutter、React Profiler 都在往"时间 + 因果"走，但它们的�
 
 `pause` / `resume` 改的是谁推帧，`highlight` 与 `inspect` 改的是下一帧画什么
 （前者给一个节点描边，后者按层叠上全体边界或选中节点的盒模型），`pick` 改的是
-下一次输入给谁（A58）—— 四者都不改记录，所以同属干预这一组。活窗口拾取只由
+下一次输入给谁—— 四者都不改记录，所以同属干预这一组。活窗口拾取只由
 有真窗口的 live 宿主支持，自走宿主回 `not_applicable`。
 
 凡是 `query` 能表达的都不另开动词 —— `script` 与 `digest` 因此是**查询名**。
@@ -305,7 +317,7 @@ Chrome、Flutter、React Profiler 都在往"时间 + 因果"走，但它们的�
   同理，对象不许过线：`json_encode(new stdClass())` 是 `{}`（不报错，内容没了），
   所以编码前显式走一遍"只有标量 / 数组 / null"。
 
-传输的**实现**住在 `devtools/Host/`（stdio、子进程管道与 loopback socket）；协议（`Wire` / `Methods` / `Capabilities` / `RemoteSession`）与查询面也在 `devtools/`（A72/A73）—— 它们物理上不在 `src/` 里，也就不进任何应用的 `sources`；驻留面只有 `src/Debug/Trace`（事件总线）与 `TraceSink`（契约）；`Recorder` 已作为观察者在 `devtools/Debug/`，热路径只经总线转发。协议层不碰任何 I/O ⇒ AOT 面因此不变。
+传输的**实现**住在 `devtools/Host/`（stdio、子进程管道与 loopback socket）；协议（`Wire` / `Methods` / `Capabilities` / `RemoteSession`）与查询面也在 `devtools/`—— 它们物理上不在 `src/` 里，也就不进任何应用的 `sources`；驻留面只有 `src/Debug/Trace`（事件总线）与 `TraceSink`（契约）；`Recorder` 已作为观察者在 `devtools/Debug/`，热路径只经总线转发。协议层不碰任何 I/O ⇒ AOT 面因此不变。
 
 可判的条件是**帧时间 `t` 来自脚本**，不是"宿主从属"。从属只是一种实现方式：宿主
 不自推帧、不读时钟，于是墙钟混不进来；但反过来不成立 —— 自走宿主照样可判，只要它
@@ -379,7 +391,7 @@ Chrome、Flutter、React Profiler 都在往"时间 + 因果"走，但它们的�
 不截断 / 右对齐），宽度与补齐只由 `View\Fit` 算。两条口径跟着这张表走：调用点与路径
 这类自由文本列**永不截断**（它们就是"该改哪一行"），数字列右对齐（个位要能竖着扫）。
 报表的排版是 `View\Report::lines()` 这个纯函数，出口脚本只 `fwrite` 并给退出码——
-这样列边界才钉得住判据（A66）。
+这样列边界才钉得住判据。
 
 ### 截断参数是给文本报告用的
 
@@ -441,7 +453,7 @@ Chrome DevTools 用 WebSocket 是因为 CDP 是**双向命令**通道；这层�
 | 反射读 State 属性 | 不反射是 AOT 的硬约束。要看的字段由控件显式声明 |
 | 某一帧的状态快照 | `State` 里是任意闭包与对象图，存不下也读不回。回放改为"从头重跑到第 N 帧"：布局是纯函数、重建是声明式，重算比快照更准 |
 | 跨进程搬记录流 | 传脚本就够：对端从第一步重跑，得到的因果比记录流更全（含中间状态），还不必配背压与断线续传 |
-| 实时 attach 一个正在跑的真窗口 | **dev 态已解**（A57）：单线程没有第二线程可读，但 `EventLoop` 每轮本来就要醒来一次，把调试轮询挂在那一轮即可；代价是空闲等待从 `-1` 变成 25ms 上界（只在装桥时）。发布态仍不做：没有可插入的 dev 组合根，暂停真窗口会改用户正在看的事实 |
+| 实时 attach 一个正在跑的真窗口 | **dev 态已解**：单线程没有第二线程可读，但 `EventLoop` 每轮本来就要醒来一次，把调试轮询挂在那一轮即可；代价是空闲等待从 `-1` 变成 25ms 上界（只在装桥时）。发布态仍不做：没有可插入的 dev 组合根，暂停真窗口会改用户正在看的事实 |
 | 用框架控件写进程内树浏览器 | 循环依赖：拿框架的健康状态去 debug 框架 |
 
 其中两条按**构建态**分开：实时 attach 真窗口、反射读 State 属性，发布态仍不做，dev 形态要做——理由与边界见[证据模型](evidence-model.md)。

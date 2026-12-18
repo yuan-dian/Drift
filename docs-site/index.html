@@ -20,7 +20,7 @@
       <a href="#code">代码一览</a>
       <a href="#workflow">工作方式</a>
       <a href="#platforms">平台进度</a>
-      <a class="active" href="#doc-nav">文档索引</a>
+      <a class="active" href="#doc-nav">文档导航</a>
     </nav>
     <a class="top-cta" href="#doc=docs/start/first-5-minutes.md">5 分钟上手 <span aria-hidden="true">→</span></a>
     <button id="nav-toggle" class="nav-toggle" type="button" aria-label="打开文档导航" aria-expanded="false" aria-controls="doc-nav"><span aria-hidden="true">≡</span></button>
@@ -83,7 +83,7 @@
         <a data-doc="心智模型 三棵树 身份 组合根 model" href="#doc=docs/concepts/model.md">心智模型</a>
         <a data-doc="帧管线 时钟 事件回贴 frame-pipeline" href="#doc=docs/concepts/frame-pipeline.md">帧管线</a>
         <a data-doc="渲染模型 约束 Canvas 文本栈 rendering" href="#doc=docs/concepts/rendering.md">渲染模型</a>
-        <a data-doc="文档索引 总览 README" href="#doc=docs/README.md">文档索引</a>
+        <a data-doc="文档总览 README 导航" href="#doc=docs/README.md">文档总览</a>
       </nav>
       <p class="sidebar-note">正文以 docs/ 下的 Markdown 为唯一事实源；本站直接渲染正文，并提供检索。</p>
     </aside>
@@ -93,23 +93,29 @@
       <section id="start">
         <div class="section-head">
           <p class="kicker">快速入口</p>
-          <h2>第一次来，从这三条路开始</h2>
+          <h2>你想做什么，就从哪条路进</h2>
+          <p>四条路径只是入口；完整索引见左侧「文档总览」。</p>
         </div>
         <div class="cards">
-          <a class="card" data-doc="5 分钟体验 入门 hello 窗口" href="#doc=docs/start/first-5-minutes.md">
-            <span class="num">01</span><h3>5 分钟体验</h3>
-            <p>拿壳、跑 hello、改文字、加一个能点的按钮。</p>
+          <a class="card" data-doc="5 分钟上手 快速体验 入门 hello 窗口" href="#doc=docs/start/first-5-minutes.md">
+            <span class="num">01</span><h3>跑起来</h3>
+            <p>5 分钟从零到窗口，改文字、加一个能点的按钮。</p>
             <span class="more">开始 →</span>
           </a>
-          <a class="card" data-doc="如何安装 composer 工具链 快速开始" href="#doc=docs/start/quickstart.md">
-            <span class="num">02</span><h3>如何安装</h3>
-            <p>装什么、怎么跑，以及独立 exe 的完整工具链。</p>
-            <span class="more">开始 →</span>
-          </a>
-          <a class="card" data-doc="能力边界 框架概览 设计公理" href="#doc=docs/start/overview.md">
-            <span class="num">03</span><h3>能力边界</h3>
-            <p>定位、三条设计公理、能力面与当前边界。</p>
+          <a class="card" data-doc="框架概览 能力边界 平台端口 评估" href="#doc=docs/start/overview.md">
+            <span class="num">02</span><h3>做判断</h3>
+            <p>能做什么、边界在哪、三端完整度如何。</p>
             <span class="more">建立预期 →</span>
+          </a>
+          <a class="card" data-doc="排查问题 调试器上手 诊断 静默失败" href="#doc=docs/guides/debug-walkthrough.md">
+            <span class="num">03</span><h3>解决问题</h3>
+            <p>错误码、退化日志、哪一帧哪个节点不对。</p>
+            <span class="more">排查 →</span>
+          </a>
+          <a class="card" data-doc="心智模型 深入机制 渲染 帧管线 裁决" href="#doc=docs/concepts/model.md">
+            <span class="num">04</span><h3>深入实现</h3>
+            <p>三棵树、帧管线、渲染模型与设计裁决。</p>
+            <span class="more">深入 →</span>
           </a>
         </div>
       </section>
@@ -135,7 +141,7 @@
     }
 }</code></pre>
         </div>
-        <a class="inline-link" href="https://github.com/yuan-dian/Drift/blob/main/examples/hello/src/HelloApplication.php">看最小应用 →</a>
+        <a class="inline-link" href="#doc=docs/start/app-anatomy.md">看应用解剖 →</a>
       </section>
 
       <section id="workflow">
@@ -148,11 +154,11 @@
       </section>
 
       <section id="platforms">
-        <div class="section-head"><p class="kicker">平台进度</p><h2>三端同源，完整度不同</h2></div>
+        <div class="section-head"><p class="kicker">平台进度</p><h2>三端同源，边界不同</h2></div>
         <div class="platforms">
           <div class="platform"><span class="dot full"></span><h3>Windows 10/11 x64</h3><p>完整桌面实现 · .exe · 真机门全过</p></div>
-          <div class="platform"><span class="dot partial"></span><h3>Linux x64 / X11</h3><p>能力子集 · ELF · 公开 CI 端到端门已过</p></div>
-          <div class="platform"><span class="dot partial"></span><h3>macOS arm64 / AppKit</h3><p>能力子集 · Mach-O · 编译与真窗口探针已过</p></div>
+          <div class="platform"><span class="dot partial"></span><h3>Linux x64 / X11</h3><p>缺 Wayland / AT-SPI / 完整 IME · ELF · 公开 CI 端到端门已过</p></div>
+          <div class="platform"><span class="dot partial"></span><h3>macOS arm64 / AppKit</h3><p>缺完整 IME / NSAccessibility · Mach-O · 未人工真机验收</p></div>
         </div>
       </section>
 
@@ -175,6 +181,7 @@
   </footer>
 
   <script src="vendor/marked.min.js"></script>
+  <script src="vendor/highlight.min.js"></script>
   <script>
     const input = document.getElementById('doc-search');
     const status = document.getElementById('search-status');
@@ -228,6 +235,53 @@
     const content = document.getElementById('main');
     const docView = document.getElementById('doc-view');
     const nav = document.getElementById('doc-nav');
+    let mermaidLoading = null;
+    function loadMermaid() {
+      if (window.mermaid) return Promise.resolve(window.mermaid);
+      if (!mermaidLoading) {
+        mermaidLoading = new Promise((resolve, reject) => {
+          const s = document.createElement('script');
+          s.src = 'vendor/mermaid.min.js';
+          s.onload = () => resolve(window.mermaid);
+          s.onerror = () => { mermaidLoading = null; reject(new Error('图形库加载失败')); };
+          document.head.appendChild(s);
+        });
+      }
+      return mermaidLoading;
+    }
+    async function renderMermaid(root, token) {
+      const blocks = [...root.querySelectorAll('pre code.language-mermaid')];
+      if (blocks.length === 0) return;
+      const mermaid = await loadMermaid();
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: 'strict',
+        theme: 'base',
+        themeVariables: {
+          primaryColor: '#eeebff',
+          primaryTextColor: '#1b1a29',
+          primaryBorderColor: '#7466f7',
+          lineColor: '#7466f7',
+          secondaryColor: '#f6f5fb',
+          tertiaryColor: '#ffffff',
+          fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif',
+          fontSize: '14px'
+        }
+      });
+      let n = 0;
+      for (const block of blocks) {
+        if (location.hash !== token) return;
+        try {
+          const out = await mermaid.render('drift-mermaid-' + (++n), block.textContent);
+          const wrap = document.createElement('div');
+          wrap.className = 'mermaid-block';
+          wrap.innerHTML = out.svg;
+          block.parentElement.replaceWith(wrap);
+        } catch (_) {
+          block.parentElement.classList.add('mermaid-error');
+        }
+      }
+    }
     const normalize = (p) => {
       const parts = [];
       for (const seg of p.split('/')) {
@@ -261,11 +315,12 @@
         for (const [, label, raw] of line.matchAll(/\[([^\]]+)\]\(([^)]+\.md)\)/g)) {
           if (raw.startsWith('../')) continue;
           const target = 'docs/' + raw;
-          if (seen.has(target)) continue;
-          seen.add(target);
+          const href = '#doc=' + target;
+          if (seen.has(href)) continue;
+          seen.add(href);
           const a = document.createElement('a');
           a.dataset.doc = label + ' ' + target;
-          a.href = '#doc=' + target;
+          a.href = href;
           a.textContent = label;
           a.addEventListener('click', () => setNav(false));
           added.push(a);
@@ -273,7 +328,7 @@
       }
       if (added.length === 0) return;
       const heading = document.createElement('h2');
-      heading.textContent = '文档索引';
+      heading.textContent = '按文档名找（' + added.length + '）';
       nav.appendChild(heading);
       for (const a of added) {
         nav.appendChild(a);
@@ -296,35 +351,65 @@
       try {
         const text = await fetchDoc(path);
         docView.innerHTML = marked.parse(text, { gfm: true, breaks: false });
+        docView.querySelectorAll('pre code[class*="language-"]:not(.language-mermaid)').forEach((block) => hljs.highlightElement(block));
+        docView.querySelectorAll('blockquote').forEach((bq) => {
+          const lead = (bq.querySelector('strong')?.textContent || bq.textContent || '').trim();
+          let kind = '';
+          let label = '';
+          if (/边界|范围|定位/.test(lead)) { kind = 'boundary'; label = '边界'; }
+          else if (/警告|危险|warning|caution/i.test(lead)) { kind = 'warning'; label = '注意'; }
+          else if (/提示|建议|tip|note/i.test(lead)) { kind = 'note'; label = '提示'; }
+          if (kind) {
+            bq.classList.add('callout', 'callout-' + kind);
+            bq.dataset.callout = label;
+          }
+        });
         docView.querySelectorAll('table').forEach((table) => {
           const wrap = document.createElement('div');
           wrap.className = 'table-wrap';
           table.parentNode.insertBefore(wrap, table);
           wrap.appendChild(table);
+          if (table.rows.length > 12) {
+            const fold = document.createElement('details');
+            fold.className = 'doc-table-fold';
+            const sum = document.createElement('summary');
+            sum.textContent = '展开表格（共 ' + table.rows.length + ' 行）';
+            fold.appendChild(sum);
+            wrap.parentNode.insertBefore(fold, wrap);
+            fold.appendChild(wrap);
+          }
         });
         docView.querySelectorAll('h1,h2,h3,h4').forEach((h) => {
           if (!h.id) h.id = h.textContent.trim().replace(/\s+/g, '-');
         });
+        const oldRail = content.querySelector('.doc-rail');
+        if (oldRail) oldRail.remove();
         const toc = document.createElement('details');
-        toc.className = 'doc-toc';
-        toc.open = true;
+        toc.className = 'doc-rail';
+        toc.open = window.innerWidth > 980;
         const summary = document.createElement('summary');
         summary.textContent = '本页目录';
         toc.appendChild(summary);
         let tocCount = 0;
         docView.querySelectorAll('h2,h3').forEach((h) => {
           const a = document.createElement('a');
-          a.href = '#' + h.id;
+          a.href = '#doc=' + path + '#' + h.id;
           a.textContent = h.textContent.trim();
           a.className = h.tagName === 'H3' ? 'lvl-3' : 'lvl-2';
           toc.appendChild(a);
           tocCount++;
         });
-        if (tocCount > 2) docView.insertBefore(toc, docView.firstChild);
+        if (tocCount > 2) content.appendChild(toc);
         const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '';
         docView.querySelectorAll('a[href]').forEach((a) => {
           const href = a.getAttribute('href');
-          if (!href || /^(https?:|mailto:|#)/.test(href)) return;
+          if (!href || /^(https?:|mailto:)/.test(href)) return;
+          if (href.startsWith('#doc=')) return;
+          if (href.startsWith('#')) {
+            const frag = href.slice(1);
+            if (frag) a.href = '#doc=' + path + '#' + frag;
+            return;
+          }
           const [rel, frag] = href.split('#');
           if (!/\.md$/i.test(rel)) return;
           a.href = '#doc=' + normalize(dir + rel) + (frag ? '#' + frag : '');
@@ -335,6 +420,7 @@
         });
         const heading = docView.querySelector('h1');
         document.title = (heading ? heading.textContent + ' · ' : '') + 'Drift 文档';
+        try { await renderMermaid(docView, location.hash); } catch (_) { /* 图形失败保留原文 */ }
         if (anchor) {
           const target = docView.querySelector('[id="' + anchor + '"]');
           if (target) target.scrollIntoView();

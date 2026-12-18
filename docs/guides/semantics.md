@@ -6,10 +6,10 @@
 
 ## 语义树怎么建
 
-`SemanticsBuilder::build($roots, $focused, $focusable)` 是唯一构建入口。它每帧只被问一句"要不要重建"——结构 / 内容 / 布局 / 焦点四者都没变就直接返回，**没有变化就不建树**（A196；详见下方推送三档）。没人接 sink 时连这一句都不问。它有四个关键点：
+`SemanticsBuilder::build($roots, $focused, $focusable)` 是唯一构建入口。它每帧只被问一句"要不要重建"——结构 / 内容 / 布局 / 焦点四者都没变就直接返回，**没有变化就不建树**（详见下方推送三档）。没人接 sink 时连这一句都不问。它有四个关键点：
 
 - **走 Element 树，不走渲染树**：一个控件可能产出多个盒（装饰 / 手势包装），走渲染树会重复命中同一个控件；走 Element 树则"声明了角色的控件恰好贡献一个节点"。
-- **收的是森林，不是一棵树**：浮层（菜单 / 下拉 / 模态 / 通知）是第二棵渲染树，Element 树上够不着主树。`$roots` 是"主树在前、浮层按栈序在后"，各根 `parent = -1`、`depth` 从 0 起算——它们本来就并排挂在窗口下，伪造一个虚拟根只会让 UIA 多一个没有控件对应的节点（A237）。出场中的浮层**不收**：`closing` 是逻辑关闭（A235），收进去会让读屏念出一份点不动的菜单。
+- **收的是森林，不是一棵树**：浮层（菜单 / 下拉 / 模态 / 通知）是第二棵渲染树，Element 树上够不着主树。`$roots` 是"主树在前、浮层按栈序在后"，各根 `parent = -1`、`depth` 从 0 起算——它们本来就并排挂在窗口下，伪造一个虚拟根只会让 UIA 多一个没有控件对应的节点。出场中的浮层**不收**：`closing` 是逻辑关闭，收进去会让读屏念出一份点不动的菜单。
 - **几何向渲染树要**：用 `Element::effectiveBox()`（自己的盒，没有就往下找第一个有盒的子孙），再用 `RenderBox::absoluteOrigin()` 取绝对原点。`renderObject()` 对 `TextField` / `ScrollView` 这类组合控件是 `null`，几何会恒为 0、UIA 侧 `BoundingRectangle` 变 `Rect.Empty`（读屏无法高亮）。浮层根盒的 `base` 就是它的落点，`absoluteOrigin()` 遇 `hasBase()` 即停，不用另减浮层偏移。
 - **加性**：控件不声明角色就不建节点；`$roots` 为空时返回空树。可聚焦表由框架（`FocusManager`）喂入，不由控件自己声明，否则会和 `skipFocus()` / `disabled()` 打架。
 
@@ -37,7 +37,7 @@
 `SemanticsNode` 的状态字段用**三态**表达"有没有这个概念"，不是合成一个 bool：
 
 - `selectState` / `expandState`：`0` = 无此概念 / `1` = 未选或折叠 / `2` = 已选或展开。若把 `0` 与 `1` 混成一个 `false`，每个按钮都会对客户端声称"未选中"，UIA 侧就得给所有节点挂 `IsSelected`。声明了 `expandState` 就会挂 `ExpandCollapsePattern`：没有 `SemanticsExpandable`（树行那种自己的展开模型）的控件，"展开"翻译成"激活"——组合框 / 菜单的面板只有这一个入口；已是目标态则幂等返回，别把开着的面板点关。
-- `scrollAxes`：**位掩码**，`0` = 非滚动容器（不给 `IScrollProvider`）/ `1` 水平 / `2` 垂直 / `3` 两根都有（`Table`）。与 `selectState` 同构的三态：`0` 与"滚动容器但内容装得下"必须分开——后者有概念但该轴 `Scrollable=false`。配套 `scrollOffsetH/Hmax` / `scrollOffsetV/MaxV` / `scrollViewportW/H` 从容器 State 的 `ScrollMetrics` 现读（`offsetOn($axis)` / `maxOffsetOn($axis)`；`null` = 该容器没有这根轴，不是 `0`）。为什么是位掩码而不是单值：位置是**每根轴**的属性，UIA 的 `HorizontallyScrollable` / `VerticallyScrollable` 本来就各答各的（A158）。
+- `scrollAxes`：**位掩码**，`0` = 非滚动容器（不给 `IScrollProvider`）/ `1` 水平 / `2` 垂直 / `3` 两根都有（`Table`）。与 `selectState` 同构的三态：`0` 与"滚动容器但内容装得下"必须分开——后者有概念但该轴 `Scrollable=false`。配套 `scrollOffsetH/Hmax` / `scrollOffsetV/MaxV` / `scrollViewportW/H` 从容器 State 的 `ScrollMetrics` 现读（`offsetOn($axis)` / `maxOffsetOn($axis)`；`null` = 该容器没有这根轴，不是 `0`）。为什么是位掩码而不是单值：位置是**每根轴**的属性，UIA 的 `HorizontallyScrollable` / `VerticallyScrollable` 本来就各答各的。
 - `rangeMin` / `rangeMax`：只对 `slider` / `progress` 有意义，供 UIA 的 `IRangeValueProvider` 用。
 - `hint` / `automationId` / `acceleratorKey`：静态描述，空串表示"不答"，不是状态。
 - `level`：1-based 业务深度，`0` = 未声明，不给 UIA 的 `Level` 属性。
@@ -62,7 +62,7 @@
 
 动作统一在 `Application::semanticsTarget($index)` 寻址：`index` 是推给平台那份快照的前序下标，越界 / 零面积 / 未命中返回 `null`，壳据此回 `UIA_E_ELEMENTNOTAVAILABLE`，不假装成功。Invoke 最终是在节点中心派发一次**合成 tap**，把"点哪个控件"交回既有输入路由——读屏点与鼠标点走同一条路。`setSemanticsScroll()` 沿命中链找实现 `ScrollMetrics` 的容器 State，对容器声明的**每根轴**各自把百分比换算成偏移后 `scrollTo($offset, $axis)`；请求的轴一根都没滚（没声明 / 装得下 / 百分比是 `-1`）⇒ 返回 `false`，壳回 `UIA_E_NOTSUPPORTED`。
 
-语义推送分三档，档位由**四个事实**决定，缺一个都会静默漏推（A196）：
+语义推送分三档，档位由**四个事实**决定，缺一个都会静默漏推：
 
 | 事实 | 来源 | 变了意味着 |
 |---|---|---|
@@ -79,7 +79,7 @@
 
 ## 测试与诊断
 
-- `SemanticsTree::toArrays()` 是 devtools 语义查询的唯一字段搬运工（`debug a11y` / `query('semantics')`，A77）；`text()` 是人读转储。加语义字段只改 `SemanticsNode` 与 `toArrays()` 两处。查询拿到的下标是这份数组的顺序（与 UIA 快照同源），**不是**结构节点号，别拿去 `debug node --node=N`。
+- `SemanticsTree::toArrays()` 是 devtools 语义查询的唯一字段搬运工（`debug a11y` / `query('semantics')`）；`text()` 是人读转储。加语义字段只改 `SemanticsNode` 与 `toArrays()` 两处。查询拿到的下标是这份数组的顺序（与 UIA 快照同源），**不是**结构节点号，别拿去 `debug node --node=N`。
 - `toArrays()` 里的三态字段各自独立成键，不要合成一个 bool——C++ 侧据此决定给不给对应 Pattern。
 - `SemanticsTree::hitTest()` 取前序中最后一个包含该点的节点（跳过零面积），不是"最深"：浮层根的深度从 0 重算，按深度会选错。检查器与 `debug a11y --x --y` 共用这个判据。
 - 探针脚本按**语义名**定位并点击真机窗口，而不是截图量像素：名字是应用自己声明的，改布局不会失效；矩形来自 `get_BoundingRectangle`；找不到就响亮失败。语义动作事件也有专用探针。

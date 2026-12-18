@@ -57,7 +57,7 @@ Image::make()->asset('https://cdn.example.com/a.png')->width(300.0);          //
 - `ImageLoader::clearCache()` 清内存层并重置统计；磁盘层按身份键覆盖，没有容量淘汰，由缓存目录的所有者负责清理。
 - 换了内容但 URL 不变的网络图不会自动刷新：要么换 URL，要么让稳定键带上内容版本。
 - 签名 URL 用 `AppScope::setImageCache($dir, $cacheKey)` 收敛：`$cacheKey` 是 `fn(string $url): string`，剥掉每次都变的签名参数，把 URL 变成稳定身份；回调只在 UI 侧执行，结果随 Job 参数递给 worker。返回空串等于不收敛。
-- 不做同 URL 的在途合并，也不做磁盘容量淘汰；触发条件见裁决索引 N4。
+- 不做同 URL 的在途合并，也不做磁盘容量淘汰；触发条件见裁决索引。
 - 诊断只在"没装配服务"、"未识别协议"、"没给 width"、"单张超限"等事实发生时报，重复发生的事实只报一次。
 
 ## 解码尺寸上限

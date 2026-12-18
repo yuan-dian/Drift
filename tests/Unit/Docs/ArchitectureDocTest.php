@@ -49,19 +49,21 @@ final class ArchitectureDocTest extends SmokeTestCase
 
     public function testDecisionIndexCarriesExpiryConditions(): void
     {
-        $src = (string) file_get_contents($this->path('docs/decisions/README.md'));
         $rows = 0;
-        foreach (explode("\n", $src) as $line) {
-            if (preg_match('/^\|\s*[ACNPE]\d+\s*\|/u', $line) !== 1) {
-                continue;
+        foreach (glob($this->path('docs/decisions') . '/*.md') ?: [] as $file) {
+            $src = (string) file_get_contents($file);
+            foreach (explode("\n", $src) as $line) {
+                if (preg_match('/^\|\s*[ACNPE]\d+\s*\|/u', $line) !== 1) {
+                    continue;
+                }
+                $rows++;
+                $cells = explode('|', $line);
+                check(
+                    '裁决索引 · ' . basename($file) . ' · ' . trim($cells[1] ?? '') . ' 带失效条件',
+                    trim($cells[4] ?? '') !== '',
+                    'expiry=' . trim($cells[4] ?? ''),
+                );
             }
-            $rows++;
-            $cells = explode('|', $line);
-            check(
-                '裁决索引 · ' . trim($cells[1] ?? '') . ' 带失效条件',
-                trim($cells[4] ?? '') !== '',
-                'expiry=' . trim($cells[4] ?? ''),
-            );
         }
         check('裁决索引 · 登记表不是空壳', $rows > 0, 'rows=' . $rows);
 
