@@ -1879,6 +1879,40 @@ void php_drift_x11_present_skia(Int hwnd, Int canvas)
     XFreeGC(d, gc);
 }
 
+// 局部直贴：XPutImage 原生支持源/目标子矩形，不复制整幅。
+void php_drift_x11_present_skia_rect(
+    Int hwnd, Int canvas, Int x, Int y, Int w, Int h
+)
+{
+    Display *d = display();
+    if (d == nullptr || hwnd <= 0 || w <= 0 || h <= 0) return;
+
+    const unsigned char *src = nullptr;
+    int fw = 0;
+    int fh = 0;
+    size_t rowBytes = 0;
+    if (!drift_skia_surface_pixels((int)canvas, &src, &fw, &fh, &rowBytes)) return;
+
+    const int rx0 = x < 0 ? 0 : (x > fw ? fw : (int)x);
+    const int ry0 = y < 0 ? 0 : (y > fh ? fh : (int)y);
+    const int rx1 = (int)(x + w) < rx0 ? rx0 : ((int)(x + w) > fw ? fw : (int)(x + w));
+    const int ry1 = (int)(y + h) < ry0 ? ry0 : ((int)(y + h) > fh ? fh : (int)(y + h));
+    if (rx1 <= rx0 || ry1 <= ry0) return;
+
+    Window win = (Window)(uintptr_t)hwnd;
+    GC gc = XCreateGC(d, win, 0, nullptr);
+    XImage *img = XCreateImage(d, XDefaultVisual(d, 0), XDefaultDepth(d, 0), 2, 0,
+                               (char*)src, (unsigned int)fw, (unsigned int)fh, 32, (int)rowBytes);
+    if (img != nullptr) {
+        XPutImage(d, win, gc, img,
+                  rx0, ry0, rx0, ry0,
+                  (unsigned int)(rx1 - rx0), (unsigned int)(ry1 - ry0));
+        XFlush(d);
+        free(img);
+    }
+    XFreeGC(d, gc);
+}
+
 Float php_drift_x11_now_ms()
 {
     struct timespec ts;

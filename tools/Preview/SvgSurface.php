@@ -5,7 +5,10 @@ namespace Drift\Dev\Preview;
 
 use Drift\Geometry\Rect;
 use Drift\Geometry\Scale;
+use Drift\Geometry\DamageRegion;
 use Drift\Rendering\Canvas;
+use Drift\Rendering\CanvasCapabilities;
+use Drift\Rendering\CapabilityTable;
 use Drift\Rendering\Color;
 use Drift\Rendering\RasterCanvas;
 use Drift\Rendering\RenderSurface;
@@ -60,7 +63,17 @@ final class SvgSurface implements RenderSurface
         $this->background = $color;
     }
 
-    public function beginFrame(float $timestampMs): Canvas
+    public function capabilities(): CapabilityTable
+    {
+        return CanvasCapabilities::forProfile(CanvasCapabilities::PROFILE_SOFT_RASTER);
+    }
+
+    public function supportsDamage(): bool
+    {
+        return false;
+    }
+
+    public function beginFrame(float $timestampMs, ?DamageRegion $damage = null): Canvas
     {
         $this->raster = new RasterCanvas($this->width, $this->height, $this->background, Scale::of(1.0));
 

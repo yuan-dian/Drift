@@ -277,13 +277,18 @@ abstract class Element implements AnimationHost
 
         if (!$reused) {
             // 全仓唯一的盒创建点：bumpLayoutEpoch 记"新盒 ⇒ 必须重排"。
-            $this->pipeline()->bumpLayoutEpoch();
+            $pipeline = $this->pipeline();
+            $pipeline->bumpLayoutEpoch();
 
             $previous = $this->box;
+            // 旧盒即将被替换：旧区域要重绘、外层边界失效（新盒 layout 前没有几何）。
+            if ($previous !== null) {
+                $previous->noteReplaced();
+            }
             $this->box = $this->widget instanceof RenderBoxWidget
                 ? $this->widget->createRenderObject($this->context)
                 : null;
-            $this->box?->bindPipeline($this->pipeline());
+            $this->box?->bindPipeline($pipeline);
 
             // 悬停 / 按下态住在盒上 ⇒ 换盒时须交回，否则 setState() 会清零。
             // 只移交描述之外的部分（RenderRuntime），只认同类型；用 get_class() 而非
@@ -298,12 +303,14 @@ abstract class Element implements AnimationHost
                 $this->box->bindElement($this);
             }
 
-            // 新盒 `size` 为 null ⇒ **立刻**把祖先标脏。不能留到 `settlePass()` 的后序：
+            // 新盒 `size` 为 null ⇒ **立刻**把最近祖先盒标脏（上传到重排边界）。
+            // 不能留到 `settlePass()` 的后序：
             // `pump()` 这类"rebuild + layout"直推路径不经过 settle，根盒命中缓存就会
             // 把整棵新子树跳过去（新盒从不 `performLayout()`，子层留着上一轮的偏移）。
             //
             // 此刻本盒 `parent` 还是 null（要等父 `adoptBoxes()`）⇒ 标的是**祖先**的盒，
-            // 它们早就挂接好了，上传一路闭合。
+            // 它们早就挂接好了。
+            // 没有可上传的祖先盒（根 / 首次建盒）⇒ 内部已 `noteFullLayout()`（A54）。
             $this->markLayoutDirtyUp();
         }
 
@@ -700,24 +707,22 @@ abstract class Element implements AnimationHost
     }
 
     /**
-     * 沿 **Element** 父链把每个祖先的盒标脏。
+     * 把**最近的有盒祖先**标脏（由其上传到重排边界，见 A54）。
      *
-     * 不直接 `$box->markNeedsLayout()`：挂接前盒的 `parent` 仍为 null，上传走空。
-     * 遇到已脏的祖先即停 —— `markNeedsLayout()` 总会向上闭合，它上面必然也脏。
+     * 不直接 `$box->markNeedsLayout()` 自己：挂接前本盒 `parent` 仍为 null，上传走空。
+     * 找不到任何祖先盒 ⇒ 根路径 ⇒ 整树重排。
      */
     private function markLayoutDirtyUp(): void
     {
-        $p = $this->parent;
-        while ($p !== null) {
+        for ($p = $this->parent; $p !== null; $p = $p->parent) {
             $box = $p->renderObject();
             if ($box !== null) {
-                if ($box->needsLayout()) {
-                    return;
-                }
                 $box->markNeedsLayout();
+
+                return;
             }
-            $p = $p->parent;   // Stateless 中间层没有盒，继续往上找
         }
+        $this->pipeline()->noteFullLayout();
     }
 
     /**

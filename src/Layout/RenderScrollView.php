@@ -303,4 +303,11 @@ final class RenderScrollView extends RenderProxyBox implements ScrollBarHost
     {
         return Overflow::Scroll;
     }
+
+    /** 视口裁剪在 `paintContent()` 里手工压，损伤区求交按同一矩形 */
+    #[\Override]
+    public function clipsContent(): bool
+    {
+        return true;
+    }
 }

@@ -506,49 +506,70 @@ Int php_drift_skia_draw_path(
     return pts;
 }
 
+// 设备资源表持有路径句柄：建一次 `SkPath`，之后按 id 直接画（渐变 / 虚线源由画布级
+// source 传入，按笔生效）。释放由 PHP 表逐出 / 设备释放驱动。
+static std::unordered_map<int, SkPath> g_paths;
+
+Bool php_drift_skia_store_path(Int pathId, Int count, String verbs, String coords) {
+    if ((int)count <= 0) {
+        return (Bool)false;
+    }
+    if ((int)verbs.length() < (int)count || (int)coords.length() < (int)count * 24) {
+        return (Bool)false;
+    }
+    SkPath path = buildSkPath(verbs.data(), coords.data(), (int)count);
+    if (path.countPoints() <= 0) {
+        return (Bool)false;
+    }
+    g_paths[(int)pathId] = path;
+    return (Bool)true;
+}
+
+Bool php_drift_skia_draw_stored_path(
+    Int canvas,
+    Int pathId,
+    Int rgba,
+    Bool stroke,
+    Float strokeWidth
+) {
+    SkiaSlot *slot = slotFor(canvas);
+    SkCanvas *c = slot == NULL ? NULL : slot->canvas.get();
+    if (c == NULL) {
+        return (Bool)false;
+    }
+    std::unordered_map<int, SkPath>::iterator found = g_paths.find((int)pathId);
+    if (found == g_paths.end()) {
+        return (Bool)false;
+    }
+
+    SkPaint paint;
+    paint.setAntiAlias(true);
+    paint.setColor((SkColor)(uint32_t)rgba);
+    if ((bool)stroke) {
+        paint.setStyle(SkPaint::kStroke_Style);
+        paint.setStrokeWidth((SkScalar)strokeWidth);
+    } else {
+        paint.setStyle(SkPaint::kFill_Style);
+    }
+    applyPaintSource(slot, &paint);
+    c->drawPath(found->second, paint);
+    return (Bool)true;
+}
+
+void php_drift_skia_release_path(Int pathId) {
+    g_paths.erase((int)pathId);
+}
+
 /**
  * P4 · 图像。像素只在上传时过桥一次，之后按身份画（见下）。
  */
 // ── 图像身份缓存 ───────────────────────────────────────────────────────────
-// 同一 `ImageHandle` 在滚动列表里每帧被画一次：旧路径每次 `RasterFromPixmapCopy`
-// （整幅拷贝 + unpremul→premul 转换）+ 4MB 字节串过桥。像素不可变 ⇒ 按 id 缓存
-// `SkImage`，命中时只传几何。
-//
-// ★ 上限按字节（64MB）与条数（64）双封顶：大图与小图标混用，单看条数会爆内存。
-// ★ 淘汰按最近使用：跨帧重新命中的图不该被本帧新图挤掉。
-struct CachedImage {
-    sk_sp<SkImage> image;
-    size_t bytes;
-    uint64_t lastUse;
-};
+// 同一 `ImageHandle` 跨帧被画：上传一次 `SkImage`，命中只传几何。
+// 预算、LRU 与释放由 PHP 设备资源表统一管理（`ImageResource`）；桥只按 id 存取。
+static std::unordered_map<int, sk_sp<SkImage>> g_images;
 
-// `static` ⇒ 内部链接：不进全局符号表，语义等同放匿名命名空间。
-static std::unordered_map<int, CachedImage> g_images;
-static size_t g_imageBytes = 0;
-static uint64_t g_imageTick = 0;
-const size_t kImageBytesMax = 64u * 1024u * 1024u;
-const size_t kImageEntriesMax = 64u;
-
-static void evictImages(size_t incoming, int keepId) {
-    while (!g_images.empty()
-           && (g_imageBytes + incoming > kImageBytesMax
-               || g_images.size() >= kImageEntriesMax)) {
-        std::unordered_map<int, CachedImage>::iterator victim = g_images.end();
-        for (std::unordered_map<int, CachedImage>::iterator it = g_images.begin();
-             it != g_images.end(); ++it) {
-            if (it->first == keepId) {
-                continue;
-            }
-            if (victim == g_images.end() || it->second.lastUse < victim->second.lastUse) {
-                victim = it;
-            }
-        }
-        if (victim == g_images.end()) {
-            return;   // 只剩刚要保留的那一条
-        }
-        g_imageBytes -= victim->second.bytes;
-        g_images.erase(victim);
-    }
+void php_drift_skia_release_image(Int id) {
+    g_images.erase((int)id);
 }
 
 void php_drift_skia_image_upload(Int id, String rgba, Int w, Int h) {
@@ -561,10 +582,7 @@ void php_drift_skia_image_upload(Int id, String rgba, Int w, Int h) {
     if ((size_t)rgba.length() < need) {
         return;   // 像素数不足 ⇒ 整幅错位（与 ImageHandle 构造期校验同判据）
     }
-
-    std::unordered_map<int, CachedImage>::iterator found = g_images.find((int)id);
-    if (found != g_images.end()) {
-        found->second.lastUse = ++g_imageTick;
+    if (g_images.find((int)id) != g_images.end()) {
         return;
     }
 
@@ -574,14 +592,7 @@ void php_drift_skia_image_upload(Int id, String rgba, Int w, Int h) {
     if (!img) {
         return;
     }
-
-    evictImages(need, (int)id);
-    CachedImage entry;
-    entry.image = img;
-    entry.bytes = need;
-    entry.lastUse = ++g_imageTick;
-    g_images[(int)id] = entry;
-    g_imageBytes += need;
+    g_images[(int)id] = img;
 }
 
 Bool php_drift_skia_draw_image(
@@ -595,19 +606,18 @@ Bool php_drift_skia_draw_image(
     if (c == NULL) {
         return (Bool)false;
     }
-    std::unordered_map<int, CachedImage>::iterator found = g_images.find((int)id);
-    if (found == g_images.end()) {
+    std::unordered_map<int, sk_sp<SkImage>>::iterator found = g_images.find((int)id);
+    if (found == g_images.end() || !found->second) {
         return (Bool)false;   // 未上传：调用方 upload 后重试
     }
-    found->second.lastUse = ++g_imageTick;
 
     SkRect dst = SkRect::MakeXYWH((SkScalar)dx, (SkScalar)dy, (SkScalar)dw, (SkScalar)dh);
     if ((bool)hasSrc) {
         SkRect src = SkRect::MakeXYWH((SkScalar)sx, (SkScalar)sy, (SkScalar)sw, (SkScalar)sh);
-        c->drawImageRect(found->second.image.get(), src, dst, SkSamplingOptions(), nullptr,
+        c->drawImageRect(found->second.get(), src, dst, SkSamplingOptions(), nullptr,
                          SkCanvas::kFast_SrcRectConstraint);
     } else {
-        c->drawImageRect(found->second.image.get(), dst, SkSamplingOptions(), nullptr);
+        c->drawImageRect(found->second.get(), dst, SkSamplingOptions(), nullptr);
     }
     return (Bool)true;
 }
@@ -871,6 +881,47 @@ void php_drift_skia_pop_layer(Int canvas) {
     }
 }
 
+// ── 层光栅缓存：离屏快照（保留 alpha）────────────────────────────────────
+// ★ 不走 `read_pixels`：那条路把 alpha 钉成 0xFF（贴屏口径）。层位图要保留透明，
+//   所以在桥侧把位图拷成 `SkImage`，按 id 登记；`draw_layer_image` 按设备像素
+//   1:1 合成（最近邻，位置是整数设备像素），`release_layer_image` 在缓存淘汰时
+//   释放。id 与预算由 PHP 的 `RasterCache` 管，本桥只按号存取。
+static std::unordered_map<int, sk_sp<SkImage>> g_layerImages;
+
+Bool php_drift_skia_canvas_snapshot_image(Int canvas, Int imageId) {
+    SkiaSlot *slot = slotFor(canvas);
+    if (slot == NULL) {
+        return false;
+    }
+    SkPixmap pm;
+    if (!slot->bitmap.peekPixels(&pm)) {
+        return false;
+    }
+    sk_sp<SkImage> img = SkImages::RasterFromPixmapCopy(pm);
+    if (!img) {
+        return false;
+    }
+    g_layerImages[(int)imageId] = img;
+    return true;
+}
+
+void php_drift_skia_draw_layer_image(Int canvas, Int imageId, Float x, Float y) {
+    SkCanvas *c = canvasFor(canvas);
+    if (c == NULL) {
+        return;
+    }
+    std::unordered_map<int, sk_sp<SkImage>>::iterator it = g_layerImages.find((int)imageId);
+    if (it == g_layerImages.end() || !it->second) {
+        return;
+    }
+    SkSamplingOptions sampling(SkFilterMode::kNearest);
+    c->drawImage(it->second.get(), (SkScalar)x, (SkScalar)y, sampling, nullptr);
+}
+
+void php_drift_skia_release_layer_image(Int imageId) {
+    g_layerImages.erase((int)imageId);
+}
+
 /**
  * 模糊**背景**（毛玻璃底），范围 `(x,y,w,h)` 设备像素；之后画的都是清晰的。
  *
@@ -1035,6 +1086,18 @@ void php_drift_skia_clear_source(Int handle) {
     }
     slot->shader = nullptr;
     slot->dash = nullptr;
+}
+
+/** 把矩形区域替换为底色（kSrc：替换而非混合，与 clear() 同语义）。 */
+void php_drift_skia_clear_rect(Int canvas, Float x, Float y, Float w, Float h, Int rgba) {
+    SkCanvas *c = canvasFor(canvas);
+    if (c == NULL || w <= 0.0f || h <= 0.0f) {
+        return;
+    }
+    c->save();
+    c->clipRect(SkRect::MakeXYWH((SkScalar)x, (SkScalar)y, (SkScalar)w, (SkScalar)h), false);
+    c->drawColor((SkColor)(uint32_t)rgba, SkBlendMode::kSrc);
+    c->restore();
 }
 
 // ── 字形提交：整段 TextBlob ────────────────────────────────────────────────

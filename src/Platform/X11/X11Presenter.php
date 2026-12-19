@@ -3,11 +3,13 @@ declare(strict_types=1);
 
 namespace Drift\Platform\X11;
 
+use Drift\Geometry\Rect;
 use Drift\Rendering\RgbaPresenter;
 use Drift\Rendering\SurfaceCanvas;
 
 use function drift_x11_present;
 use function drift_x11_present_skia;
+use function drift_x11_present_skia_rect;
 
 /**
  * X11 贴屏：Skia 直读位图指针，软光栅走 RGBA。
@@ -20,25 +22,42 @@ use function drift_x11_present_skia;
  */
 final class X11Presenter extends RgbaPresenter
 {
-    public function present(int $windowHandle, SurfaceCanvas $canvas, int $width, int $height): void
-    {
+    public function present(
+        int $windowHandle,
+        SurfaceCanvas $canvas,
+        int $width,
+        int $height,
+        ?Rect $damage = null,
+    ): void {
         if (!$canvas->isValid()) {
-            $canvas->dispose();
-
             return;
         }
 
         if ($width > 0 && $height > 0) {
             $native = $canvas->nativeHandle();
             if ($native !== null) {
+                if ($damage !== null) {
+                    if ($damage->width <= 0.0 || $damage->height <= 0.0) {
+                        return;
+                    }
+                    drift_x11_present_skia_rect(
+                        $windowHandle,
+                        $native,
+                        (int) $damage->left,
+                        (int) $damage->top,
+                        (int) $damage->width,
+                        (int) $damage->height,
+                    );
+
+                    return;
+                }
                 drift_x11_present_skia($windowHandle, $native);
-                $canvas->dispose();
 
                 return;
             }
         }
 
-        parent::present($windowHandle, $canvas, $width, $height);
+        parent::present($windowHandle, $canvas, $width, $height, $damage);
     }
 
     protected function presentRgba(int $windowHandle, string $rgba, int $width, int $height): void

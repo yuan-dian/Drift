@@ -8,8 +8,15 @@ use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Input\SemanticsRole;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderTextField;
+use Drift\Rendering\ClipPathLayer;
+use Drift\Rendering\ClipRectLayer;
 use Drift\Rendering\DisplayList;
+use Drift\Rendering\GroupLayer;
+use Drift\Rendering\Layer;
+use Drift\Rendering\OpacityLayer;
+use Drift\Rendering\PictureLayer;
 use Drift\Rendering\RecordingCanvas;
+use Drift\Rendering\TransformLayer;
 use Drift\Text\Paragraph;
 use Drift\Widget\Element;
 use Drift\Widget\Semantics\SemanticsBuilder;
@@ -27,24 +34,61 @@ final class TextFieldMaskTest extends SmokeTestCase
 {
     private const MASK = "\xE2\x80\xA2";
 
-    /** @return list<string> 绘制命令流里所有段落的文本 */
+    /** @return list<string> 绘制命令流（含保留层）里所有段落的文本 */
     private function drawnTexts(RenderBox $box): array
     {
         $list = new DisplayList();
         $box->paint(new RecordingCanvas($list));
-
         $out = [];
-        for ($i = 0; $i < $list->count(); $i++) {
-            if ($list->opAt($i) !== DisplayList::OP_DRAW_PARAGRAPH) {
-                continue;
-            }
-            $paragraph = $list->argAt($i, 0);
-            if ($paragraph instanceof Paragraph) {
-                $out[] = $paragraph->text;
-            }
-        }
+        $this->collectParagraphs($list, $out);
 
         return $out;
+    }
+
+    /** @param list<string> $out */
+    private function collectParagraphs(DisplayList $list, array &$out): void
+    {
+        for ($i = 0; $i < $list->count(); $i++) {
+            $op = $list->opAt($i);
+            if ($op === DisplayList::OP_DRAW_PARAGRAPH) {
+                $paragraph = $list->argAt($i, 0);
+                if ($paragraph instanceof Paragraph) {
+                    $out[] = $paragraph->text;
+                }
+            } elseif ($op === DisplayList::OP_DRAW_LIST) {
+                $child = $list->argAt($i, 0);
+                if ($child instanceof DisplayList) {
+                    $this->collectParagraphs($child, $out);
+                }
+            } elseif ($op === DisplayList::OP_DRAW_LAYER) {
+                $layer = $list->argAt($i, 0);
+                if ($layer instanceof Layer) {
+                    $this->collectLayerParagraphs($layer, $out);
+                }
+            }
+        }
+    }
+
+    /** @param list<string> $out */
+    private function collectLayerParagraphs(Layer $layer, array &$out): void
+    {
+        if ($layer instanceof PictureLayer) {
+            $this->collectParagraphs($layer->picture, $out);
+
+            return;
+        }
+        if ($layer instanceof GroupLayer) {
+            foreach ($layer->children as $child) {
+                $this->collectLayerParagraphs($child, $out);
+            }
+
+            return;
+        }
+        if ($layer instanceof TransformLayer || $layer instanceof OpacityLayer
+            || $layer instanceof ClipRectLayer || $layer instanceof ClipPathLayer
+        ) {
+            $this->collectLayerParagraphs($layer->child, $out);
+        }
     }
 
     private function fieldBox(Element $root): ?RenderTextField

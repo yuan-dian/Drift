@@ -3,7 +3,10 @@ declare(strict_types=1);
 
 namespace Drift\Testing;
 
+use Drift\Geometry\DamageRegion;
 use Drift\Rendering\Canvas;
+use Drift\Rendering\CanvasCapabilities;
+use Drift\Rendering\CapabilityTable;
 use Drift\Rendering\Color;
 use Drift\Rendering\DisplayList;
 use Drift\Rendering\RasterCanvas;
@@ -44,11 +47,22 @@ class RecordingSurface implements RenderSurface
         $this->background = $color;
     }
 
-    public function beginFrame(float $timestampMs): Canvas
+    public function capabilities(): CapabilityTable
+    {
+        return CanvasCapabilities::forProfile(CanvasCapabilities::PROFILE_SOFT_RASTER);
+    }
+
+    public function supportsDamage(): bool
+    {
+        return false;
+    }
+
+    public function beginFrame(float $timestampMs, ?DamageRegion $damage = null): Canvas
     {
         $this->list = new DisplayList();
 
-        return new RecordingCanvas($this->list);
+        // 展平：测试与探针按命令序断言，嵌套引用会藏掉 op。
+        return new RecordingCanvas($this->list, null, true);
     }
 
     public function endFrame(): void

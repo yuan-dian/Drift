@@ -41,6 +41,8 @@ final class Path
      */
     private array $commands = [];
 
+    private ?string $signature = null;
+
     public static function create(): self
     {
         return new self();
@@ -61,12 +63,16 @@ final class Path
     public function moveTo(float $x, float $y): self
     {
         $this->commands[] = [self::CMD_MOVE, $x, $y, 0.0, 0.0, 0.0, 0.0];
+        $this->signature = null;
+
         return $this;
     }
 
     public function lineTo(float $x, float $y): self
     {
         $this->commands[] = [self::CMD_LINE, $x, $y, 0.0, 0.0, 0.0, 0.0];
+        $this->signature = null;
+
         return $this;
     }
 
@@ -74,6 +80,8 @@ final class Path
     public function quadTo(float $cx, float $cy, float $x, float $y): self
     {
         $this->commands[] = [self::CMD_QUAD, $cx, $cy, $x, $y, 0.0, 0.0];
+        $this->signature = null;
+
         return $this;
     }
 
@@ -81,12 +89,16 @@ final class Path
     public function cubicTo(float $c1x, float $c1y, float $c2x, float $c2y, float $x, float $y): self
     {
         $this->commands[] = [self::CMD_CUBIC, $c1x, $c1y, $c2x, $c2y, $x, $y];
+        $this->signature = null;
+
         return $this;
     }
 
     public function close(): self
     {
         $this->commands[] = [self::CMD_CLOSE, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        $this->signature = null;
+
         return $this;
     }
 
@@ -134,8 +146,37 @@ final class Path
             ];
         }
         $this->commands = $out;
+        $this->signature = null;
 
         return $this;
+    }
+
+    /**
+     * 命令表指纹：几何不变则稳定，任何改动后重算。缓存键用。
+     *
+     * @internal
+     */
+    public function signature(): string
+    {
+        if ($this->signature !== null) {
+            return $this->signature;
+        }
+        $parts = [];
+        foreach ($this->commands as $cmd) {
+            $parts[] = \pack(
+                'Nd6',
+                (int) $cmd[0],
+                (float) $cmd[1],
+                (float) $cmd[2],
+                (float) $cmd[3],
+                (float) $cmd[4],
+                (float) $cmd[5],
+                (float) $cmd[6],
+            );
+        }
+        $this->signature = \implode('', $parts);
+
+        return $this->signature;
     }
 
     public function commandCount(): int

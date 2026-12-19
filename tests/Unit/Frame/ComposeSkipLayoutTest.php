@@ -98,14 +98,10 @@ final class ComposeSkipLayoutTest extends SmokeTestCase
         );
 
         $list = $surface->list();
-        $ops = [];
-        for ($i = 0, $n = $list->count(); $i < $n; $i++) {
-            $ops[] = $list->opAt($i);
-        }
         check(
             '合成 · 合成参数真被画出来（opacity 开层 + dx 平移各一条命令）',
-            \in_array(DisplayList::OP_LAYER_PUSH, $ops, true) && \in_array(DisplayList::OP_TRANSLATE, $ops, true),
-            '共 ' . \count($ops) . ' 条命令'
+            $list->countOp(DisplayList::OP_LAYER_PUSH) > 0 && $list->countOp(DisplayList::OP_TRANSLATE) > 0,
+            '共 ' . $list->count() . ' 条命令'
         );
     }
 

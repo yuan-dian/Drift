@@ -222,6 +222,20 @@ if (!function_exists('drift_win_present')) {
     }
 }
 
+if (!function_exists('drift_win_present_skia_rect')) {
+    function drift_win_present_skia_rect(int $hwnd, int $canvas, int $x, int $y, int $w, int $h): void
+    {
+        $GLOBALS['DRIFT_SMOKE_PRESENT_RECT'][] = [$hwnd, $canvas, $x, $y, $w, $h];
+    }
+}
+
+if (!function_exists('drift_win_present_skia')) {
+    function drift_win_present_skia(int $hwnd, int $canvas): void
+    {
+        $GLOBALS['DRIFT_SMOKE_PRESENT_SKIA'][] = [$hwnd, $canvas];
+    }
+}
+
 /** @return list<array{int, int, int, int}> 上屏记录：[hwnd, w, h, bytes] */
 function winPresentCalls(): array
 {

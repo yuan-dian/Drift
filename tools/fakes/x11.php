@@ -85,6 +85,10 @@ if (!function_exists('drift_x11_create')) {
     {
         $GLOBALS['DRIFT_FAKE_X11_PRESENT_SKIA'][] = [$hwnd, $canvas];
     }
+    function drift_x11_present_skia_rect(int $hwnd, int $canvas, int $x, int $y, int $w, int $h): void
+    {
+        $GLOBALS['DRIFT_FAKE_X11_PRESENT_SKIA_RECT'][] = [$hwnd, $canvas, $x, $y, $w, $h];
+    }
     function drift_x11_now_ms(): float { return 0.0; }
     function drift_x11_config_dir(): string
     {
@@ -194,5 +198,7 @@ function x11FakeReset(): void
         $GLOBALS['DRIFT_FAKE_X11_ACTIVATE'],
         $GLOBALS['DRIFT_FAKE_X11_ACTIVATE_OK'],
         $GLOBALS['DRIFT_FAKE_X11_CONFIG_DIR'],
+        $GLOBALS['DRIFT_FAKE_X11_PRESENT_SKIA'],
+        $GLOBALS['DRIFT_FAKE_X11_PRESENT_SKIA_RECT'],
     );
 }

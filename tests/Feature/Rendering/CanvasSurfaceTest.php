@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Feature\Rendering;
 
 use Drift\Dev\Tests\Support\SmokeTestCase;
+use Drift\Geometry\Rect;
 use Drift\Rendering\CanvasSurface;
 use Drift\Rendering\RasterCanvas;
 use Drift\Rendering\RenderBackend;
@@ -97,7 +98,7 @@ final class CanvasSurfaceTest extends SmokeTestCase
 /** @internal 贴屏时抛异常（X11 桥失败 / 取像素 OOM 的形状） */
 final class ThrowingPresenter implements SurfacePresenter
 {
-    public function present(int $windowHandle, SurfaceCanvas $canvas, int $width, int $height): void
+    public function present(int $windowHandle, SurfaceCanvas $canvas, int $width, int $height, ?Rect $damage = null): void
     {
         throw new \RuntimeException('present failed');
     }
@@ -114,11 +115,17 @@ final class RecordingPresenter implements SurfacePresenter
 
     public int $height = 0;
 
-    public function present(int $windowHandle, SurfaceCanvas $canvas, int $width, int $height): void
+    public ?Rect $damage = null;
+
+    public bool $hasDamageArg = false;
+
+    public function present(int $windowHandle, SurfaceCanvas $canvas, int $width, int $height, ?Rect $damage = null): void
     {
         ++$this->calls;
         $this->canvas = $canvas;
         $this->width = $width;
         $this->height = $height;
+        $this->damage = $damage;
+        $this->hasDamageArg = \func_num_args() >= 5;
     }
 }

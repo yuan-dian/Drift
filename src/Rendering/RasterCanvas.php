@@ -17,9 +17,9 @@ use Drift\Text\Paragraph;
  * 重放必然得到同一张位图。
  *
  * 有意降级（见各方法）：路径/裁剪硬边无抗锯齿、奇偶规则、只做 Miter+Butt；虚线
- * 仅线段为真虚线；层不透明度是 alpha 乘数而非离屏；图像最近邻、文字只变换原点；
- * 变换只认轴对齐（旋转/斜切取外接框，`CanvasTransformTest` 钉住）；模糊是空实现。
- * 像素级 golden 不跨后端比。
+ * 仅线段为真虚线；图像最近邻、文字只变换原点；变换只认轴对齐（旋转/斜切取外接框，
+ * `CanvasTransformTest` 钉住）；模糊是空实现。像素级 golden 不跨后端比。
+ * 合成层是真离屏：层内先画进独立缓冲，弹出时整层按 alpha 与下层混合（与 Skia 同语义）。
  *
  * ★ 逻辑 → 物理只走 `Scale::quantizeRect()`；画布是物理像素空间，构造尺寸即像素尺寸。
  *
@@ -68,13 +68,13 @@ final class RasterCanvas implements SurfaceCanvas
     private array $clipStack = [];
 
     /**
-     * 层不透明度栈：栈顶 = 当前乘数（空栈 ⇒ 1.0）。
+     * 离屏层栈：每条 `[父像素缓冲, 本层不透明度, x0, y0, x1, y1]`。压入时把 `$pixels`
+     * 换成一块同尺寸全透明缓冲，弹出时把本层缓冲按不透明度合成回父缓冲；
+     * 裁剪矩形是压栈那一刻的裁剪（层内内容只落在其中）⇒ 弹出只扫那一块。
      *
-     * 是 alpha 乘数而非真离屏 ⇒ 层内重叠子各乘一次，比 Skia 更透，属有意的近似。
-     *
-     * @var list<float>
+     * @var list<array{string, float, int, int, int, int}>
      */
-    private array $layerAlpha = [];
+    private array $layers = [];
 
     /**
      * 纯性能缓存，不影响输出：`opaqueChunks` 是不透明填充的预编码单字节串，
@@ -90,11 +90,18 @@ final class RasterCanvas implements SurfaceCanvas
 
     private const int CACHE_MAX = 128;
 
+    /** 光栅缓存单张位图上限（设备像素）：超了直画，不占预算（4 MiB） */
+    private const int TILE_MAX_PIXELS = 1048576;
+
+    /** `drawPicture()` 递归深度：病态自引用环保护 */
+    private int $pictureDepth = 0;
+
     public function __construct(
         private readonly int $width,
         private readonly int $height,
         ?Color $background = null,
         ?Scale $scale = null,
+        private readonly ?RasterCache $rasterCache = null,
     ) {
         $this->pixels = str_repeat("\x00", $width * $height * 4);
         $this->clip = new Rect(0.0, 0.0, (float) $width, (float) $height);
@@ -165,6 +172,79 @@ final class RasterCanvas implements SurfaceCanvas
         );
     }
 
+    public function clearRegion(Rect $rect, Color $color): void
+    {
+        $device = $this->scale->quantizeRect($rect);
+        $x0 = \max(0, (int) \round($device->left));
+        $y0 = \max(0, (int) \round($device->top));
+        $x1 = \min($this->width, (int) \round($device->right()));
+        $y1 = \min($this->height, (int) \round($device->bottom()));
+        if ($x1 <= $x0 || $y1 <= $y0) {
+            return;
+        }
+
+        // 像素缓冲是预乘 RGBA；清屏按替换写，不与旧像素混合。
+        $a = $color->a;
+        $c0 = \chr((int) \round($color->r * $a / 255));
+        $c1 = \chr((int) \round($color->g * $a / 255));
+        $c2 = \chr((int) \round($color->b * $a / 255));
+        $c3 = \chr($a);
+        $px = $c0 . $c1 . $c2 . $c3;
+        $w = $this->width;
+        if ($x0 === 0 && $y0 === 0 && $x1 === $w && $y1 === $this->height) {
+            $this->pixels = \str_repeat($px, $w * $this->height);
+
+            return;
+        }
+        // 按整行切片拼一次（每字节只拷一次）：逐像素写 480k 像素是几十毫秒，
+        // 会把局部帧真正的重放成本盖住。小损伤区反过来逐像素原地写更省（不拷整张画布）。
+        $stride = $w * 4;
+        if (($x1 - $x0) * ($y1 - $y0) * 8 < $w * $this->height) {
+            for ($y = $y0; $y < $y1; $y++) {
+                $base = $y * $w;
+                for ($x = $x0; $x < $x1; $x++) {
+                    $i = ($base + $x) * 4;
+                    $this->pixels[$i] = $c0;
+                    $this->pixels[$i + 1] = $c1;
+                    $this->pixels[$i + 2] = $c2;
+                    $this->pixels[$i + 3] = $c3;
+                }
+            }
+
+            return;
+        }
+        if ($x0 === 0 && $x1 === $w) {
+            $mid = \str_repeat($px, ($y1 - $y0) * $w);
+            $this->pixels = ($y0 > 0 ? \substr($this->pixels, 0, $y0 * $stride) : '')
+                . $mid
+                . ($y1 < $this->height ? \substr($this->pixels, $y1 * $stride) : '');
+
+            return;
+        }
+        $span = \str_repeat($px, $x1 - $x0);
+        $leftBytes = $x0 * 4;
+        $rightStart = $x1 * 4;
+        $rightBytes = ($w - $x1) * 4;
+        $parts = [];
+        if ($y0 > 0) {
+            $parts[] = \substr($this->pixels, 0, $y0 * $stride);
+        }
+        for ($y = $y0; $y < $y1; $y++) {
+            $rowStart = $y * $stride;
+            if ($leftBytes > 0) {
+                $parts[] = \substr($this->pixels, $rowStart, $leftBytes);
+            }
+            $parts[] = $span;
+            if ($rightBytes > 0) {
+                $parts[] = \substr($this->pixels, $rowStart + $rightStart, $rightBytes);
+            }
+        }
+        if ($y1 < $this->height) {
+            $parts[] = \substr($this->pixels, $y1 * $stride);
+        }
+        $this->pixels = \implode('', $parts);
+    }
+
     public function save(): void
     {
         $this->stack[] = [$this->offsetX, $this->offsetY, $this->transform];
@@ -184,12 +264,12 @@ final class RasterCanvas implements SurfaceCanvas
     /** 帧末自证：变换 / 裁剪 / 层三条栈都必须归零。 */
     public function assertFrameBalanced(): void
     {
-        if ($this->stack !== [] || $this->clipStack !== [] || $this->layerAlpha !== []) {
+        if ($this->stack !== [] || $this->clipStack !== [] || $this->layers !== []) {
             Errors::report(sprintf(
                 'RasterCanvas 帧末栈未配平：变换 %d、裁剪 %d、层 %d —— 未闭合的状态会污染同一帧后续兄弟盒',
                 count($this->stack),
                 count($this->clipStack),
-                count($this->layerAlpha),
+                count($this->layers),
             ));
         }
     }
@@ -331,11 +411,33 @@ final class RasterCanvas implements SurfaceCanvas
                 // 每个 run 自己的颜色与字号；`-1` = 用整段的 Paint
                 $runColor = $run->argb >= 0 ? Color::fromArgb($run->argb) : $paint->color;
                 $pixelSize = $this->scale->deviceLength((float) $run->style->size);
+                $fontKey = $run->face->fontKey();
+                $cache = $this->rasterCache;
 
                 foreach ($run->glyphs as $glyph) {
-                    $bitmap = $run->face->rasterize($glyph->codepoint, $pixelSize);
+                    $bitmap = null;
+                    $mask = null;
+                    if ($cache !== null) {
+                        $glyphKey = $fontKey . '|' . $glyph->glyphId . '|' . $glyph->codepoint . '|' . (string) $pixelSize;
+                        $mask = $cache->findGlyph($glyphKey);
+                        if ($mask === null) {
+                            $bitmap = $run->face->rasterize($glyph->codepoint, $pixelSize);
+                            if ($bitmap !== null) {
+                                $mask = new GlyphMask($bitmap);
+                                $cache->storeGlyph($glyphKey, $mask);
+                            }
+                        } else {
+                            $bitmap = $mask->bitmap;
+                        }
+                    } else {
+                        $bitmap = $run->face->rasterize($glyph->codepoint, $pixelSize);
+                    }
                     if ($bitmap !== null) {
-                        $this->blendBitmap($bitmap, $runColor, $pen + $glyph->offsetX, $baseline + $glyph->offsetY);
+                        if ($mask !== null) {
+                            $this->blendGlyphMask($mask, $runColor, $pen + $glyph->offsetX, $baseline + $glyph->offsetY);
+                        } else {
+                            $this->blendBitmap($bitmap, $runColor, $pen + $glyph->offsetX, $baseline + $glyph->offsetY);
+                        }
                     }
                     $pen += $glyph->advance;
                 }
@@ -417,7 +519,7 @@ final class RasterCanvas implements SurfaceCanvas
         $ey = $by - $ay;
         $len2 = $ex * $ex + $ey * $ey;
         $r2 = $half * $half;
-        $color = $this->effectiveColor($paint->color);
+        $color = $paint->color;
 
         // 虚线沿弧长（逻辑单位，与 DashPattern 同口径）判断 on/off；只有线段是真虚线。
         $dash = $paint->dash;
@@ -471,7 +573,6 @@ final class RasterCanvas implements SurfaceCanvas
      */
     private function rasterizeEllipse(Rect $ellipse, Color $color, ?Rect $hole, ?Gradient $gradient = null): void
     {
-        $color = $this->effectiveColor($color);
         $cx = $ellipse->left + $ellipse->width / 2.0;
         $cy = $ellipse->top + $ellipse->height / 2.0;
         $rx = $ellipse->width / 2.0;
@@ -551,14 +652,105 @@ final class RasterCanvas implements SurfaceCanvas
             return;
         }
 
-        $subpaths = $this->flattenPath($path);
-        if ($subpaths === []) {
+        $cache = $this->rasterCache;
+        $geometry = null;
+        if ($cache !== null) {
+            $key = $this->pathGeometryKey($path, $paint);
+            $geometry = $cache->findPathGeometry($key);
+            if ($geometry === null) {
+                $geometry = $this->buildPathGeometry($path, $paint);
+                $cache->storePathGeometry($key, $geometry);
+            }
+        } else {
+            $geometry = $this->buildPathGeometry($path, $paint);
+        }
+
+        $color = $paint->color;
+        $gradient = $paint->gradient;
+        $opaque = $color->a >= 255;
+        $lut = $opaque ? null : $this->blendLut($color);
+        $xMin = \max(0, (int) \ceil($this->clip->left - 0.5));
+        $xMax = \min($this->width, (int) \ceil($this->clip->right() - 0.5));
+        $yMin = \max(0, (int) \ceil($this->clip->top - 0.5));
+        $yMax = \min($this->height, (int) \ceil($this->clip->bottom() - 0.5));
+        if ($xMin >= $xMax || $yMin >= $yMax) {
             return;
         }
 
+        foreach ($geometry->ops as $op) {
+            $ya = \max($op[0], $yMin);
+            $yb = \min($op[1], $yMax);
+            for ($y = $ya; $y < $yb; $y++) {
+                $spans = $op[2][$y] ?? null;
+                if ($spans === null) {
+                    continue;
+                }
+                foreach ($spans as $span) {
+                    $a = \max($span[0], $xMin);
+                    $b = \min($span[1], $xMax);
+                    if ($a < $b) {
+                        $this->fillSpanOrGrad($y, $a, $b, $color, $opaque, $lut, $gradient);
+                    }
+                }
+            }
+        }
+    }
+
+    /** 路径缓存键：几何 + 设备位置/变换 + 描边宽度，颜色/渐变/裁剪不参与。 */
+    private function pathGeometryKey(Path $path, Paint $paint): string
+    {
+        $t = $this->transform;
+        if ($t === null) {
+            $place = 'o' . $this->offsetX . ',' . $this->offsetY;
+        } else {
+            $place = 'm' . (float) $t->a . ',' . (float) $t->b . ',' . (float) $t->c . ','
+                . (float) $t->d . ',' . (float) $t->tx . ',' . (float) $t->ty;
+        }
+        $style = $paint->isStroke()
+            ? 's' . (string) $this->scale->deviceLength((float) $paint->strokeWidth)
+            : 'f';
+
+        return $path->signature() . '@' . $place . '@' . (string) $this->scale->dpr . '@' . $style;
+    }
+
+    /** 扁平化路径并预计算扫描线跨度表（设备坐标，未裁当前裁剪），供缓存与直画共用。 */
+    private function buildPathGeometry(Path $path, Paint $paint): PathGeometry
+    {
+        $subpaths = $this->flattenPath($path);
+        $ops = [];
+
         if ($paint->isStroke()) {
-            $this->strokeSubpaths($subpaths, $paint);
-            return;
+            $half = $this->scale->deviceLength((float) $paint->strokeWidth) / 2.0;
+            if ($half <= 0.0) {
+                return new PathGeometry([]);
+            }
+            foreach ($subpaths as $sub) {
+                $pts = $sub[0];
+                if (\count($pts) < 2) {
+                    continue;
+                }
+                if ($sub[1]) {
+                    $edgesA = $this->ringEdges($this->offsetRing($pts, $half, true), true);
+                    $edgesB = $this->ringEdges($this->offsetRing($pts, $half, false), true);
+                    if ($edgesA !== [] && $edgesB !== []) {
+                        $op = $this->buildXorRows($edgesA, $edgesB);
+                        if ($op !== null) {
+                            $ops[] = $op;
+                        }
+                    }
+                    continue;
+                }
+                $ring = \array_merge(
+                    $this->offsetOpen($pts, $half, true),
+                    \array_reverse($this->offsetOpen($pts, $half, false)),
+                );
+                $op = $this->buildFillRows($this->ringEdges($ring, true));
+                if ($op !== null) {
+                    $ops[] = $op;
+                }
+            }
+
+            return new PathGeometry($ops);
         }
 
         $edges = [];
@@ -567,7 +759,131 @@ final class RasterCanvas implements SurfaceCanvas
                 $edges[] = $e;
             }
         }
-        $this->fillEdges($edges, $paint->color, $paint->gradient);
+        $op = $this->buildFillRows($edges);
+        if ($op !== null) {
+            $ops[] = $op;
+        }
+
+        return new PathGeometry($ops);
+    }
+
+    /**
+     * @param list<array{float, float, float, float}> $edges
+     * @return ?array{int, int, array<int, list<array{int, int}>>} `[yMin, yMax, rows]`
+     */
+    private function buildFillRows(array $edges): ?array
+    {
+        if ($edges === []) {
+            return null;
+        }
+        $bounds = $this->edgeBounds($edges);
+        [$ya, $yb] = $this->rowRange($bounds[1], $bounds[3]);
+        $rows = $yb - $ya;
+        $cost = \count($edges) * $rows;
+        if ($cost > self::SCANLINE_BUDGET) {
+            Errors::report(\sprintf(
+                'drawPath 的扫描线成本超预算：%d 条边 × %d 行 = %d 次交点（上界 %d）。'
+                    . "\n" . '修法：① 简化路径（贝塞尔已按固定段数扁平化：二次 %d 段 / 三次 %d 段）；'
+                    . '② 改用 drawImage。Raster 是测试后端，不中止，但这一帧会明显变慢。',
+                \count($edges),
+                $rows,
+                $cost,
+                self::SCANLINE_BUDGET,
+                self::QUAD_SEGMENTS,
+                self::CUBIC_SEGMENTS,
+            ), Errors::DIAGNOSTIC);
+        }
+
+        return $this->scanRows($bounds[1], $bounds[3], $edges, null);
+    }
+
+    /**
+     * @param list<array{float, float, float, float}> $edgesA
+     * @param list<array{float, float, float, float}> $edgesB
+     * @return ?array{int, int, array<int, list<array{int, int}>>}
+     */
+    private function buildXorRows(array $edgesA, array $edgesB): ?array
+    {
+        $boundsA = $this->edgeBounds($edgesA);
+        $boundsB = $this->edgeBounds($edgesB);
+        return $this->scanRows(
+            \min($boundsA[1], $boundsB[1]),
+            \max($boundsA[3], $boundsB[3]),
+            $edgesA,
+            $edgesB,
+        );
+    }
+
+    /**
+     * @param list<array{float, float, float, float}> $edgesA
+     * @param ?list<array{float, float, float, float}> $edgesB
+     * @return ?array{int, int, array<int, list<array{int, int}>>}
+     */
+    private function scanRows(float $minY, float $maxY, array $edgesA, ?array $edgesB): ?array
+    {
+        $ya = (int) \ceil($minY - 0.5);
+        $yb = (int) \floor($maxY - 0.5) + 1;
+        if ($ya >= $yb) {
+            return null;
+        }
+        $rows = [];
+        for ($y = $ya; $y < $yb; $y++) {
+            $py = $y + 0.5;
+            $sa = $this->rowRawSpans($edgesA, $py);
+            if ($edgesB === null) {
+                if ($sa !== []) {
+                    $rows[$y] = $sa;
+                }
+                continue;
+            }
+            $sb = $this->rowRawSpans($edgesB, $py);
+            if ($sa === [] && $sb === []) {
+                continue;
+            }
+            $spans = $this->xorPixelSpans($sa, $sb);
+            if ($spans !== []) {
+                $rows[$y] = $spans;
+            }
+        }
+        if ($rows === []) {
+            return null;
+        }
+
+        return [$ya, $yb, $rows];
+    }
+
+    /**
+     * 一行奇偶跨度（未裁裁剪 / 画布，供缓存；绘制时再夹设备内实际可见范围）。
+     *
+     * @param list<array{float, float, float, float}> $edges
+     * @return list<array{int, int}>
+     */
+    private function rowRawSpans(array $edges, float $py): array
+    {
+        $xs = [];
+        foreach ($edges as $e) {
+            $lo = $e[1] < $e[3] ? $e[1] : $e[3];
+            $hi = $e[1] < $e[3] ? $e[3] : $e[1];
+            if ($py < $lo || $py >= $hi) {
+                continue;
+            }
+            $xs[] = $e[0] + ($py - $e[1]) * ($e[2] - $e[0]) / ($e[3] - $e[1]);
+        }
+        $n = \count($xs);
+        if ($n < 2) {
+            return [];
+        }
+        \sort($xs);
+        $out = [];
+        for ($i = 0; $i + 1 < $n; $i += 2) {
+            $x0 = (int) \ceil($xs[$i] - 0.5);
+            $x1 = (int) \floor($xs[$i + 1] - 0.5) + 1;
+            if ($x0 < $x1) {
+                $out[] = [$x0, $x1];
+            }
+        }
+
+        return $out;
     }
 
     /** 二次贝塞尔扁平化的固定段数 */
@@ -708,54 +1024,8 @@ final class RasterCanvas implements SurfaceCanvas
     }
 
     /**
-     * 奇偶填充：所有子路径的边合在一起算交点。
-     *
-     * @param list<array{float, float, float, float}> $edges
-     */
-    private function fillEdges(array $edges, Color $color, ?Gradient $gradient): void
-    {
-        if ($edges === []) {
-            return;
-        }
-        $color = $this->effectiveColor($color);
-
-        $bounds = $this->edgeBounds($edges);
-        $minY = $bounds[1];
-        $maxY = $bounds[3];
-        [$ya, $yb] = $this->rowRange($minY, $maxY);
-        if ($ya >= $yb) {
-            return;
-        }
-
-        $rows = $yb - $ya;
-        $cost = count($edges) * $rows;
-        if ($cost > self::SCANLINE_BUDGET) {
-            Errors::report(sprintf(
-                'drawPath 的扫描线成本超预算：%d 条边 × %d 行 = %d 次交点（上界 %d）。'
-                    . "\n" . '修法：① 简化路径（贝塞尔已按固定段数扁平化：二次 %d 段 / 三次 %d 段）；'
-                    . '② 改用 drawImage。Raster 是测试后端，不中止，但这一帧会明显变慢。',
-                count($edges),
-                $rows,
-                $cost,
-                self::SCANLINE_BUDGET,
-                self::QUAD_SEGMENTS,
-                self::CUBIC_SEGMENTS
-            ), Errors::DIAGNOSTIC);
-        }
-
-        $opaque = $color->a >= 255;
-        $lut = $opaque ? null : $this->blendLut($color);
-
-        for ($y = $ya; $y < $yb; $y++) {
-            foreach ($this->rowPixelSpans($edges, $y + 0.5) as $span) {
-                $this->fillSpanOrGrad($y, $span[0], $span[1], $color, $opaque, $lut, $gradient);
-            }
-        }
-    }
-
-    /**
-     * 一行的奇偶 span 表（已量化成像素区间、已裁到 clip 与画布）。填充、开放/闭合
-     * 描边、`pushClipPath` 都经过它。
+     * 一行的奇偶 span 表（已量化成像素区间、已裁到 clip 与画布）。`pushClipPath`
+     * 走它；路径绘制本身已由缓存跨度表承担。
      *
      * @param list<array{float, float, float, float}> $edges
      * @return list<array{int, int}> 左闭右开，已排序且互不相交
@@ -860,43 +1130,6 @@ final class RasterCanvas implements SurfaceCanvas
         }
 
         return [$minX, $minY, $maxX, $maxY];
-    }
-
-    /**
-     * 描边：把每个子路径偏移成环再填。
-     *
-     * @param list<array{list<array{float, float}>, bool}> $subpaths
-     */
-    private function strokeSubpaths(array $subpaths, Paint $paint): void
-    {
-        $half = $this->scale->deviceLength((float) $paint->strokeWidth) / 2.0;
-        if ($half <= 0.0) {
-            return;
-        }
-
-        foreach ($subpaths as $sub) {
-            $pts = $sub[0];
-            if (count($pts) < 2) {
-                continue;
-            }
-
-            if ($sub[1]) {
-                // 闭合：两条偏移环按行取对称差
-                $this->fillRingsXor(
-                    $this->offsetRing($pts, $half, true),
-                    $this->offsetRing($pts, $half, false),
-                    $paint
-                );
-                continue;
-            }
-
-            // 开放：单环 = 一侧偏移正向 + 另一侧偏移反向，末端 Butt 直接闭
-            $ring = array_merge(
-                $this->offsetOpen($pts, $half, true),
-                array_reverse($this->offsetOpen($pts, $half, false))
-            );
-            $this->fillEdges($this->ringEdges($ring, true), $paint->color, $paint->gradient);
-        }
     }
 
     /**
@@ -1034,47 +1267,6 @@ final class RasterCanvas implements SurfaceCanvas
     }
 
     /**
-     * 两条环按行取对称差后填（闭合路径描边用）。
-     *
-     * 对称差与环的走向无关，内环被外环包住时恰好就是"外减内"。
-     */
-    private function fillRingsXor(array $ringA, array $ringB, Paint $paint): void
-    {
-        $edgesA = $this->ringEdges($ringA, true);
-        $edgesB = $this->ringEdges($ringB, true);
-        if ($edgesA === [] || $edgesB === []) {
-            return;
-        }
-
-        $boundsA = $this->edgeBounds($edgesA);
-        $minA = $boundsA[1];
-        $maxA = $boundsA[3];
-        $boundsB = $this->edgeBounds($edgesB);
-        $minB = $boundsB[1];
-        $maxB = $boundsB[3];
-        [$ya, $yb] = $this->rowRange(min($minA, $minB), max($maxA, $maxB));
-        if ($ya >= $yb) {
-            return;
-        }
-
-        $color = $this->effectiveColor($paint->color);
-        $opaque = $color->a >= 255;
-        $lut = $opaque ? null : $this->blendLut($color);
-
-        for ($y = $ya; $y < $yb; $y++) {
-            $py = $y + 0.5;
-            $sa = $this->rowPixelSpans($edgesA, $py);
-            $sb = $this->rowPixelSpans($edgesB, $py);
-            if ($sa === [] && $sb === []) {
-                continue;
-            }
-            foreach ($this->xorPixelSpans($sa, $sb) as $span) {
-                $this->fillSpanOrGrad($y, $span[0], $span[1], $color, $opaque, $lut, $paint->gradient);
-            }
-        }
-    }
-
-    /**
      * 两个像素区间集（各自已排序且不相交）的对称差。
      *
      * @param list<array{int, int}> $a
@@ -1140,11 +1332,10 @@ final class RasterCanvas implements SurfaceCanvas
     }
 
     /**
-     * 图像：`ImageHandle` 的 RGBA 直接 blit 到设备像素。
+     * 图像：`ImageHandle` 的 RGBA 最近邻 blit 到设备像素。
      *
-     * **最近邻**采样（纯整数，可复现）。1:1 时与 Skia 双线性逐字节相同，缩放时
-     * 不同 ⇒ conformance 只钉 1:1。`$src` 为 null = 整图，越界夹到图内，夹成 0
-     * 面积则不画、不报错。采样表每列/每行各算一次，内层循环没有除法。
+     * 设备缓存按「图像身份 + 源区 + 目标设备尺寸」存紧凑采样；命中直接合成，
+     * 采样表与源步长只付一次。缓存与直画公式逐字相同。
      */
     public function drawImage(ImageHandle $image, ?Rect $src, Rect $dst): void
     {
@@ -1157,17 +1348,16 @@ final class RasterCanvas implements SurfaceCanvas
         $iw = (int) $image->width;
         $ih = (int) $image->height;
 
-        // ① 源区域（图像像素坐标，夹到图内）
         if ($src === null) {
             $sx0 = 0.0;
             $sy0 = 0.0;
             $sx1 = (float) $iw;
             $sy1 = (float) $ih;
         } else {
-            $sx0 = max(0.0, $src->left);
-            $sy0 = max(0.0, $src->top);
-            $sx1 = min((float) $iw, $src->right());
-            $sy1 = min((float) $ih, $src->bottom());
+            $sx0 = \max(0.0, $src->left);
+            $sy0 = \max(0.0, $src->top);
+            $sx1 = \min((float) $iw, $src->right());
+            $sy1 = \min((float) $ih, $src->bottom());
         }
         $sw = $sx1 - $sx0;
         $sh = $sy1 - $sy0;
@@ -1175,27 +1365,115 @@ final class RasterCanvas implements SurfaceCanvas
             return;
         }
 
-        // ② 目标区域（设备像素；逻辑 → 物理只走 toDevice）
         $device = $this->toDevice($dst);
-        $dx0 = (int) round($device->left);
-        $dy0 = (int) round($device->top);
-        $dw = (int) round($device->width);
-        $dh = (int) round($device->height);
+        $dx0 = (int) \round($device->left);
+        $dy0 = (int) \round($device->top);
+        $dw = (int) \round($device->width);
+        $dh = (int) \round($device->height);
         if ($dw <= 0 || $dh <= 0) {
             return;
         }
 
-        // ③ 夹到画布 + 矩形裁剪（路径裁剪在像素层另算，见 ⑤）
-        $x0 = max($dx0, 0, (int) $this->clip->left);
-        $x1 = min($dx0 + $dw, $this->width, (int) $this->clip->right());
-        $y0 = max($dy0, 0, (int) $this->clip->top);
-        $y1 = min($dy0 + $dh, $this->height, (int) $this->clip->bottom());
+        $x0 = \max($dx0, 0, (int) $this->clip->left);
+        $x1 = \min($dx0 + $dw, $this->width, (int) $this->clip->right());
+        $y0 = \max($dy0, 0, (int) $this->clip->top);
+        $y1 = \min($dy0 + $dh, $this->height, (int) $this->clip->bottom());
         if ($x0 >= $x1 || $y0 >= $y1) {
             return;
         }
 
-        // ④ 采样表：目标像素中心反算源像素下标（夹到源区域内，防越界）
-        //   用 if 不用嵌套三元：tpc 对 `?:` 的 codegen 会撞 C2678，只有 T2 构建看得到。
+        $cache = $this->rasterCache;
+        if ($cache !== null && $dw * $dh <= self::TILE_MAX_PIXELS) {
+            $key = $image->id() . '@' . $sx0 . ',' . $sy0 . ',' . $sw . ',' . $sh . '@' . $dw . ',' . $dh;
+            $tile = $cache->findImageTile($key);
+            if ($tile === null) {
+                $tile = $this->buildImageTile($image, $iw, $ih, $sx0, $sy0, $sw, $sh, $dw, $dh);
+                $cache->storeImageTile($key, $tile);
+            }
+            $this->blitImageTile($tile, $dx0, $dy0, $x0, $x1, $y0, $y1);
+
+            return;
+        }
+
+        $this->drawImageDirect($image, $iw, $ih, $sx0, $sy0, $sw, $sh, $dx0, $dy0, $dw, $dh, $x0, $x1, $y0, $y1);
+    }
+
+    /** 采样到目标设备尺寸的紧凑 RGBA（未预乘，保持直画同一份源值）。 */
+    private function buildImageTile(
+        ImageHandle $image,
+        int $iw,
+        int $ih,
+        float $sx0,
+        float $sy0,
+        float $sw,
+        float $sh,
+        int $dw,
+        int $dh,
+    ): ImageTile {
+        $cols = [];
+        for ($i = 0; $i < $dw; $i++) {
+            $sx = (int) ($sx0 + ($i + 0.5) / $dw * $sw);
+            if ($sx >= $iw) {
+                $sx = $iw - 1;
+            }
+            if ($sx < 0) {
+                $sx = 0;
+            }
+            $cols[] = $sx;
+        }
+        $rows = [];
+        for ($j = 0; $j < $dh; $j++) {
+            $sy = (int) ($sy0 + ($j + 0.5) / $dh * $sh);
+            if ($sy >= $ih) {
+                $sy = $ih - 1;
+            }
+            if ($sy < 0) {
+                $sy = 0;
+            }
+            $rows[] = $sy;
+        }
+
+        $rgba = $image->rgba();
+        $stride = $iw * 4;
+        $out = \str_repeat("\x00", $dw * $dh * 4);
+        $opaque = true;
+        $o = 0;
+        foreach ($rows as $sy) {
+            $srcRow = $sy * $stride;
+            foreach ($cols as $sx) {
+                $si = $srcRow + $sx * 4;
+                $out[$o] = $rgba[$si];
+                $out[$o + 1] = $rgba[$si + 1];
+                $out[$o + 2] = $rgba[$si + 2];
+                $out[$o + 3] = $rgba[$si + 3];
+                if ($rgba[$si + 3] !== "\xFF") {
+                    $opaque = false;
+                }
+                $o += 4;
+            }
+        }
+
+        return new ImageTile($dw, $dh, $out, $opaque);
+    }
+
+    /** 无缓存 / 超大图直画（每帧重算采样表）。 */
+    private function drawImageDirect(
+        ImageHandle $image,
+        int $iw,
+        int $ih,
+        float $sx0,
+        float $sy0,
+        float $sw,
+        float $sh,
+        int $dx0,
+        int $dy0,
+        int $dw,
+        int $dh,
+        int $x0,
+        int $x1,
+        int $y0,
+        int $y1,
+    ): void {
         $colSrc = [];
         for ($x = $x0; $x < $x1; $x++) {
             $sx = (int) ($sx0 + ($x - $dx0 + 0.5) / $dw * $sw);
@@ -1219,20 +1497,15 @@ final class RasterCanvas implements SurfaceCanvas
             $rowSrc[$y - $y0] = $sy;
         }
 
-        // ⑤ 层不透明度乘到**源 alpha** 上，不改 RGB（改 RGB 会把半透明覆盖变成变暗）
-        $factor = $this->layerAlpha === [] ? 1.0 : $this->layerAlpha[count($this->layerAlpha) - 1];
-
         $rgba = $image->rgba();
         $stride = $iw * 4;
         $canvasW = $this->width;
 
-        // foreach 的键值变量必须换名（`$srcY` 而非 `$sy`）：`$sy` 已被上面的 for
-        // 推成 `php::Int`，再写入 `php::Var` 会撞 C2679 类错误，只有 T2 看得到。
         foreach ($rowSrc as $rowIdx => $srcY) {
             $y = $y0 + $rowIdx;
             $rowSpans = $this->clipRowSpansForRow($y);
             if ($rowSpans === []) {
-                continue; // 该行被路径裁光
+                continue;
             }
             $srcRow = $srcY * $stride;
             foreach ($colSrc as $colIdx => $srcX) {
@@ -1242,18 +1515,11 @@ final class RasterCanvas implements SurfaceCanvas
                 }
 
                 $si = $srcRow + $srcX * 4;
-                $sa = ord($rgba[$si + 3]);
+                $sa = \ord($rgba[$si + 3]);
                 if ($sa === 0) {
                     continue;
                 }
-                if ($factor < 1.0) {
-                    $sa = (int) round($sa * $factor);
-                    if ($sa <= 0) {
-                        continue;
-                    }
-                }
 
-                // source-over，与 blend() 逐字同式（只是省掉 Color 对象）
                 $p = ($y * $canvasW + $x) * 4;
                 if ($sa === 255) {
                     $this->pixels[$p] = $rgba[$si];
@@ -1263,10 +1529,80 @@ final class RasterCanvas implements SurfaceCanvas
                     continue;
                 }
                 $inverse = 255 - $sa;
-                $this->pixels[$p] = chr((int) round((ord($rgba[$si]) * $sa + ord($this->pixels[$p]) * $inverse) / 255));
-                $this->pixels[$p + 1] = chr((int) round((ord($rgba[$si + 1]) * $sa + ord($this->pixels[$p + 1]) * $inverse) / 255));
-                $this->pixels[$p + 2] = chr((int) round((ord($rgba[$si + 2]) * $sa + ord($this->pixels[$p + 2]) * $inverse) / 255));
-                $this->pixels[$p + 3] = chr(min(255, $sa + (int) round(ord($this->pixels[$p + 3]) * $inverse / 255)));
+                $this->pixels[$p] = \chr((int) \round((\ord($rgba[$si]) * $sa + \ord($this->pixels[$p]) * $inverse) / 255));
+                $this->pixels[$p + 1] = \chr((int) \round((\ord($rgba[$si + 1]) * $sa + \ord($this->pixels[$p + 1]) * $inverse) / 255));
+                $this->pixels[$p + 2] = \chr((int) \round((\ord($rgba[$si + 2]) * $sa + \ord($this->pixels[$p + 2]) * $inverse) / 255));
+                $this->pixels[$p + 3] = \chr(\min(255, $sa + (int) \round(\ord($this->pixels[$p + 3]) * $inverse / 255)));
+            }
+        }
+    }
+
+    /** 紧凑采样位图按设备像素合成到画布；公式与 `drawImageDirect()` 逐字节相同。 */
+    private function blitImageTile(ImageTile $tile, int $dx0, int $dy0, int $x0, int $x1, int $y0, int $y1): void
+    {
+        $tw = $tile->width;
+        $stride = $tw * 4;
+        $pixels = $tile->pixels;
+        $canvasW = $this->width;
+
+        if ($tile->opaque && $this->clipRows === null) {
+            $canvasStride = $canvasW * 4;
+            $leftBytes = $x0 * 4;
+            $rightStart = $x1 * 4;
+            $rightBytes = ($canvasW - $x1) * 4;
+            $copyLen = ($x1 - $x0) * 4;
+            $tx0 = $x0 - $dx0;
+            $ty0 = $y0 - $dy0;
+            $parts = [];
+            if ($y0 > 0) {
+                $parts[] = \substr($this->pixels, 0, $y0 * $canvasStride);
+            }
+            for ($y = $y0; $y < $y1; $y++) {
+                $rowStart = $y * $canvasStride;
+                if ($leftBytes > 0) {
+                    $parts[] = \substr($this->pixels, $rowStart, $leftBytes);
+                }
+                $parts[] = \substr($pixels, ($ty0 + ($y - $y0)) * $stride + $tx0 * 4, $copyLen);
+                if ($rightBytes > 0) {
+                    $parts[] = \substr($this->pixels, $rowStart + $rightStart, $rightBytes);
+                }
+            }
+            if ($y1 < $this->height) {
+                $parts[] = \substr($this->pixels, $y1 * $canvasStride);
+            }
+            $this->pixels = \implode('', $parts);
+
+            return;
+        }
+
+        for ($y = $y0; $y < $y1; $y++) {
+            $rowSpans = $this->clipRowSpansForRow($y);
+            if ($rowSpans === []) {
+                continue;
+            }
+            $tileRow = ($y - $dy0) * $stride;
+            for ($x = $x0; $x < $x1; $x++) {
+                if ($rowSpans !== null && !$this->spanHasPixel($rowSpans, $x)) {
+                    continue;
+                }
+                $ti = $tileRow + ($x - $dx0) * 4;
+                $sa = \ord($pixels[$ti + 3]);
+                if ($sa === 0) {
+                    continue;
+                }
+                $p = ($y * $canvasW + $x) * 4;
+                if ($sa === 255) {
+                    $this->pixels[$p] = $pixels[$ti];
+                    $this->pixels[$p + 1] = $pixels[$ti + 1];
+                    $this->pixels[$p + 2] = $pixels[$ti + 2];
+                    $this->pixels[$p + 3] = "\xFF";
+                    continue;
+                }
+                $inverse = 255 - $sa;
+                $this->pixels[$p] = \chr((int) \round((\ord($pixels[$ti]) * $sa + \ord($this->pixels[$p]) * $inverse) / 255));
+                $this->pixels[$p + 1] = \chr((int) \round((\ord($pixels[$ti + 1]) * $sa + \ord($this->pixels[$p + 1]) * $inverse) / 255));
+                $this->pixels[$p + 2] = \chr((int) \round((\ord($pixels[$ti + 2]) * $sa + \ord($this->pixels[$p + 2]) * $inverse) / 255));
+                $this->pixels[$p + 3] = \chr(\min(255, $sa + (int) \round(\ord($this->pixels[$p + 3]) * $inverse / 255)));
             }
         }
     }
@@ -1276,40 +1612,273 @@ final class RasterCanvas implements SurfaceCanvas
         $this->unsupportedOp('drawShadow', 'Optional');
     }
 
+    /** 绘制保留层：直接展开回放（属性读当前值） */
+    public function drawLayer(Layer $layer): void
+    {
+        $layer->replay($this);
+    }
+
     /**
-     * 压入层：alpha 乘数栈，不是真离屏。
+     * 绘制一张命令流：设备光栅缓存命中 ⇒ 整张位图按设备像素合成（不重放命令、不重光栅）；
+     * 未命中 / 不宜缓存 / 矩阵模式 ⇒ 逐条回放。
      *
-     * 乘数随每个 draw 的颜色 alpha 算下去，嵌套时相乘；层内重叠子各乘一次 ⇒ 比
-     * Skia 的先合成再乘更透。这是有意的近似。
+     * ★ 缓存路径把平移吸附到设备像素网格（`round(offset·dpr)`）：位图按零偏移的设备
+     *   网格光栅，只能按整设备像素摆；首次只登记不缓存，但同样吸附 ⇒ 首帧与后续帧
+     *   不会差半像素（裸画布没有缓存，走原回放，golden 不受影响）。
+     */
+    public function drawPicture(DisplayList $picture): void
+    {
+        if ($this->pictureDepth > 32) {
+            Errors::report('RasterCanvas::drawPicture() 嵌套超过 32 层，疑似自引用环');
+
+            return;
+        }
+        $cache = $this->rasterCache;
+        if ($cache === null || $this->transform !== null || $picture->count() === 0) {
+            $this->replayPicture($picture, 0.0, 0.0);
+
+            return;
+        }
+        $bounds = $picture->bounds();
+        if ($bounds === null || !$picture->isSelfContained()) {
+            $this->replayPicture($picture, 0.0, 0.0);
+
+            return;
+        }
+
+        $dpr = (float) $this->scale->dpr;
+        $dx0 = (int) \floor(((float) $bounds->left) * $dpr);
+        $dy0 = (int) \floor(((float) $bounds->top) * $dpr);
+        $dw = (int) \ceil(((float) $bounds->right()) * $dpr) - $dx0;
+        $dh = (int) \ceil(((float) $bounds->bottom()) * $dpr) - $dy0;
+        if ($dw <= 0 || $dh <= 0 || $dw * $dh > self::TILE_MAX_PIXELS) {
+            $this->replayPicture($picture, 0.0, 0.0);
+
+            return;
+        }
+
+        $key = $picture->id() . '@' . $dx0 . ',' . $dy0 . ',' . $dw . ',' . $dh . '@' . (string) $dpr;
+        $tile = $cache->find($key);
+        if ($tile === null) {
+            if (!$cache->admit($key)) {
+                $snapX = \round($this->offsetX * $dpr) / $dpr - $this->offsetX;
+                $snapY = \round($this->offsetY * $dpr) / $dpr - $this->offsetY;
+                $this->replayPicture($picture, $snapX, $snapY);
+
+                return;
+            }
+            $tile = $this->rasterizePicture($picture, $dx0, $dy0, $dw, $dh);
+            if ($tile === null) {
+                $this->replayPicture($picture, 0.0, 0.0);
+
+                return;
+            }
+            $cache->store($key, $tile);
+        }
+
+        $px = $dx0 + (int) \round($this->offsetX * $dpr);
+        $py = $dy0 + (int) \round($this->offsetY * $dpr);
+        $this->blitTile($tile, $px, $py);
+    }
+
+    /** 直接回放命令流（可带设备像素吸附的额外平移），带递归深度记账 */
+    private function replayPicture(DisplayList $picture, float $snapX, float $snapY): void
+    {
+        ++$this->pictureDepth;
+        if ($snapX !== 0.0 || $snapY !== 0.0) {
+            $this->save();
+            $this->translate($snapX, $snapY);
+            $picture->replay($this);
+            $this->restore();
+        } else {
+            $picture->replay($this);
+        }
+        --$this->pictureDepth;
+    }
+
+    /**
+     * 把命令流光栅成一张位图：位图原点 = 零偏移设备网格上的 `(dx0, dy0)`，
+     * 所以回放偏移是 `(-dx0/dpr, -dy0/dpr)`（与直画时每个 op 的量化逐像素等价）。
+     */
+    private function rasterizePicture(DisplayList $picture, int $dx0, int $dy0, int $dw, int $dh): ?RasterTile
+    {
+        $dpr = (float) $this->scale->dpr;
+        $tile = new self($dw, $dh, null, $this->scale, $this->rasterCache);
+        $tile->translate(-(float) $dx0 / $dpr, -(float) $dy0 / $dpr);
+        ++$this->pictureDepth;
+        $picture->replay($tile);
+        --$this->pictureDepth;
+        $tile->assertFrameBalanced();
+        $pixels = $tile->toRgba();
+        if (\strlen($pixels) !== $dw * $dh * 4) {
+            return null;
+        }
+
+        return new RasterTile($dw, $dh, self::isOpaqueTile($pixels), $pixels, 0);
+    }
+
+    /** 位图按设备像素 1:1 合成到 `($px, $py)`（source-over，尊重矩形与路径裁剪） */
+    private function blitTile(RasterTile $tile, int $px, int $py): void
+    {
+        $tw = (int) $tile->width;
+        $th = (int) $tile->height;
+        $x0 = \max($px, 0, (int) $this->clip->left);
+        $x1 = \min($px + $tw, $this->width, (int) $this->clip->right());
+        $y0 = \max($py, 0, (int) $this->clip->top);
+        $y1 = \min($py + $th, $this->height, (int) $this->clip->bottom());
+        if ($x0 >= $x1 || $y0 >= $y1) {
+            return;
+        }
+        $src = $tile->pixels;
+        $stride = $tw * 4;
+        $canvasW = $this->width;
+        if ($tile->opaque && $this->clipRows === null) {
+            // 不透明且无路径裁剪：整行切片拼一次（每字节只拷一次）；逐行 substr_replace
+            // 会把整张画布拷 rows 遍，命中缓存反而比直画慢。
+            $canvasStride = $canvasW * 4;
+            $leftBytes = $x0 * 4;
+            $rightStart = $x1 * 4;
+            $rightBytes = ($canvasW - $x1) * 4;
+            $copyLen = ($x1 - $x0) * 4;
+            $parts = [];
+            if ($y0 > 0) {
+                $parts[] = \substr($this->pixels, 0, $y0 * $canvasStride);
+            }
+            for ($y = $y0; $y < $y1; $y++) {
+                $rowStart = $y * $canvasStride;
+                if ($leftBytes > 0) {
+                    $parts[] = \substr($this->pixels, $rowStart, $leftBytes);
+                }
+                $parts[] = \substr($src, ($y - $py) * $stride + ($x0 - $px) * 4, $copyLen);
+                if ($rightBytes > 0) {
+                    $parts[] = \substr($this->pixels, $rowStart + $rightStart, $rightBytes);
+                }
+            }
+            if ($y1 < $this->height) {
+                $parts[] = \substr($this->pixels, $y1 * $canvasStride);
+            }
+            $this->pixels = \implode('', $parts);
+
+            return;
+        }
+        for ($y = $y0; $y < $y1; $y++) {
+            $rowSpans = $this->clipRowSpansForRow($y);
+            if ($rowSpans === []) {
+                continue;
+            }
+            $srcRow = ($y - $py) * $stride;
+            for ($x = $x0; $x < $x1; $x++) {
+                if ($rowSpans !== null && !$this->spanHasPixel($rowSpans, $x)) {
+                    continue;
+                }
+                $si = $srcRow + ($x - $px) * 4;
+                $sa = \ord($src[$si + 3]);
+                if ($sa === 0) {
+                    continue;
+                }
+                $p = ($y * $canvasW + $x) * 4;
+                if ($sa === 255) {
+                    $this->pixels[$p] = $src[$si];
+                    $this->pixels[$p + 1] = $src[$si + 1];
+                    $this->pixels[$p + 2] = $src[$si + 2];
+                    $this->pixels[$p + 3] = "\xFF";
+                    continue;
+                }
+                // 预乘 source-over，与 popLayer() 逐字同式
+                $inv = 255 - $sa;
+                $this->pixels[$p] = \chr((int) \round((\ord($src[$si]) * 255 + \ord($this->pixels[$p]) * $inv) / 255));
+                $this->pixels[$p + 1] = \chr((int) \round((\ord($src[$si + 1]) * 255 + \ord($this->pixels[$p + 1]) * $inv) / 255));
+                $this->pixels[$p + 2] = \chr((int) \round((\ord($src[$si + 2]) * 255 + \ord($this->pixels[$p + 2]) * $inv) / 255));
+                $this->pixels[$p + 3] = \chr(\min(255, $sa + (int) \round(\ord($this->pixels[$p + 3]) * $inv / 255)));
+            }
+        }
+    }
+
+    private static function isOpaqueTile(string $pixels): bool
+    {
+        $n = \strlen($pixels);
+        for ($i = 3; $i < $n; $i += 4) {
+            if ($pixels[$i] !== "\xFF") {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * 压入离屏层：换上一块全透明同尺寸缓冲，层内内容先画在它上面。
      */
     public function pushLayer(float $opacity): void
     {
-        $top = $this->layerAlpha === [] ? 1.0 : $this->layerAlpha[count($this->layerAlpha) - 1];
-        $this->layerAlpha[] = $top * max(0.0, min(1.0, $opacity));
-    }
-
-    public function popLayer(): void
-    {
-        if ($this->layerAlpha === []) {
-            return; // 未配对由录制侧拦截
-        }
-        array_pop($this->layerAlpha);
+        $this->layers[] = [
+            $this->pixels,
+            \max(0.0, \min(1.0, $opacity)),
+            \max(0, (int) $this->clip->left),
+            \max(0, (int) $this->clip->top),
+            \min($this->width, (int) $this->clip->right()),
+            \min($this->height, (int) $this->clip->bottom()),
+        ];
+        $this->pixels = str_repeat("\x00", $this->width * $this->height * 4);
     }
 
     /**
-     * 层不透明度栈作用到颜色上。空栈 / 栈顶 >= 1 时原样返回（不造新 Color）。
+     * 弹出离屏层：把本层缓冲按不透明度合成回父缓冲，再恢复父缓冲。
+     *
+     * 预乘源色按 `factor` 缩放后做 source-over：`out = src*f + dst*(1 - a*f)`。
+     * 只扫压栈时裁剪区内的像素：层内绘制都受那圈裁剪，外面恒透明，跳过逐值等价。
      */
-    private function effectiveColor(Color $color): Color
+    public function popLayer(): void
     {
-        if ($this->layerAlpha === []) {
-            return $color;
+        $frame = array_pop($this->layers);
+        if ($frame === null) {
+            return; // 未配对由录制侧拦截
         }
-        $factor = $this->layerAlpha[count($this->layerAlpha) - 1];
-        if ($factor >= 1.0) {
-            return $color;
+        $layerPixels = $this->pixels;
+        $this->pixels = $frame[0];
+        $factor = (float) $frame[1];
+        if ($factor <= 0.0) {
+            return;
         }
-
-        return new Color($color->r, $color->g, $color->b, (int) round($color->a * $factor));
+        $x0 = (int) $frame[2];
+        $y0 = (int) $frame[3];
+        $x1 = (int) $frame[4];
+        $y1 = (int) $frame[5];
+        $width = $this->width;
+        for ($y = $y0; $y < $y1; $y++) {
+            $rowBase = $y * $width;
+            for ($x = $x0; $x < $x1; $x++) {
+                $p = ($rowBase + $x) * 4;
+                $sa = \ord($layerPixels[$p + 3]);
+                if ($sa === 0) {
+                    continue;
+                }
+                $sr = \ord($layerPixels[$p]);
+                $sg = \ord($layerPixels[$p + 1]);
+                $sb = \ord($layerPixels[$p + 2]);
+                if ($factor < 1.0) {
+                    $sr = (int) \round($sr * $factor);
+                    $sg = (int) \round($sg * $factor);
+                    $sb = (int) \round($sb * $factor);
+                    $sa = (int) \round($sa * $factor);
+                    if ($sa === 0) {
+                        continue;
+                    }
+                }
+                if ($sa === 255) {
+                    $this->pixels[$p] = \chr($sr);
+                    $this->pixels[$p + 1] = \chr($sg);
+                    $this->pixels[$p + 2] = \chr($sb);
+                    $this->pixels[$p + 3] = "\xFF";
+                    continue;
+                }
+                $inv = 255 - $sa;
+                $this->pixels[$p] = \chr((int) \round(($sr * 255 + \ord($this->pixels[$p]) * $inv) / 255));
+                $this->pixels[$p + 1] = \chr((int) \round(($sg * 255 + \ord($this->pixels[$p + 1]) * $inv) / 255));
+                $this->pixels[$p + 2] = \chr((int) \round(($sb * 255 + \ord($this->pixels[$p + 2]) * $inv) / 255));
+                $this->pixels[$p + 3] = \chr(\min(255, $sa + (int) \round(\ord($this->pixels[$p + 3]) * $inv / 255)));
+            }
+        }
     }
 
     /**
@@ -1464,10 +2033,64 @@ final class RasterCanvas implements SurfaceCanvas
         return $this->scale->deviceRect($rect, $this->offsetX, $this->offsetY);
     }
 
+    /** 缓存字形：只遍历非零墨点，内联 source-over（与 `blendBitmap()` 逐字节同式） */
+    private function blendGlyphMask(GlyphMask $mask, Color $color, float $penX, float $baselineY): void
+    {
+        if ($this->clipRows !== null) {
+            $this->blendBitmap($mask->bitmap, $color, $penX, $baselineY);
+
+            return;
+        }
+        $colorAlpha = $color->a;
+        if ($colorAlpha === 0) {
+            return;
+        }
+        $left = (int) \round($this->scale->deviceX($penX)) + $mask->bitmap->bearingX;
+        $top = (int) \round($this->scale->deviceY($baselineY)) + $mask->bitmap->bearingY;
+
+        $clipLeft = (int) $this->clip->left;
+        $clipRight = (int) $this->clip->right();
+        $clipTop = (int) $this->clip->top;
+        $clipBottom = (int) $this->clip->bottom();
+        $canvasW = $this->width;
+        $canvasH = $this->height;
+        $cr = $color->r;
+        $cg = $color->g;
+        $cb = $color->b;
+
+        foreach ($mask->ink as $ink) {
+            $x = $left + $ink[0];
+            if ($x < 0 || $x >= $canvasW || $x < $clipLeft || $x >= $clipRight) {
+                continue;
+            }
+            $y = $top + $ink[1];
+            if ($y < 0 || $y >= $canvasH || $y < $clipTop || $y >= $clipBottom) {
+                continue;
+            }
+            $coverage = $ink[2];
+            $alpha = $colorAlpha === 255 ? $coverage : \intdiv($colorAlpha * $coverage + 127, 255);
+            if ($alpha <= 0) {
+                continue;
+            }
+            $i = ($y * $canvasW + $x) * 4;
+            if ($alpha >= 255) {
+                $this->pixels[$i] = \chr($cr);
+                $this->pixels[$i + 1] = \chr($cg);
+                $this->pixels[$i + 2] = \chr($cb);
+                $this->pixels[$i + 3] = "\xFF";
+                continue;
+            }
+            $inverse = 255 - $alpha;
+            $this->pixels[$i] = \chr(\intdiv($cr * $alpha + \ord($this->pixels[$i]) * $inverse + 127, 255));
+            $this->pixels[$i + 1] = \chr(\intdiv($cg * $alpha + \ord($this->pixels[$i + 1]) * $inverse + 127, 255));
+            $this->pixels[$i + 2] = \chr(\intdiv($cb * $alpha + \ord($this->pixels[$i + 2]) * $inverse + 127, 255));
+            $this->pixels[$i + 3] = \chr(\min(255, $alpha + \intdiv(\ord($this->pixels[$i + 3]) * $inverse + 127, 255)));
+        }
+    }
+
     /** 覆盖位图按 source-over 混合（覆盖率即 alpha） */
     private function blendBitmap(GlyphBitmap $bitmap, Color $color, float $penX, float $baselineY): void
     {
-        $color = $this->effectiveColor($color);
         // 位图已在设备像素空间：`bearingX/Y` 是相对笔位的偏移
         $left = (int) round($this->scale->deviceX($penX)) + $bitmap->bearingX;
         $top = (int) round($this->scale->deviceY($baselineY)) + $bitmap->bearingY;
@@ -1503,7 +2126,6 @@ final class RasterCanvas implements SurfaceCanvas
 
     private function rasterize(Rect $rect, float $radius, Color $color, ?Rect $hole, float $holeRadius, ?Gradient $gradient = null): void
     {
-        $color = $this->effectiveColor($color);
         if ($color->a === 0) {
             return;
         }

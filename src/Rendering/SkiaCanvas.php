@@ -17,13 +17,17 @@ use Drift\Text\Paragraph;
 use function drift_skia_blur_backdrop;
 use function drift_skia_canvas_create;
 use function drift_skia_canvas_destroy;
+use function drift_skia_canvas_snapshot_image;
+use function drift_skia_clear_rect;
 use function drift_skia_concat;
 use function drift_skia_clear_source;
 use function drift_skia_draw_glyphs;
 use function drift_skia_draw_image;
+use function drift_skia_draw_layer_image;
 use function drift_skia_draw_path;
 use function drift_skia_draw_rect;
 use function drift_skia_draw_shadow;
+use function drift_skia_draw_stored_path;
 use function drift_skia_image_upload;
 use function drift_skia_pop_clip;
 use function drift_skia_pop_layer;
@@ -35,6 +39,7 @@ use function drift_skia_restore;
 use function drift_skia_save;
 use function drift_skia_set_dash;
 use function drift_skia_set_gradient;
+use function drift_skia_store_path;
 use function drift_skia_translate;
 
 /**
@@ -71,11 +76,21 @@ final class SkiaCanvas implements SurfaceCanvas
     /** 当前是否真挂着渐变/虚线源（只有挂了才发 clear_source，免得每次 draw 多一次桥调用） */
     private bool $sourceActive = false;
 
+    /** 光栅缓存单张位图上限（设备像素）：超了直画，不占预算（4 MiB） */
+    private const int TILE_MAX_PIXELS = 1048576;
+
+    /** 桥侧图像 / 层位图 / 路径 id 分配器（进程内单调，不与 `ImageHandle` 的 id 混用） */
+    private static int $nextResourceImage = 1;
+
+    /** `drawPicture()` 递归深度：病态自引用环保护 */
+    private int $pictureDepth = 0;
+
     public function __construct(
         private readonly int $width,
         private readonly int $height,
         ?Color $background = null,
         ?Scale $scale = null,
+        private readonly ?RasterCache $rasterCache = null,
     ) {
         $this->scale = $scale ?? Scale::identity();
 
@@ -108,6 +123,25 @@ final class SkiaCanvas implements SurfaceCanvas
     public function nativeHandle(): ?int
     {
         return $this->handle !== 0 ? $this->handle : null;
+    }
+
+    public function clearRegion(Rect $rect, Color $color): void
+    {
+        if ($this->handle === 0) {
+            return;
+        }
+        $device = $this->toDevice($rect);
+        if ($device->width <= 0.0 || $device->height <= 0.0) {
+            return;
+        }
+        drift_skia_clear_rect(
+            $this->handle,
+            $device->left,
+            $device->top,
+            $device->width,
+            $device->height,
+            $color->toArgb(),
+        );
     }
 
     /** 原始 RGBA 字节流（行优先，每像素 4 字节）—— 与 `RasterCanvas::toRgba()` 同格式 */
@@ -476,17 +510,51 @@ final class SkiaCanvas implements SurfaceCanvas
      */
     public function drawPath(Path $path, Paint $paint): void
     {
-        if ($this->handle === 0) {
+        if ($this->handle === 0 || $path->isEmpty()) {
             return;
         }
-        if ($path->isEmpty()) {
+
+        $widthPx = $this->scale->deviceLength((float) $paint->strokeWidth);
+        $argb = $paint->color->toArgb();
+        $cache = $this->rasterCache;
+        if ($cache === null) {
+            [$count, $verbs, $coords] = $this->packPath($path);
+            $this->drawSkiaPathBytes($count, $verbs, $coords, $argb, $paint, $widthPx);
+
+            return;
+        }
+
+        $key = $path->signature() . '@' . $this->offsetX . ',' . $this->offsetY . '@' . (string) $this->scale->dpr;
+        $resource = $cache->findPathResource($key);
+        if ($resource !== null) {
+            $this->drawSkiaStoredPath($resource, $argb, $paint, $widthPx);
+
             return;
         }
 
         [$count, $verbs, $coords] = $this->packPath($path);
-        $widthPx = $this->scale->deviceLength((float) $paint->strokeWidth);
-        $argb = $paint->color->toArgb();
+        $pathId = self::$nextResourceImage++;
+        if (!drift_skia_store_path($pathId, $count, $verbs, $coords)) {
+            $this->drawSkiaPathBytes($count, $verbs, $coords, $argb, $paint, $widthPx);
 
+            return;
+        }
+        $resource = new PathResource($pathId, 64 + $count * 96);
+        $stored = $cache->storePathResource($key, $resource);
+        $this->drawSkiaStoredPath($resource, $argb, $paint, $widthPx);
+        if (!$stored) {
+            $resource->release();
+        }
+    }
+
+    private function drawSkiaPathBytes(
+        int $count,
+        string $verbs,
+        string $coords,
+        int $argb,
+        Paint $paint,
+        float $widthPx,
+    ): void {
         $this->applyPaintSource($paint);
         $t = SurfaceProfile::$on ? \hrtime(true) : 0;
         drift_skia_draw_path(
@@ -494,6 +562,21 @@ final class SkiaCanvas implements SurfaceCanvas
             $count,
             $verbs,
             $coords,
+            $argb,
+            $paint->isStroke(),
+            $widthPx,
+        );
+        $this->opAdd('op:path', $t);
+        $this->clearPaintSource();
+    }
+
+    private function drawSkiaStoredPath(PathResource $resource, int $argb, Paint $paint, float $widthPx): void
+    {
+        $this->applyPaintSource($paint);
+        $t = SurfaceProfile::$on ? \hrtime(true) : 0;
+        drift_skia_draw_stored_path(
+            $this->handle,
+            $resource->pathId,
             $argb,
             $paint->isStroke(),
             $widthPx,
@@ -527,8 +610,33 @@ final class SkiaCanvas implements SurfaceCanvas
         }
 
         $t = SurfaceProfile::$on ? \hrtime(true) : 0;
-        // 先按身份问一次：命中就只过几何（几十字节），miss 才把像素过桥。
-        //   同一 `ImageHandle` 跨帧复用，滚动列表里省掉的是每帧整幅重传 + 重拷贝。
+        $cache = $this->rasterCache;
+        if ($cache !== null) {
+            $key = (string) $image->id();
+            $resource = $cache->findImageResource($key);
+            $stored = true;
+            if ($resource === null) {
+                $imageId = self::$nextResourceImage++;
+                drift_skia_image_upload($imageId, $image->rgba(), $image->width, $image->height);
+                $resource = new ImageResource($imageId, $image->width, $image->height);
+                $stored = $cache->storeImageResource($key, $resource);
+            }
+            drift_skia_draw_image(
+                $this->handle,
+                $resource->imageId,
+                $sx, $sy, $sw, $sh,
+                $device->left, $device->top, $device->width, $device->height,
+                $hasSrc,
+            );
+            if (!$stored) {
+                $resource->release();
+            }
+            $this->opAdd('op:image', $t, (int) \round($device->width * $device->height));
+
+            return;
+        }
+
+        // 无设备资源表（测试 / 独立画布）：沿用身份探测，命中只过几何。
         $drawn = drift_skia_draw_image(
             $this->handle,
             $image->id(),
@@ -570,6 +678,126 @@ final class SkiaCanvas implements SurfaceCanvas
             $this->scale->deviceLength((float) $shadow->blur),
         );
         $this->opAdd('op:shadow', $t, (int) \round($device->width * $device->height));
+    }
+
+    /** 绘制保留层：直接展开回放（属性读当前值） */
+    public function drawLayer(Layer $layer): void
+    {
+        $layer->replay($this);
+    }
+
+    /**
+     * 绘制一张命令流：设备光栅缓存命中 ⇒ 桥侧层位图按设备像素合成（不重放命令）；
+     * 未命中 / 不宜缓存 / 设备模式（CTM 里已有变换）⇒ 逐条回放。
+     *
+     * ★ 与 `RasterCanvas::drawPicture()` 同口径：位图按零偏移设备网格光栅，
+     *   平移吸附到设备像素；首次只登记不缓存（一次性内容不白做光栅）。
+     */
+    public function drawPicture(DisplayList $picture): void
+    {
+        if ($this->pictureDepth > 32) {
+            Errors::report('SkiaCanvas::drawPicture() 嵌套超过 32 层，疑似自引用环');
+
+            return;
+        }
+        $cache = $this->rasterCache;
+        if ($this->handle === 0 || $cache === null || $this->devMode || $picture->count() === 0) {
+            $this->replayPicture($picture, 0.0, 0.0);
+
+            return;
+        }
+        $bounds = $picture->bounds();
+        if ($bounds === null || !$picture->isSelfContained()) {
+            $this->replayPicture($picture, 0.0, 0.0);
+
+            return;
+        }
+
+        $dpr = (float) $this->scale->dpr;
+        $dx0 = (int) \floor(((float) $bounds->left) * $dpr);
+        $dy0 = (int) \floor(((float) $bounds->top) * $dpr);
+        $dw = (int) \ceil(((float) $bounds->right()) * $dpr) - $dx0;
+        $dh = (int) \ceil(((float) $bounds->bottom()) * $dpr) - $dy0;
+        if ($dw <= 0 || $dh <= 0 || $dw * $dh > self::TILE_MAX_PIXELS) {
+            $this->replayPicture($picture, 0.0, 0.0);
+
+            return;
+        }
+
+        $key = $picture->id() . '@' . $dx0 . ',' . $dy0 . ',' . $dw . ',' . $dh . '@' . (string) $dpr;
+        $tile = $cache->find($key);
+        if ($tile === null) {
+            if (!$cache->admit($key)) {
+                $snapX = \round($this->offsetX * $dpr) / $dpr - $this->offsetX;
+                $snapY = \round($this->offsetY * $dpr) / $dpr - $this->offsetY;
+                $this->replayPicture($picture, $snapX, $snapY);
+
+                return;
+            }
+            $tile = $this->rasterizeTile($picture, $dx0, $dy0, $dw, $dh);
+            if ($tile === null) {
+                $this->replayPicture($picture, 0.0, 0.0);
+
+                return;
+            }
+            if (!$cache->store($key, $tile)) {
+                // 预算拒绝：保留本次画面，释放桥侧位图避免泄漏。
+                $px = $dx0 + (int) \round($this->offsetX * $dpr);
+                $py = $dy0 + (int) \round($this->offsetY * $dpr);
+                drift_skia_draw_layer_image($this->handle, $tile->image, (float) $px, (float) $py);
+                $tile->release();
+
+                return;
+            }
+        }
+
+        $px = $dx0 + (int) \round($this->offsetX * $dpr);
+        $py = $dy0 + (int) \round($this->offsetY * $dpr);
+        $t = SurfaceProfile::$on ? \hrtime(true) : 0;
+        drift_skia_draw_layer_image($this->handle, $tile->image, (float) $px, (float) $py);
+        $this->opAdd('op:layer', $t);
+    }
+
+    /** 直接回放命令流（可带设备像素吸附的额外平移），带递归深度记账 */
+    private function replayPicture(DisplayList $picture, float $snapX, float $snapY): void
+    {
+        ++$this->pictureDepth;
+        if ($snapX !== 0.0 || $snapY !== 0.0) {
+            $this->save();
+            $this->translate($snapX, $snapY);
+            $picture->replay($this);
+            $this->restore();
+        } else {
+            $picture->replay($this);
+        }
+        --$this->pictureDepth;
+    }
+
+    /**
+     * 把命令流光栅成离屏 Skia 位图并快照成桥侧层位图（保留 alpha）。
+     * 位图原点 = 零偏移设备网格上的 `(dx0, dy0)`，回放偏移是 `(-dx0/dpr, -dy0/dpr)`。
+     */
+    private function rasterizeTile(DisplayList $picture, int $dx0, int $dy0, int $dw, int $dh): ?RasterTile
+    {
+        $dpr = (float) $this->scale->dpr;
+        $tile = new self($dw, $dh, new Color(0, 0, 0, 0), $this->scale, $this->rasterCache);
+        $handle = $tile->nativeHandle();
+        if ($handle === null) {
+            return null;
+        }
+        $tile->translate(-(float) $dx0 / $dpr, -(float) $dy0 / $dpr);
+        ++$this->pictureDepth;
+        $picture->replay($tile);
+        --$this->pictureDepth;
+        $tile->assertFrameBalanced();
+        $imageId = self::$nextResourceImage++;
+        $ok = drift_skia_canvas_snapshot_image($handle, $imageId);
+        $tile->dispose();
+        if (!$ok) {
+            return null;
+        }
+
+        return new RasterTile($dw, $dh, false, '', $imageId);
     }
 
     /** 压入合成层（P4 · Optional）；不透明度无量纲，不与变换叠加 */

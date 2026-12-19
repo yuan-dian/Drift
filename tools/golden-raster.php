@@ -642,7 +642,17 @@ foreach (PageScenes::names() as $pageName) {
                 $this->background = $color;
             }
 
-            public function beginFrame(float $timestampMs): Canvas
+            public function capabilities(): \Drift\Rendering\CapabilityTable
+            {
+                return \Drift\Rendering\CanvasCapabilities::forProfile(\Drift\Rendering\CanvasCapabilities::PROFILE_SOFT_RASTER);
+            }
+
+            public function supportsDamage(): bool
+            {
+                return false;
+            }
+
+            public function beginFrame(float $timestampMs, ?\Drift\Geometry\DamageRegion $damage = null): Canvas
             {
                 $this->last = new RasterCanvas($this->w, $this->h, $this->background, Scale::of(1.0));
 

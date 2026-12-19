@@ -598,6 +598,11 @@ function drawOpCount(DisplayList $list, int $op): int
         } elseif ($list->opAt($i) === DisplayList::OP_DRAW_LIST) {
             // P2 把嵌套边界收成一条引用命令；"画了 N 个东西"要数整棵树，不是顶层。
             $count += drawOpCount($list->argAt($i, 0), $op);
+        } elseif ($list->opAt($i) === DisplayList::OP_DRAW_LAYER) {
+            $layer = $list->argAt($i, 0);
+            if ($layer instanceof \Drift\Rendering\Layer) {
+                $count += $layer->countOp($op);
+            }
         }
     }
 
@@ -1084,20 +1089,25 @@ $bar = new RenderAppBar(
 $bar->layout(BoxConstraints::tight(new Size(10.0, 10.0)));
 $barList = new DisplayList();
 $bar->paint(new RecordingCanvas($barList));
-$barClipAt = -1;
+$barLayerAt = -1;
+$barClipInLayer = false;
 $barChromeAt = [];
 for ($bi = 0; $bi < $barList->count(); $bi++) {
     $bop = $barList->opAt($bi);
-    if ($bop === DisplayList::OP_PUSH_CLIP) {
-        $barClipAt = $bi;
+    if ($bop === DisplayList::OP_DRAW_LAYER) {
+        $barLayerAt = $bi;
+        $layer = $barList->argAt($bi, 0);
+        if ($layer instanceof \Drift\Rendering\Layer && $layer->containsOp(DisplayList::OP_PUSH_CLIP)) {
+            $barClipInLayer = true;
+        }
     } elseif ($bop === DisplayList::OP_DRAW_RECT) {
         $barChromeAt[] = $bi;
     }
 }
 check(
-    '裁剪 · chrome（背景/边框）画在 pushClip 之前 ⇒ 不被自己裁掉',
-    $barClipAt > 0 && count($barChromeAt) === 2 && max($barChromeAt) < $barClipAt,
-    sprintf('drawRect 在 [%s]，pushClip 在 %d', implode(',', $barChromeAt), $barClipAt),
+    '裁剪 · chrome（背景/边框）画在裁剪层之前 ⇒ 不被自己裁掉',
+    $barLayerAt > 0 && count($barChromeAt) === 2 && max($barChromeAt) < $barLayerAt && $barClipInLayer,
+    sprintf('drawRect 在 [%s]，裁剪层在 %d', implode(',', $barChromeAt), $barLayerAt),
 );
 
 // 值对象
@@ -2041,20 +2051,18 @@ check(
     'rgb=' . $mid->r . ',' . $mid->g . ',' . $mid->b
 );
 
-// ⑨ 重叠近似（**记录为已知近似，不是断言正确**）：层内两个重叠子各乘一次
-//    ⇒ 重叠处比单层更透。这正是 Raster 乘数栈与 Skia 真离屏的唯一差异
-//    （`05` §5.6 的表），夹具的价值是"把有意的差异钉住"。
+// ⑨ 真离屏合成：层内先合成再按 alpha 混合 ⇒ 重叠子与单层同色（不再双乘变淡）。
 $overCanvas = new RasterCanvas(60, 60, Color::white(), Scale::of(1.0));
 $overCanvas->pushLayer(0.5);
 $overCanvas->drawRect(new Rect(0.0, 0.0, 40.0, 60.0), Paint::fill(Color::black()));
 $overCanvas->drawRect(new Rect(20.0, 0.0, 40.0, 60.0), Paint::fill(Color::black()));
 $overCanvas->popLayer();
-// 左段（只被第一个矩形覆盖）= 一次 50% 黑 ≈ 127；中段（两个都覆盖）= 两次 ≈ 63
+// 左段（只被第一个矩形覆盖）与中段（两个都覆盖）都只被层 alpha 乘一次 ≈ 127
 $left = $overCanvas->pixelAt(5, 30);
 $overlap = $overCanvas->pixelAt(30, 30);
 check(
-    'Path · pushLayer 重叠子：重叠处比单层更透（已知近似，05 §5.6）',
-    abs($left->r - 127) <= 2 && abs($overlap->r - 63) <= 3 && $overlap->r < $left->r - 40,
+    'Path · pushLayer 真离屏：重叠子与单层同色（≈127，不再双乘变淡）',
+    abs($left->r - 127) <= 2 && abs($overlap->r - 127) <= 2,
     '左段=' . $left->r . ' 重叠=' . $overlap->r
 );
 

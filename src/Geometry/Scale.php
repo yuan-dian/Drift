@@ -92,6 +92,19 @@ final readonly class Scale
     }
 
     /**
+     * 损伤/裁剪用的外扩量化：左/上向下取整、右/下向上取整，保证只大不小。
+     */
+    public function outwardRect(Rect $rect): Rect
+    {
+        return Rect::fromLtrb(
+            \floor($rect->left * $this->dpr),
+            \floor($rect->top * $this->dpr),
+            \ceil($rect->right() * $this->dpr),
+            \ceil($rect->bottom() * $this->dpr),
+        );
+    }
+
+    /**
      * 逻辑长度 → 设备长度：只乘 `dpr`，不偏移、不取整。
      *
      * 圆角半径、描边宽度、字号、虚线 on/off/phase、阴影、模糊、渐变半径都走这里。

@@ -607,6 +607,35 @@ final class Modifier
         BoxChrome::paint($canvas, $rect, $style);
     }
 
+    /**
+     * 本修饰在盒外可能画到的范围（阴影扩散 + 描边半宽）。
+     * 损伤区用它保证只大不小；不做像素级精确。
+     */
+    public function paintBounds(Rect $box): Rect
+    {
+        $rect = $box;
+        $style = $this->resolvedStyle();
+        $stroke = $style->hasBorder() ? $style->borderWidth : 0.0;
+        if ($stroke > 0.0) {
+            $rect = Rect::fromLtrb(
+                $rect->left - $stroke,
+                $rect->top - $stroke,
+                $rect->right() + $stroke,
+                $rect->bottom() + $stroke,
+            );
+        }
+        foreach ($this->shadows as $s) {
+            $grow = \max(0.0, $s->spread) + $s->blur * 2.0 + 4.0;
+            $l = $box->left - $grow + \min(0.0, $s->dx);
+            $t = $box->top - $grow + \min(0.0, $s->dy);
+            $r = $box->right() + $grow + \max(0.0, $s->dx);
+            $b = $box->bottom() + $grow + \max(0.0, $s->dy);
+            $rect = $rect->union(Rect::fromLtrb($l, $t, $r, $b));
+        }
+
+        return $rect;
+    }
+
     // ── 读：合成（`RenderBox::setMods()` 每次造盒读一次）────────────
 
     /** `opacity == 1` 且平移为 0 ⇒ false（走 `paintComposed()` 的零开销快路） */
@@ -664,7 +693,7 @@ final class Modifier
 
     /**
      * 合成维变了：只影响 `paintComposed()` 在 `paintOrReplay()` **之外**现算的量
-     * （`pushLayer(alpha)` / `translate`）⇒ 本盒缓存里没有它，失效**外层**边界即可。
+     * （保留层属性 `TransformLayer` / `OpacityLayer`）⇒ 本盒缓存里没有它，就地改层即可。
      */
     public const int DIFF_COMPOSE = 4;
 
@@ -720,9 +749,6 @@ final class Modifier
 
         $diff = 0;
 
-        // ★ `transform` 留在这里，不并进合成维：它也在 `paintComposed()` 里现算，但
-        //   `applyTransform()` 只失效外层、**不** `bumpPaintEpoch()` ⇒ 归进合成维会让
-        //   "声明改了但没人排帧"静默不生效。要并就得先给它补一次举手，收益为零。
         if (!$sameStyle
             || $this->shadows != $other->shadows
             || $this->disabled !== $other->disabled
@@ -730,15 +756,17 @@ final class Modifier
             || $this->dim !== $other->dim
             || $this->repaintBoundary !== $other->repaintBoundary
             || $this->clip !== $other->clip
-            || $this->transformCentered !== $other->transformCentered
-            || $this->transform != $other->transform
         ) {
             $diff |= self::DIFF_VISUAL;
         }
 
+        // ★ `transform` 归合成维：它住保留层字段，`applyTransform()` 自己登记损伤并
+        //   `bumpPaintEpoch()` ⇒ 纯变换动画不失效外层缓存。
         if ($this->opacity !== $other->opacity
             || $this->translateX !== $other->translateX
             || $this->translateY !== $other->translateY
+            || $this->transformCentered !== $other->transformCentered
+            || $this->transform != $other->transform
         ) {
             $diff |= self::DIFF_COMPOSE;
         }

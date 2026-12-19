@@ -15,6 +15,25 @@ final class LayerCache
 {
     private ?DisplayList $list = null;
 
+    /** 稳定身份的内容层：重录只替换它的 `picture`，外层缓存的层引用无需改写。 */
+    private PictureLayer $pictureLayer;
+
+    public function __construct()
+    {
+        $this->pictureLayer = new PictureLayer(new DisplayList());
+    }
+
+    public function pictureLayer(): PictureLayer
+    {
+        return $this->pictureLayer;
+    }
+
+    /** 按目标画布的能力表开一张录制画布（给保留层重录内容用）。 */
+    public static function recorder(Canvas $sink): RecordingCanvas
+    {
+        return new RecordingCanvas(new DisplayList(), $sink->capabilities());
+    }
+
     /** 正在录的那一张（`beginRecord()` 与 `endRecord()` 之间非空） */
     private ?RecordingCanvas $recording = null;
 
@@ -54,12 +73,44 @@ final class LayerCache
     public function beginRecord(Canvas $canvas, float $w, float $h): ?Canvas
     {
         $caps = $canvas->capabilities();
-        $cached = $this->list;
-        if ($cached !== null && $this->w === $w && $this->h === $h && $this->caps === $caps->fingerprint()) {
-            $this->miss = 'hit';
-            $cached->replay($canvas);
+        if ($this->tryReuse($w, $h, $caps->fingerprint())) {
+            $cached = $this->list;
+            if ($cached !== null) {
+                $cached->replay($canvas);
+            }
 
             return null;
+        }
+
+        $rec = new RecordingCanvas(new DisplayList(), $caps);
+        $this->recording = $rec;
+
+        return $rec;
+    }
+
+    /**
+     * 与 `beginRecord()` 同判据，但命中时**不**回放（内容层由调用方自己 `drawLayer`）。
+     */
+    public function beginRecordQuiet(Canvas $canvas, float $w, float $h): ?Canvas
+    {
+        $caps = $canvas->capabilities();
+        if ($this->tryReuse($w, $h, $caps->fingerprint())) {
+            return null;
+        }
+
+        $rec = new RecordingCanvas(new DisplayList(), $caps);
+        $this->recording = $rec;
+
+        return $rec;
+    }
+
+    private function tryReuse(float $w, float $h, string $caps): bool
+    {
+        $cached = $this->list;
+        if ($cached !== null && $this->w === $w && $this->h === $h && $this->caps === $caps) {
+            $this->miss = 'hit';
+
+            return true;
         }
 
         if ($cached === null) {
@@ -73,10 +124,7 @@ final class LayerCache
             $this->miss = 'capabilities';
         }
 
-        $rec = new RecordingCanvas(new DisplayList(), $caps);
-        $this->recording = $rec;
-
-        return $rec;
+        return false;
     }
 
     /** 上一次 `beginRecord()` 的结论；`RenderBox` 只在观察者存在时读它。 */
@@ -91,7 +139,7 @@ final class LayerCache
      * ★ 录与放同一次调用里完成 ⇒ 开启边界不会让首帧变黑，也不会有"缓存还没
      *   填上"的中间态需要额外判据。
      */
-    public function endRecord(Canvas $canvas, float $w, float $h): void
+    public function endRecord(Canvas $canvas, float $w, float $h, bool $replay = true): void
     {
         $rec = $this->recording;
         if ($rec === null) {
@@ -100,10 +148,13 @@ final class LayerCache
         $list = $rec->displayList();
         $list->assertBalanced();
         $this->list = $list;
+        $this->pictureLayer->picture = $list;
         $this->recording = null;
         $this->w = $w;
         $this->h = $h;
         $this->caps = $canvas->capabilities()->fingerprint();
-        $list->replay($canvas);
+        if ($replay) {
+            $list->replay($canvas);
+        }
     }
 }

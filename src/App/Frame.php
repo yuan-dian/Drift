@@ -6,11 +6,15 @@ namespace Drift\App;
 use Drift\Core\Pipeline;
 use Drift\Errors;
 use Drift\Geometry\BoxConstraints;
+use Drift\Geometry\DamageRegion;
 use Drift\Layout\LayoutSelfCheck;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderObject;
+use Drift\Rendering\DisplayList;
 use Drift\Rendering\FrameStage;
+use Drift\Rendering\RecordingCanvas;
 use Drift\Rendering\RenderSurface;
+use Drift\Rendering\Scene;
 use Drift\Rendering\SurfaceProfile;
 use Drift\Widget\ConstraintObserver;
 use Drift\Widget\Element;
@@ -32,6 +36,9 @@ final class Frame
     private const int MAX_CONSTRAINT_ROUNDS = 4;
 
     private bool $laidOut = false;
+
+    /** 是否成功上过一帧（首帧整帧损伤） */
+    private bool $painted = false;
 
     /** 本帧所属的管线（构造参数，见构造器注）；量具与"像素脏了没"都读它 */
     private readonly Pipeline $pipeline;
@@ -108,6 +115,8 @@ final class Frame
         // 收敛完才 paint ⇒ 不存在"先画错的版式、下一帧再跳一下"的中间态（commit 原子）。
         $didRebuild = false;
         $layoutRan = false;
+        // 本帧是否从根整树重排（整树 ⇒ 整帧重绘）；局部边界重排为 false（A54）。
+        $layoutFull = false;
         $drift = '';
         /** @var list<string> $seenDrifts 本帧见过的漂移描述（A→B→A 的重复即震荡） */
         $seenDrifts = [];
@@ -159,18 +168,31 @@ final class Frame
 
             $t = $prof ? \hrtime(true) : 0;
             // 纯动画帧跳过 layout：前提是 layout() 是纯函数，由 LayoutSelfCheck 守。
-            // 换盒（含帧外路径 Element::update()/applyContext()/Offstage 放回）由
-            // `bumpLayoutEpoch()` 置位，所以这里只读登记位，不再比对序号。
-            if ($round > 1 || $didRebuild || $this->pipeline->pendingLayout() || $this->constraintsChanged($constraints)) {
+            // 整树重排：首帧 / 根约束变 / 结构变化 / 根换盒（`pendingLayout`）/ 约束反馈轮 /
+            // 自校验开着。其余情况只重排 `Pipeline` 脏表里的重排边界（A54）。
+            $fullLayout = $round > 1
+                || !$this->laidOut
+                || $this->constraintsChanged($constraints)
+                || $this->pipeline->pendingLayout()
+                || LayoutSelfCheck::$on;
+            $hasDirty = $this->pipeline->hasDirtyLayout();
+
+            if ($fullLayout || $hasDirty) {
                 $layoutRan = true;
-                $this->laidOut = true;
-                $this->pipeline->clearPendingLayout();
-                $this->prevMinWidth = $constraints->minWidth;
-                $this->prevMaxWidth = $constraints->maxWidth;
-                $this->prevMinHeight = $constraints->minHeight;
-                $this->prevMaxHeight = $constraints->maxHeight;
+                if ($fullLayout) {
+                    $layoutFull = true;
+                    $this->laidOut = true;
+                    $this->pipeline->clearPendingLayout();
+                    $this->prevMinWidth = $constraints->minWidth;
+                    $this->prevMaxWidth = $constraints->maxWidth;
+                    $this->prevMinHeight = $constraints->minHeight;
+                    $this->prevMaxHeight = $constraints->maxHeight;
+                    // 整树布局可能改任意盒的位置 ⇒ 整帧重绘。
+                    $this->pipeline->noteFullDamage();
+                }
 
                 try {
+                    // 顶层 `layout()` 自己会收口重排边界（见 RenderBox::flushDirtyLayout()）。
                     $box->layout($constraints);
                 } catch (Throwable $e) {
                     $detail = Errors::describe($e);
@@ -179,6 +201,8 @@ final class Frame
                         '帧循环：layout 阶段未捕获异常（沿途无错误边界）—— %s',
                         $detail,
                     ));
+                    // 局部重排中途失败：脏状态不完整，下一帧整树重排。
+                    $this->pipeline->noteFullLayout();
                 }
             }
             if ($prof) {
@@ -257,28 +281,49 @@ final class Frame
         // 画失败则把两位补回来 —— 屏幕可能只上了半帧（或没 endFrame），必须重画。
         $this->pipeline->clearPendingPaint();
         $this->pipeline->clearPendingComposite();
+        $damage = $this->pipeline->takeDamage();
+        $full = !$this->painted
+            || $layoutFull
+            || !$this->surface->supportsDamage()
+            || $damage->isEmpty()
+            || $damage->isFull();
 
         // 本段含 beginFrame 与 endFrame（各自另有计时），报告里扣掉才是「画」自己（DisplayList + Skia 光栅）。
         $t = $prof ? \hrtime(true) : 0;
         $painted = false;
         try {
-            $canvas = $this->surface->beginFrame($timestampMs);
-            $box->paintComposed($canvas);
+            // ① 录制本帧场景：主树 + 浮层，写进新 DisplayList（不碰表面）。
+            $caps = $this->surface->capabilities();
+            $recorder = new RecordingCanvas(new DisplayList(), $caps);
+            $box->paintComposed($recorder);
 
             // 浮层画在主树之后，按栈顺序逐层 —— 绘制顺序即层叠，不引入 z-index。
             // scrim 不在这里画：模态遮罩由 ModalHost 自绘，再画一次会双绘。
             foreach ($overlays as $e) {
                 $popupBox = $e->element?->effectiveBox();
                 if ($popupBox !== null && $popupBox->hasSize()) {
-                    $canvas->save();
-                    $canvas->translate($e->x, $e->y);
-                    $popupBox->paintComposed($canvas);
-                    $canvas->restore();
+                    $recorder->save();
+                    $recorder->translate($e->x, $e->y);
+                    $popupBox->paintComposed($recorder);
+                    $recorder->restore();
                 }
             }
+            $recorder->assertFrameBalanced();
+            $list = $recorder->displayList();
 
-            // afterPaint：树与浮层画完、endFrame 之前，给应用级叠加一个口子
-            // （焦点环：不侵入控件，一次覆盖全仓可聚焦点）。
+            // 背景模糊会采样已画像素（跨损伤边界），局部帧退化为整帧。
+            if (!$full && $list->containsOp(DisplayList::OP_BLUR_BACKDROP)) {
+                $full = true;
+            }
+            $region = $full ? DamageRegion::full() : $damage;
+            $scene = new Scene($list, $region);
+
+            // ② 开始帧（按损伤清底色）→ 按损伤裁剪重放场景。
+            $canvas = $this->surface->beginFrame($timestampMs, $region);
+            $scene->replay($canvas);
+
+            // ③ afterPaint：树与浮层画完、endFrame 之前，给应用级叠加一个口子
+            // （焦点环：不侵入控件，一次覆盖全仓可聚焦点；调试叠加只上屏）。
             if ($afterPaint !== null) {
                 $afterPaint($canvas);
             }
@@ -286,6 +331,7 @@ final class Frame
             // 帧末自证：直接画路径没有录制侧的深度计数兜底。
             $canvas->assertFrameBalanced();
             $this->surface->endFrame();
+            $this->painted = true;
             $painted = true;
         } catch (Throwable $e) {
             // 画布是原生资源，异常路径上没人贴屏也就没人释放 ⇒ 必须显式丢弃。

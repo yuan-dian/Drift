@@ -47,6 +47,12 @@ function drift_x11_present(int $hwnd, string $rgba, int $width, int $height): vo
  * ★ `$canvas` 无效（0 或已释放）⇒ 这一帧不贴，不是错误。
  */
 function drift_x11_present_skia(int $hwnd, int $canvas): void {}
+
+/**
+ * 局部直贴：只把 Skia 位图的损伤矩形（物理像素）贴到窗口对应位置。
+ * 越界部分自动夹掉；`$w/$h <= 0` 不贴。
+ */
+function drift_x11_present_skia_rect(int $hwnd, int $canvas, int $x, int $y, int $w, int $h): void {}
 function drift_x11_now_ms(): float {}
 function drift_x11_config_dir(): string {}
 /** 用户想要的界面语言（BCP 47，最想要的在前；没设任何语言环境变量 ⇒ 空数组）。 */

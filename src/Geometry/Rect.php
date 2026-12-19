@@ -115,6 +115,23 @@ final readonly class Rect
         return self::fromLtrb($left, $top, $right, $bottom);
     }
 
+    public function union(Rect $other): self
+    {
+        if ($this->isEmpty()) {
+            return $other;
+        }
+        if ($other->isEmpty()) {
+            return $this;
+        }
+
+        return self::fromLtrb(
+            \min($this->left, $other->left),
+            \min($this->top, $other->top),
+            \max($this->right(), $other->right()),
+            \max($this->bottom(), $other->bottom()),
+        );
+    }
+
     public function equals(Rect $other): bool
     {
         return $this->left === $other->left

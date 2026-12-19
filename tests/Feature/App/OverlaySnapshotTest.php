@@ -229,7 +229,17 @@ final class PixelSurface implements RenderSurface
         $this->background = $color;
     }
 
-    public function beginFrame(float $timestampMs): Canvas
+    public function capabilities(): \Drift\Rendering\CapabilityTable
+    {
+        return \Drift\Rendering\CanvasCapabilities::forProfile(\Drift\Rendering\CanvasCapabilities::PROFILE_SOFT_RASTER);
+    }
+
+    public function supportsDamage(): bool
+    {
+        return false;
+    }
+
+    public function beginFrame(float $timestampMs, ?\Drift\Geometry\DamageRegion $damage = null): Canvas
     {
         ++$this->frames;
 

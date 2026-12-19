@@ -10,10 +10,15 @@ use Drift\Geometry\Matrix2D;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Size;
 use Drift\Rendering\Canvas;
+use Drift\Rendering\ClipRectLayer;
 use Drift\Rendering\Color;
+use Drift\Rendering\DisplayList;
 use Drift\Rendering\LayerCache;
 use Drift\Rendering\Modifier;
+use Drift\Rendering\OpacityLayer;
 use Drift\Rendering\Paint;
+use Drift\Rendering\PictureLayer;
+use Drift\Rendering\TransformLayer;
 
 /**
  * 参与盒布局的渲染对象：`layout()` 约束 → 尺寸 + 子节点相对位置，`paint()` 以本盒原点绘制。
@@ -38,9 +43,21 @@ abstract class RenderBox extends RenderObject
     // 与上面那份的分工：那份给 `constraints()` 读、不参与判定；这份只判重算，不外露。
     private ?BoxConstraints $appliedConstraints = null;
 
+    // 上次 layout 收到的**入参**约束（修饰收紧之前）。局部重排要拿原样约束重排，
+    // 拿收紧后的值再收紧一次会把尺寸钉死在上次的值上（见 `flushDirtyLayout()`）。
+    private ?BoxConstraints $rawConstraints = null;
+
     // 几何是否失效。初值 true（新盒必须算一次，`size` 还是 null）。
     // 子层失效后**必须**沿父链上传（`markNeedsLayout()`）：只标自己 ⇒ 祖先仍握旧尺寸。
     private bool $needsLayout = true;
+
+    // 上次 layout 时判定的重排边界（见 `updateRelayoutBoundary()`）：父给 tight 约束 /
+    // 自身两轴显式尺寸 / 根。边界标脏只登记自己，不上传父 —— 尺寸不因内容变而变。
+    private bool $relayoutBoundary = false;
+
+    // 已被新盒替换（`noteReplaced()`）：旧盒还挂在旧父链上（等 `adoptBoxes()` 摘），
+    // 但它的标脏/登记都该丢弃 —— 新盒已由 `Element::syncBox()` 标到边界，整棵新子树会被排到。
+    private bool $detached = false;
 
     // 浮层树的根：`absoluteOrigin()` 累加到它为止再加落点。没有它，嵌套浮层里的锚点
     // 只算到浮层根 (0,0)。★ 用独立 bool 而非 "baseX !== 0"：浮层原点可能就是 (0,0)。
@@ -60,10 +77,9 @@ abstract class RenderBox extends RenderObject
      *   —— 一次无关的父层重建就能让动画闪一下。两条快路：同一实例（`Modifier::empty()`
      *   让没碰过修饰的控件恒为同一对象，热路径上的大头）、值等价（`diff() === 0`）。
      * ★ 声明真变了才重投影：合成维回到声明值，几何变标重排，绘制变推重画。
-     * ★★ 合成维**单独**变时这里不再多走一遍：`applyCompose()` 已经失效外层边界并
-     *   举手要帧，而 `pushLayer(alpha)` / `translate` 在 `paintOrReplay()` **之外**
-     *   现算 ⇒ 本盒缓存里没有它们，`markPaintChanged()` 那次失效纯属把可重放的
-     *   命令流丢掉重录（改一次透明度付两遍祖先遍历 + 两次 `bumpPaintEpoch()`）。
+     * ★★ 合成维**单独**变时这里不再多走一遍：`applyCompose()` / `applyTransform()`
+     *   自己更新保留层字段并举手要帧；本盒缓存里没有它们，`markPaintChanged()`
+     *   那次失效纯属把可重放的命令流丢掉重录。
      */
     public function setMods(Modifier $mods): void
     {
@@ -104,7 +120,7 @@ abstract class RenderBox extends RenderObject
             // 视觉维录进命令流 ⇒ 必须失效边界，只标帧会重放旧像素
             $this->markPaintChanged();
         }
-        // 合成维单独变 ⇒ 到此为止：`applyCompose()` 已失效外层边界并要过帧。
+        // 合成维单独变 ⇒ 到此为止：保留层字段已更新、损伤与举手已由 apply* 登记。
     }
 
     /**
@@ -226,6 +242,16 @@ abstract class RenderBox extends RenderObject
         return $this->appliedConstraints;
     }
 
+    /**
+     * 上次 layout 的入参约束（修饰收紧之前）—— 局部重排用它重排。
+     *
+     * @internal 只有 `flushDirtyLayout()` 用
+     */
+    public function rawConstraints(): ?BoxConstraints
+    {
+        return $this->rawConstraints;
+    }
+
     public function hasSize(): bool
     {
         return $this->size !== null;
@@ -253,10 +279,25 @@ abstract class RenderBox extends RenderObject
             return;
         }
 
+        $pipeline = $this->pipeline();
+        $track = !$pipeline->damageIsFull();
+        $old = $track ? self::subtreeWindowRect($this) : null;
         $this->offsetX = $x;
         $this->offsetY = $y;
 
-        $this->pipeline()->bumpPaintEpoch();
+        if ($track) {
+            $new = self::subtreeWindowRect($this);
+            if ($old === null || $new === null) {
+                $pipeline->noteFullDamage();
+            } else {
+                $this->noteDamageRect($old);
+                $this->noteDamageRect($new);
+            }
+        }
+
+        // 偏移录在**父**的命令流里（`paintChildAt` 的 translate）⇒ 外层边界缓存要失效。
+        $this->invalidateEnclosingLayer();
+        $pipeline->bumpPaintEpoch();
     }
 
     /**
@@ -273,6 +314,7 @@ abstract class RenderBox extends RenderObject
         $this->baseY = $y;
         $this->hasBase = true;
 
+        $this->pipeline()->noteFullDamage();
         $this->pipeline()->bumpPaintEpoch();
     }
 
@@ -339,7 +381,78 @@ abstract class RenderBox extends RenderObject
      */
     final public function layout(BoxConstraints $constraints): Size
     {
+        $size = $this->layoutCore($constraints);
+        // 顶层入口顺带收口重排边界（边界不上传父，根排不到它们）：Frame 与直接
+        // 调 `layout()` 的路径（测试夹具 / 自校验）走同一套，漏一处就是静默旧版式。
+        if ($this->parent() === null && !$this->hasBase()) {
+            $this->flushDirtyLayout();
+        }
+
+        return $size;
+    }
+
+    /**
+     * 重排脏边界直到收敛（A54）：边界用**上次入参约束**重排，尺寸变了才标父脏、继续上传。
+     *
+     * 不整帧：损伤由几何写点登记（旧/新外接框），`Frame` 按损伤重放。
+     */
+    private function flushDirtyLayout(): void
+    {
+        $pipeline = $this->pipeline();
+        $guard = 0;
+        while ($pipeline->hasDirtyLayout() && $guard < 256) {
+            ++$guard;
+            foreach ($pipeline->takeDirtyLayout() as $box) {
+                // 祖先重排可能已把它一并排过（`needsLayout` 被清）⇒ 跳过。
+                if (!$box instanceof self || !$box->needsLayout() || $box->isDetached()) {
+                    continue;
+                }
+                $constraints = $box->rawConstraints();
+                if ($constraints === null) {
+                    // 边界没有上次约束（不应发生）⇒ 保守回退整树。
+                    $pipeline->noteFullLayout();
+
+                    return;
+                }
+                $before = $box->size();
+                $box->relayoutWith($constraints);
+                $after = $box->size();
+                if ($before !== null && $after !== null
+                    && ($before->width !== $after->width || $before->height !== $after->height)) {
+                    $up = $box->parent();
+                    if ($up instanceof self) {
+                        $up->markNeedsLayout();
+                    }
+                }
+            }
+        }
+        if ($pipeline->hasDirtyLayout()) {
+            // 超轮数上限：放弃局部、下帧整树重排（不让脏状态静默滞留）。
+            $pipeline->noteFullLayout();
+        }
+    }
+
+    /**
+     * 用给定约束重排本盒（脏边界收口用；不走顶层收口，避免递归）。
+     *
+     * @internal 只有 `flushDirtyLayout()` 用
+     */
+    public function relayoutWith(BoxConstraints $constraints): Size
+    {
+        return $this->layoutCore($constraints);
+    }
+
+    /** @internal 已被新盒替换（旧盒不得再参与重排） */
+    public function isDetached(): bool
+    {
+        return $this->detached;
+    }
+
+    private function layoutCore(BoxConstraints $constraints): Size
+    {
         $m = $this->mods;
+        $rawConstraints = $constraints;
+        $this->rawConstraints = $rawConstraints;
 
         // ① 尺寸修饰收紧约束（设了的那一轴变成紧的）。
         // ★ 必须在缓存判据之前：`appliedConstraints` 存的是收紧后的值，拿未收紧的入参去比
@@ -360,11 +473,12 @@ abstract class RenderBox extends RenderObject
             }
         }
 
-        $this->pipeline()->bumpLayout();
-
-        // 去掉全局 epoch 后，换盒/换内容靠这条兜底：新盒缓存虽空，祖先边界的命令
-        // 仍录着旧子树 ⇒ 真重排过的盒上溯失效祖先链。干净盒走上面的快速路径，不付代价。
-        $this->markPaintChanged();
+        $pipeline = $this->pipeline();
+        $pipeline->bumpLayout();
+        // 旧几何先记下：尺寸真变时损伤要覆盖旧区域（缩小/移位后残留）。
+        // 整树布局由 Frame 预先 noteFullDamage()，这里 damageIsFull() 短路 ⇒ 零成本。
+        $oldSize = $this->size;
+        $oldRect = !$pipeline->damageIsFull() ? self::windowRectOf($this) : null;
 
         // ② padding 内缩：给子类的约束是**内容盒**的
         $padded = $m !== null && $m->hasPadding();
@@ -466,18 +580,35 @@ abstract class RenderBox extends RenderObject
         // 当前约束下的定稿：记下判据，让下一次同约束调用走快速路径。
         $this->appliedConstraints = $constraints;
         $this->needsLayout = false;
+        $this->updateRelayoutBoundary($rawConstraints);
+
+        // 尺寸变了才需要：失效自己与所有外层重绘边界、损伤旧/新外接框、要帧。
+        // 位置变由 `setOffset()` 登记、换盒由 `noteReplaced()` 登记、内容变由视觉写点登记
+        // ⇒ 局部布局帧的损伤只落在真正变了的盒上，不把整个边界外接框糊成整帧。
+        if ($oldSize === null
+            || $boxSize->width !== $oldSize->width
+            || $boxSize->height !== $oldSize->height) {
+            $this->invalidateLayerCachesUp();
+            $pipeline->bumpPaintEpoch();
+            if (!$pipeline->damageIsFull()) {
+                if ($oldSize !== null) {
+                    $this->noteDamageRect($oldRect);
+                }
+                $this->noteDamageRect(self::windowRectOf($this));
+            }
+        }
 
         return $this->size;
     }
 
     /**
-     * 标脏自己的几何，并**沿父链上传**。
+     * 标脏自己的几何；**上传到最近的重排边界**（自动 relayout boundary，见 A54）。
      *
-     * 上传是必需的：`layout()` 的快速路径只看本盒标记 —— 只标自己时祖先仍然干净，
-     * 会直接返回缓存尺寸，子层的新尺寸传不上去。
+     * 边界（父给 tight 约束 / 自身两轴显式尺寸 / 根）的尺寸不因内容变而变 ⇒ 停在自己，
+     * 登记进 `Pipeline` 脏表由 `Frame` 局部重排；非边界继续上传父。
      *
-     * ★ 已脏即早退：脏意味着这次失效已上传过（新盒初值 true，但那时 parent 还是 null，
-     *   由挂接方标祖先）。因此**别在手动置脏的路径上依赖它**。
+     * ★ 已脏即早退：脏意味着这次失效已上传/登记过（新盒初值 true，但那时 parent 还是
+     *   null，由挂接方标祖先）。因此**别在手动置脏的路径上依赖它**。
      */
     public function markNeedsLayout(): void
     {
@@ -485,11 +616,26 @@ abstract class RenderBox extends RenderObject
             return;
         }
         $this->needsLayout = true;
+        if ($this->detached) {
+            return;
+        }
+
+        if ($this->relayoutBoundary) {
+            // 浮层根（`hasBase`）的布局由 `OverlayLayout` 每帧驱动，不进主树脏表。
+            if ($this->parent() !== null || !$this->hasBase()) {
+                $this->pipeline()->noteLayoutDirty($this);
+            }
+
+            return;
+        }
 
         $up = $this->parent();
         if ($up instanceof RenderBox) {
             $up->markNeedsLayout();
+
+            return;
         }
+        $this->pipeline()->noteLayoutDirty($this);
     }
 
     /**
@@ -689,6 +835,22 @@ abstract class RenderBox extends RenderObject
     }
 
     /**
+     * 内容是否被本盒边界裁剪（损伤区求交用）。
+     * 默认与 `paint()` 的裁剪判据一致；手工压裁剪的子类覆写。
+     *
+     * @internal
+     */
+    public function clipsContent(): bool
+    {
+        if ($this->clipsOverflow()) {
+            return true;
+        }
+        $m = $this->mods;
+
+        return $m !== null && $m->hasClip();
+    }
+
+    /**
      * 画自己：**装饰 → 平移 → 内容**。`final`：装饰只该画一处，子类实现 `paintContent()`。
      * ★ **`translate()` 只改 PHP 侧偏移、从不调后端** ⇒ `save()` 必须真的保存/恢复它。
      */
@@ -711,16 +873,34 @@ abstract class RenderBox extends RenderObject
 
         // ② 裁剪：矩形是**盒矩形**（含内边距），压栈在 `translate(padLeft, padTop)`
         //    之前 ⇒ 压的正是盒边界。两条来源：控件显式 `clip()`，或容器声明 `Overflow::Clip`。
-        $clip = false;
-        if ($size !== null) {
-            $wantsClip = ($m !== null && $m->hasClip()) || $this->clipsOverflow();
-            if ($wantsClip) {
-                $w = $size->width;
-                $h = $size->height;
-                $canvas->save();
-                $canvas->pushClip(new Rect(0.0, 0.0, $w, $h));
-                $clip = true;
+        //    裁剪做成保留层：内容录进自有 PictureLayer，回放时整层按盒矩形裁。
+        if ($size !== null && (($m !== null && $m->hasClip()) || $this->clipsOverflow())) {
+            $rect = new Rect(0.0, 0.0, $size->width, $size->height);
+            $layer = $this->clipLayer;
+            $content = $this->clipContentLayer;
+            if ($layer === null || $content === null) {
+                $content = new PictureLayer(new DisplayList());
+                $layer = new ClipRectLayer($content, $rect);
+                $this->clipContentLayer = $content;
+                $this->clipLayer = $layer;
+            } else {
+                $layer->rect = $rect;
             }
+
+            $rec = LayerCache::recorder($canvas);
+            if ($m !== null && $m->hasPadding()) {
+                $rec->save();
+                $rec->translate($m->padLeft(), $m->padTop());
+                $this->paintContent($rec);
+                $rec->restore();
+            } else {
+                $this->paintContent($rec);
+            }
+            $rec->assertFrameBalanced();
+            $content->picture = $rec->displayList();
+            $canvas->drawLayer($layer);
+
+            return;
         }
 
         // ③ 内容：有 padding ⇒ 平移后画（内容盒坐标系）
@@ -731,13 +911,6 @@ abstract class RenderBox extends RenderObject
             $canvas->restore();
         } else {
             $this->paintContent($canvas);
-        }
-
-        // ④ 与 ② 配对。★ 走**统一出口**：早退分支漏 pop 会让后面整棵子树全被裁，
-        //    且不报错（`DisplayList::assertBalanced()` 只抓得到栈不配平）。
-        if ($clip) {
-            $canvas->popClip();
-            $canvas->restore();
         }
     }
 
@@ -931,21 +1104,32 @@ abstract class RenderBox extends RenderObject
     public const float DISABLED_ALPHA = 0.38;
 
     // 层缓存：缓存 `paint()` 的**命令序列**，画自身局部坐标 ⇒ 与位置无关 ⇒ 滚动命中。
-    // ★ 失效判据**不含** compose 偏移 / 不透明度 / 滚动偏移：含了就等于"一动就失效"，
-    //   比不缓存还慢。
+    // ★ 合成槽（opacity / 平移 / 变换）住保留层字段，不录进内容命令流。
 
     protected bool $repaintBoundary = false;
 
     protected ?LayerCache $layer = null;
+
+    /** 保留式合成层：TransformLayer → OpacityLayer → 内容 PictureLayer（改属性不重录外层） */
+    private ?TransformLayer $composeLayer = null;
+
+    private ?OpacityLayer $opacityLayer = null;
+
+    /** 非边界盒自有的内容层（边界盒用 `LayerCache::pictureLayer()`） */
+    private ?PictureLayer $ownContentLayer = null;
+
+    /** 裁剪层：ClipRectLayer → 内容 PictureLayer */
+    private ?ClipRectLayer $clipLayer = null;
+
+    private ?PictureLayer $clipContentLayer = null;
 
     /**
      * 就地改合成参数（不重建、不重排、**不置布局脏**）。
      *
      * ★ 不置布局脏是整条路的重点：置了就等于每帧全树重排。
      * ★ `opacity >= 1` 且 `dx == dy == 0` ⇒ `paintComposed()` 走**零开销快路**。
-     * ★★ 值真变了必须让**外层**重绘边界重录：`pushLayer(alpha)` 是录进 `DisplayList`
-     *   的一条命令，而缓存判据只有 `尺寸 + 能力位` —— 尺寸不变时若不失效 ⇒ 命中缓存、
-     *   重放旧 alpha ⇒ **画面一动不动**（值在滑、屏上是死的）。
+     * ★★ 值真变了会更新保留层字段并登记损伤 + 举手；跨越恒等/非恒等边界时
+     *   外层命令流形状变了（内联 ↔ OP_DRAW_LAYER），才失效外层缓存。
      *
      * @api
      */
@@ -969,22 +1153,97 @@ abstract class RenderBox extends RenderObject
             return;
         }
 
+        $wasIdentity = $this->isComposeIdentity();
+        $oldRect = self::subtreeWindowRect($this);
         $this->composeOpacity = $opacity;
         $this->composeDx = $dx;
         $this->composeDy = $dy;
+        $this->updateComposeLayer();
 
-        $this->invalidateEnclosingLayer();
+        // 恒等 ↔ 非恒等切换会改外层命令流形状（内联 ↔ OP_DRAW_LAYER）；两端都非恒等
+        // 只改保留层字段，外层缓存的层引用回放时读当前值。
+        if ($wasIdentity !== $this->isComposeIdentity()) {
+            $this->invalidateEnclosingLayer();
+        }
 
-        // ★★ 还要标"下一帧必须画"：`invalidateEnclosingLayer()` 只让边界重录命令流，
-        //   不负责把新命令流**上屏**。漏了 ⇒ 现象同样是"值在滑、屏上是死的"。
+        $newRect = self::subtreeWindowRect($this);
+        if ($oldRect === null || $newRect === null) {
+            $this->pipeline()->noteFullDamage();
+        } else {
+            $this->noteDamageRect($oldRect);
+            $this->noteDamageRect($newRect);
+        }
+
         $this->pipeline()->bumpPaintEpoch();
     }
 
+    private function isComposeIdentity(): bool
+    {
+        return $this->composeTransform === null
+            && $this->composeDx === 0.0
+            && $this->composeDy === 0.0
+            && $this->composeOpacity >= 1.0;
+    }
+
+    private function contentLayerForCompose(): PictureLayer
+    {
+        $cache = $this->layer;
+        if ($this->repaintBoundary && $cache !== null) {
+            return $cache->pictureLayer();
+        }
+        $own = $this->ownContentLayer;
+        if ($own === null) {
+            $own = new PictureLayer(new DisplayList());
+            $this->ownContentLayer = $own;
+        }
+
+        return $own;
+    }
+
+    private function ensureComposeLayer(): TransformLayer
+    {
+        $layer = $this->composeLayer;
+        if ($layer === null) {
+            $content = $this->contentLayerForCompose();
+            $opacity = new OpacityLayer($content, $this->composeOpacity);
+            $layer = new TransformLayer(
+                $opacity,
+                0.0,
+                0.0,
+                $this->effectiveTransform(),
+                $this->composeDx,
+                $this->composeDy,
+            );
+            $this->opacityLayer = $opacity;
+            $this->composeLayer = $layer;
+        } else {
+            $this->updateComposeLayer();
+        }
+
+        return $layer;
+    }
+
+    private function updateComposeLayer(): void
+    {
+        $layer = $this->composeLayer;
+        if ($layer === null) {
+            return;
+        }
+        $layer->matrix = $this->effectiveTransform();
+        $layer->dx = $this->composeDx;
+        $layer->dy = $this->composeDy;
+        $opacity = $this->opacityLayer;
+        if ($opacity !== null) {
+            $opacity->opacity = $this->composeOpacity;
+            $opacity->child = $this->contentLayerForCompose();
+        }
+    }
+
     /**
-     * 让**所有外层**重绘边界丢掉缓存（`setCompose()` 的正确性前提）。
+     * 让**所有外层**重绘边界丢掉缓存（`setCompose()` / `applyTransform()` 在恒等翻转时用）。
      *
-     * ★ 必须是外层：本盒若是边界，`pushLayer(alpha)` 在 `paintOrReplay()` **之外**现算，
-     *   自己的缓存不含它。★ 没有外层边界 ⇒ 每帧都真画 ⇒ 无事可做。
+     * ★ 必须是外层：本盒若是边界，合成层（`TransformLayer` / `OpacityLayer`）在
+     *   `paintOrReplay()` **之外**现算，自己的缓存不含它。★ 没有外层边界 ⇒ 每帧都真画 ⇒ 无事可做。
      * ★★ 不能遇到第一层就停：外层缓存里存的是内层命令的**拷贝**，内层重录后外层
      *   照样重放旧命令 ⇒ 陈旧帧（`ScrollView` 里套 `Table` 就是这个形态）。
      * ★★ **只能走公开方法**：跨实例读 `$p->repaintBoundary` / `$p->layer` 在 AOT 下
@@ -1015,12 +1274,30 @@ abstract class RenderBox extends RenderObject
             $same = $old->equals($matrix) && $this->composeTransformCentered === $centered;
         }
 
+        if ($same) {
+            $this->composeTransformCentered = $centered;
+
+            return;
+        }
+
+        $wasIdentity = $this->isComposeIdentity();
+        $oldRect = self::subtreeWindowRect($this);
         $this->composeTransform = $matrix;
         $this->composeTransformCentered = $centered;
+        $this->updateComposeLayer();
 
-        if (!$same) {
+        if ($wasIdentity !== $this->isComposeIdentity()) {
             $this->invalidateEnclosingLayer();
         }
+
+        $newRect = self::subtreeWindowRect($this);
+        if ($oldRect === null || $newRect === null) {
+            $this->pipeline()->noteFullDamage();
+        } else {
+            $this->noteDamageRect($oldRect);
+            $this->noteDamageRect($newRect);
+        }
+        $this->pipeline()->bumpPaintEpoch();
     }
 
     /**
@@ -1078,6 +1355,21 @@ abstract class RenderBox extends RenderObject
     }
 
     /**
+     * 失效**所有重绘边界**（从自己往上）的层缓存 —— 不改帧、不登记损伤。
+     *
+     * ★ 从 `$this` 开始，与 `invalidateEnclosingLayer()`（从父开始）**故意不同**：
+     *   自己录进命令流的东西变了，自己若是边界也要重录。
+     */
+    private function invalidateLayerCachesUp(): void
+    {
+        for ($p = $this; $p !== null; $p = $p->parent()) {
+            if ($p instanceof self && $p->isRepaintBoundary()) {
+                $p->invalidateLayerCache();
+            }
+        }
+    }
+
+    /**
      * 让**所有重绘边界**（从自己往上）丢掉缓存，再标"下一帧必须画"。
      *
      * ★★ 从 `$this` 开始，与 `invalidateEnclosingLayer()`（从父开始）**故意不同**：
@@ -1087,13 +1379,180 @@ abstract class RenderBox extends RenderObject
     #[\Override]
     protected function markPaintChanged(): void
     {
-        for ($p = $this; $p !== null; $p = $p->parent()) {
-            if ($p instanceof self && $p->isRepaintBoundary()) {
-                $p->invalidateLayerCache();
+        $this->invalidateLayerCachesUp();
+
+        $pipeline = $this->pipeline();
+        if (!$pipeline->damageIsFull()) {
+            $this->noteDamageRect(self::windowRectOf($this));
+        }
+        $pipeline->bumpPaintEpoch();
+    }
+
+    /**
+     * 盒即将被新盒替换（`Element::syncBox()` 唯一调用点）：旧区域要重绘、外层边界失效。
+     *
+     * @internal 换盒时新盒还没有几何 ⇒ 旧盒的外接框是唯一能定界的损伤。
+     */
+    public function noteReplaced(): void
+    {
+        $pipeline = $this->pipeline();
+        $this->detached = true;
+        $pipeline->forgetLayoutDirty($this);
+        if (!$pipeline->damageIsFull() && $this->size !== null) {
+            $this->noteDamageRect(self::windowRectOf($this));
+        }
+        $this->invalidateEnclosingLayer();
+        $pipeline->bumpPaintEpoch();
+    }
+
+    /**
+     * 重排边界判定（`layout()` 末尾，约束与基线都已定稿）。
+     *
+     * 父给 tight 约束 ⇒ 尺寸由父定；两轴显式尺寸 ⇒ 尺寸由修饰定；根没有父。
+     * 提供基线的盒（文本）内容变会改基线 ⇒ 父的基线对齐可能变，保守不做边界。
+     */
+    private function updateRelayoutBoundary(BoxConstraints $rawConstraints): void
+    {
+        $m = $this->mods;
+        $boundary = $this->parent() === null
+            || $rawConstraints->isTight()
+            || ($m !== null && $m->hasBoxWidth() && $m->hasBoxHeight());
+        if ($boundary && $this->baseline() !== null) {
+            $boundary = false;
+        }
+        $this->relayoutBoundary = $boundary;
+    }
+
+    /**
+     * 自绘内容越出盒边界的额外外扩（如按钮 hover 阴影）。
+     * 损伤区按它放大；默认 0。
+     *
+     * @internal
+     */
+    public function paintOutset(): float
+    {
+        return 0.0;
+    }
+
+    /** @internal 损伤登记：null = 无法定界 ⇒ 整帧；空框忽略；外扩 1px 吸收量化/抗锯齿 */
+    private function noteDamageRect(?Rect $rect): void
+    {
+        if ($rect === null) {
+            $this->pipeline()->noteFullDamage();
+
+            return;
+        }
+        if ($rect->isEmpty()) {
+            return;
+        }
+        $this->pipeline()->noteDamage(Rect::fromLtrb(
+            $rect->left - 1.0,
+            $rect->top - 1.0,
+            $rect->right() + 1.0,
+            $rect->bottom() + 1.0,
+        ));
+    }
+
+    /** 本盒局部坐标里的视觉外接框（盒矩形 + 阴影/描边/自绘外扩） */
+    private static function localVisualRect(self $box): Rect
+    {
+        $size = $box->size();
+        $rect = $size === null ? Rect::zero() : new Rect(0.0, 0.0, $size->width, $size->height);
+        $outset = $box->paintOutset();
+        if ($outset > 0.0) {
+            $rect = Rect::fromLtrb(
+                $rect->left - $outset,
+                $rect->top - $outset,
+                $rect->right() + $outset,
+                $rect->bottom() + $outset,
+            );
+        }
+        $mods = $box->mods();
+        if ($mods !== null) {
+            $rect = $mods->paintBounds($rect);
+        }
+
+        return $rect;
+    }
+
+    /**
+     * 盒的视觉外接框映射到窗口逻辑坐标。
+     * 祖先含浮层根（`hasBase`）或链上出现非盒节点 ⇒ null（调用方退化为整帧损伤）。
+     *
+     * @internal
+     */
+    public static function windowRectOf(self $box): ?Rect
+    {
+        $rect = self::localVisualRect($box);
+        for ($node = $box; $node !== null; $node = $node->parent()) {
+            if (!$node instanceof self) {
+                return null;
+            }
+            if ($node->hasBase()) {
+                return null;
+            }
+            if ($node !== $box && $node->clipsContent()) {
+                $s = $node->size();
+                if ($s === null) {
+                    return null;
+                }
+                $rect = $rect->intersect(new Rect(0.0, 0.0, $s->width, $s->height));
+                if ($rect->isEmpty()) {
+                    return $rect;
+                }
+            }
+            $off = $node->composeOffset();
+            if ($off[0] !== 0.0 || $off[1] !== 0.0) {
+                $rect = $rect->translate($off[0], $off[1]);
+            }
+            $m = $node->effectiveTransform();
+            if ($m !== null) {
+                $rect = $m->applyRect($rect);
+            }
+            $rect = $rect->translate($node->offsetX(), $node->offsetY());
+            $up = $node->parent();
+            if ($up instanceof self) {
+                $rect = $rect->translate($up->contentOriginX(), $up->contentOriginY());
             }
         }
 
-        $this->pipeline()->bumpPaintEpoch();
+        return $rect;
+    }
+
+    /** 子树视觉外接框（含自身）；超过 256 个盒或遇浮层/非盒 ⇒ null（整帧损伤） */
+    private static function subtreeWindowRect(self $box): ?Rect
+    {
+        $rect = self::windowRectOf($box);
+        if ($rect === null) {
+            return null;
+        }
+        $stack = [];
+        for ($i = 0; $i < $box->childCount(); $i++) {
+            $c = $box->childAt($i);
+            if ($c instanceof self) {
+                $stack[] = $c;
+            }
+        }
+        $seen = 0;
+        while ($stack !== []) {
+            $node = \array_pop($stack);
+            if (++$seen > 256) {
+                return null;
+            }
+            $r = self::windowRectOf($node);
+            if ($r === null) {
+                return null;
+            }
+            $rect = $rect->union($r);
+            for ($i = 0; $i < $node->childCount(); $i++) {
+                $c = $node->childAt($i);
+                if ($c instanceof self) {
+                    $stack[] = $c;
+                }
+            }
+        }
+
+        return $rect;
     }
 
     /** @return array{0: float, 1: float} `[dx, dy]` */
@@ -1123,29 +1582,43 @@ abstract class RenderBox extends RenderObject
             return;
         }
 
-        $canvas->save();
+        // 保留层：内容重录只换 PictureLayer 的 picture，合成属性改动只改层字段 ⇒
+        // 外层缓存里的 OP_DRAW_LAYER 引用同一层对象，回放时读当前值，不必重录外层。
+        $this->paintContentLayer($canvas);
+        $canvas->drawLayer($this->ensureComposeLayer());
+    }
 
-        // ★ 顺序：先变换、再平移。`Canvas::transform()` 是 `CTM · M`（后调用的更内层）
-        //   ⇒ 与 `hitTest()` 的反变换严格互逆。写反了"画在 A、点得中 B"。
-        if ($matrix !== null) {
-            $canvas->transform($matrix);
+    /**
+     * 把本盒内容画进内容层（边界走 LayerCache，非边界每次重录到自有 PictureLayer）。
+     * ★ 与 `paintOrReplay()` 的差别：命中缓存时**不**回放内容，交给调用方 `drawLayer`。
+     */
+    private function paintContentLayer(Canvas $sink): void
+    {
+        $pipeline = $this->pipeline();
+        $cache = $this->layer;
+
+        if ($this->repaintBoundary && $cache !== null) {
+            $s = $this->size;
+            $w = $s === null ? -1.0 : $s->width;
+            $h = $s === null ? -1.0 : $s->height;
+            $rec = $cache->beginRecordQuiet($sink, $w, $h);
+            if ($rec === null) {
+                $pipeline->bumpReplay($this);
+
+                return;
+            }
+            $pipeline->bumpPaint($this, $cache->lastMissReason());
+            $this->paint($rec);
+            $cache->endRecord($sink, $w, $h, false);
+
+            return;
         }
 
-        if ($dx !== 0.0 || $dy !== 0.0) {
-            $canvas->translate($dx, $dy);
-        }
-
-        if ($opacity < 1.0) {
-            $canvas->pushLayer(max(0.0, $opacity));
-        }
-
-        $this->paintOrReplay($canvas);
-
-        if ($opacity < 1.0) {
-            $canvas->popLayer();
-        }
-
-        $canvas->restore();
+        $pipeline->notePaintNode($this);
+        $rec = LayerCache::recorder($sink);
+        $this->paint($rec);
+        $rec->assertFrameBalanced();
+        $this->contentLayerForCompose()->picture = $rec->displayList();
     }
 
     /**
@@ -1201,6 +1674,7 @@ abstract class RenderBox extends RenderObject
         }
         $this->repaintBoundary = $on;
         $this->layer = $on ? new LayerCache() : null;
+        $this->updateComposeLayer();
     }
 
     public function isRepaintBoundary(): bool

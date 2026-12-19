@@ -942,6 +942,7 @@ fwrite(STDOUT, '  ok     C++ 桥按 OS 选 sources，PHP 平台实现双向 igno
 // provider 有桥就切过去、C++ 桥跨平台、工程真的链 13 个 .a。
 $x11PresenterPhp = (string) @file_get_contents($root . '/src/Platform/X11/X11Presenter.php');
 $rgbaPresenterPhp = (string) @file_get_contents($root . '/src/Rendering/RgbaPresenter.php');
+$cpuDevicePhp = (string) @file_get_contents($root . '/src/Rendering/CpuRenderDevice.php');
 $renderBackendPhp = (string) @file_get_contents($root . '/src/Rendering/RenderBackend.php');
 $skiaBridgeCc = (string) @file_get_contents($root . '/cpp-src/skia/drift_skia.cc');
 $x11PresentCc = (string) @file_get_contents($root . '/cpp-src/x11/drift_x11.cc');
@@ -958,7 +959,7 @@ $x11SkiaAnchors = [
     [$x11PresenterPhp, 'extends RgbaPresenter', 'X11 presenter 必须走共用的 RGBA 贴屏链'],
     [$x11PresenterPhp, 'drift_x11_present(', 'X11 presenter 必须走 X11 贴屏桥'],
     [$rgbaPresenterPhp, '->toRgba()', 'RGBA presenter 必须取回像素（Xlib 没有零拷贝直贴）'],
-    [$rgbaPresenterPhp, '->dispose()', 'RGBA presenter 必须释放 Skia 原生画布'],
+    [$cpuDevicePhp, '->dispose()', '设备必须释放持久画布（Presenter 只贴屏，不再负责释放）'],
     [$x11ProviderPhp, 'new CanvasSurface(', 'provider 必须造统一表面，不再各写一份生命周期'],
     [$x11ProviderPhp, 'new X11Presenter(', 'provider 必须按平台装配 presenter'],
     [$skiaBridgeCc, "#ifdef _WIN32\n// ★ 必须在 phpx.h", 'Skia 桥的 Windows 专属头必须被平台宏包住'],

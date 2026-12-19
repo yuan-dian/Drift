@@ -3,7 +3,10 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Smoke\Frame;
 
+use Drift\Geometry\DamageRegion;
 use Drift\Rendering\Canvas;
+use Drift\Rendering\CanvasCapabilities;
+use Drift\Rendering\CapabilityTable;
 use Drift\Rendering\Color;
 use Drift\Rendering\DisplayList;
 use Drift\Rendering\RasterCanvas;
@@ -75,7 +78,17 @@ final class SurfaceProbe implements RenderSurface
         $this->rasterCache = null;
     }
 
-    public function beginFrame(float $timestampMs): Canvas
+    public function capabilities(): CapabilityTable
+    {
+        return CanvasCapabilities::forProfile(CanvasCapabilities::PROFILE_SOFT_RASTER);
+    }
+
+    public function supportsDamage(): bool
+    {
+        return false;
+    }
+
+    public function beginFrame(float $timestampMs, ?DamageRegion $damage = null): Canvas
     {
         $this->frames++;
         $this->lastTimestamp = $timestampMs;

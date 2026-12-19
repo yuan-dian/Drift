@@ -174,6 +174,11 @@ if (!function_exists('drift_skia_canvas_create')) {
         $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['clear_source'];
     }
 
+    function drift_skia_clear_rect(int $canvas, float $x, float $y, float $w, float $h, int $rgba): void
+    {
+        $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['clear_rect', $x, $y, $w, $h, $rgba];
+    }
+
     // ── P4：Optional / Extended 复合 op 的假桥（记录调用，不真画）──
     function drift_skia_draw_path(
         int $canvas,
@@ -188,10 +193,43 @@ if (!function_exists('drift_skia_canvas_create')) {
         return $count * 3;
     }
 
+    function drift_skia_store_path(int $pathId, int $count, string $verbs, string $coords): bool
+    {
+        $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['store_path', $pathId, $count];
+        $GLOBALS['DRIFT_SMOKE_SKIA_PATHS'][$pathId] = true;
+
+        return true;
+    }
+
+    function drift_skia_draw_stored_path(
+        int $canvas,
+        int $pathId,
+        int $rgba,
+        bool $stroke,
+        float $strokeWidth,
+    ): bool {
+        $hit = isset($GLOBALS['DRIFT_SMOKE_SKIA_PATHS'][$pathId]);
+        $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['draw_stored_path', $pathId, $rgba, $stroke, $strokeWidth];
+
+        return $hit;
+    }
+
+    function drift_skia_release_path(int $pathId): void
+    {
+        $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['release_path', $pathId];
+        unset($GLOBALS['DRIFT_SMOKE_SKIA_PATHS'][$pathId]);
+    }
+
     function drift_skia_image_upload(int $id, string $rgba, int $width, int $height): void
     {
         $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['image_upload', $id, strlen($rgba), $width, $height];
         $GLOBALS['DRIFT_SMOKE_SKIA_IMAGES'][$id] = [$width, $height];
+    }
+
+    function drift_skia_release_image(int $imageId): void
+    {
+        $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['release_image', $imageId];
+        unset($GLOBALS['DRIFT_SMOKE_SKIA_IMAGES'][$imageId]);
     }
 
     function drift_skia_draw_image(
@@ -222,6 +260,23 @@ if (!function_exists('drift_skia_canvas_create')) {
     function drift_skia_pop_layer(int $canvas): void
     {
         $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['pop_layer'];
+    }
+
+    /** 层位图快照（光栅缓存）：默认成功；`DRIFT_SMOKE_SKIA_FAIL_SNAPSHOT=1` 造失败退回直画 */
+    function drift_skia_canvas_snapshot_image(int $canvas, int $imageId): bool
+    {
+        $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['snapshot_image', $canvas, $imageId];
+        return empty($GLOBALS['DRIFT_SMOKE_SKIA_FAIL_SNAPSHOT']);
+    }
+
+    function drift_skia_draw_layer_image(int $canvas, int $imageId, float $x, float $y): void
+    {
+        $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['draw_layer_image', $imageId, $x, $y];
+    }
+
+    function drift_skia_release_layer_image(int $imageId): void
+    {
+        $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['release_layer_image', $imageId];
     }
 
     /** 毛玻璃：真桥只存在于 AOT ⇒ 这里记下"Skia 收到什么"（sigma 是否乘了 dpr、矩形是否进了设备空间） */
@@ -257,8 +312,9 @@ if (!function_exists('drift_skia_canvas_create')) {
 function skiaBridgeReset(): void
 {
     $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'] = [];
-    // 图像身份缓存也随之清空：不清理的话上一用例上传过的 id 会让本用例"命中"。
+    // 图像身份 / 路径 / 层位图缓存随之清空：不清理的话上一用例上传过的 id 会让本用例"命中"。
     $GLOBALS['DRIFT_SMOKE_SKIA_IMAGES'] = [];
+    $GLOBALS['DRIFT_SMOKE_SKIA_PATHS'] = [];
 }
 
 /** @return list<array> 图像上传记录：[op, id, byteLen, width, height] */

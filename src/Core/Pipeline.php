@@ -5,6 +5,8 @@ namespace Drift\Core;
 
 use Drift\Diagnostics;
 use Drift\Errors;
+use Drift\Geometry\DamageRegion;
+use Drift\Geometry\Rect;
 
 /**
  * 一帧管线的可变状态（结构/内容版本号、脏记账、换代序号、量具）。
@@ -152,6 +154,11 @@ final class Pipeline
      *   写侧举手，`Frame` 只问"有没有人举手" —— 新增失效源不必改 `Frame`。
      */
     private bool $pendingComposite = false;
+
+    /** 自上次 `takeDamage()` 以来登记的损伤（窗口逻辑坐标；`null` = 尚无） */
+    private ?DamageRegion $damage = null;
+
+    private bool $damageFull = false;
 
     private int $rebuiltCount = 0;
 
@@ -623,13 +630,68 @@ final class Pipeline
      *   不 bump 就是画面停在旧位置（且不报错）。
      * **不触发绘制**，也**不走滚动偏移**：滚动偏移只改子盒 `offset`，
      * 借这条通道会让 `Frame` 重排整棵树。
+     * ★ 换盒不再一律置 `pendingLayout`：非根换盒由 `Element::markLayoutDirtyUp()`
+     *   把最近祖先盒标脏、上传到重排边界；根换盒 / 首次建盒才 `noteFullLayout()`。
      */
     public function bumpLayoutEpoch(): void
     {
         ++$this->layoutEpoch;
         // 换盒 ⇒ 新盒没有 size ⇒ 父级要 adopt、命中测试要重算 ⇒ 同样欠一次 settle
         $this->pendingBuild = true;
+    }
+
+    /** @internal 结构变化 / 根换盒 / 约束反馈 / 自校验：下一帧从根整树重排 */
+    public function noteFullLayout(): void
+    {
         $this->pendingLayout = true;
+    }
+
+    /**
+     * 待局部重排的重排边界（`RenderBox` 登记，`RenderBox::flushDirtyLayout()` 消费）。
+     * Core 不依赖 Layout ⇒ 存 `object`，消费侧 `instanceof RenderBox` 过滤。
+     *
+     * @var list<object>
+     */
+    private array $dirtyLayout = [];
+
+    /**
+     * @internal 登记一个重排边界；重复登记去重。
+     * 上溯规则保证只有"边界"进表（`RenderBox::markNeedsLayout()`）⇒ 表项数 = 脏边界数。
+     */
+    public function noteLayoutDirty(object $box): void
+    {
+        if (!\in_array($box, $this->dirtyLayout, true)) {
+            $this->dirtyLayout[] = $box;
+        }
+    }
+
+    /** @internal 盒被替换：撤掉它之前登记的脏项 */
+    public function forgetLayoutDirty(object $box): void
+    {
+        $at = \array_search($box, $this->dirtyLayout, true);
+        if ($at !== false) {
+            \array_splice($this->dirtyLayout, $at, 1);
+        }
+    }
+
+    /** @internal 有没有待局部重排的边界（`Frame` 判"要不要进 layout"） */
+    public function hasDirtyLayout(): bool
+    {
+        return $this->dirtyLayout !== [];
+    }
+
+    /**
+     * 取走待局部重排的边界并清空（顶层 `layout()` 收口时消费；整树重排同样收口）。
+     *
+     * @return list<object>
+     * @internal
+     */
+    public function takeDirtyLayout(): array
+    {
+        $list = $this->dirtyLayout;
+        $this->dirtyLayout = [];
+
+        return $list;
     }
 
     /** @internal 自上次 layout 以来有没有换盒（`Frame` 判"要不要重排"） */
@@ -658,6 +720,7 @@ final class Pipeline
     public function markNeedsPaint(): void
     {
         $this->pendingPaint = true;
+        $this->noteFullDamage();
     }
 
     /** @internal 画成之后清位 */
@@ -675,7 +738,43 @@ final class Pipeline
     public function markNeedsComposite(): void
     {
         $this->pendingComposite = true;
+        $this->noteFullDamage();
         $this->wakeOutsideFrame();
+    }
+
+    /** @internal 写点登记：窗口逻辑坐标下的变化外接框 */
+    public function noteDamage(Rect $rect): void
+    {
+        if ($this->damageFull || $rect->isEmpty()) {
+            return;
+        }
+        $current = $this->damage ?? DamageRegion::empty();
+        $this->damage = $current->with($rect);
+    }
+
+    /** @internal 本帧是否已登记整帧损伤（布局期跳过逐盒外接框计算） */
+    public function damageIsFull(): bool
+    {
+        return $this->damageFull;
+    }
+
+    /** @internal 无法定界的变更（布局、浮层、背景效果）⇒ 整帧重绘 */
+    public function noteFullDamage(): void
+    {
+        $this->damageFull = true;
+        $this->damage = null;
+    }
+
+    /** @internal 取走本帧累计损伤并清空；写侧未登记时为空，由 `Frame` 决定回退 */
+    public function takeDamage(): DamageRegion
+    {
+        $region = $this->damageFull
+            ? DamageRegion::full()
+            : ($this->damage ?? DamageRegion::empty());
+        $this->damage = null;
+        $this->damageFull = false;
+
+        return $region;
     }
 
     public function pendingComposite(): bool

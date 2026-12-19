@@ -94,6 +94,19 @@ interface Canvas
     public function drawShadow(Shadow $shadow): void;
 
     /**
+     * 绘制一个保留层（属性按当前值生效）。录制端记一条引用命令，真画布端直接展开回放。
+     */
+    public function drawLayer(Layer $layer): void;
+
+    /**
+     * 绘制一张已录好的命令流；语义等同 `$picture->replay($this)`。
+     *
+     * 有设备光栅缓存的画布可以按整张位图合成（内容未变、平移对齐设备像素网格时），
+     * 这样动画帧只重合成不重光栅；缓存未命中或不宜缓存时退回逐条回放。
+     */
+    public function drawPicture(DisplayList $picture): void;
+
+    /**
      * 压入合成层（`opacity` 0..1），与 `popLayer()` 配对。当前 offset / clip 照常生效。
      *
      * 未配对的层会让后续绘制整体变透且无人知晓；帧末自证会检查这个深度。

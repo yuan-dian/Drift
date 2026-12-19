@@ -134,11 +134,11 @@ SplitView::make($this->sidebar(), $this->content())
 把 `performLayout()` 当纯函数写，有几条直接后果：
 
 - 不要在里面读系统时间、读 Store、发命令或改 State。给定同一组约束，它必须给出同一组尺寸与偏移；否则快照、golden 与真机三者会各说各话。
-- 布局是单遍、全树重排，没有脏边界。改一个字段让整棵树重新 layout 是正常的，代价靠"别在布局期做无关工作"来控制，而不是靠在盒里缓存一个跨帧的脏标记。
+- 布局是单遍的，但**不必全树重排**：盒按自动 relayout boundary 划分（根、父给紧约束、两轴显式尺寸；有基线的文本盒不作边界）。`markNeedsLayout()` 只上传到最近边界并登记进 `Pipeline` 脏表，帧只重排脏边界；边界尺寸真变才上传父。全树重排只发生在首帧、根约束变、结构变化、约束反馈轮与自校验开启时。代价仍靠"别在布局期做无关工作"控制，不要在盒里手写跨帧脏标记。
 - 偏移这种"只改位置不改尺寸"的变化不该走重排：`applyScrollOffsets()` 直接写子盒 `offset`，并推 `paintEpoch` 保证那一帧必画；纯合成动画（如 `AnimatedOpacity::tickFrame()`）只写盒的合成槽，连 layout 都不用跑。
 - 量具是 `Pipeline::layoutCount()`。"重排了"与"没重排"画出来可能逐像素相同，只有计数器分得出来；判断优化是否生效要看它，不要只看截图。
 
-盒换代序号 `layoutEpoch` 住在 `Pipeline`，`State::boxEpoch()` 只是转发到这个全局序号；帧用它判断"换过盒，需要重排"。它不参与常规脏标记。
+盒换代序号 `layoutEpoch` 住在 `Pipeline`，`State::boxEpoch()` 只是转发到这个全局序号；换盒本身仍要标脏（`Element::syncBox()` 把最近祖先盒标到边界，旧盒 `noteReplaced()` 撤掉脏登记），帧不再因"换过盒"一律整树重排。
 
 ## 自定义 RenderBox 只实现 performLayout
 

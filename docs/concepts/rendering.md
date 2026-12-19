@@ -40,7 +40,7 @@ $canvas->assertFrameBalanced();
 - `translate()` 只改 PHP 侧偏移，**不调用后端变换**；每个 draw 自己把偏移加进坐标。新 op 若照「几何交给画布 translate」的写法，会落在画布原点、被盒裁掉，真机完全无墨而解释器全过。
 - 状态栈必须显式配对，`assertFrameBalanced()` 在帧末检查是否回到基线。接口只要求「帧末归位 + 调用方显式配对」，不规定后端内部用几条栈。
 
-生产路径**不录制**：`Frame::run()` 把画布直接递给绘制，真机是 `SkiaCanvas`，无头预览是 `RasterCanvas`，都不经过 `DisplayList`。录制只用于重绘边界、测试夹具与 golden。
+生产路径**每帧先录后放**：`Frame::run()` 把主树与浮层录进一张新的 `DisplayList`（与损伤区构成不可变 `Scene`），再按损伤裁剪回放到表面画布（真机 `SkiaCanvas`，无头 `RasterCanvas`）；`RecordingCanvas` 同时用于重绘边界缓存、测试夹具与 golden。
 
 ## 三个实现
 
@@ -57,7 +57,7 @@ $canvas->assertFrameBalanced();
 档位相对参考语义（Skia CPU）判定，三档：
 
 - **exact**：与参考语义同义，如椭圆与直线。
-- **approximate**：能画但有登记降级——虚线退实线、层用 alpha 乘数、背景模糊为空实现、图像最近邻 blit。把近似当支持读，会以为两后端等价，这正是 golden 只跑 Raster 时验不出画质差异的根因。
+- **approximate**：能画但有登记降级——虚线退实线、背景模糊为空实现、图像最近邻 blit。把近似当支持读，会以为两后端等价，这正是 golden 只跑 Raster 时验不出画质差异的根因。
 - **unsupported**：`soft-raster` 的 `shadow`；直接发 `drawShadow` 会响亮失败。
 
 缺位怎么处置由调用方决定：有的降级形状，有的跳过这一笔，只有不查表直接发 Optional op 才走 `unsupportedOp` 响亮失败。这三条不是同一条规则。
@@ -68,11 +68,25 @@ $canvas->assertFrameBalanced();
 
 ## DisplayList 可重放与 golden
 
-`DisplayList` 用连续的 `OP_*` 常量记录绘制命令。`record()` 拒绝未知 op；`replay()` 对未处理的分支响亮失败，新增 op 漏补分支不会静默丢像素；`assertBalanced()` 检查保存、裁剪、层三种栈深。
+`DisplayList` 用连续的 `OP_*` 常量记录绘制命令。`record()` 拒绝未知 op；`replay()` 对未处理的分支响亮失败，新增 op 漏补分支不会静默丢像素；`assertBalanced()` 检查保存、裁剪、层三种栈深。保留层（`Layer`）经 `Canvas::drawLayer()` 以 `OP_DRAW_LAYER` 引用进命令流：属性可变，改透明度 / 变换 / 裁剪不重录，回放时读当前值；`RasterCanvas` 的离屏层与 Skia 同语义（层内先合成再按 alpha 混合）。
 
 录制层的能力表必须等于回放端：`RecordingCanvas` 默认取 `soft-raster` 的能力表，要求「全录」的调用方显式传 `skia-cpu` 能力表；显式全录记下的阴影 op 若回放端是 Raster，就会在回放时响亮失败。这避免「录的时候有、放的时候静默没有」。
 
 因为命令流可重放，同一份 op 可以打到不同后端做逐字节比对。golden 分原语与整页两套基线：原语基细粒度定位 op 差异，整页基覆盖组合后的画面。真窗口受 DPI 与时序影响，不能当基线。
+
+## 层内容光栅缓存
+
+`PictureLayer` 重放不再逐条展开：`Canvas::drawPicture()` 把命令流交给画布，命中缓存时按位图合成。缓存归 `RenderDevice`（`CpuRenderDevice` 持有 `RasterCache`，窗口关闭随设备释放）而不归进程：默认 32MiB 与按类条目上限（层瓦片 64 条，见「设备资源表与条目缓存」），键是「内容身份 + 设备网格外接框 + dpr」，内容身份取 `DisplayList::id()`（录完即不可变，重录换新身份 ⇒ 自动失效）。一次性内容不缓存：首次只登记、第二次才光栅成位图，避免滚动时每帧产生一次性瓦片。
+
+只有自足且能定界的命令流才缓存：含活层引用（`OP_DRAW_LAYER`，属性可能被改）或背景采样（`OP_BLUR_BACKDROP`）就退回直画。缓存路径把平移吸附到设备像素网格（`round(offset·dpr)/dpr`），位图按零偏移设备网格光栅，所以首帧直画与后续命中帧逐像素一致；`RasterCanvas` 按预乘 source-over 合成（不透明行整段切片），`SkiaCanvas` 用 `SkImages::RasterFromPixmapCopy` 快照保留 alpha 后 1:1 合成。局部更新帧的成本用 `tools/local-frame-cost.php` 量（整帧 / 局部损伤 / 层缓存动画 / 滚动帧）。
+
+## 设备资源表与条目缓存
+
+`RasterCache` 是 `CpuRenderDevice` 持有的设备级资源表：层瓦片、字形掩码、图像、路径四类共享默认 32MiB 字节预算与全局 LRU，按类条目上限（64 / 4096 / 64 / 512）与分类统计命中/未命中/逐出；每个条目实现 `bytes()` / `release()`，单条超预算不入表并由调用方释放后端句柄。窗口关闭随设备 `clear()` 释放。Skia 字形掩码由 Skia 引擎内部 strike cache 持有，不在设备表重复缓存；软光栅字形掩码、图像 / 路径资源归设备表，GPU 纹理图集随 P4。
+
+- **字形掩码**：`GlyphMask` 键为 `fontKey + glyphId + codepoint + 像素字号`，存覆盖率并预摊非零墨点表；颜色不参与键（换色复用、绘制时按当前色混合），命中路径只遍历墨点并内联 source-over。层瓦片的离屏光栅使用同一张设备表，不再重复光栅字形。
+- **图像**：软光栅 `ImageTile` 按 `图像身份 + 源区 + 目标设备尺寸` 缓存最近邻采样后的紧凑 RGBA，裁剪/落点/颜色不参与键，平移命中；不透明且无路径裁剪走整行切片。Skia `ImageResource` 持有上传后的 `SkImage` 句柄，逐出/释放时调 `drift_skia_release_image()`。
+- **路径**：`Path::signature()` 是命令表指纹，任何修改即重算；软光栅 `PathGeometry` 缓存设备空间扫描线跨度表（填充与描边对称差统一成每行区间，裁剪在绘制时夹取），颜色/渐变/裁剪不参与键；Skia `PathResource` 缓存 `SkPath`（打包几何与设备位置、dpr 入键）。无设备资源表或超预算时退回原直画路径，保证 golden 与 smoke 口径不变。
 
 ## 文本度量与字体栈
 

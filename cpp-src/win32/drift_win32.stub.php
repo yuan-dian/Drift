@@ -426,6 +426,12 @@ function drift_win_present(int $hwnd, string $rgba, int $width, int $height): vo
  */
 function drift_win_present_skia(int $hwnd, int $canvas): void {}
 
+/**
+ * 局部直贴：只把 Skia 位图的损伤矩形（物理像素）并入缓存帧再提交。
+ * 未覆盖区域沿用上一帧缓存；`$w/$h <= 0` 不贴。
+ */
+function drift_win_present_skia_rect(int $hwnd, int $canvas, int $x, int $y, int $w, int $h): void {}
+
 // ---- 指针形状（§9.1 命中链的第 ③ 方） ----
 
 /**

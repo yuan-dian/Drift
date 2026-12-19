@@ -207,6 +207,18 @@ final class RenderButton extends RenderProxyBox
         return $boxSize;
     }
 
+    /** @internal */
+    #[\Override]
+    public function paintOutset(): float
+    {
+        if ($this->hoverElevation <= 0.0) {
+            return 0.0;
+        }
+        $s = BoxShadow::elevation($this->hoverElevation);
+
+        return $s->blur * 2.0 + 4.0 + \max(\abs($s->dx), \abs($s->dy));
+    }
+
     /**
      * 底 / 边 / 悬停层 / 浮起影子。
      * 画在 `paintOwnChrome()` 而非 `paintContent()`：`paintContent()` 在裁剪之内，

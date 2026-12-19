@@ -136,6 +136,9 @@ function drift_skia_set_dash(int $canvas, float $on, float $off, float $phase): 
 /** P3 · 清空画布当前源（每笔 draw 之后调用，避免源泄漏到下一笔）。 */
 function drift_skia_clear_source(int $canvas): void {}
 
+/** 把矩形区域替换为底色（设备像素；局部帧清损伤区，不受当前裁剪影响）。 */
+function drift_skia_clear_rect(int $canvas, float $x, float $y, float $w, float $h, int $rgba): void {}
+
 /**
  * P4 · 矢量路径填充 / 描边（设备像素）。`$count` 命令数；`$verbs` 每命令 1 字节
  * （MOVE=1 / LINE=2 / QUAD=3 / CLOSE=4 / CUBIC=5）；`$coords` 每命令 6 个
@@ -154,14 +157,35 @@ function drift_skia_draw_path(
 ): int {}
 
 /**
+ * P4 · 路径几何缓存：按 `$pathId` 建一份 `SkPath`（设备坐标）。预算与释放归设备资源表。
+ * 打包格式同 `draw_path`；点数 <= 0 返回 false（调用方退回直画）。
+ */
+function drift_skia_store_path(int $pathId, int $count, string $verbs, string $coords): bool {}
+
+/** P4 · 按缓存 id 画路径（不重建几何；渐变 / 虚线仍走画布级 source）。返回 false = id 不存在 */
+function drift_skia_draw_stored_path(
+    int $canvas,
+    int $pathId,
+    int $rgba,
+    bool $stroke,
+    float $strokeWidth,
+): bool {}
+
+/** P4 · 释放路径缓存条目。未知 id 幂等。 */
+function drift_skia_release_path(int $pathId): void {}
+
+/**
  * P4 · 上传一幅图像到身份缓存（`$id` 是 `ImageHandle` 的进程内自增号）。
  *
- * ★ 同一 `$id` 只建一次 `SkImage`：`RasterFromPixmapCopy` 的整幅拷贝与
- *   unpremul→premul 转换因此只发生一次，而不是每帧每图一次。
- * ★ 像素不可变（`ImageHandle` 是只读的），所以 id 复用即内容复用。
- * ★ 命中时不重复建；缓存有字节上限，按最近使用淘汰。
+ * 同一 `$id` 只建一次 `SkImage`：`RasterFromPixmapCopy` 的整幅拷贝与
+ * unpremul→premul 转换因此只发生一次，而不是每帧每图一次。
+ * 像素不可变（`ImageHandle` 是只读的），所以 id 复用即内容复用。
+ * 预算与淘汰归 PHP 设备资源表；释放走 `drift_skia_release_image()`。
  */
 function drift_skia_image_upload(int $id, string $rgba, int $width, int $height): void {}
+
+/** P4 · 释放图像缓存条目（设备资源表逐出 / 关闭）。未知 id 幂等。 */
+function drift_skia_release_image(int $imageId): void {}
 
 /**
  * P4 · 按身份画图。`$sx,$sy,$sw,$sh` 源子矩形（仅 `$hasSrc` 为真时用）；
@@ -202,6 +226,21 @@ function drift_skia_push_layer(int $canvas, float $opacity): void {}
 
 /** P4 · 弹出合成层（canvas->restore()）。 */
 function drift_skia_pop_layer(int $canvas): void {}
+
+/**
+ * 把一张离屏画布快照成设备侧层位图（保留 alpha），登记在 `$imageId` 下。
+ *
+ * 只给 `SkiaCanvas` 的光栅缓存用：缓存把命令流光栅到离屏画布后快照成 `SkImage`，
+ * 之后每帧按设备像素 1:1 合成（`drift_skia_draw_layer_image`）；淘汰 / 设备释放时
+ * `drift_skia_release_layer_image`。返回 `false` = 画布无效或快照失败（调用方退回逐条回放）。
+ */
+function drift_skia_canvas_snapshot_image(int $canvas, int $imageId): bool {}
+
+/** 把层位图按设备像素 1:1 合成到画布 `($x, $y)` 处（source-over）。未知 id 静默跳过。 */
+function drift_skia_draw_layer_image(int $canvas, int $imageId, float $x, float $y): void {}
+
+/** 释放层位图（缓存淘汰 / 设备释放）。未知 id 幂等。 */
+function drift_skia_release_layer_image(int $imageId): void {}
 
 /**
  * 模糊**背景**（毛玻璃底）：`(x,y,w,h)` 设备像素内的"已画内容"被模糊，之后画的

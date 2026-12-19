@@ -4,6 +4,9 @@ declare(strict_types=1);
 namespace Drift\Rendering;
 
 use Drift\Errors;
+use Drift\Geometry\Matrix2D;
+use Drift\Geometry\Rect;
+use Drift\Text\Paragraph;
 
 /**
  * 绘制命令缓冲：`RecordingCanvas` 把 op 录进这里，`replay()` 回放到任意画布。
@@ -53,6 +56,11 @@ final class DisplayList
      *   不会有父持着陈旧子引用的窗口。
      */
     public const int OP_DRAW_LIST = 18;   // [childList]
+    /**
+     * 引用一个保留层：`[layer]`。层对象身份稳定，属性可变 ⇒ 改透明度 / 平移 / 裁剪
+     * 不重录命令流，回放时读当前值。
+     */
+    public const int OP_DRAW_LAYER = 19;  // [layer]
 
     /**
      * 每条命令占的槽位数：`[op, a, b, c, d, ref]`。
@@ -61,6 +69,11 @@ final class DisplayList
      *   record/replay 的寻址才能保持「一条命令一段连续槽位」。
      */
     private const int SLOTS = 6;
+
+    /** 内容身份（每 new 一张换号）：光栅缓存的键靠它判"内容变没变"。 */
+    private static int $nextId = 1;
+
+    private readonly int $id;
 
     /** @var array<int, mixed> 扁平命令缓冲 —— 复用，不每帧重建 */
     private array $buffer = [];
@@ -71,6 +84,29 @@ final class DisplayList
     /** 层深：不配对的 pushLayer 会让后续绘制整体变透而无人知晓。 */
     private int $layerDepth = 0;
 
+    /** 保守外接框的记忆位（录完不变 ⇒ 只算一次）；`null` = 空流或定不了界 */
+    private ?Rect $boundsCache = null;
+
+    private bool $boundsReady = false;
+
+    /** 自足判定的记忆位：`null` = 还没算过 */
+    private ?bool $selfContained = null;
+
+    public function __construct()
+    {
+        $this->id = self::$nextId++;
+    }
+
+    /**
+     * 内容身份（进程内单调递增）。命令流录完即不可变 ⇒ 同一个号就是同一份内容。
+     *
+     * @api
+     */
+    public function id(): int
+    {
+        return $this->id;
+    }
+
     /**
      * 复用缓冲：只归零长度，槽位保留。
      */
@@ -80,6 +116,9 @@ final class DisplayList
         $this->saveDepth = 0;
         $this->clipDepth = 0;
         $this->layerDepth = 0;
+        $this->boundsReady = false;
+        $this->boundsCache = null;
+        $this->selfContained = null;
     }
 
     /**
@@ -93,9 +132,9 @@ final class DisplayList
      */
     public function record(int $op, $a = null, $b = null, $c = null, $d = null, $ref = null): void
     {
-        // OP_* 必须连续（1..OP_DRAW_LIST）；新增时追加常量并同步 replay() 分支，
+        // OP_* 必须连续（1..OP_DRAW_LAYER）；新增时追加常量并同步 replay() 分支，
         // 判据见 DisplayListOpCoverageTest。未知 op 会让 replay() 静默丢像素。
-        if ($op < self::OP_SAVE || $op > self::OP_DRAW_LIST) {
+        if ($op < self::OP_SAVE || $op > self::OP_DRAW_LAYER) {
             Errors::report(sprintf(
                 'DisplayList::record() 收到未知 op %d —— 新增 OP_* 后必须同步 record() 白名单与 replay() 分支',
                 $op,
@@ -110,6 +149,8 @@ final class DisplayList
         $this->buffer[$base + 4] = $d;
         $this->buffer[$base + 5] = $ref;
         $this->length++;
+        $this->boundsReady = false;
+        $this->selfContained = null;
 
         if ($op === self::OP_SAVE) {
             $this->saveDepth++;
@@ -160,6 +201,371 @@ final class DisplayList
     public function estimatedBytes(): int
     {
         return $this->length * self::SLOTS * 16;
+    }
+
+    /** 把另一张命令流逐条抄进本流（嵌套引用原样保留）；测试录制面展平用 */
+    public function appendFrom(self $other): void
+    {
+        for ($i = 0, $n = $other->count(); $i < $n; $i++) {
+            $this->record(
+                $other->opAt($i),
+                $other->argAt($i, 0),
+                $other->argAt($i, 1),
+                $other->argAt($i, 2),
+                $other->argAt($i, 3),
+                $other->argAt($i, 4),
+            );
+        }
+    }
+
+    /**
+     * 保守外接框（局部坐标）：所有绘制 op 的并集，描边 / 阴影 / 文本墨迹按外扩计。
+     *
+     * 空流 ⇒ `null`；含定不了界的引用层（`OP_DRAW_LAYER` 且层边界未知）⇒ `null`。
+     * 裁剪不参与求交（只增不减）—— 拿它当光栅位图的范围，宁可大也不能裁掉墨。
+     * 结果记忆化（录完即不可变；`record()` / `reset()` 清记忆）。
+     *
+     * @api
+     */
+    public function bounds(): ?Rect
+    {
+        if ($this->boundsReady) {
+            return $this->boundsCache;
+        }
+        $bounds = $this->computeBounds();
+        $this->boundsCache = $bounds;
+        $this->boundsReady = true;
+
+        return $bounds;
+    }
+
+    /**
+     * 是否自足：不含活层引用（`OP_DRAW_LAYER`，层属性会变）与背景采样
+     * （`OP_BLUR_BACKDROP`，读画布已有像素）。只有自足的流才能按内容身份光栅缓存。
+     *
+     * @api
+     */
+    public function isSelfContained(): bool
+    {
+        if ($this->selfContained !== null) {
+            return $this->selfContained;
+        }
+        $ok = !$this->containsOp(self::OP_DRAW_LAYER) && !$this->containsOp(self::OP_BLUR_BACKDROP);
+        $this->selfContained = $ok;
+
+        return $ok;
+    }
+
+    private function computeBounds(): ?Rect
+    {
+        $acc = null;
+        // 当前仿射 [a,b,c,d,e,f]：x' = a·x + c·y + e、y' = b·x + d·y + f
+        $a = 1.0;
+        $b = 0.0;
+        $c = 0.0;
+        $d = 1.0;
+        $e = 0.0;
+        $f = 0.0;
+        /** @var list<array{float, float, float, float, float, float}> $stack */
+        $stack = [];
+
+        for ($i = 0, $n = $this->length; $i < $n; $i++) {
+            $base = $i * self::SLOTS;
+            $op = (int) $this->buffer[$base];
+            if ($op === self::OP_SAVE) {
+                $stack[] = [$a, $b, $c, $d, $e, $f];
+            } elseif ($op === self::OP_RESTORE) {
+                $saved = array_pop($stack);
+                if ($saved !== null) {
+                    $a = (float) $saved[0];
+                    $b = (float) $saved[1];
+                    $c = (float) $saved[2];
+                    $d = (float) $saved[3];
+                    $e = (float) $saved[4];
+                    $f = (float) $saved[5];
+                }
+            } elseif ($op === self::OP_TRANSLATE) {
+                $dx = (float) $this->buffer[$base + 1];
+                $dy = (float) $this->buffer[$base + 2];
+                $e += $a * $dx + $c * $dy;
+                $f += $b * $dx + $d * $dy;
+            } elseif ($op === self::OP_TRANSFORM) {
+                $m = $this->buffer[$base + 1];
+                if ($m instanceof Matrix2D) {
+                    $ma = (float) $m->a;
+                    $mb = (float) $m->b;
+                    $mc = (float) $m->c;
+                    $md = (float) $m->d;
+                    $mtx = (float) $m->tx;
+                    $mty = (float) $m->ty;
+                    $na = $a * $ma + $c * $mb;
+                    $nb = $b * $ma + $d * $mb;
+                    $nc = $a * $mc + $c * $md;
+                    $nd = $b * $mc + $d * $md;
+                    $ne = $a * $mtx + $c * $mty + $e;
+                    $nf = $b * $mtx + $d * $mty + $f;
+                    $a = $na;
+                    $b = $nb;
+                    $c = $nc;
+                    $d = $nd;
+                    $e = $ne;
+                    $f = $nf;
+                }
+            } elseif ($op === self::OP_DRAW_RECT || $op === self::OP_DRAW_ELLIPSE) {
+                $rect = $this->buffer[$base + 1];
+                $paint = $this->buffer[$base + 2];
+                if ($rect instanceof Rect) {
+                    $local = $rect;
+                    if ($paint instanceof Paint && $paint->isStroke()) {
+                        $half = $paint->strokeWidth / 2.0;
+                        $local = Rect::fromLtrb(
+                            $local->left - $half,
+                            $local->top - $half,
+                            $local->right() + $half,
+                            $local->bottom() + $half,
+                        );
+                    }
+                    $acc = self::unionBounds($acc, $a, $b, $c, $d, $e, $f, $local);
+                }
+            } elseif ($op === self::OP_DRAW_LINE) {
+                $x1 = (float) $this->buffer[$base + 1];
+                $y1 = (float) $this->buffer[$base + 2];
+                $x2 = (float) $this->buffer[$base + 3];
+                $y2 = (float) $this->buffer[$base + 4];
+                $paint = $this->buffer[$base + 5];
+                $half = $paint instanceof Paint ? $paint->strokeWidth / 2.0 : 0.0;
+                $local = Rect::fromLtrb(
+                    \min($x1, $x2) - $half,
+                    \min($y1, $y2) - $half,
+                    \max($x1, $x2) + $half,
+                    \max($y1, $y2) + $half,
+                );
+                $acc = self::unionBounds($acc, $a, $b, $c, $d, $e, $f, $local);
+            } elseif ($op === self::OP_DRAW_PATH) {
+                $path = $this->buffer[$base + 1];
+                $paint = $this->buffer[$base + 2];
+                if ($path instanceof Path) {
+                    $local = self::pathBounds($path);
+                    if ($local !== null) {
+                        if ($paint instanceof Paint && $paint->isStroke()) {
+                            $half = $paint->strokeWidth / 2.0;
+                            $local = Rect::fromLtrb(
+                                $local->left - $half,
+                                $local->top - $half,
+                                $local->right() + $half,
+                                $local->bottom() + $half,
+                            );
+                        }
+                        $acc = self::unionBounds($acc, $a, $b, $c, $d, $e, $f, $local);
+                    }
+                }
+            } elseif ($op === self::OP_DRAW_IMAGE) {
+                $dst = $this->buffer[$base + 3];
+                if ($dst instanceof Rect) {
+                    $acc = self::unionBounds($acc, $a, $b, $c, $d, $e, $f, $dst);
+                }
+            } elseif ($op === self::OP_DRAW_SHADOW) {
+                $shadow = $this->buffer[$base + 1];
+                if ($shadow instanceof Shadow) {
+                    $rect = $shadow->rect;
+                    $grow = 3.0 * $shadow->blur + 1.0;
+                    $local = Rect::fromLtrb(
+                        $rect->left + $shadow->dx - $grow,
+                        $rect->top + $shadow->dy - $grow,
+                        $rect->right() + $shadow->dx + $grow,
+                        $rect->bottom() + $shadow->dy + $grow,
+                    );
+                    $acc = self::unionBounds($acc, $a, $b, $c, $d, $e, $f, $local);
+                }
+            } elseif ($op === self::OP_DRAW_PARAGRAPH) {
+                $paragraph = $this->buffer[$base + 1];
+                if ($paragraph instanceof Paragraph) {
+                    $px = (float) $this->buffer[$base + 3];
+                    $py = (float) $this->buffer[$base + 4];
+                    $lines = \count($paragraph->lines);
+                    $lineH = $lines > 0 ? $paragraph->height / (float) $lines : $paragraph->height;
+                    $pad = $lineH * 0.5;
+                    if ($pad < 2.0) {
+                        $pad = 2.0;
+                    }
+                    $local = Rect::fromLtrb(
+                        $px - $pad,
+                        $py - $pad,
+                        $px + $paragraph->width + $pad,
+                        $py + $paragraph->height + $pad,
+                    );
+                    $acc = self::unionBounds($acc, $a, $b, $c, $d, $e, $f, $local);
+                }
+            } elseif ($op === self::OP_BLUR_BACKDROP) {
+                $rect = $this->buffer[$base + 2];
+                if ($rect instanceof Rect) {
+                    $acc = self::unionBounds($acc, $a, $b, $c, $d, $e, $f, $rect);
+                }
+            } elseif ($op === self::OP_DRAW_LIST) {
+                $child = $this->buffer[$base + 1];
+                if ($child instanceof self) {
+                    $cb = $child->bounds();
+                    if ($cb === null) {
+                        if ($child->length > 0) {
+                            return null;   // 有内容却定不了界 ⇒ 整张不可定界
+                        }
+                    } else {
+                        $acc = self::unionBounds($acc, $a, $b, $c, $d, $e, $f, $cb);
+                    }
+                }
+            } elseif ($op === self::OP_DRAW_LAYER) {
+                $layer = $this->buffer[$base + 1];
+                if ($layer instanceof Layer) {
+                    $lb = $layer->bounds();
+                    if ($lb === null) {
+                        return null;
+                    }
+                    $acc = self::unionBounds($acc, $a, $b, $c, $d, $e, $f, $lb);
+                }
+            }
+        }
+
+        return $acc;
+    }
+
+    /** 局部矩形按当前仿射求 AABB 后并入累计框 */
+    private static function unionBounds(
+        ?Rect $acc,
+        float $a,
+        float $b,
+        float $c,
+        float $d,
+        float $e,
+        float $f,
+        Rect $r,
+    ): Rect {
+        $x0 = $r->left;
+        $y0 = $r->top;
+        $x1 = $r->right();
+        $y1 = $r->bottom();
+
+        $ax = $a * $x0 + $c * $y0 + $e;
+        $ay = $b * $x0 + $d * $y0 + $f;
+        $minX = $ax;
+        $maxX = $ax;
+        $minY = $ay;
+        $maxY = $ay;
+
+        $ax = $a * $x1 + $c * $y0 + $e;
+        $ay = $b * $x1 + $d * $y0 + $f;
+        if ($ax < $minX) { $minX = $ax; }
+        if ($ax > $maxX) { $maxX = $ax; }
+        if ($ay < $minY) { $minY = $ay; }
+        if ($ay > $maxY) { $maxY = $ay; }
+
+        $ax = $a * $x0 + $c * $y1 + $e;
+        $ay = $b * $x0 + $d * $y1 + $f;
+        if ($ax < $minX) { $minX = $ax; }
+        if ($ax > $maxX) { $maxX = $ax; }
+        if ($ay < $minY) { $minY = $ay; }
+        if ($ay > $maxY) { $maxY = $ay; }
+
+        $ax = $a * $x1 + $c * $y1 + $e;
+        $ay = $b * $x1 + $d * $y1 + $f;
+        if ($ax < $minX) { $minX = $ax; }
+        if ($ax > $maxX) { $maxX = $ax; }
+        if ($ay < $minY) { $minY = $ay; }
+        if ($ay > $maxY) { $maxY = $ay; }
+
+        $mapped = Rect::fromLtrb($minX, $minY, $maxX, $maxY);
+
+        return $acc === null ? $mapped : $acc->union($mapped);
+    }
+
+    /** 路径外接框：全部控制点取包围盒（贝塞尔曲线在控制多边形内 ⇒ 保守成立）；空路径 ⇒ null */
+    private static function pathBounds(Path $path): ?Rect
+    {
+        $minX = \PHP_FLOAT_MAX;
+        $minY = \PHP_FLOAT_MAX;
+        $maxX = -\PHP_FLOAT_MAX;
+        $maxY = -\PHP_FLOAT_MAX;
+        $seen = false;
+        foreach ($path->commands() as $cmd) {
+            $kind = (int) $cmd[0];
+            $n = 2;
+            if ($kind === Path::CMD_CUBIC) {
+                $n = 6;
+            } elseif ($kind === Path::CMD_QUAD) {
+                $n = 4;
+            } elseif ($kind === Path::CMD_CLOSE) {
+                continue;
+            }
+            for ($k = 0; $k < $n; $k += 2) {
+                $x = (float) $cmd[1 + $k];
+                $y = (float) $cmd[2 + $k];
+                if ($x < $minX) { $minX = $x; }
+                if ($x > $maxX) { $maxX = $x; }
+                if ($y < $minY) { $minY = $y; }
+                if ($y > $maxY) { $maxY = $y; }
+                $seen = true;
+            }
+        }
+        if (!$seen) {
+            return null;
+        }
+
+        return Rect::fromLtrb($minX, $minY, $maxX, $maxY);
+    }
+
+    /** 命令流（含嵌套子流与保留层）里有没有某种 op */
+    public function containsOp(int $op, int $depth = 0): bool
+    {
+        if ($depth > 32) {
+            return false;
+        }
+        for ($i = 0, $n = $this->length; $i < $n; $i++) {
+            $base = $i * self::SLOTS;
+            $cur = (int) $this->buffer[$base];
+            if ($cur === $op) {
+                return true;
+            }
+            if ($cur === self::OP_DRAW_LIST) {
+                $child = $this->buffer[$base + 1];
+                if ($child instanceof self && $child->containsOp($op, $depth + 1)) {
+                    return true;
+                }
+            } elseif ($cur === self::OP_DRAW_LAYER) {
+                $layer = $this->buffer[$base + 1];
+                if ($layer instanceof Layer && $layer->containsOp($op, $depth + 1)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /** 命令流（含嵌套子流与保留层）里某种 op 的条数 */
+    public function countOp(int $op, int $depth = 0): int
+    {
+        if ($depth > 32) {
+            return 0;
+        }
+        $count = 0;
+        for ($i = 0, $n = $this->length; $i < $n; $i++) {
+            $base = $i * self::SLOTS;
+            $cur = (int) $this->buffer[$base];
+            if ($cur === $op) {
+                ++$count;
+            } elseif ($cur === self::OP_DRAW_LIST) {
+                $child = $this->buffer[$base + 1];
+                if ($child instanceof self) {
+                    $count += $child->countOp($op, $depth + 1);
+                }
+            } elseif ($cur === self::OP_DRAW_LAYER) {
+                $layer = $this->buffer[$base + 1];
+                if ($layer instanceof Layer) {
+                    $count += $layer->countOp($op, $depth + 1);
+                }
+            }
+        }
+
+        return $count;
     }
 
     /** 录制结束时命令栈深度必须为 0，否则缓冲复用会把未闭合状态带进下一次回放。 */
@@ -263,7 +669,13 @@ final class DisplayList
             } elseif ($op === self::OP_TRANSFORM) {
                 $canvas->transform($this->buffer[$base + 1]);
             } elseif ($op === self::OP_DRAW_LIST) {
-                $this->buffer[$base + 1]->replay($canvas, $depth + 1);
+                $child = $this->buffer[$base + 1];
+                if ($child instanceof self) {
+                    // 走画布的 drawPicture：命中设备光栅缓存时整张按位图合成，不逐条重放。
+                    $canvas->drawPicture($child);
+                }
+            } elseif ($op === self::OP_DRAW_LAYER) {
+                $this->buffer[$base + 1]->replay($canvas);
             } else {
                 Errors::report(sprintf(
                     'DisplayList::replay() 遇到未处理的 op %d —— 新增 OP_* 后必须补 replay() 分支',

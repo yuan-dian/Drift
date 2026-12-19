@@ -31,7 +31,7 @@
 | 维度 | 终态 | Drift 现状 | 旧口径 | 判断 |
 |---|---|---|---|---|
 | 重绘模型 | 图层树 + 损伤区 + 瓦片缓存，局部重绘 | 脏帧整树走查 + 整窗绘制 + 整窗 present；`LayerCache` 仅按盒重放 DisplayList | A6「damage 另计」、路线图「损伤区等性能证据」 | **错**：这是架构地基，不是优化选项；等证据等于把地基当装饰 |
-| 图层/合成 | 图层树、离屏层、GPU 合成 | 无图层树；`pushLayer` 只是画布内 alpha 栈 | 路线图把「图层缓存」列为三期 GPU | **错位**：`LayerCache` 已完成，缺的是图层树与合成器，且与 GPU 无关 |
+| 图层/合成 | 图层树、离屏层、GPU 合成 | 保留式 `Layer` 树 + `OP_DRAW_LAYER` + 真离屏层（A55）+ 层内容光栅缓存（A56）；缺 GPU 合成器 | 路线图把「图层缓存」列为三期 GPU | **错位**：图层树、离屏层与层瓦片光栅缓存已完成，剩余 GPU 合成器，且缓存与 GPU 无关 |
 | 设备 | `RenderDevice` 持有资源/能力/交换链/帧节奏/设备丢失 | 只有 `RenderSurface` / `CanvasSurface`；缓存散在进程侧 | 「`RenderDevice` 等第二后端/GPU」 | **错**：设备是所有后端（含 CPU）的资源与帧契约，图层/损伤缓存必须有宿主 |
 | 光栅 | GPU 主路径（Skia Graphite 或同代），CPU 回退 + 参考 | Skia CPU 主路径；`skia_enable_ganesh=false`；PHP 软光栅测试替身 | A216「Skia CPU 就是当前」、路线图「GPU 等帧时间证据」 | **半错**：不接 tgfx 成立；但 GPU 是终态主路径，证据只排期不决定架构；Skia 现代 GPU 后端是 Graphite |
 | 参考光栅器 | 与主链同文本真值（同 HarfBuzz 整形、真字体） | golden/像素基准走 PHP 软光栅（按 codepoint 位图面），验不到真文本管线 | 「soft-raster 测试替身，自基线」 | **错位**：参考光栅器应是 Skia CPU；PHP 软光栅仅作无桥开发替身 |
@@ -51,8 +51,8 @@
 |---|---|---|---|
 | P0 文本 LTR 基础 | ✅ | 中立字形、HarfBuzz 整形、按字素回退/断行/命中/编辑、DPR 无关布局 | 字素五环 + `TextDprRasterTest` 已有判据 |
 | P1 文本正确性补全 | 下一刀之一 | UAX#14 完整断行；UAX#9 bidi + 布局方向性（start/end、镜像、行方向、`Directionality`）；系统字体枚举（含 ttc）+ 样式匹配（weight/slant/width）+ 彩色 emoji + 可变字体 + OpenType 特性；script 分段 + 规范化 | 阿拉伯/希伯来/泰语/emoji ZWJ/斜体/多字重真机判据；斜体不得静默直立 |
-| P2 重绘架构 | **下一刀（渲染线）** | 图层树（repaint boundary、transform/opacity/clip/effect、离屏层）+ 自动 relayout boundary；损伤区贯通 Element→RenderObject→图层→`beginFrame($damage)`→平台只贴损伤区；字形图集/图像/路径/瓦片缓存 | 损伤区像素与全量重绘逐字节相同；变换/透明度动画不重光栅；滚动不重绘内容；局部更新帧成本降幅可测 |
-| P3 设备与合成 | 与 P2 同批（CPU 档） | `RenderDevice`：资源表、能力协商、swap chain、帧节奏、设备丢失；每帧不可变 Scene 快照可重放 | 同一 Scene 在 CPU/GPU 档位语义一致；无按具体画布类型分支；三平台贴屏不变 |
+| P2 重绘架构 | ✅（已落地：Scene 快照 + 损伤区 + 局部帧重放/贴屏；自动 relayout boundary + 局部布局帧；保留式图层树与离屏层；层内容光栅缓存 + 局部更新帧成本量具；设备资源表 + 字形掩码 / 图像 / 路径缓存） | CPU 档字形掩码缓存；Skia 字形沿用引擎内部 strike cache；GPU 纹理图集随 P4 | 损伤区像素与全量重绘逐字节相同；变换/透明度动画不重光栅；滚动不重绘内容；局部更新帧成本降幅可测（判据见 `DamageRegionTest` / `SceneReplayTest` / `CpuRenderDeviceTest` / `DamageFrameTest` / `RetainedLayerTest` / `LayerRasterCacheTest`；量具 `tools/local-frame-cost.php`） |
+| P3 设备与合成 | CPU 档已落地（GPU 档随 P4） | `RenderDevice` 契约 + `CpuRenderDevice`（持久后缓冲、能力协商、按损伤清屏与呈现）；GPU 档实现同一契约 | 同一 Scene 在 CPU/GPU 档位语义一致；无按具体画布类型分支；三平台贴屏不变 |
 | P4 GPU 主路径 | 待 P2/P3 | Win32 DXGI + Skia Graphite（或等价 D3D/GL 后端）；X11 Vulkan/GL；macOS Metal；瓦片/图集上 GPU；损伤合成 | GPU 主路径、CPU 回退；固定环境像素可复现；帧时间达标 |
 | P5 平台完整 | 并行/后置 | 三平台语义树（UIA 完整 / AT-SPI / NSAccessibility）；IME marked text/preedit/候选窗（macOS `NSTextInputClient`、X11 XIM 真机）；原生菜单/托盘/多屏 DPI | 真机门通过 |
 
@@ -61,7 +61,12 @@
 **渲染线第一刀 = P2（图层树 + 损伤区 + 缓存）与 P3 的 CPU 档 `RenderDevice` 同批**：
 
 - 理由：GPU、损伤、动画、滚动性能、present 局部更新全挂在这一层；先上 GPU 而不做图层/损伤，等于换更快的引擎继续每帧重画全窗。
-- 顺序：先出分层方案（Layer 树数据结构、repaint boundary 触发规则、damage 传播与合并、缓存归属与淘汰），再改码；判据按上表。
+- 第一批已落地：每帧不可变 `Scene`、损伤区登记与合并、持久后缓冲按损伤清屏、平台按损伤贴屏、`CpuRenderDevice` 与 `RenderDevice` 契约（见 CHANGELOG Unreleased）。
+- 第二批已落地：自动 relayout boundary 与局部布局帧（边界判定、脏边界表、局部重排与局部损伤，见 A54）。
+- 第三批已落地：保留式图层树与离屏层（Layer / OP_DRAW_LAYER / 真离屏合成 / 合成槽住保留层，见 A55）。
+- 第四批已落地：层内容光栅缓存与局部更新帧成本量具（层瓦片归设备、字节预算 LRU、平移吸附设备网格、动画/滚动帧只合成位图，见 A56；量具 `tools/local-frame-cost.php`）。
+- 第五批已落地：设备资源表与字形掩码 / 图像 / 路径缓存（层瓦片 / 字形 / 图像 / 路径共享 32MiB 预算与 LRU；软光栅字形掩码与路径几何、Skia 图像与路径句柄归设备；见 A57）。P2 CPU 档收口。
+- 下一刀：文本线 P1（UAX#14 完整断行 / bidi 与方向性 / 系统字体枚举），或按排期进入 P4 GPU 主路径（GPU 纹理图集随 P4）。
 - 文本线并行推进 P1：bidi / UAX#14 / 字体是终态地基，不按「等真实需求」挂起。
 
 ## 需改判（与既有裁决冲突）

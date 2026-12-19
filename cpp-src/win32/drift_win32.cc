@@ -3018,6 +3018,67 @@ void php_drift_win_present_skia(Int hwnd, Int canvas) {
     }
 }
 
+// 局部直贴：只把损伤矩形并入缓存帧（未覆盖区域沿用上一帧），再整帧提交给
+// ULW / GDI。尺寸变化时退回整帧拷贝，避免缓存帧与画布尺寸错位。
+void php_drift_win_present_skia_rect(
+    Int hwnd, Int canvas, Int x, Int y, Int w, Int h
+) {
+    WindowSlot &win = slotOf((HWND)(INT_PTR)hwnd);
+    HWND target = (HWND)(INT_PTR)hwnd;
+    if (target == NULL || w <= 0 || h <= 0) {
+        return;
+    }
+
+    const unsigned char *src = NULL;
+    int fw = 0;
+    int fh = 0;
+    size_t rowBytes = 0;
+    if (!drift_skia_surface_pixels((int)canvas, &src, &fw, &fh, &rowBytes)) {
+        return;
+    }
+
+    const size_t need = (size_t)fw * (size_t)fh * 4u;
+    const size_t rowPixels = (size_t)fw * 4u;
+    const bool sizeChanged = win.frameW != fw || win.frameH != fh;
+    if (sizeChanged) {
+        win.frame.assign(need, 0);
+        win.frameW = fw;
+        win.frameH = fh;
+    }
+
+    if (sizeChanged) {
+        for (int row = 0; row < fh; row++) {
+            memcpy(win.frame.data() + (size_t)row * rowPixels,
+                   src + (size_t)row * rowBytes, rowPixels);
+        }
+    } else {
+        const int rx0 = (int)x < 0 ? 0 : ((int)x > fw ? fw : (int)x);
+        const int ry0 = (int)y < 0 ? 0 : ((int)y > fh ? fh : (int)y);
+        const int rx1 = (int)(x + w) < rx0 ? rx0 : ((int)(x + w) > fw ? fw : (int)(x + w));
+        const int ry1 = (int)(y + h) < ry0 ? ry0 : ((int)(y + h) > fh ? fh : (int)(y + h));
+        const size_t span = (size_t)(rx1 - rx0) * 4u;
+        for (int row = ry0; row < ry1; row++) {
+            memcpy(win.frame.data() + (size_t)row * rowPixels + (size_t)rx0 * 4u,
+                   src + (size_t)row * rowBytes + (size_t)rx0 * 4u, span);
+        }
+    }
+
+    if (layeredPixelReady(target)) {
+        if (presentLayered(target)) {
+            return;
+        }
+        for (size_t i = 3; i < need; i += 4) {
+            win.frame[i] = 0xFF;
+        }
+    }
+
+    HDC dc = GetDC(target);
+    if (dc != NULL) {
+        presentTo(target, dc);
+        ReleaseDC(target, dc);
+    }
+}
+
 // ═══════════════════════════════════════ UIA 无障碍（§9 / M5）══
 // PHP 推扁平语义树；provider 与事件在 `uia.cc`。这里只做 PHP 数组 → `UiaNode`。
 // ★ 缺键一律降级成空串 / 0：老调用方不推新字段也安全（与 `SemanticsNode` 同款约定）。

@@ -65,7 +65,8 @@ final class DependencyDirection implements Rule, RepoScope
  *   旧的 `FutureBuilder` 边在 2026-10-30 因为零消费者被删；这里是新的真实消费者。
      */
     private const ALLOWED = [
-        'Core'      => ['Core'],
+        // Core 持有帧管线状态（含损伤区），需要 Geometry 的矩形值对象（A52）。
+        'Core'      => ['Core', 'Geometry'],
         'Geometry'  => ['Geometry'],
         'Platform'  => ['Platform', 'Geometry', 'Rendering', 'Input', 'Theme'],
         'Text'      => ['Text', 'Geometry'],

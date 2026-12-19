@@ -22,8 +22,11 @@ final class RecordingCanvas implements Canvas
     /** 对外声称的能力表；默认取回放端（soft-raster），见构造器 */
     private readonly CapabilityTable $capabilities;
 
-    public function __construct(DisplayList $list, ?CapabilityTable $capabilities = null)
-    {
+    public function __construct(
+        DisplayList $list,
+        ?CapabilityTable $capabilities = null,
+        private readonly bool $flattenLists = false,
+    ) {
         $this->list = $list;
         // 默认 = 离屏回放端（soft-raster）。全录会让 Optional op（drawShadow）
         // 在回放时 unsupportedOp 响亮失败。
@@ -51,6 +54,11 @@ final class RecordingCanvas implements Canvas
      */
     public function drawList(DisplayList $child): void
     {
+        if ($this->flattenLists) {
+            $this->list->appendFrom($child);
+
+            return;
+        }
         $this->list->record(DisplayList::OP_DRAW_LIST, $child);
     }
 
@@ -130,6 +138,17 @@ final class RecordingCanvas implements Canvas
     public function drawShadow(Shadow $shadow): void
     {
         $this->list->record(DisplayList::OP_DRAW_SHADOW, $shadow);
+    }
+
+    public function drawLayer(Layer $layer): void
+    {
+        $this->list->record(DisplayList::OP_DRAW_LAYER, $layer);
+    }
+
+    /** 录制面没有光栅缓存：整张作为 `OP_DRAW_LIST` 引用嵌入（`flattenLists` 时展平）。 */
+    public function drawPicture(DisplayList $picture): void
+    {
+        $picture->replay($this);
     }
 
     public function pushLayer(float $opacity): void

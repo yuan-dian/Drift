@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Platform\Macos;
 
+use Drift\Geometry\Rect;
 use Drift\Rendering\RgbaPresenter;
 use Drift\Rendering\SurfaceCanvas;
 
@@ -20,25 +21,31 @@ use function drift_macos_present_skia;
  */
 final class MacosPresenter extends RgbaPresenter
 {
-    public function present(int $windowHandle, SurfaceCanvas $canvas, int $width, int $height): void
-    {
+    public function present(
+        int $windowHandle,
+        SurfaceCanvas $canvas,
+        int $width,
+        int $height,
+        ?Rect $damage = null,
+    ): void {
         if (!$canvas->isValid()) {
-            $canvas->dispose();
-
+            return;
+        }
+        if ($damage !== null && ($damage->width <= 0.0 || $damage->height <= 0.0)) {
             return;
         }
 
         if ($width > 0 && $height > 0) {
             $native = $canvas->nativeHandle();
             if ($native !== null) {
+                // macOS 仍整帧更新 view.image（损伤裁剪留待 NSView 局部重绘）
                 drift_macos_present_skia($windowHandle, $native);
-                $canvas->dispose();
 
                 return;
             }
         }
 
-        parent::present($windowHandle, $canvas, $width, $height);
+        parent::present($windowHandle, $canvas, $width, $height, $damage);
     }
 
     protected function presentRgba(int $windowHandle, string $rgba, int $width, int $height): void

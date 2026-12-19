@@ -69,6 +69,7 @@ abstract class RenderObject
      */
     protected function markPaintChanged(): void
     {
+        $this->pipeline()->noteFullDamage();
         $this->pipeline()->bumpPaintEpoch();
     }
 

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Drift\Rendering;
 
+use Drift\Geometry\DamageRegion;
+
 /**
  * 渲染表面：每窗口一个，抽象 swapchain / present。
  *
@@ -25,8 +27,20 @@ interface RenderSurface
      */
     public function setBackground(Color $color): void;
 
-    /** 返回本帧画布；`timestampMs` 由 `FrameClock` 注入，不读环境时钟 */
-    public function beginFrame(float $timestampMs): Canvas;
+    /** 表面能力表（录制 Scene 时就要知道，不能等 beginFrame 之后） */
+    public function capabilities(): CapabilityTable;
+
+    /**
+     * 本帧能否按损伤局部重绘：跨帧保留像素的表面为 true；
+     * 无状态测试面，或设备下一帧必须整帧重建（resize / 换底色 / 丢弃后）为 false。
+     */
+    public function supportsDamage(): bool;
+
+    /**
+     * 返回本帧画布；`timestampMs` 由 `FrameClock` 注入，不读环境时钟。
+     * `$damage` 为窗口逻辑坐标的损伤区；`null` = 整帧（清全屏、整帧重放）。
+     */
+    public function beginFrame(float $timestampMs, ?DamageRegion $damage = null): Canvas;
 
     /** present */
     public function endFrame(): void;

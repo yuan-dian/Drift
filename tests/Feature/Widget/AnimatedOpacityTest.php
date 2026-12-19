@@ -165,14 +165,7 @@ final class AnimatedOpacityTest extends SmokeTestCase
     /** @param DisplayList $list */
     private static function countOps(DisplayList $list, int $op): int
     {
-        $n = 0;
-        for ($i = 0, $total = $list->count(); $i < $total; ++$i) {
-            if ($list->opAt($i) === $op) {
-                ++$n;
-            }
-        }
-
-        return $n;
+        return $list->countOp($op);
     }
 
     /**
@@ -360,8 +353,8 @@ final class AnimatedOpacityTest extends SmokeTestCase
             \sprintf('base=%d now=%d（涨了 ⇒ 每帧无条件失效，静止画面白烧）', $base, self::leafBoxOf($el)->paintCalls)
         );
 
-        // ── 实验组：动画中 ⇒ 每帧都要重录（否则重放的是旧 alpha） ──
-        [$el2, $frame2, , $leafWidget2] = self::mountUnderBoundary(1.0);
+        // ── 实验组：动画中 ⇒ 外层边界不重录（保留层属性更新，回放读当前值） ──
+        [$el2, $frame2, $surface2, $leafWidget2] = self::mountUnderBoundary(1.0);
         $state = self::stateOf($el2);
         $el2->update(Padding::make(AnimatedOpacity::make(0.2, $leafWidget2))->all(8.0)->repaintBoundary());
         $frame2->run($el2, self::constraints(), 16.0);
@@ -374,9 +367,14 @@ final class AnimatedOpacityTest extends SmokeTestCase
             $frame2->run($el2, self::constraints(), $ts);
         }
         check(
-            'AnimatedOpacity · 合成槽变了 ⇒ 外层边界**每帧重录**（否则屏上停在旧 alpha）',
-            self::leafBoxOf($el2)->paintCalls > $midBase + 3,
-            \sprintf('base=%d now=%d（不涨 ⇒ 重放了旧 alpha）', $midBase, self::leafBoxOf($el2)->paintCalls)
+            'AnimatedOpacity · 合成槽变了 ⇒ 外层边界**不重录**（保留层属性更新，回放读当前值）',
+            self::leafBoxOf($el2)->paintCalls <= $midBase + 1,
+            \sprintf('base=%d now=%d（涨了 ⇒ 每帧重录）', $midBase, self::leafBoxOf($el2)->paintCalls)
+        );
+        check(
+            'AnimatedOpacity · 保留层按当前值开层（命令流里仍有 OP_LAYER_PUSH）',
+            self::countOps($surface2->list(), DisplayList::OP_LAYER_PUSH) === 1,
+            'pushLayer=' . self::countOps($surface2->list(), DisplayList::OP_LAYER_PUSH)
         );
     }
 
