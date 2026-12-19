@@ -1,91 +1,85 @@
-# 渲染后端路线：文本真值、设备契约与 GPU 化
+# 渲染后端路线：按成熟 GUI 框架终态反推
 
-> 本页是渲染后端的能力路线与验收门槛，不是绘制 API 手册：文本语义归 Drift 自有，命令流后端中立，GPU 只是 Skia 的执行档位。机制背景见[渲染模型](rendering.md)，拍板结论见[裁决索引](../decisions/README.md)。
+> 本页从成熟 GUI 框架（Flutter/Impeller、Chromium viz/cc、Qt RHI、Android HWUI、WPF MilCore、GTK4 GSK、SwiftUI/CoreAnimation）的最终形态反推 Drift 渲染栈的目标、缺口与顺序。既有裁决不作为前提；与本页冲突的旧口径集中列在「需改判」一节，落地前按流程改判。机制背景见[渲染模型](rendering.md)。
 
-## 结论
+## 终态蓝图
 
-Skia 上游同时具备 CPU 光栅与 GPU 渲染；Drift 当前启用的是 Skia 的 CPU 形态，不是能力上限。真正阻塞多后端的不是“缺 GPU”，而是三处耦合：文本语义与绘制绑在一起、后端身份与能力混在枚举与固定两列表里、画布资源释放按具体类型分支。
-
-方向按第一性原则拆成四层不变量：文本语义、命令流、像素、呈现各自有唯一负责方。文本系统用 HarfBuzz 加轻量 Unicode 组件，不用 ICU；布局 DPR 无关；后端契约是 DisplayList 加设备、表面与资源句柄；GPU 是 Skia 的执行档位且需要平台 GpuContext；第二后端用一致性套件验证，不预设 TGFX；PHP 软光栅退为测试替身。
-
-## 四层不变量
-
-| 层 | 必须保证 | 归属 |
-|---|---|---|
-| 语义 | 同一文本、样式、字体集在任意后端下字形、advance、cluster、断行、命中、caret 逐值相同 | 文本系统（Drift 自有） |
-| 命令 | 绘制命令流后端中立、可重放、逐字节可比 | DisplayList |
-| 像素 | CPU 逐字节基准；GPU 像素容差加环境指纹 | 各后端 profile |
-| 呈现 | surface 生命周期、DPI 变化、设备丢失、vsync、present 失败 | 平台端口 |
-
-## 目标架构
+成熟框架的渲染栈在终态收敛为同一条流水线（名字各异，分层相同）：
 
 ```text
-应用与控件（PHP）
-  └─ Text / EditableText / RichText / 业务页面
-        │
-文本系统（Drift 自有，后端无关）
-  字体库 · 回退分段 · HarfBuzz 整形 · bidi/断行/字素 · 布局/命中
-        │  中立字形：fontKey + glyphId + cluster
-DisplayList（命令流 · 资源句柄 · 损伤区 · 图层缓存）
-        │
-RenderDevice / Surface（按设备能力协商）
-  Skia CPU · Skia GPU（可选）· TGFX（仅按需）· 录制/一致性套件
-        │
-平台端口：窗口 · GpuContext · DPI · vsync · IME
+声明层：Widget / State（不可变描述 + 状态）
+  └─ 元素层：Element（稳定身份 · diff · 生命周期）
+       └─ 渲染层：RenderObject（约束布局 · 命中 · 语义；自动 relayout boundary）
+            └─ 图层树：Layer（repaint boundary；transform / opacity / clip / effect / picture）
+                 └─ 场景快照：Scene（属性树 + 损伤区；每帧不可变）
+                      └─ 合成器：Compositor（瓦片/层光栅缓存 · 字形图集 · 图像/路径缓存 · 损伤合并）
+                           └─ 渲染设备：RenderDevice（GPU 上下文 · 资源表 · 能力协商 · swap chain · 帧节奏 · 设备丢失）
+                                └─ 平台表面：Win32 DXGI/D3D · X11 Vulkan/GL · macOS Metal
 ```
 
-## 关键判断
+六条终态性质：
 
-### 文本系统
+1. **保留式 + 增量**：只有脏子树重建/重排/重绘；自动 relayout boundary 让单点变更停在子树。
+2. **图层树与合成**：repaint boundary 把绘制切成可缓存的层；transform/opacity 动画与滚动只改图层属性、复用光栅结果。
+3. **损伤区**：每帧只重光栅、只贴损伤矩形；无损伤零重绘。
+4. **缓存归设备**：字形图集（fontKey + glyphId + 字号 + 亚像素 + 颜色）、图像/路径缓存、层瓦片都按设备持有，有内存预算与淘汰。
+5. **GPU 是主执行档位**：CPU 光栅是回退与确定性参考；GPU 上下文、交换链、设备丢失归平台端口。
+6. **文本是完整 Unicode 栈**：UAX#9 bidi、UAX#14 断行、UAX#29 字素、UAX#24 script、UAX#15 规范化，加 HarfBuzz 整形（GSUB/GPOS/可变字体/特性）、系统字体枚举与样式匹配（family/weight/slant/width）、彩色 emoji；布局 DPR 无关；编辑与命中按字素与 cluster；方向性贯通文本与布局（start/end、镜像、行方向）。
 
-- 完整一层，不是只加一个整形端口：字体库（稳定 `fontKey`、样式匹配、内置与系统字体）、回退分段、bidi/script 分段、HarfBuzz 整形、字素与断行、Paragraph 与命中/caret。
-- 管线顺序：style runs → bidi（模型先留位）→ script itemization → **字体回退分段** → HarfBuzz → 断行 → 行盒/Paragraph。回退分段是“度量与绘制解析到不同字体”的根因。
-- 依赖选 HarfBuzz 做 GSUB/GPOS/kerning/mark；bidi、断行、字素用轻量 Unicode 组件（FriBidi / SheenBidi、libunibreak、UAX#29 小表）。**不引入 ICU**：数据文件与体积破坏单 exe 自包含。
-- 布局 DPR 无关：逻辑单位加分数 advance，栅格化时才做设备量化与亚像素定位；shaped run 与 paragraph 缓存跨 DPI 复用，跨屏换 DPI 不重排。
-- 字体资产：内置可变字体或多字重族，`fontKey` 指到具体 face；系统字体只做覆盖回退；字体注册变更使整形与段落缓存失效。
-- 值对象：`FontKey`、`GlyphId`、`TextRange`（统一字节偏移）、`ShapedGlyph(glyphId, fontKey, clusterStart, clusterEnd, advance, offsets, affinity)`、`ShapedRun`、`Paragraph`。
-- 编辑几何：caret/selection 与绘制共用同一 Paragraph，按字素与 cluster 边界走，不另用度量重算。
+## 现状对照与需改判的旧口径
 
-### 后端契约
+| 维度 | 终态 | Drift 现状 | 旧口径 | 判断 |
+|---|---|---|---|---|
+| 重绘模型 | 图层树 + 损伤区 + 瓦片缓存，局部重绘 | 脏帧整树走查 + 整窗绘制 + 整窗 present；`LayerCache` 仅按盒重放 DisplayList | A6「damage 另计」、路线图「损伤区等性能证据」 | **错**：这是架构地基，不是优化选项；等证据等于把地基当装饰 |
+| 图层/合成 | 图层树、离屏层、GPU 合成 | 无图层树；`pushLayer` 只是画布内 alpha 栈 | 路线图把「图层缓存」列为三期 GPU | **错位**：`LayerCache` 已完成，缺的是图层树与合成器，且与 GPU 无关 |
+| 设备 | `RenderDevice` 持有资源/能力/交换链/帧节奏/设备丢失 | 只有 `RenderSurface` / `CanvasSurface`；缓存散在进程侧 | 「`RenderDevice` 等第二后端/GPU」 | **错**：设备是所有后端（含 CPU）的资源与帧契约，图层/损伤缓存必须有宿主 |
+| 光栅 | GPU 主路径（Skia Graphite 或同代），CPU 回退 + 参考 | Skia CPU 主路径；`skia_enable_ganesh=false`；PHP 软光栅测试替身 | A216「Skia CPU 就是当前」、路线图「GPU 等帧时间证据」 | **半错**：不接 tgfx 成立；但 GPU 是终态主路径，证据只排期不决定架构；Skia 现代 GPU 后端是 Graphite |
+| 参考光栅器 | 与主链同文本真值（同 HarfBuzz 整形、真字体） | golden/像素基准走 PHP 软光栅（按 codepoint 位图面），验不到真文本管线 | 「soft-raster 测试替身，自基线」 | **错位**：参考光栅器应是 Skia CPU；PHP 软光栅仅作无桥开发替身 |
+| 文本 bidi | UAX#9 必备 + 布局方向性 | 未做，强制 LTR；无 `Directionality` / `TextDirection` | A129「不做 RTL」 | **错**：RTL 是半个世界的默认；方向性还是布局层能力，不只是文本 |
+| 文本断行 | UAX#14 完整 + 本地化规则 | 贪心 + 空白/CJK + 禁则 | 「完整 UAX#14 等需求」 | **错**：泰/高棉/老挝/缅甸等无空格语言会整段溢出；是正确性不是增强 |
+| Unicode 数据 | ICU 或等价完整数据（bidi/break/script/normalize） | UAX#29 子集 + 自研表 | 「不引入 ICU」 | **需重估**：体积是选型问题（ICU 子集 / fribidi + libunibreak + 小表），不是能力上限 |
+| 字体 | 系统枚举（含 ttc）+ 样式匹配 + 彩色 emoji + 可变字体 + OpenType 特性 | 包内 Regular/Bold + 系统硬编码白名单单 face；无斜体面、不解析 ttc、无彩色 emoji | 路线图「字体资产补齐」 | **严重低估**：`withSlant(Italic)` 静默回落直立；系统字体覆盖窄；emoji 无彩色 |
+| 布局边界 | 自动 relayout boundary | 整树走查（A6 实测 10.6k 盒越线） | A6「不做显式边界」 | **部分对**：不做显式边界对，自动边界（Flutter 式）是终态且与图层树配套 |
+| 线程/帧节奏 | UI 产场景，光栅/合成异步，vsync | 单线程同帧 settle→layout→paint→present | 单线程亲和 | **可后置**：先做不可变场景/损伤/异步 present，线程分离受 AOT 约束后置 |
+| 平台完整 | 三平台语义树 + IME marked text/preedit | Win32 UIA 部分；X11/macOS 无语义树；macOS 无 `NSTextInputClient` | A261/A188 延后 | **终态必补**：属平台层，与渲染栈并行 |
 
-- DisplayList 是框架与后端的唯一契约：命令流、资源句柄、损伤区、图层缓存；支持录制、回放与嵌套引用。
-- `RenderDevice` 负责创建 Surface、资源表与能力查询；`Surface` 负责 `beginFrame(damage)`、`present()`、`readback()`；字体、图像、路径、glyph 缓存由设备持有，句柄不可变。
-- 能力按 `(device, op) → exact | approximate(bounds) | unsupported` 登记，不写死 Raster / Skia 两列布尔。
-- 平台端口补 `GpuContext`：D3D11/12、Vulkan/GL、Metal 的上下文与 swap chain、resize、vsync、设备丢失重建与 CPU 回退。
+## 修正后的路线
 
-### GPU 与第二后端
+按终态依赖重排，不按旧裁决：
 
-- GPU 是 Skia 的执行档位，不是新家族；无 GPU 或设备丢失退回同家族 `skia-cpu`，不是 Soft。
-- 依赖包当前 `skia_enable_ganesh=false`，启用 GPU 需要重建 deps 并补平台 GPU context。
-- 第二后端用录制/测试后端加一致性套件验证抽象；TGFX 仅在真实需求（性能、平台、授权）出现时接入，不作为验证手段。
-- PHP 软光栅降为测试替身（或测试宿主内置桥后退役）；软件真值是 Skia CPU。
-
-## 后端 profile
-
-| profile | 执行方式 | 确定性口径 | 角色 |
+| 期 | 状态 | 落点 | 验收 |
 |---|---|---|---|
-| `soft-raster` | 纯 PHP 光栅 | 自基线 | 测试替身，不承诺与 Skia 像素对齐 |
-| `skia-cpu` | Skia CPU surface | 像素逐字节 golden | 软件真值，当前真机形态 |
-| `skia-gpu` | Skia GPU（Ganesh / Graphite） | 命令流逐字节；像素容差加环境指纹 | 有性能证据后启用 |
-| `tgfx-gpu` | TGFX GPU | 同上 | 可选，仅按需 |
+| P0 文本 LTR 基础 | ✅ | 中立字形、HarfBuzz 整形、按字素回退/断行/命中/编辑、DPR 无关布局 | 字素五环 + `TextDprRasterTest` 已有判据 |
+| P1 文本正确性补全 | 下一刀之一 | UAX#14 完整断行；UAX#9 bidi + 布局方向性（start/end、镜像、行方向、`Directionality`）；系统字体枚举（含 ttc）+ 样式匹配（weight/slant/width）+ 彩色 emoji + 可变字体 + OpenType 特性；script 分段 + 规范化 | 阿拉伯/希伯来/泰语/emoji ZWJ/斜体/多字重真机判据；斜体不得静默直立 |
+| P2 重绘架构 | **下一刀（渲染线）** | 图层树（repaint boundary、transform/opacity/clip/effect、离屏层）+ 自动 relayout boundary；损伤区贯通 Element→RenderObject→图层→`beginFrame($damage)`→平台只贴损伤区；字形图集/图像/路径/瓦片缓存 | 损伤区像素与全量重绘逐字节相同；变换/透明度动画不重光栅；滚动不重绘内容；局部更新帧成本降幅可测 |
+| P3 设备与合成 | 与 P2 同批（CPU 档） | `RenderDevice`：资源表、能力协商、swap chain、帧节奏、设备丢失；每帧不可变 Scene 快照可重放 | 同一 Scene 在 CPU/GPU 档位语义一致；无按具体画布类型分支；三平台贴屏不变 |
+| P4 GPU 主路径 | 待 P2/P3 | Win32 DXGI + Skia Graphite（或等价 D3D/GL 后端）；X11 Vulkan/GL；macOS Metal；瓦片/图集上 GPU；损伤合成 | GPU 主路径、CPU 回退；固定环境像素可复现；帧时间达标 |
+| P5 平台完整 | 并行/后置 | 三平台语义树（UIA 完整 / AT-SPI / NSAccessibility）；IME marked text/preedit/候选窗（macOS `NSTextInputClient`、X11 XIM 真机）；原生菜单/托盘/多屏 DPI | 真机门通过 |
 
-## 分期与门槛
+## 下一步
 
-| 期 | 落点 | 验收 |
-|---|---|---|
-| 一：文本系统 | 字体库加回退分段、字素与断行、HarfBuzz、cluster 区间；DPR 无关布局；字体资产补齐 | 布局 golden 跨 DPR 一致；ligature、combining mark、CJK fallback 判据通过；现有布局差异可逐项解释 |
-| 二：设备与命令契约 | DisplayList 作为后端边界；资源句柄；RenderDevice / Surface；per-device 能力档位；录制后端与一致性套件 | 三平台贴屏不变；无按具体画布类型分支；能力表覆盖第三 profile；一致性套件通过 |
-| 三：Skia GPU | 平台 GpuContext；Skia GPU profile；损伤与图层缓存；设备丢失回退；容差 golden 与环境指纹 | 同命令流在 CPU / GPU 逐字节一致；固定环境 GPU 像素可复现；无 GPU 退回 skia-cpu |
-| 四：第二后端 | 仅在真实需求出现时接入（TGFX 等） | 不改 layout / text / widget 即可接入；一致性套件全过 |
+**渲染线第一刀 = P2（图层树 + 损伤区 + 缓存）与 P3 的 CPU 档 `RenderDevice` 同批**：
+
+- 理由：GPU、损伤、动画、滚动性能、present 局部更新全挂在这一层；先上 GPU 而不做图层/损伤，等于换更快的引擎继续每帧重画全窗。
+- 顺序：先出分层方案（Layer 树数据结构、repaint boundary 触发规则、damage 传播与合并、缓存归属与淘汰），再改码；判据按上表。
+- 文本线并行推进 P1：bidi / UAX#14 / 字体是终态地基，不按「等真实需求」挂起。
+
+## 需改判（与既有裁决冲突）
+
+- A129（不做 RTL）→ 改为「bidi + 方向性为必修」。
+- A6（damage 另计 / 等实测）→ 改为「damage 与图层树为地基，按 P2 落地；布局自动边界与 Flutter 同构」。
+- A216（GPU 等证据 / Skia CPU 即当前）→ 保留「不接 tgfx」，改「GPU 为终态主路径，证据只排期」。
+- 「不引入 ICU」→ 改为「能力不设上限，依赖可用 ICU 子集或轻量库」。
+- 旧版路线图的「不做 bidi / 不做 UAX#14 / `RenderDevice` 等触发 / GPU 等证据 / 字体补齐轻描淡写」→ 作废。
 
 ## 明确不做
 
-- 不把 SkParagraph 设为最终文本真值源：它会把文本重新绑回单一引擎。
-- 不引入 ICU 作为默认依赖，除非全 Unicode 覆盖成为硬要求且接受体积。
-- 不在没有帧时间、大窗、HiDPI 或动画证据时先做 GPU。
-- 不把 TGFX 当验证抽象的手段；不为“可能换后端”预造第二套 widget 或布局协议。
+- 不把 SkParagraph 设为文本真值源（文本语义归 Drift）。
+- 不接 TGFX（除非出现真实性能/平台/授权需求）。
 - 不追求跨 GPU 驱动的逐字节像素一致。
-- 不删除 Skia CPU 软件基准。
+- 不删除 CPU 参考路径与确定性 golden。
+- 不预造触摸/笔、跨应用拖出等无真实消费者的能力。
+- 不在 P2/P3 之前直接做 GPU（顺序问题，不是永不做）。
 
 ## 相关
 
