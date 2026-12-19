@@ -6,14 +6,15 @@ namespace Drift\Layout;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Size;
+use Drift\Geometry\TextDirection;
 use Drift\Layout\Traits\PaintsOwnBoxChrome;
 use Drift\Rendering\BoxStyle;
 use Drift\Rendering\Canvas;
 use Drift\Rendering\Paint;
 use Drift\Text\Paragraph;
 use Drift\Text\TextMetricsProvider;
-use Drift\Text\Utf8;
 use Drift\Text\TextStyle;
+use Drift\Text\Utf8;
 
 /**
  * 单行输入框的盒。
@@ -183,7 +184,7 @@ final class RenderTextField extends RenderBox implements TextInputBox
         $offset = $this->caretOffset ?? strlen($this->text);
 
         return new Rect(
-            $this->chrome->insets->left + $this->advanceAt($offset),
+            $this->chrome->insets->left + $this->caretXAt($offset),
             $this->chrome->insets->top,
             $this->chrome->caretWidth,
             $this->chrome->lineHeight(),
@@ -202,10 +203,13 @@ final class RenderTextField extends RenderBox implements TextInputBox
             return null;
         }
 
+        $left = $this->caretXAt($this->selectionStart);
+        $right = $this->caretXAt($this->selectionEnd);
+
         return new Rect(
-            $this->chrome->insets->left + $this->advanceAt($this->selectionStart),
+            $this->chrome->insets->left + \min($left, $right),
             $this->chrome->insets->top,
-            $this->advanceAt($this->selectionEnd) - $this->advanceAt($this->selectionStart),
+            \abs($right - $left),
             $this->chrome->lineHeight(),
         );
     }
@@ -222,12 +226,10 @@ final class RenderTextField extends RenderBox implements TextInputBox
     {
         // 遮蔽时按圆点串量 x，再换算回原文偏移：调用方（指针框选 / 表格编辑）
         // 拿到的仍是原文的 UTF-8 字节偏移。
-        $display = self::offsetAtX(
-            $this->displayText(),
-            $this->chrome->style,
-            $x - $this->chrome->insets->left,
-            $this->metrics,
-        );
+        $localX = $x - $this->chrome->insets->left;
+        $display = $this->paragraph !== null
+            ? self::indexAtMidpoint($this->paragraph, $localX)
+            : self::offsetAtX($this->displayText(), $this->chrome->style, $localX, $this->metrics);
 
         return $this->obscure ? $this->fromDisplayOffset($display) : $display;
     }
@@ -259,25 +261,62 @@ final class RenderTextField extends RenderBox implements TextInputBox
         float $x,
         TextMetricsProvider $metrics,
     ): int {
-        if ($x <= 0.0) {
+        if ($text === '') {
             return 0;
         }
 
-        $length = strlen($text);
-        $previousOffset = 0;
-        $previousX = 0.0;
+        // 走真实排版：RTL / bidi 的视觉顺序只有段落几何知道
+        return self::indexAtMidpoint($metrics->layout($text, $style, INF), $x);
+    }
 
-        foreach (Utf8::decode($text) as $glyph) {
-            $bound = $glyph[1] + $glyph[2];
-            $boundX = $metrics->advance(substr($text, 0, $bound), $style);
-            if ($x <= ($previousX + $boundX) * 0.5) {
-                return $previousOffset;
+    /**
+     * 文本区内 x ⇒ 最近插入点（按字形**中点**吸附，RTL 按视觉左右映射逻辑字节）。
+     */
+    private static function indexAtMidpoint(Paragraph $paragraph, float $x): int
+    {
+        if ($paragraph->lines === []) {
+            return 0;
+        }
+        $line = $paragraph->lines[0];
+        $pen = $line->offsetX;
+        foreach ($line->runs as $run) {
+            $rtl = $run->isRtl();
+            foreach ($run->glyphs as $glyph) {
+                $end = $pen + $glyph->advance;
+                $start = $glyph->cluster;
+                $clusterEnd = $glyph->clusterEnd();
+                if ($x < $pen) {
+                    return $rtl ? $clusterEnd : $start;
+                }
+                if ($x < $end) {
+                    $mid = $pen + $glyph->advance * 0.5;
+                    if ($rtl) {
+                        return $x < $mid ? $clusterEnd : $start;
+                    }
+
+                    return $x < $mid ? $start : $clusterEnd;
+                }
+                $pen = $end;
             }
-            $previousOffset = $bound;
-            $previousX = $boundX;
         }
 
-        return $length;
+        return $paragraph->style->direction === TextDirection::Rtl
+            ? $line->textStart
+            : $line->textStart + $line->textLength;
+    }
+
+    /** 字节偏移 ⇒ 文本区内 x（RTL 走段落视觉几何） */
+    private function caretXAt(int $offset): float
+    {
+        $display = $this->toDisplayOffset($offset);
+        if ($this->paragraph !== null) {
+            return $this->paragraph->caretX($display);
+        }
+
+        return $this->metrics->advance(
+            substr($this->displayText(), 0, $display),
+            $this->chrome->style,
+        );
     }
 
     /**

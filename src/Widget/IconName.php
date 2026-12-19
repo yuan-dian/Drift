@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Drift\Widget;
 
+use Drift\Geometry\TextDirection;
+
 /**
  * 内置图标的标识 —— **只有名字，图形数据在 `IconSet`**。
  *
@@ -84,4 +86,18 @@ enum IconName: string
 
     /** 斜置的笔（自绘 / 编辑） */
     case Brush = 'brush';
+
+    /** 方向相关图标的镜像（RTL 下左右互换；其余图标恒等） */
+    public function mirrored(TextDirection $direction): self
+    {
+        if ($direction === TextDirection::Ltr) {
+            return $this;
+        }
+
+        return match ($this) {
+            self::ArrowLeft => self::ArrowRight,
+            self::ArrowRight => self::ArrowLeft,
+            default => $this,
+        };
+    }
 }

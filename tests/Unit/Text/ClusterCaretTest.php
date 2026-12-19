@@ -98,7 +98,7 @@ final class ClusterCaretTest extends TestCase
 /** @internal ligature：首字形覆盖 cluster [0,2)，第二字形 [2,3) */
 final class LigatureShaper implements TextShaper
 {
-    public function shape(string $text, TextStyle $style, FontCollection $collection): array
+    public function shape(string $text, TextStyle $style, FontCollection $collection, ?\Drift\Text\BidiResult $bidi = null): array
     {
         $face = new CaretFace();
         return [new GlyphRun([
@@ -111,7 +111,7 @@ final class LigatureShaper implements TextShaper
 /** @internal 逐字节字形：cluster 长 1 */
 final class SingleByteShaper implements TextShaper
 {
-    public function shape(string $text, TextStyle $style, FontCollection $collection): array
+    public function shape(string $text, TextStyle $style, FontCollection $collection, ?\Drift\Text\BidiResult $bidi = null): array
     {
         $face = new CaretFace();
         $glyphs = [];
@@ -125,7 +125,7 @@ final class SingleByteShaper implements TextShaper
 /** @internal 一个字素两字形，mark 零宽，同 cluster [0,3) */
 final class MarkShaper implements TextShaper
 {
-    public function shape(string $text, TextStyle $style, FontCollection $collection): array
+    public function shape(string $text, TextStyle $style, FontCollection $collection, ?\Drift\Text\BidiResult $bidi = null): array
     {
         $face = new CaretFace();
         return [new GlyphRun([

@@ -35,8 +35,8 @@
 | 设备 | `RenderDevice` 持有资源/能力/交换链/帧节奏/设备丢失 | 只有 `RenderSurface` / `CanvasSurface`；缓存散在进程侧 | 「`RenderDevice` 等第二后端/GPU」 | **错**：设备是所有后端（含 CPU）的资源与帧契约，图层/损伤缓存必须有宿主 |
 | 光栅 | GPU 主路径（Skia Graphite 或同代），CPU 回退 + 参考 | Skia CPU 主路径；`skia_enable_ganesh=false`；PHP 软光栅测试替身 | A216「Skia CPU 就是当前」、路线图「GPU 等帧时间证据」 | **半错**：不接 tgfx 成立；但 GPU 是终态主路径，证据只排期不决定架构；Skia 现代 GPU 后端是 Graphite |
 | 参考光栅器 | 与主链同文本真值（同 HarfBuzz 整形、真字体） | golden/像素基准走 PHP 软光栅（按 codepoint 位图面），验不到真文本管线 | 「soft-raster 测试替身，自基线」 | **错位**：参考光栅器应是 Skia CPU；PHP 软光栅仅作无桥开发替身 |
-| 文本 bidi | UAX#9 必备 + 布局方向性 | 未做，强制 LTR；无 `Directionality` / `TextDirection` | A129「不做 RTL」 | **错**：RTL 是半个世界的默认；方向性还是布局层能力，不只是文本 |
-| 文本断行 | UAX#14 完整 + 本地化规则 | 贪心 + 空白/CJK + 禁则 | 「完整 UAX#14 等需求」 | **错**：泰/高棉/老挝/缅甸等无空格语言会整段溢出；是正确性不是增强 |
+| 文本 bidi | UAX#9 必备 + 布局方向性 | UAX#9 单段落解析 + 视觉重排 + 方向化类型与子树语境已落地（A278）；混合方向编辑的方向键仍按段落方向镜像 | A129「不做 RTL」 | **已落地**：官方 BidiCharacterTest / BidiTest 全量判据；方向性贯通文本、布局与输入控件 |
+| 文本断行 | UAX#14 完整 + 本地化规则 | UAX#14 默认规则集（Unicode 16.0，生成数据表 + 官方 LineBreakTest 全量判据，A276）；本地化 tailoring 未做 | 「完整 UAX#14 等需求」 | **已落地**：默认规则覆盖泰/高棉/老挝/缅甸的 SA 与全部禁则；日/韩/泰 tailoring 按需 |
 | Unicode 数据 | ICU 或等价完整数据（bidi/break/script/normalize） | UAX#29 子集 + 自研表 | 「不引入 ICU」 | **需重估**：体积是选型问题（ICU 子集 / fribidi + libunibreak + 小表），不是能力上限 |
 | 字体 | 系统枚举（含 ttc）+ 样式匹配 + 彩色 emoji + 可变字体 + OpenType 特性 | 包内 Regular/Bold + 系统硬编码白名单单 face；无斜体面、不解析 ttc、无彩色 emoji | 路线图「字体资产补齐」 | **严重低估**：`withSlant(Italic)` 静默回落直立；系统字体覆盖窄；emoji 无彩色 |
 | 布局边界 | 自动 relayout boundary | 整树走查（A6 实测 10.6k 盒越线） | A6「不做显式边界」 | **部分对**：不做显式边界对，自动边界（Flutter 式）是终态且与图层树配套 |
@@ -50,7 +50,7 @@
 | 期 | 状态 | 落点 | 验收 |
 |---|---|---|---|
 | P0 文本 LTR 基础 | ✅ | 中立字形、HarfBuzz 整形、按字素回退/断行/命中/编辑、DPR 无关布局 | 字素五环 + `TextDprRasterTest` 已有判据 |
-| P1 文本正确性补全 | 下一刀之一 | UAX#14 完整断行；UAX#9 bidi + 布局方向性（start/end、镜像、行方向、`Directionality`）；系统字体枚举（含 ttc）+ 样式匹配（weight/slant/width）+ 彩色 emoji + 可变字体 + OpenType 特性；script 分段 + 规范化 | 阿拉伯/希伯来/泰语/emoji ZWJ/斜体/多字重真机判据；斜体不得静默直立 |
+| P1 文本正确性补全 | 进行中（UAX #14 断行已落地，见 A276；UAX #9 bidi 与方向性已落地，见 A278） | UAX#14 完整断行（✅ 默认规则集）；UAX#9 bidi + 布局方向性（✅ 单段落解析、视觉重排、start/end、镜像、行方向、`Directionality`）；系统字体枚举（含 ttc）+ 样式匹配（weight/slant/width）+ 彩色 emoji + 可变字体 + OpenType 特性；script 分段 + 规范化 | 阿拉伯/希伯来/泰语/emoji ZWJ/斜体/多字重真机判据；斜体不得静默直立 |
 | P2 重绘架构 | ✅（已落地：Scene 快照 + 损伤区 + 局部帧重放/贴屏；自动 relayout boundary + 局部布局帧；保留式图层树与离屏层；层内容光栅缓存 + 局部更新帧成本量具；设备资源表 + 字形掩码 / 图像 / 路径缓存） | CPU 档字形掩码缓存；Skia 字形沿用引擎内部 strike cache；GPU 纹理图集随 P4 | 损伤区像素与全量重绘逐字节相同；变换/透明度动画不重光栅；滚动不重绘内容；局部更新帧成本降幅可测（判据见 `DamageRegionTest` / `SceneReplayTest` / `CpuRenderDeviceTest` / `DamageFrameTest` / `RetainedLayerTest` / `LayerRasterCacheTest`；量具 `tools/local-frame-cost.php`） |
 | P3 设备与合成 | CPU 档已落地（GPU 档随 P4） | `RenderDevice` 契约 + `CpuRenderDevice`（持久后缓冲、能力协商、按损伤清屏与呈现）；GPU 档实现同一契约 | 同一 Scene 在 CPU/GPU 档位语义一致；无按具体画布类型分支；三平台贴屏不变 |
 | P4 GPU 主路径 | 待 P2/P3 | Win32 DXGI + Skia Graphite（或等价 D3D/GL 后端）；X11 Vulkan/GL；macOS Metal；瓦片/图集上 GPU；损伤合成 | GPU 主路径、CPU 回退；固定环境像素可复现；帧时间达标 |
@@ -66,12 +66,12 @@
 - 第三批已落地：保留式图层树与离屏层（Layer / OP_DRAW_LAYER / 真离屏合成 / 合成槽住保留层，见 A55）。
 - 第四批已落地：层内容光栅缓存与局部更新帧成本量具（层瓦片归设备、字节预算 LRU、平移吸附设备网格、动画/滚动帧只合成位图，见 A56；量具 `tools/local-frame-cost.php`）。
 - 第五批已落地：设备资源表与字形掩码 / 图像 / 路径缓存（层瓦片 / 字形 / 图像 / 路径共享 32MiB 预算与 LRU；软光栅字形掩码与路径几何、Skia 图像与路径句柄归设备；见 A57）。P2 CPU 档收口。
-- 下一刀：文本线 P1（UAX#14 完整断行 / bidi 与方向性 / 系统字体枚举），或按排期进入 P4 GPU 主路径（GPU 纹理图集随 P4）。
-- 文本线并行推进 P1：bidi / UAX#14 / 字体是终态地基，不按「等真实需求」挂起。
+- 下一刀：文本线 P1 剩余（系统字体枚举与样式匹配 / 彩色 emoji / 可变字体），或按排期进入 P4 GPU 主路径（GPU 纹理图集随 P4）。
+- 文本线并行推进 P1：UAX #14 断行已落地（A276）、UAX #9 bidi 与布局方向性已落地（A278）；系统字体是终态地基，不按「等真实需求」挂起。
 
 ## 需改判（与既有裁决冲突）
 
-- A129（不做 RTL）→ 改为「bidi + 方向性为必修」。
+- A129（不做 RTL）→ 已改为「bidi + 方向性为必修」，按 A278 落地。
 - A6（damage 另计 / 等实测）→ 改为「damage 与图层树为地基，按 P2 落地；布局自动边界与 Flutter 同构」。
 - A216（GPU 等证据 / Skia CPU 即当前）→ 保留「不接 tgfx」，改「GPU 为终态主路径，证据只排期」。
 - 「不引入 ICU」→ 改为「能力不设上限，依赖可用 ICU 子集或轻量库」。

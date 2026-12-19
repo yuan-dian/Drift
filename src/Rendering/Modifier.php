@@ -5,8 +5,11 @@ namespace Drift\Rendering;
 
 use Drift\Errors;
 use Drift\Geometry\Alignment;
+use Drift\Geometry\AlignmentDirectional;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\EdgeInsets;
+use Drift\Geometry\EdgeInsetsDirectional;
+use Drift\Geometry\TextDirection;
 use Drift\Geometry\FlexAlign;
 use Drift\Geometry\Matrix2D;
 use Drift\Geometry\Rect;
@@ -29,6 +32,9 @@ final class Modifier
     private float $padRight = 0.0;
 
     private float $padBottom = 0.0;
+
+    /** 方向化内边距声明（`start`/`end`）；`resolveDirection()` 解析成物理后清空 */
+    private ?EdgeInsetsDirectional $padDirectional = null;
 
     /** NAN = 未设（用内容的自然尺寸）；`0.0` 是"宽 0"这个**合法值** */
     private float $width = \NAN;
@@ -67,6 +73,9 @@ final class Modifier
      * `null` = 未声明；九宫格是连续的，`center` 只是 Alignment::center() 一个点。
      */
     private ?Alignment $align = null;
+
+    /** 方向化对齐声明（`start`/`end`）；`resolveDirection()` 解析成物理后清空 */
+    private ?AlignmentDirectional $alignDirectional = null;
 
     // ── 绘制维（D_PAINT）────────────────────────────────────────────
     /**
@@ -230,7 +239,8 @@ final class Modifier
     /** 四边全 0 ⇒ false（省一次 save/translate + 一次子盒遍历） */
     public function hasPadding(): bool
     {
-        return $this->padLeft !== 0.0
+        return $this->padDirectional !== null
+            || $this->padLeft !== 0.0
             || $this->padTop !== 0.0
             || $this->padRight !== 0.0
             || $this->padBottom !== 0.0;
@@ -676,12 +686,14 @@ final class Modifier
             && $this->alignSelf === null
             && !$this->hasInset()
             && $this->align === null
+            && $this->alignDirectional === null
             && !$this->clip
             && !$this->repaintBoundary
             && !$this->disabled
             && !$this->inert
             && $this->dim
             && $this->transform === null
+            && $this->padDirectional === null
             && !$this->transformCentered;
     }
 
@@ -728,6 +740,8 @@ final class Modifier
             || !self::sameFloat($this->minHeight, $other->minHeight)
             || !self::sameFloat($this->maxHeight, $other->maxHeight)
             || $this->align != $other->align
+            || $this->alignDirectional != $other->alignDirectional
+            || $this->padDirectional != $other->padDirectional
             || $this->grow !== $other->grow
             || $this->shrink !== $other->shrink
             || !self::sameFloat($this->basis, $other->basis)
@@ -994,6 +1008,25 @@ final class Modifier
         $c->padTop = $top;
         $c->padRight = $right;
         $c->padBottom = $bottom;
+        $c->padDirectional = null;
+
+        return $c;
+    }
+
+    /**
+     * 声明方向化内边距（`start`/`end` 按书写方向解析）；与 `withPadding()` 后写覆盖。
+     *
+     * @internal 由 `WidgetModifiers::padding(EdgeInsetsDirectional)` 写入；
+     *           `Element::syncBox()` 调 `resolveDirection()` 解析成物理值
+     */
+    public function withPaddingDirectional(EdgeInsetsDirectional $insets): self
+    {
+        $c = clone $this;
+        $c->padDirectional = $insets;
+        $c->padLeft = 0.0;
+        $c->padTop = 0.0;
+        $c->padRight = 0.0;
+        $c->padBottom = 0.0;
 
         return $c;
     }
@@ -1167,6 +1200,48 @@ final class Modifier
     {
         $c = clone $this;
         $c->align = $align;
+        $c->alignDirectional = null;
+
+        return $c;
+    }
+
+    /**
+     * 声明方向化对齐（`start`/`end` 按书写方向解析）。
+     *
+     * @internal 由 `WidgetModifiers::alignContent(AlignmentDirectional)` 写入
+     */
+    public function withContentAlignDirectional(AlignmentDirectional $align): self
+    {
+        $c = clone $this;
+        $c->alignDirectional = $align;
+        $c->align = null;
+
+        return $c;
+    }
+
+    /**
+     * 把方向化声明解析成物理值（方向化字段清空）；没有方向化声明返回 `$this`。
+     *
+     * @internal 只由 `Element::syncBox()` 在 `setMods()` 前调
+     */
+    public function resolveDirection(TextDirection $direction): self
+    {
+        if ($this->padDirectional === null && $this->alignDirectional === null) {
+            return $this;
+        }
+        $c = clone $this;
+        if ($c->padDirectional !== null) {
+            $insets = $c->padDirectional->resolve($direction);
+            $c->padLeft = $insets->left;
+            $c->padTop = $insets->top;
+            $c->padRight = $insets->right;
+            $c->padBottom = $insets->bottom;
+            $c->padDirectional = null;
+        }
+        if ($c->alignDirectional !== null) {
+            $c->align = $c->alignDirectional->resolve($direction);
+            $c->alignDirectional = null;
+        }
 
         return $c;
     }

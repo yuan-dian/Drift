@@ -320,6 +320,8 @@ abstract class Element implements AnimationHost
         // 修饰同形：一个引用递给盒，不逐项传递。
         if ($this->box !== null) {
             $mods = $this->widget->mods();
+            // 方向化修饰（start/end）用当前子树方向解析成物理值再递给盒
+            $mods = $mods->resolveDirection($this->context->textDirection());
 
             // 主题基线 + 用户声明在这里合成一次，落进 `$mods` 的是**已解析值**。
             // 自绘 chrome 的控件反过来：它们在 `createRenderObject()` 里自己解析并画，

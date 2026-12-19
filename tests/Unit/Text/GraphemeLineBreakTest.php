@@ -113,25 +113,26 @@ final class GraphemeLineBreakTest extends TestCase
 /** @internal 给每个字素固定两个字形：基字 + mark，同 cluster */
 final class ClusterShaper implements TextShaper
 {
-    public const string CLUSTER = "\xE4\xB8\xAD\xCC\x81"; // 中 + U+0301，4 字节
+    public const string CLUSTER = "\xE4\xB8\xAD\xCC\x81"; // 中 + U+0301，5 字节
 
     /** @param float $markAdvance 默认 0（真实 mark 多为 0）；非零用于构造省略号回退边界 */
     public function __construct(private readonly float $markAdvance = 0.0)
     {
     }
 
-    public function shape(string $text, TextStyle $style, FontCollection $collection): array
+    public function shape(string $text, TextStyle $style, FontCollection $collection, ?\Drift\Text\BidiResult $bidi = null): array
     {
         $runs = [];
         $offset = 0;
-        $n = intdiv(strlen($text), 4);
+        $len = strlen(self::CLUSTER);
+        $n = intdiv(strlen($text), $len);
         for ($i = 0; $i < $n; ++$i) {
             $base = $offset;
-            $end = $base + 4;
+            $end = $base + $len;
             $runs[] = new GlyphRun([
                 new Glyph(0x4E2D, 1, $style->size, 0.0, 0.0, $base, $end),
                 new Glyph(0x4E2D, 2, $this->markAdvance, 0.0, -8.0, $base, $end),
-            ], new PlainFace(), $style, $style->size + $this->markAdvance, $base, 4);
+            ], new PlainFace(), $style, $style->size + $this->markAdvance, $base, $len);
             $offset = $end;
         }
         return $runs;

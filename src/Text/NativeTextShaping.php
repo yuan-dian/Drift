@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Drift\Text;
 
+use Drift\Geometry\TextDirection;
+
 /**
  * 整形端口的 AOT 实现：调 `drift_text_shape()`（HarfBuzz 桥）。
  *
@@ -13,12 +15,17 @@ namespace Drift\Text;
  */
 final class NativeTextShaping implements TextShapingPort
 {
-    public function shape(string $fontKey, string $text, int $start, int $length): array
-    {
+    public function shape(
+        string $fontKey,
+        string $text,
+        int $start,
+        int $length,
+        TextDirection $direction,
+    ): array {
         if (!\function_exists('drift_text_shape')) {
             return [];
         }
-        $raw = drift_text_shape($fontKey, $text, $start, $length);
+        $raw = drift_text_shape($fontKey, $text, $start, $length, $direction->isRtl() ? 1 : 0);
         $bytes = \strlen($raw);
         if ($bytes === 0 || $bytes % 20 !== 0) {
             return [];

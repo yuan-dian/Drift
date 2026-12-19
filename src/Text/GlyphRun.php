@@ -34,7 +34,14 @@ final readonly class GlyphRun
         public bool $underline = false,
         /** 背景色（ARGB）；`-1` = 无 */
         public int $background = -1,
+        /** UAX #9 嵌入级别（奇 = RTL；`GlyphRun` 的 glyphs 恒为逻辑顺序） */
+        public int $level = 0,
     ) {
+    }
+
+    public function isRtl(): bool
+    {
+        return ($this->level & 1) === 1;
     }
 
     /** 同几何、换颜色（`-1` = 回到"用 Paint"） */
@@ -57,6 +64,7 @@ final readonly class GlyphRun
             $tag,
             $underline,
             $background,
+            $this->level,
         );
     }
 
@@ -83,6 +91,7 @@ final readonly class GlyphRun
             $this->tag,
             $this->underline,
             $this->background,
+            $this->level,
         );
     }
 

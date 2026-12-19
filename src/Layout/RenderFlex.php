@@ -9,6 +9,7 @@ use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\EdgeInsets;
 use Drift\Geometry\FlexAlign;
 use Drift\Geometry\MainAlign;
+use Drift\Geometry\TextDirection;
 use Drift\Geometry\Size;
 use Drift\Rendering\Canvas;
 
@@ -47,6 +48,7 @@ class RenderFlex extends RenderBox implements ChildContainer
         protected readonly FlexAlign $crossAlign = FlexAlign::Start,
         protected readonly Overflow $overflow = Overflow::Report,
         protected readonly MainAlign $mainAlign = MainAlign::Start,
+        protected readonly TextDirection $textDirection = TextDirection::Ltr,
     ) {
     }
 
@@ -64,13 +66,15 @@ class RenderFlex extends RenderBox implements ChildContainer
         FlexAlign $crossAlign,
         Overflow $overflow,
         MainAlign $mainAlign = MainAlign::Start,
+        TextDirection $textDirection = TextDirection::Ltr,
     ): bool {
         return $this->vertical === $vertical
             && $this->spacing === $spacing
             && $this->padding->equals($padding)
             && $this->crossAlign === $crossAlign
             && $this->overflow === $overflow
-            && $this->mainAlign === $mainAlign;
+            && $this->mainAlign === $mainAlign
+            && $this->textDirection === $textDirection;
     }
 
     /**
@@ -402,6 +406,7 @@ class RenderFlex extends RenderBox implements ChildContainer
         //   包含它，否则 `hitTest()` 与 `absoluteOrigin()` 拿到的坐标比画出的差一个
         //   padding ⇒ 命中区与绘制区错位（IME 候选框 / 菜单锚点同受影响）。
         $pen = ($this->vertical ? $this->padding->top : $this->padding->left) + $lead;
+        $rtl = $this->textDirection === TextDirection::Rtl;
 
         // 基线锚点**惰性**求值：它要逐子问 `baseline()`（虚调用 + AOT 下的类型守卫），
         //   而绝大多数 `Row` 的交叉轴是 `Start` / `Center` ⇒ 那些容器一次都不该量。
@@ -428,9 +433,22 @@ class RenderFlex extends RenderBox implements ChildContainer
             };
 
             if ($this->vertical) {
+                // 交叉轴是水平：RTL 下 Start/End 翻转（Center / Stretch / Baseline 不变）
+                if ($rtl) {
+                    if ($align === FlexAlign::Start) {
+                        $offset = max(0.0, $crossMax - $cross);
+                    } elseif ($align === FlexAlign::End) {
+                        $offset = 0.0;
+                    }
+                }
                 $child->setOffset($offset + $this->padding->left, $pen);
             } else {
-                $child->setOffset($pen, $offset + $this->padding->top);
+                // 主轴是水平：RTL 下逻辑坐标整体镜像（Start 在右、End 在左）
+                $x = $pen;
+                if ($rtl) {
+                    $x = $this->padding->left + ($mainMax - ($pen - $this->padding->left) - $mains[$index]);
+                }
+                $child->setOffset($x, $offset + $this->padding->top);
             }
 
             // `$gapExtra` 在最后一个子之后也加一次，但 `$pen` 此后不再被读 ⇒ 无观察者

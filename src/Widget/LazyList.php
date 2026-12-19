@@ -5,6 +5,8 @@ namespace Drift\Widget;
 
 use Drift\Errors;
 use Drift\Geometry\EdgeInsets;
+use Drift\Geometry\EdgeInsetsDirectional;
+use Drift\Geometry\TextDirection;
 use Drift\Input\SemanticsRole;
 
 /**
@@ -42,7 +44,7 @@ abstract class LazyList extends StatefulWidget
 
     private ?ScrollController $controller = null;
 
-    private EdgeInsets $insets;
+    private EdgeInsets|EdgeInsetsDirectional $insets;
 
     /**
      * @param float $itemExtent 每格的主轴尺寸（逻辑像素，**必须 > 0**）
@@ -179,7 +181,7 @@ abstract class LazyList extends StatefulWidget
      * 内边距是"完整内容"的一部分（进 `sliceOrigin`），末尾进总长度；交叉轴两端是每格
      * 都要让开的空间。故同一个 `padding()` 在纵向与横向下"进哪一侧"不同。
      */
-    public function padding(EdgeInsets $value): static
+    public function padding(EdgeInsets|EdgeInsetsDirectional $value): static
     {
         $this->mutate();
         $this->insets = $value;
@@ -227,6 +229,14 @@ abstract class LazyList extends StatefulWidget
 
     public function insets(): EdgeInsets
     {
-        return $this->insets;
+        return $this->insetsFor(TextDirection::Ltr);
+    }
+
+    /** @internal 方向化内边距按语境解析 */
+    public function insetsFor(TextDirection $direction): EdgeInsets
+    {
+        return $this->insets instanceof EdgeInsetsDirectional
+            ? $this->insets->resolve($direction)
+            : $this->insets;
     }
 }

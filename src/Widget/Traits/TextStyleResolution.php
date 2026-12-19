@@ -46,6 +46,12 @@ trait TextStyleResolution
             $style = $style->withArgb($theme->color($spec->tone)->toArgb());
         }
 
-        return $spec === null ? $style : $spec->applyTo($style);
+        if ($spec !== null) {
+            $style = $spec->applyTo($style);
+        }
+
+        return $spec === null || $spec->direction === null
+            ? $style->withDirection($context->textDirection())
+            : $style;
     }
 }

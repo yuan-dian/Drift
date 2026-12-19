@@ -5,6 +5,7 @@ namespace Drift\Widget;
 
 use Drift\Errors;
 use Drift\Geometry\EdgeInsets;
+use Drift\Geometry\EdgeInsetsDirectional;
 
 /**
  * **按视口造行**的等宽网格（`Grid` 的懒版，W8-3）。
@@ -56,7 +57,7 @@ final class LazyGrid extends StatelessWidget
 
     private float $overscanPx = 0.0;
 
-    private ?EdgeInsets $insets = null;
+    private EdgeInsets|EdgeInsetsDirectional|null $insets = null;
 
     private function __construct(
         private readonly int $columns,
@@ -154,7 +155,7 @@ final class LazyGrid extends StatelessWidget
     }
 
     /** 内边距，透传给 `LazyColumn`（上下进总长度、左右每行让开） */
-    public function padding(EdgeInsets $value): static
+    public function padding(EdgeInsets|EdgeInsetsDirectional $value): static
     {
         $this->mutate();
         $this->insets = $value;
@@ -227,7 +228,10 @@ final class LazyGrid extends StatelessWidget
         }
 
         if ($this->insets !== null) {
-            $column->padding($this->insets);
+            $insets = $this->insets instanceof EdgeInsetsDirectional
+                ? $this->insets->resolve($ctx->textDirection())
+                : $this->insets;
+            $column->padding($insets);
         }
 
         return $column;

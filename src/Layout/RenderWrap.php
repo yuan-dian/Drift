@@ -48,6 +48,7 @@ final class RenderWrap extends RenderBox implements ChildContainer
         private readonly float $runSpacing = 0.0,
         private readonly FlexAlign $alignment = FlexAlign::Start,
         private readonly FlexAlign $runAlignment = FlexAlign::Start,
+        private readonly \Drift\Geometry\TextDirection $textDirection = \Drift\Geometry\TextDirection::Ltr,
     ) {
     }
 
@@ -233,11 +234,13 @@ final class RenderWrap extends RenderBox implements ChildContainer
         if ($slack < 0.0) {
             $slack = 0.0;
         }
+        $rtl = $this->textDirection === \Drift\Geometry\TextDirection::Rtl;
         $penCross = match ($this->runAlignment) {
             FlexAlign::Center => $slack / 2.0,
-            FlexAlign::End    => $slack,
-            default           => 0.0,
+            FlexAlign::End    => ($rtl && !$horizontal) ? 0.0 : $slack,
+            default           => ($rtl && !$horizontal) ? $slack : 0.0,
         };
+        $boxMain = $horizontal ? $box->width : $box->height;
 
         for ($i = 0; $i < $runs; ++$i) {
             $from = $runFrom[$i];
@@ -264,9 +267,19 @@ final class RenderWrap extends RenderBox implements ChildContainer
                     FlexAlign::End     => $free,
                     default            => 0.0,   // `Start` 与 `Stretch`（已拉满，无余量）
                 };
+                if ($rtl && !$horizontal) {
+                    // Vertical Wrap 的交叉轴是水平：RTL 下 Start/End 翻转
+                    if ($this->alignment === FlexAlign::Start) {
+                        $offset = $free;
+                    } elseif ($this->alignment === FlexAlign::End) {
+                        $offset = 0.0;
+                    }
+                }
 
                 if ($horizontal) {
-                    $child->setOffset($penMain, $penCross + $offset);
+                    // 主轴是水平：RTL 下从右缘起排
+                    $x = $rtl ? $boxMain - $penMain - $m : $penMain;
+                    $child->setOffset($x, $penCross + $offset);
                 } else {
                     $child->setOffset($penCross + $offset, $penMain);
                 }

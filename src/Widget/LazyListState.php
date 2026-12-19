@@ -6,6 +6,7 @@ namespace Drift\Widget;
 use Drift\Errors;
 use Drift\Geometry\Axis;
 use Drift\Geometry\EdgeInsets;
+use Drift\Geometry\TextDirection;
 use Drift\Layout\RenderScrollView;
 use Drift\Widget\Traits\ScrollControllerHost;
 use Drift\Widget\Traits\ScrollViewHost;
@@ -23,6 +24,8 @@ final class LazyListState extends State implements Scrollable, ScrollMetrics, Co
     use ScrollViewHost;
 
     use ScrollControllerHost;
+
+    private TextDirection $textDirection = TextDirection::Ltr;
 
     /** 这根轴的滚动状态机（偏移 + 动画 + 淡出）；懒建：从没滚过的列表不额外造对象。 */
     private ?ScrollLane $lane = null;
@@ -106,7 +109,7 @@ final class LazyListState extends State implements Scrollable, ScrollMetrics, Co
     private function contentExtent(): float
     {
         $view = $this->view();
-        $insets = $view->insets();
+        $insets = $view->insetsFor($this->textDirection);
         $vertical = $view->isVertical();
 
         return ($vertical ? $insets->top : $insets->left)
@@ -240,6 +243,7 @@ final class LazyListState extends State implements Scrollable, ScrollMetrics, Co
     public function didUpdateWidget(Widget $widget): void
     {
         parent::didUpdateWidget($widget);
+        $this->textDirection = $this->element()?->context()->textDirection() ?? $this->textDirection;
         $this->bindScrollController();
 
         if (!$widget instanceof LazyList) {
@@ -249,7 +253,7 @@ final class LazyListState extends State implements Scrollable, ScrollMetrics, Co
         $items = $widget->itemsList();
         $count = count($items);
         $extent = $widget->itemExtent();
-        $insets = $widget->insets();
+        $insets = $widget->insetsFor($this->textDirection);
         $vertical = $widget->isVertical();
         // 主轴起始内边距：纵向是上、横向是左（内容从哪儿开始）
         $insetStart = $vertical ? $insets->top : $insets->left;
@@ -352,7 +356,7 @@ final class LazyListState extends State implements Scrollable, ScrollMetrics, Co
             return;
         }
 
-        $insets = $view->insets();
+        $insets = $view->insetsFor($this->textDirection);
         $vertical = $view->isVertical();
         $start = $vertical ? $insets->top : $insets->left;
         $main = max(0.0, $this->lane()->offset() - $start);
@@ -375,11 +379,12 @@ final class LazyListState extends State implements Scrollable, ScrollMetrics, Co
     public function build(BuildContext $ctx): Widget
     {
         $view = $this->view();
+        $this->textDirection = $ctx->textDirection();
         $vertical = $view->isVertical();
         $items = $view->itemsList();
         $count = count($items);
         $extent = $view->itemExtent();
-        $insets = $view->insets();
+        $insets = $view->insetsFor($this->textDirection);
 
         // 主轴两端的内边距属于内容（纵向是上下、横向是左右）
         $start = $vertical ? $insets->top : $insets->left;

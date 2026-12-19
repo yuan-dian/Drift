@@ -5,7 +5,9 @@ namespace Drift\Widget\Traits;
 
 use Drift\Errors;
 use Drift\Geometry\Alignment;
+use Drift\Geometry\AlignmentDirectional;
 use Drift\Geometry\EdgeInsets;
+use Drift\Geometry\EdgeInsetsDirectional;
 use Drift\Geometry\FlexAlign;
 use Drift\Geometry\Matrix2D;
 use Drift\Rendering\BoxShadow;
@@ -33,15 +35,19 @@ trait WidgetModifiers
      *
      * @api
      */
-    public function padding(EdgeInsets $insets): static
+    public function padding(EdgeInsets|EdgeInsetsDirectional $insets): static
     {
         $this->mutate();
-        $this->mods = $this->mods->withPadding(
-            $insets->left,
-            $insets->top,
-            $insets->right,
-            $insets->bottom,
-        );
+        if ($insets instanceof EdgeInsetsDirectional) {
+            $this->mods = $this->mods->withPaddingDirectional($insets);
+        } else {
+            $this->mods = $this->mods->withPadding(
+                $insets->left,
+                $insets->top,
+                $insets->right,
+                $insets->bottom,
+            );
+        }
 
         return $this;
     }
@@ -367,10 +373,14 @@ trait WidgetModifiers
      * 与 `alignSelf()` 不同：`alignSelf` 只在 `RenderFlex` 消费（无 Flex 父是死字段），本修饰任何盒都消费。
      * @api
      */
-    public function alignContent(Alignment $alignment): static
+    public function alignContent(Alignment|AlignmentDirectional $alignment): static
     {
         $this->mutate();
-        $this->mods = $this->mods->withContentAlign($alignment);
+        if ($alignment instanceof AlignmentDirectional) {
+            $this->mods = $this->mods->withContentAlignDirectional($alignment);
+        } else {
+            $this->mods = $this->mods->withContentAlign($alignment);
+        }
 
         return $this;
     }

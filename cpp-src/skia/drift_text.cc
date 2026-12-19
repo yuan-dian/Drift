@@ -100,8 +100,9 @@ void hb_shape(
 
 }   // extern "C"
 
-/** `HB_DIRECTION_LTR`（hb-common.h 固定为 4） */
+/** `HB_DIRECTION_LTR` / `HB_DIRECTION_RTL`（hb-common.h 固定为 4 / 5） */
 const hb_direction_t DIRECTION_LTR = 4;
+const hb_direction_t DIRECTION_RTL = 5;
 
 /** 每个输出字形 20 字节：`[gid u32][cluster u32][advance i32][offsetX i32][offsetY i32]` */
 const size_t GLYPH_STRIDE = 20u;
@@ -174,7 +175,7 @@ TextFaceSlot *slotForKey(const std::string &key) {
 
 }   // namespace
 
-String php_drift_text_shape(String fontKey, String text, Int start, Int length) {
+String php_drift_text_shape(String fontKey, String text, Int start, Int length, Int rtl) {
     const int offset = (int)start;
     const int count = (int)length;
     if (count <= 0 || offset < 0 || (size_t)(offset + count) > (size_t)text.length()) {
@@ -192,7 +193,7 @@ String php_drift_text_shape(String fontKey, String text, Int start, Int length) 
         return String();
     }
     hb_buffer_add_utf8(buffer, text.data(), (int)text.length(), (unsigned int)offset, count);
-    hb_buffer_set_direction(buffer, DIRECTION_LTR);
+    hb_buffer_set_direction(buffer, (int)rtl != 0 ? DIRECTION_RTL : DIRECTION_LTR);
     hb_buffer_guess_segment_properties(buffer);
     hb_shape(slot->font, buffer, nullptr, 0);
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Widget;
 
 use Drift\Geometry\Alignment;
+use Drift\Geometry\AlignmentDirectional;
 use Drift\Layout\LayoutTolerance;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderStack;
@@ -49,7 +50,7 @@ final class Stack extends MultiChildRenderObjectWidget
 {
     /** @var list<Widget> */
     private array $children = [];
-    private ?Alignment $align = null;   // null = TopLeft（RenderStack 的默认）
+    private Alignment|AlignmentDirectional|null $align = null;   // null = TopLeft（RenderStack 的默认）
     private StackFit $fit = StackFit::Loose;
 
     /** @param list<Widget> $children 顺序即层叠序（后面的压在上面） */
@@ -67,7 +68,7 @@ final class Stack extends MultiChildRenderObjectWidget
         return $this;
     }
 
-    public function alignment(Alignment $value): static
+    public function alignment(Alignment|AlignmentDirectional $value): static
     {
         $this->mutate();
         $this->align = $value;
@@ -102,7 +103,11 @@ final class Stack extends MultiChildRenderObjectWidget
     {
         $this->noteContentAlign();
 
-        return new RenderStack($this->align, $this->fit);
+        $align = $this->align instanceof AlignmentDirectional
+            ? $this->align->resolve($context->textDirection())
+            : $this->align;
+
+        return new RenderStack($align, $this->fit);
     }
 
     /**
@@ -119,7 +124,11 @@ final class Stack extends MultiChildRenderObjectWidget
             return false;
         }
 
-        return $box->matchesConfiguration($this->align, $this->fit);
+        $align = $this->align instanceof AlignmentDirectional
+            ? $this->align->resolve($context->textDirection())
+            : $this->align;
+
+        return $box->matchesConfiguration($align, $this->fit);
     }
 
     /** @return list<Widget> */

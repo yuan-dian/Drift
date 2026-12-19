@@ -167,7 +167,7 @@ final class RecordingPort implements TextShapingPort
     {
     }
 
-    public function shape(string $fontKey, string $text, int $start, int $length): array
+    public function shape(string $fontKey, string $text, int $start, int $length, \Drift\Geometry\TextDirection $direction): array
     {
         $this->calls[] = [$fontKey, $text, $start, $length];
         // 预设 cluster 是相对 run 起点的；按 start 平移，否则第二个 run 会被判越界。

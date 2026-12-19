@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Text;
 
 use Drift\Geometry\Rect;
+use Drift\Geometry\TextDirection;
 
 /**
  * 不可变排版结果（值对象，不是句柄）。
@@ -99,22 +100,42 @@ final readonly class Paragraph
             }
         }
 
+        // 视觉顺序遍历（`line->runs` 已是视觉顺序）；RTL 字形内按反向比例映射逻辑字节
         $pen = $line->offsetX;
         foreach ($line->runs as $run) {
+            $rtl = $run->isRtl();
             foreach ($run->glyphs as $glyph) {
                 $end = $pen + $glyph->advance;
                 if ($x < $end) {
+                    $start = $glyph->cluster;
+                    $clusterEnd = $glyph->clusterEnd();
+                    $span = $clusterEnd - $start;
+                    if ($x < $pen) {
+                        // 字形左缘之外：RTL 是逻辑末端，LTR 是逻辑起点
+                        return $rtl ? $clusterEnd : $start;
+                    }
+                    if ($rtl) {
+                        if ($span > 1 && $glyph->advance > 0.0) {
+                            $ratio = ($end - $x) / $glyph->advance;
+                            $ratio = $ratio < 0.0 ? 0.0 : ($ratio > 1.0 ? 1.0 : $ratio);
+                            $byte = $start + (int) \round($ratio * $span);
+                            return $byte > $clusterEnd ? $clusterEnd : $byte;
+                        }
+                        // 单字节 / 零宽：左半吸到逻辑末端（clusterEnd），右半到簇首
+                        if ($glyph->advance > 0.0 && ($end - $x) >= $glyph->advance * 0.5) {
+                            return $clusterEnd;
+                        }
+                        return $start;
+                    }
                     // ★ 与 caretXInLine() 严格互逆：x 落在字形覆盖的宽度内时，按
                     //   该比例反算它属于 cluster 区间的哪个字节。ligature / 组合
                     //   字素的一个字形跨多字节，中点法会永远命不中区间内的字节。
                     //   advance=0（mark）或单字节簇 ⇒ 返回簇首，与旧行为一致。
-                    $start = $glyph->cluster;
-                    $span = $glyph->clusterEnd() - $start;
                     if ($span > 1 && $glyph->advance > 0.0) {
                         $ratio = ($x - $pen) / $glyph->advance;
                         $ratio = $ratio < 0.0 ? 0.0 : $ratio;
                         $byte = $start + (int) ($ratio * $span);
-                        return $byte < $glyph->clusterEnd() ? $byte : $start;
+                        return $byte < $clusterEnd ? $byte : $start;
                     }
                     return $start;
                 }
@@ -122,7 +143,9 @@ final readonly class Paragraph
             }
         }
 
-        return $line->textStart + $line->textLength;
+        return $this->style->direction === TextDirection::Rtl
+            ? $line->textStart
+            : $line->textStart + $line->textLength;
     }
 
     /**
@@ -200,47 +223,121 @@ final readonly class Paragraph
             $line = $this->lines[$index];
             $lineEnd = $line->textStart + $line->textLength;
 
-            // ★ 端点归属本行：末行取到 `$end`，其余行取到行尾。`caretX()` 不能
-            //   直接用于行尾 —— 它按 `lineIndexAt()` 定位，行尾会翻到下一行行首。
+            // ★ 端点归属本行：末行取到 `$end`，其余行取到行尾。
             $from = max($start, $line->textStart);
             $to = min($end, $lineEnd);
             if ($to < $from) {
                 continue;
             }
+            if ($to === $from) {
+                $rects[] = new Rect($this->caretXInLine($index, $from), $line->top, 0.0, $line->height);
+                continue;
+            }
 
-            $left = $this->caretXInLine($index, $from);
-            $rects[] = new Rect($left, $line->top, $this->caretXInLine($index, $to) - $left, $line->height);
+            // 视觉顺序收集与逻辑选区相交的字形子区间，再按位置排序合并（bidi 行可多段）
+            $spans = [];
+            $pen = $line->offsetX;
+            foreach ($line->runs as $run) {
+                $rtl = $run->isRtl();
+                foreach ($run->glyphs as $glyph) {
+                    $gs = $glyph->cluster;
+                    $ge = $glyph->clusterEnd();
+                    $advance = $glyph->advance;
+                    if ($ge > $from && $gs < $to) {
+                        $lo = max($from, $gs);
+                        $hi = min($to, $ge);
+                        $span = $ge - $gs;
+                        if ($span <= 0 || $advance <= 0.0) {
+                            $spans[] = [$pen, $pen];
+                        } else {
+                            if ($rtl) {
+                                $x0 = $pen + ($ge - $hi) / $span * $advance;
+                                $x1 = $pen + ($ge - $lo) / $span * $advance;
+                            } else {
+                                $x0 = $pen + ($lo - $gs) / $span * $advance;
+                                $x1 = $pen + ($hi - $gs) / $span * $advance;
+                            }
+                            if ($x1 < $x0) {
+                                $tmp = $x0;
+                                $x0 = $x1;
+                                $x1 = $tmp;
+                            }
+                            $spans[] = [$x0, $x1];
+                        }
+                    }
+                    $pen += $advance;
+                }
+            }
+            if ($spans === []) {
+                $rects[] = new Rect($this->caretXInLine($index, $from), $line->top, 0.0, $line->height);
+                continue;
+            }
+            \usort($spans, static function (array $a, array $b): int {
+                return $a[0] <=> $b[0];
+            });
+            $curLeft = $spans[0][0];
+            $curRight = $spans[0][1];
+            $spanCount = \count($spans);
+            for ($k = 1; $k < $spanCount; $k++) {
+                $span = $spans[$k];
+                if ($span[0] <= $curRight + 0.001) {
+                    if ($span[1] > $curRight) {
+                        $curRight = $span[1];
+                    }
+                } else {
+                    $rects[] = new Rect($curLeft, $line->top, $curRight - $curLeft, $line->height);
+                    $curLeft = $span[0];
+                    $curRight = $span[1];
+                }
+            }
+            $rects[] = new Rect($curLeft, $line->top, $curRight - $curLeft, $line->height);
         }
 
         return $rects;
     }
 
-    /** 行内 `$offset` 的 x —— `caretX()` 与 `selectionRects()` 的唯一换算 */
+    /** 行内 `$offset` 的 x —— `caretX()` 与 `selectionRects()` 的唯一换算（视觉顺序） */
     private function caretXInLine(int $index, int $offset): float
     {
         $line = $this->lines[$index];
         $pen = $line->offsetX;
+        $endFallback = null;
+        $startFallback = null;
 
         foreach ($line->runs as $run) {
+            $rtl = $run->isRtl();
             foreach ($run->glyphs as $glyph) {
                 $start = $glyph->cluster;
                 $end = $glyph->clusterEnd();
                 if ($offset >= $start && $offset < $end) {
-                    // ★ 一个字形可能覆盖多个字节（ligature / 组合字素）：在这段 cluster
-                    //   内按字节位置线性插值，光标才落得进 "fi" 中间。单字节字形 span=1
-                    //   时插值退化为 0，与旧实现「吸附到字形左边」逐值相同。
-                    //   advance=0 的 mark 字形插不出位置 ⇒ 吸附簇首，不除零。
                     $span = $end - $start;
                     if ($span <= 1 || $glyph->advance <= 0.0) {
-                        return $pen;
+                        // 单字节 / 零宽：LTR 吸附字形左缘（簇首），RTL 吸附右缘（簇首在右）
+                        return $rtl ? $pen + $glyph->advance : $pen;
                     }
-                    return $pen + ($offset - $start) / $span * $glyph->advance;
+                    $ratio = $rtl ? ($end - $offset) / $span : ($offset - $start) / $span;
+                    return $pen + $ratio * $glyph->advance;
+                }
+                if ($offset === $end && $endFallback === null) {
+                    // 逻辑末端：LTR 在右缘，RTL 在左缘
+                    $endFallback = $rtl ? $pen : $pen + $glyph->advance;
+                }
+                if ($offset === $start && $startFallback === null) {
+                    // 逻辑起点：LTR 在左缘，RTL 在右缘
+                    $startFallback = $rtl ? $pen + $glyph->advance : $pen;
                 }
                 $pen += $glyph->advance;
             }
         }
 
-        return $pen;
+        if ($endFallback !== null) {
+            return $endFallback;
+        }
+        if ($startFallback !== null) {
+            return $startFallback;
+        }
+
+        return $this->style->direction === TextDirection::Rtl ? $line->offsetX : $pen;
     }
 
     /**

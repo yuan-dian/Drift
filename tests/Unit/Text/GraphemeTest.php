@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Unit\Text;
 
 use Drift\Text\Grapheme;
-use Drift\Text\GraphemeBreakData;
+use Drift\Text\Unicode\UnicodeData;
 use Drift\Text\TextDraft;
 use Drift\Text\Utf8;
 use PHPUnit\Framework\TestCase;
@@ -19,15 +19,15 @@ use PHPUnit\Framework\TestCase;
  */
 final class GraphemeTest extends TestCase
 {
-    /** 与 `GraphemeBreakData::VERSION` 必须一致（换版本是同一笔提交） */
-    private const string DATA = __DIR__ . '/../../Data/GraphemeBreakTest-16.0.0.txt';
+    /** 与 `UnicodeData::VERSION` 必须一致（换版本是同一笔提交） */
+    private const string DATA = __DIR__ . '/../../Data/UCD-16.0.0/GraphemeBreakTest.txt';
 
     /**
      * 官方 1093 条用例：每条同时核四个入口。
      */
     public function testUcdConformance(): void
     {
-        self::assertSame('16.0.0', GraphemeBreakData::VERSION, '判据文件与表的版本必须同版');
+        self::assertSame('16.0.0', UnicodeData::VERSION, '判据文件与表的版本必须同版');
 
         $raw = \file_get_contents(self::DATA);
         self::assertIsString($raw, '缺 ' . self::DATA);

@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Drift\Text;
 
+use Drift\Geometry\TextDirection;
+
 /**
  * 塑形：run（文本 + 样式 + 家族）→ glyph 序列（§8.1 第三层）。
  *
@@ -16,7 +18,14 @@ namespace Drift\Text;
 interface TextShaper
 {
     /**
+     * @param BidiResult|null $bidi 已解析的 UAX #9 结果（富文本跨 span 连续时由排版层给）；
+     *        `null` = 实现自行按 `$style->direction` 解析
      * @return list<GlyphRun>
      */
-    public function shape(string $text, TextStyle $style, FontCollection $collection): array;
+    public function shape(
+        string $text,
+        TextStyle $style,
+        FontCollection $collection,
+        ?BidiResult $bidi = null,
+    ): array;
 }

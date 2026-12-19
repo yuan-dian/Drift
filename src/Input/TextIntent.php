@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Drift\Input;
 
+use Drift\Geometry\TextDirection;
+
 /**
  * 文本编辑的**动作**（平台无关）。
  *
@@ -44,6 +46,26 @@ enum TextIntent
     case SelectDocumentStart;
     case SelectDocumentEnd;
     case SelectAll;
+
+    /** RTL 下左右方向键语义互换（视觉方向不变） */
+    public function mirroredFor(TextDirection $direction): self
+    {
+        if ($direction === TextDirection::Ltr) {
+            return $this;
+        }
+
+        return match ($this) {
+            self::MoveLeft => self::MoveRight,
+            self::MoveRight => self::MoveLeft,
+            self::MoveWordLeft => self::MoveWordRight,
+            self::MoveWordRight => self::MoveWordLeft,
+            self::SelectLeft => self::SelectRight,
+            self::SelectRight => self::SelectLeft,
+            self::SelectWordLeft => self::SelectWordRight,
+            self::SelectWordRight => self::SelectWordLeft,
+            default => $this,
+        };
+    }
 
     /** 需要段落信息（行首/行尾/行级删除）⇒ 由 `TextAreaState` 执行 */
     public function isLineScoped(): bool

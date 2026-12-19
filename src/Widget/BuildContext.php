@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Widget;
 
+use Drift\Geometry\TextDirection;
 use Drift\Rendering\Color;
 use Drift\Text\BuiltinMessages;
 use Drift\Text\DateFormat;
@@ -159,6 +160,17 @@ final readonly class BuildContext
      *
      * 回退策略由调用方定（常见是回退到默认语言再回退到 key）。
      */
+    /** 当前子树书写方向（`Directionality` 语境值；未设默认 LTR） */
+    public function textDirection(): TextDirection
+    {
+        $value = $this->env->get(Directionality::class);
+        if ($value instanceof Directionality) {
+            return $value->direction;
+        }
+
+        return TextDirection::Ltr;
+    }
+
     public function locale(): ?Locale
     {
         $locale = $this->env->get(Locale::class);

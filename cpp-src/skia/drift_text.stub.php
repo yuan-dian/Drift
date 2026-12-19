@@ -20,4 +20,4 @@
  * `cluster` 是相对**整段 `$text`** 的 UTF-8 字节偏移。空串 = 无法整形（字体打不开 /
  * 缓冲失败 / 非 `ttf:` 键）⇒ 调用方退回逐码点确定性度量。
  */
-function drift_text_shape(string $fontKey, string $text, int $start, int $length): string {}
+function drift_text_shape(string $fontKey, string $text, int $start, int $length, int $rtl): string {}

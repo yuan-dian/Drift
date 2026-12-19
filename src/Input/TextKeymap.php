@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Input;
 
+use Drift\Geometry\TextDirection;
 use Drift\Text\TextChange;
 use Drift\Text\TextDraft;
 
@@ -175,11 +176,15 @@ final class TextKeymap
      *
      * @return TextChange|null `null` = 不是编辑键（调用方**不得**消费这次按键）
      */
-    public static function apply(TextDraft $draft, KeyEvent $event, ?OsFamily $os = null): ?TextChange
-    {
+    public static function apply(
+        TextDraft $draft,
+        KeyEvent $event,
+        ?OsFamily $os = null,
+        TextDirection $direction = TextDirection::Ltr,
+    ): ?TextChange {
         $intent = self::intentOf($event->chord, $os);
         if ($intent !== null) {
-            return self::applyIntent($draft, $intent);
+            return self::applyIntent($draft, $intent->mirroredFor($direction));
         }
 
         if ($event->isText()) {

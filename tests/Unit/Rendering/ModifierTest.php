@@ -5,6 +5,8 @@ namespace Drift\Dev\Tests\Unit\Rendering;
 
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\Alignment;
+use Drift\Geometry\AlignmentDirectional;
+use Drift\Geometry\EdgeInsetsDirectional;
 use Drift\Geometry\FlexAlign;
 use Drift\Geometry\Matrix2D;
 use Drift\Geometry\Size;
@@ -116,6 +118,16 @@ final class ModifierTest extends SmokeTestCase
             'withBasis' => [static fn(): Modifier => (new Modifier())->withBasis(10.0), false, Modifier::DIFF_GEOMETRY],
             'withAlignSelf' => [static fn(): Modifier => (new Modifier())->withAlignSelf(FlexAlign::Center), false, Modifier::DIFF_GEOMETRY],
             'withContentAlign' => [static fn(): Modifier => (new Modifier())->withContentAlign(Alignment::topRight()), false, Modifier::DIFF_GEOMETRY],
+            'withContentAlignDirectional' => [
+                static fn(): Modifier => (new Modifier())->withContentAlignDirectional(AlignmentDirectional::topStart()),
+                false,
+                Modifier::DIFF_GEOMETRY,
+            ],
+            'withPaddingDirectional' => [
+                static fn(): Modifier => (new Modifier())->withPaddingDirectional(EdgeInsetsDirectional::all(4.0)),
+                false,
+                Modifier::DIFF_GEOMETRY,
+            ],
             // ★ 曾漏在 `isDefault()` 之外一整轮（S1 补上，见类注释）
             'withRepaintBoundary' => [static fn(): Modifier => (new Modifier())->withRepaintBoundary(true), false, Modifier::DIFF_VISUAL],
             'withInset' => [static fn(): Modifier => (new Modifier())->withInset(Modifier::INSET_LEFT, 8.0), false, Modifier::DIFF_GEOMETRY],
@@ -381,6 +393,8 @@ final class ModifierTest extends SmokeTestCase
                 '?' . Matrix2D::class => Matrix2D::rotation(15.0),
                 '?' . FlexAlign::class => FlexAlign::Center,
                 '?' . Alignment::class => Alignment::center(),
+                '?' . AlignmentDirectional::class => AlignmentDirectional::topStart(),
+                '?' . EdgeInsetsDirectional::class => EdgeInsetsDirectional::all(4.0),
                 '?' . BoxSpec::class => BoxSpec::none()->withRadius(2.0),
                 default => throw new \RuntimeException(
                     '可空字段 `' . $property->getName() . '` 缺探针值：在 oneStepFrom() 补一行',

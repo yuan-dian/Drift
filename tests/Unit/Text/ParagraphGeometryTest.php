@@ -98,9 +98,8 @@ final class ParagraphGeometryTest extends TestCase
     /**
      * 行尾禁则不能被行尾空白"穿透"——上一条的对称面。
      *
-     * ★ `"（ 中中中"` 里 `（` 与空格之间按 `NO_LINE_END` 不可断，但空格与 `中` 之间
-     *   可断；断点落在空格后时 `trimWhitespace()` 会把空格吃掉，于是 `（` 真的落成
-     *   第一行行尾。这条直接断言每行的最后一个可见码位不是开标点（A106 复审）。
+     * ★ `"（ 中中中"` 里 `（` 后按 LB14（OP SP* ×）不可断，`（` 不会落成行尾。
+     *   这条直接断言每行末可见码位与后续汉字之间是 UAX #14 的合法断点。
      */
     public function testWhitespaceCannotSmuggleForbiddenPunctuationToLineEnd(): void
     {
@@ -115,8 +114,10 @@ final class ParagraphGeometryTest extends TestCase
                 continue;
             }
             $last = $chars[\count($chars) - 1][0];
-            self::assertTrue(
-                Utf8::canBreakBetween($last, 0x4E2D),
+            $pair = Utf8::encode($last) . '中';
+            self::assertContains(
+                Utf8::byteLength($last),
+                \Drift\Text\LineBreaker::scan($pair)->offsets,
                 \sprintf('第 %d 行以 U+%04X 收尾，开标点不能落行尾', $index, $last),
             );
         }

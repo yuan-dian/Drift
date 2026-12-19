@@ -125,6 +125,9 @@ final class Icon extends RenderBoxWidget
     public function createRenderObject(BuildContext $context): RenderBox
     {
         $name = $this->name;
+        if ($name !== null) {
+            $name = $name->mirrored($context->textDirection());
+        }
         $glyph = $this->glyph;
 
         // 单一路径变量：`?Path` 与 `Path` 复用同一个名字在 AOT 下会被钉成可空类型

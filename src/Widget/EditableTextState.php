@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Widget;
 
 use Drift\Geometry\Rect;
+use Drift\Geometry\TextDirection;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
 use Drift\Input\TextKeymap;
@@ -36,6 +37,9 @@ abstract class EditableTextState extends State implements EditableText
 
     /** @internal 渲染态：在编辑中 ⇒ 画插入符 */
     private bool $editing = false;
+
+    /** 当前书写方向（`build()` 从语境取；按键左右互换用） */
+    protected TextDirection $textDirection = TextDirection::Ltr;
 
     // ── 子类回答的三个问题 ──────────────────────────────────────────────
 
@@ -270,7 +274,7 @@ abstract class EditableTextState extends State implements EditableText
             return true;
         }
 
-        $change = TextKeymap::apply($this->draft(), $event);
+        $change = TextKeymap::apply($this->draft(), $event, null, $this->textDirection);
 
         if ($change !== null) {
             $this->settle($change);

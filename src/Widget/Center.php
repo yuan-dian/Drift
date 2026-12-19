@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Widget;
 
 use Drift\Geometry\Alignment;
+use Drift\Geometry\AlignmentDirectional;
 
 /**
  * 把唯一的孩子摆在容器正中 —— `Align` 的 0 号特例。
@@ -34,7 +35,7 @@ final class Center extends Align
      *   PHP 不允许子类方法比父类少参数（`Declaration must be compatible`，
      *   已实测 Fatal）—— 想换锚点请直接用 `Align`。
      */
-    public static function make(?Widget $child = null, ?Alignment $alignment = null): self
+    public static function make(?Widget $child = null, Alignment|AlignmentDirectional|null $alignment = null): self
     {
         $self = new self();
         if ($child !== null) {

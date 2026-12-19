@@ -6,6 +6,7 @@ namespace Drift\Widget;
 use Drift\Rendering\Color;
 use Drift\Rendering\ColorToken;
 use Drift\Text\TextRole;
+use Drift\Geometry\TextDirection;
 use Drift\Text\TextStyle;
 
 /**
@@ -27,7 +28,8 @@ final class TextEditorPalette
     {
         return TextStyle::of($context->textSize(TextRole::Body))
             ->withMaxLines($multiline ? 0 : 1)
-            ->withArgb($context->textColor(TextRole::Body)->toArgb());
+            ->withArgb($context->textColor(TextRole::Body)->toArgb())
+            ->withDirection($context->textDirection());
     }
 
     /** 选中色 = 强调色向画布色混 72%（不透明，软/硬后端一致） */

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Widget\Traits;
 
+use Drift\Geometry\TextDirection;
 use Drift\Rendering\Color;
 use Drift\Rendering\ColorToken;
 use Drift\Text\TextRole;
@@ -10,7 +11,7 @@ use Drift\Text\TextStyle;
 use Drift\Widget\TextStyleSpec;
 
 /**
- * 文本外观的写侧：12 个链式 setter，落到一份 {@see TextStyleSpec}。
+ * 文本外观的写侧：13 个链式 setter，落到一份 {@see TextStyleSpec}。
  *
  * ★ 声明只存一份（`$textSpec`），派生只在一处（`TextStyleSpec::resolve()`）⇒
  *   "加一根轴要改 5 个地方"退化成两处：这里加一个 setter、spec 里加一个 `with*`。
@@ -43,6 +44,9 @@ trait TextStyleSetters
 
     /** token 色：随主题解析；与 `color()` 同时给时 `color()` 优先 */
     public function tone(ColorToken $token): static { return $this->edit(static fn (TextStyleSpec $s): TextStyleSpec => $s->withTone($token)); }
+
+    /** 显式书写方向（默认跟随 `Directionality` 语境） */
+    public function direction(TextDirection $direction): static { return $this->edit(static fn (TextStyleSpec $s): TextStyleSpec => $s->withDirection($direction)); }
 
     /** 声明的角色（未设 ⇒ `Unset`，由主题给默认） */
     public function role(): TextRole

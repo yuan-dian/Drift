@@ -4,8 +4,10 @@ declare(strict_types=1);
 namespace Drift\Widget;
 
 use Drift\Geometry\EdgeInsets;
+use Drift\Geometry\EdgeInsetsDirectional;
 use Drift\Geometry\FlexAlign;
 use Drift\Geometry\MainAlign;
+use Drift\Geometry\TextDirection;
 use Drift\Layout\Overflow;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderFlex;
@@ -28,6 +30,7 @@ abstract class Flex extends MultiChildRenderObjectWidget
     protected array $children = [];
     protected float $spacing = 0.0;
     protected EdgeInsets $padding;
+    protected ?EdgeInsetsDirectional $paddingDir = null;
     protected FlexAlign $cross = FlexAlign::Start;
 
     /**
@@ -84,10 +87,16 @@ abstract class Flex extends MultiChildRenderObjectWidget
         return $this;
     }
 
-    public function padding(EdgeInsets $value): static
+    public function padding(EdgeInsets|EdgeInsetsDirectional $value): static
     {
         $this->mutate();
-        $this->padding = $value;
+        if ($value instanceof EdgeInsetsDirectional) {
+            $this->paddingDir = $value;
+            $this->padding = EdgeInsets::zero();
+        } else {
+            $this->padding = $value;
+            $this->paddingDir = null;
+        }
 
         return $this;
     }
@@ -135,13 +144,17 @@ abstract class Flex extends MultiChildRenderObjectWidget
 
     public function createRenderObject(BuildContext $context): RenderBox
     {
+        $direction = $context->textDirection();
+        $padding = $this->paddingDir !== null ? $this->paddingDir->resolve($direction) : $this->padding;
+
         return new RenderFlex(
             $this->isVertical(),
             $this->spacing,
-            $this->padding,
+            $padding,
             $this->cross,
             $this->overflow,
             $this->main,
+            $direction,
         );
     }
 
@@ -161,13 +174,17 @@ abstract class Flex extends MultiChildRenderObjectWidget
             return false;
         }
 
+        $direction = $context->textDirection();
+        $padding = $this->paddingDir !== null ? $this->paddingDir->resolve($direction) : $this->padding;
+
         return $box->matchesConfiguration(
             $this->isVertical(),
             $this->spacing,
-            $this->padding,
+            $padding,
             $this->cross,
             $this->overflow,
             $this->main,
+            $direction,
         );
     }
 

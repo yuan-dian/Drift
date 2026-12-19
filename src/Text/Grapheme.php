@@ -3,6 +3,9 @@ declare(strict_types=1);
 
 namespace Drift\Text;
 
+use Drift\Text\Unicode\Data\GraphemeBreakData;
+use Drift\Text\Unicode\UnicodeData;
+
 /**
  * 字素簇边界（UAX #29 extended grapheme cluster）—— 编辑侧的边界口径。
  *
@@ -92,8 +95,8 @@ final class Grapheme
             return true;
         }
 
-        $p = self::classOf($prev[0]);
-        $n = self::classOf($next[0]);
+        $p = UnicodeData::graphemeClass($prev[0]);
+        $n = UnicodeData::graphemeClass($next[0]);
 
         // CR / LF / Control 两侧恒断 —— 唯一例外是 CR×LF（GB3）
         if ($p === GraphemeBreakData::CR) {
@@ -130,13 +133,13 @@ final class Grapheme
         }
 
         // GB9c：Indic 连写（क + ् + त）整串是一个簇。走的是 InCB 属性，不是 GCB
-        if (self::incbOf($next[0]) === GraphemeBreakData::INCB_CONSONANT
+        if (UnicodeData::graphemeIncb($next[0]) === GraphemeBreakData::INCB_CONSONANT
             && self::indicConjunctBefore($text, $offset)) {
             return false;
         }
 
         // GB11：ZWJ 把 emoji 接成一条（👨‍👩‍👧‍👦）；GB12/13：Regional Indicator 成对成旗（🇨🇳）
-        if ($p === GraphemeBreakData::ZWJ && self::isPict($next[0])
+        if ($p === GraphemeBreakData::ZWJ && UnicodeData::graphemePict($next[0])
             && self::pictBeforeZwj($text, $prev[1])) {
             return false;
         }
@@ -163,7 +166,7 @@ final class Grapheme
             if ($char === null) {
                 return false;
             }
-            $incb = self::incbOf($char[0]);
+            $incb = UnicodeData::graphemeIncb($char[0]);
             if ($incb === GraphemeBreakData::INCB_LINKER) {
                 $seenLinker = true;
             } elseif ($incb === GraphemeBreakData::INCB_EXTEND) {
@@ -193,8 +196,8 @@ final class Grapheme
             if ($char === null) {
                 return false;
             }
-            if (self::classOf($char[0]) !== GraphemeBreakData::EXTEND) {
-                return self::isPict($char[0]);
+            if (UnicodeData::graphemeClass($char[0]) !== GraphemeBreakData::EXTEND) {
+                return UnicodeData::graphemePict($char[0]);
             }
             $i = $char[1];
         }
@@ -213,7 +216,7 @@ final class Grapheme
         $i = $offset;
         while ($i > 0) {
             $char = Utf8::charAt($text, Utf8::boundaryBefore($text, $i - 1));
-            if ($char === null || self::classOf($char[0]) !== GraphemeBreakData::REGIONAL) {
+            if ($char === null || UnicodeData::graphemeClass($char[0]) !== GraphemeBreakData::REGIONAL) {
                 break;
             }
             ++$count;
@@ -223,101 +226,4 @@ final class Grapheme
         return $count % 2 === 1;
     }
 
-    /**
-     * 码位 → GCB 属性。
-     *
-     * ★ 谚文音节块现算而非查表（省 798 条）：`(cp-0xAC00)%28==0` 是有终声与否，
-     *   规范可算（生成器断言过那段只有 LV/LVT）。
-     * ★ ASCII 先行短路：它是编辑热路径里出现最多的一段，别为它走二分。
-     */
-    private static function classOf(int $codepoint): int
-    {
-        if ($codepoint < 0x20) {
-            if ($codepoint === 0x0A) {
-                return GraphemeBreakData::LF;
-            }
-            if ($codepoint === 0x0D) {
-                return GraphemeBreakData::CR;
-            }
-
-            return GraphemeBreakData::CONTROL;
-        }
-        if ($codepoint < 0x7F) {
-            return GraphemeBreakData::OTHER;
-        }
-        if ($codepoint >= 0xAC00 && $codepoint <= 0xD7A3) {
-            return ($codepoint - 0xAC00) % 28 === 0
-                ? GraphemeBreakData::LV
-                : GraphemeBreakData::LVT;
-        }
-
-        // ★ 不把表取到局部变量：编辑热路径每按键要走几次二分，直接在常量上按下标读
-        $lo = 0;
-        $hi = \intdiv(\count(GraphemeBreakData::RANGES), 3) - 1;
-        while ($lo <= $hi) {
-            $mid = \intdiv($lo + $hi, 2);
-            $base = $mid * 3;
-            if ($codepoint < GraphemeBreakData::RANGES[$base]) {
-                $hi = $mid - 1;
-            } elseif ($codepoint > GraphemeBreakData::RANGES[$base + 1]) {
-                $lo = $mid + 1;
-            } else {
-                return GraphemeBreakData::RANGES[$base + 2];
-            }
-        }
-
-        return GraphemeBreakData::OTHER;
-    }
-
-    /**
-     * 码位 → Indic_Conjunct_Break（0 = 不参与）。
-     *
-     * ★ 只在 GB9c 两个点上问（右侧辅音 / 左侧回看），不进 GCB 的热路径。
-     */
-    private static function incbOf(int $codepoint): int
-    {
-        if ($codepoint < 0x300) {
-            return 0;
-        }
-
-        $lo = 0;
-        $hi = \intdiv(\count(GraphemeBreakData::INCB), 3) - 1;
-        while ($lo <= $hi) {
-            $mid = \intdiv($lo + $hi, 2);
-            $base = $mid * 3;
-            if ($codepoint < GraphemeBreakData::INCB[$base]) {
-                $hi = $mid - 1;
-            } elseif ($codepoint > GraphemeBreakData::INCB[$base + 1]) {
-                $lo = $mid + 1;
-            } else {
-                return GraphemeBreakData::INCB[$base + 2];
-            }
-        }
-
-        return 0;
-    }
-
-    /** 码位是否 Extended_Pictographic（只被 GB11 用） */
-    private static function isPict(int $codepoint): bool
-    {
-        if ($codepoint < 0xA9) {
-            return false;
-        }
-
-        $lo = 0;
-        $hi = \intdiv(\count(GraphemeBreakData::PICT), 2) - 1;
-        while ($lo <= $hi) {
-            $mid = \intdiv($lo + $hi, 2);
-            $base = $mid * 2;
-            if ($codepoint < GraphemeBreakData::PICT[$base]) {
-                $hi = $mid - 1;
-            } elseif ($codepoint > GraphemeBreakData::PICT[$base + 1]) {
-                $lo = $mid + 1;
-            } else {
-                return true;
-            }
-        }
-
-        return false;
-    }
 }

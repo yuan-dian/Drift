@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Widget;
 
+use Drift\Geometry\TextDirection;
 use Drift\Rendering\Color;
 use Drift\Rendering\ColorToken;
 use Drift\Text\FontWeight;
@@ -39,6 +40,8 @@ final class TextStyleSpec
         public readonly ?Color $color = null,
         /** token 色：随主题；与 `color` 同给时 `color` 赢 */
         public readonly ?ColorToken $tone = null,
+        /** 显式书写方向；`null` = 跟随 `Directionality` 语境 */
+        public readonly ?TextDirection $direction = null,
     ) {
     }
 
@@ -88,6 +91,11 @@ final class TextStyleSpec
         return $this->copy(['tone' => $tone]);
     }
 
+    public function withDirection(TextDirection $direction): self
+    {
+        return $this->copy(['direction' => $direction]);
+    }
+
     /**
      * 逐轴覆盖：**只落"设过的"**（`0` / `false` 也是设过）。
      *
@@ -119,6 +127,10 @@ final class TextStyleSpec
             $style = $style->withArgb($this->color->toArgb());
         }
 
+        if ($this->direction !== null) {
+            $style = $style->withDirection($this->direction);
+        }
+
         return $style;
     }
 
@@ -138,6 +150,7 @@ final class TextStyleSpec
             $changes['ellipsize'] ?? $this->ellipsize,
             $changes['color'] ?? $this->color,
             $changes['tone'] ?? $this->tone,
+            $changes['direction'] ?? $this->direction,
         );
     }
 }

@@ -4,13 +4,16 @@ declare(strict_types=1);
 namespace Drift\Text;
 
 use Drift\Errors;
+use Drift\Geometry\TextDirection;
+use Drift\Text\Unicode\Data\BidiData;
+use Drift\Text\Unicode\UnicodeData;
 
 /**
  * 断行 / 对齐 / 行高 / ellipsize。
  *
  * ★ 真测量后端与确定性参考实现共用这份断行算法 ⇒ 差异只可能来自"度量"层，
  *   conformance 抓的是真差异，不是两套排版各自漂移。
- * ★ 贪心断行：放不下就回退到最后一个可断点（由 `Utf8::canBreakBetween()` 给）。
+ * ★ 贪心断行：放不下就回退到最后一个可断点（断点由 UAX #14 的 {@see LineBreaker} 给）。
  * ★ 布局 DPR 无关：字形步进是逻辑单位分数，设备量化留到绘制侧。
  *
  * @api
@@ -68,18 +71,44 @@ final class TextLayout
         }
 
         $texts = [];
+        foreach ($spans as $span) {
+            $texts[] = $span->text;
+        }
         $runs = [];
         $offset = 0;
+        $fullText = \implode('', $texts);
+        // 富文本的 bidi 是段落级的（跨 span 连续）：全文解析一次，按 span 切片下发
+        $fullBidi = BidiResolver::resolve($fullText, $paragraphStyle->direction);
+        $fullOffsets = $fullBidi->offsets;
+        $fullLevels = $fullBidi->levels;
+        $cpCount = \count($fullOffsets);
+        $cpStart = 0;
         foreach ($spans as $span) {
-            $spanRuns = $this->shaper->shape($span->text, $span->style, $collection);
+            $spanLen = \strlen($span->text);
+            $spanEnd = $offset + $spanLen;
+            while ($cpStart < $cpCount && $fullOffsets[$cpStart] < $offset) {
+                $cpStart++;
+            }
+            $cpEnd = $cpStart;
+            while ($cpEnd < $cpCount && $fullOffsets[$cpEnd] < $spanEnd) {
+                $cpEnd++;
+            }
+            $levels = [];
+            $offsets = [];
+            for ($k = $cpStart; $k < $cpEnd; $k++) {
+                $levels[] = $fullLevels[$k];
+                $offsets[] = $fullOffsets[$k] - $offset;
+            }
+            $localBidi = new BidiResult($fullBidi->paragraphLevel, $levels, $offsets, []);
+            $spanRuns = $this->shaper->shape($span->text, $span->style, $collection, $localBidi);
             foreach ($spanRuns as $run) {
                 $runs[] = $run->shifted($offset)->withSpan($span->argb, $span->tag, $span->underline, $span->background);
             }
-            $offset += strlen($span->text);
-            $texts[] = $span->text;
+            $offset = $spanEnd;
+            $cpStart = $cpEnd;
         }
 
-        return $this->layoutRuns(implode('', $texts), $runs, $paragraphStyle, $maxWidth, $collection);
+        return $this->layoutRuns($fullText, $runs, $paragraphStyle, $maxWidth, $collection);
     }
 
     /** @param list<GlyphRun> $runs */
@@ -111,6 +140,7 @@ final class TextLayout
         $glyphs = [];
         $owner = [];
         $spacing = [];
+        $levels = [];
         $runFirst = [];
         $runLast = [];
         $cum = [0.0];
@@ -122,6 +152,7 @@ final class TextLayout
                 $glyphs[] = $glyph;
                 $owner[] = $index;
                 $spacing[] = $ls;
+                $levels[] = $run->level;
                 $i++;
                 $cum[] = $cum[$i - 1] + $glyph->advance + $ls;
             }
@@ -131,9 +162,9 @@ final class TextLayout
         // 单行快路：没有硬换行且总量放得下 ⇒ 不必逐字走断行循环。这是绝大多数情形
         // （标签、单元格、按钮文字），而断行循环的每字符成本是塑形的两倍。
         // 累加顺序与 `breakLines()` 内的 `$pen` 完全一致 ⇒ 两者不会在边界上分歧。
-        $ranges = $maxWidth >= $cum[$i] && !str_contains($text, "\n")
+        $ranges = $maxWidth >= $cum[$i] && !LineBreaker::hasHardBreak($text)
             ? $this->trimWhitespace([[0, $i]], $glyphs)
-            : $this->breakLines($glyphs, $spacing, $maxWidth);
+            : $this->breakLines($glyphs, $spacing, $maxWidth, LineBreaker::scan($text));
         $count = $i;
         $ellipsisLine = -1;
         if ($maxLines > 0 && count($ranges) > $maxLines) {
@@ -175,7 +206,7 @@ final class TextLayout
                     }
                 }
                 $cluster = $end < $count ? $glyphs[$end]->cluster : $textLength;
-                $ellipsis = $this->ellipsisRun($ellipsisFace, $style, $cluster);
+                $ellipsis = $this->ellipsisRun($ellipsisFace, $style, $cluster, $style->direction->baseLevel());
                 $width += $ellipsis->width;
             }
 
@@ -185,6 +216,8 @@ final class TextLayout
             if ($ellipsis !== null) {
                 $lineRuns[] = $ellipsis;
             }
+            // UAX #9 L1/L2：行内视觉重排（全 LTR 零级别直接复用逻辑 runs）
+            $lineRuns = $this->visualRuns($lineRuns, $style->direction->baseLevel());
 
             $textStart = $start < $count ? $glyphs[$start]->cluster : $textLength;
             $textEnd = $end < $count ? $glyphs[$end]->cluster : $textLength;
@@ -196,7 +229,7 @@ final class TextLayout
                 $top + $baseline,
                 $lineHeight,
                 $width,
-                $this->alignOffset($align, $width, $maxWidth),
+                $this->alignOffset($align, $width, $maxWidth, $style->direction),
                 $textStart,
                 $textEnd - $textStart
             );
@@ -214,12 +247,11 @@ final class TextLayout
     }
 
     /**
-     * 贪心断行。
+     * 贪心断行：断点由 UAX #14 给，放不下就回退到最后一个可断点。
      *
      * ★ **只在可断点断行**：拉丁词内部没有断点，所以放不下的整词**溢出**而不是被
-     *   劈开（溢出策略是契约）。CJK 的字边界处处可断，所以中文永远能折。
-     *   ⇒ "溢出了"与"断错位置"是两种症状，各有确定来源。
-     *
+     *   劈开（溢出策略是契约）。
+     * ★ 强制换行符（BK/CR/LF/NL）不进入行内容；CRLF 只算一次换行。
      * ★ 溢出判定必须**早于**本位置的断点登记：否则本位置刚登记的断点会把溢出的
      *   那个字形一起吞进上一行（实测 bug）。
      *
@@ -227,11 +259,16 @@ final class TextLayout
      * @param list<float> $spacing 每字形的字距（同 run 内相同，摊平时按字形存一份）
      * @return list<array{0: int, 1: int}> 每行的 [起, 止) 在 `$glyphs` 上的下标
      */
-    private function breakLines(array $glyphs, array $spacing, float $maxWidth): array
+    private function breakLines(array $glyphs, array $spacing, float $maxWidth, LineBreaks $breaks): array
     {
         $count = \count($glyphs);
         if ($count === 0) {
             return [[0, 0]];
+        }
+
+        $breakSet = [];
+        foreach ($breaks->offsets as $offset) {
+            $breakSet[$offset] = true;
         }
 
         $lines = [];
@@ -243,9 +280,13 @@ final class TextLayout
         while ($index < $count) {
             $codepoint = $glyphs[$index]->codepoint;
 
-            if ($codepoint === self::LINE_FEED) {
+            if (LineBreaker::isHardBreak($codepoint)) {
                 $lines[] = [$lineStart, $index];
                 $index++;
+                // CRLF 是一个硬断：CR 后紧跟 LF 时一起跳过，不留空行
+                if ($codepoint === 0x0D && $index < $count && $glyphs[$index]->codepoint === 0x0A) {
+                    $index++;
+                }
                 $lineStart = $index;
                 $pen = 0.0;
                 $lastBreak = -1;
@@ -265,8 +306,7 @@ final class TextLayout
 
             if ($index + 1 < $count
                 && self::isGraphemeBoundary($glyphs, $index + 1)
-                && Utf8::canBreakBetween($codepoint, $glyphs[$index + 1]->codepoint)
-                && !self::leavesForbiddenBoundary($glyphs, $index + 1)) {
+                && isset($breakSet[$glyphs[$index + 1]->cluster])) {
                 $lastBreak = $index + 1;
             }
 
@@ -297,44 +337,6 @@ final class TextLayout
         }
 
         return $glyphs[$index - 1]->clusterEnd() === $glyphs[$index]->cluster;
-    }
-
-    /**
-     * 在 `$breakIndex` 处断行，会不会让禁则标点露到**行首或行尾**？
-     *
-     * ★ `trimWhitespace()` 会吃掉行首与行尾空白，于是"中 + 空格 + ！"会把 ！ 推到
-     *   下行行首，"（ + 空格 + 中"会把（留在上行行尾。两侧都要按**trim 之后真正
-     *   相邻**的码位复核禁则。`canBreakBetween()` 只认传入的相邻一对，看不到空白
-     *   后面，所以补眼放在持有整段字形的断行循环里，而不是改那个纯谓词（A106 复审）。
-     *
-     * @param list<Glyph> $glyphs
-     */
-    private static function leavesForbiddenBoundary(array $glyphs, int $breakIndex): bool
-    {
-        $count = \count($glyphs);
-        if ($breakIndex <= 0 || $breakIndex >= $count) {
-            return false;
-        }
-
-        // 上一行的最后一个可见码位：从断点前一位起吃掉会被 trim 的行尾空白
-        $beforeIndex = $breakIndex - 1;
-        while ($beforeIndex >= 0 && Utf8::isWhitespace($glyphs[$beforeIndex]->codepoint)) {
-            $beforeIndex--;
-        }
-        // 下一行的第一个可见码位：从断点起吃掉会被 trim 的行首空白
-        $afterIndex = $breakIndex;
-        while ($afterIndex < $count && Utf8::isWhitespace($glyphs[$afterIndex]->codepoint)) {
-            $afterIndex++;
-        }
-        // 一侧全是空白 ⇒ trim 后没有可见码位可露禁则
-        if ($beforeIndex < 0 || $afterIndex >= $count) {
-            return false;
-        }
-
-        return !Utf8::allowsLineBoundary(
-            $glyphs[$beforeIndex]->codepoint,
-            $glyphs[$afterIndex]->codepoint,
-        );
     }
 
     /**
@@ -471,10 +473,11 @@ final class TextLayout
             $owner->tag,
             $owner->underline,
             $owner->background,
+            $owner->level,
         );
     }
 
-    private function ellipsisRun(FontFace $face, TextStyle $style, int $cluster): GlyphRun
+    private function ellipsisRun(FontFace $face, TextStyle $style, int $cluster, int $level): GlyphRun
     {
         $advance = $face->glyphAdvance(self::ELLIPSIS) * $style->size;
         $end = $cluster + Utf8::byteLength(self::ELLIPSIS);
@@ -486,20 +489,180 @@ final class TextLayout
             $style,
             $advance + $style->letterSpacing,
             $cluster,
-            $end - $cluster
+            $end - $cluster,
+            -1,
+            '',
+            false,
+            -1,
+            $level
         );
     }
 
-    private function alignOffset(TextAlign $align, float $lineWidth, float $maxWidth): float
+    /**
+     * UAX #9 L1/L2：把逻辑顺序的行内 runs 重排成视觉顺序。
+     *
+     * ★ 全 LTR 零级别（绝大多数文本）直接返回原 runs —— 零分配、行为逐字节不变。
+     * ★ L1 用原始 bidi 类重置行尾空白 / 隔离符；L2 从最高级别向下反转连续段。
+     * ★ 视觉 run 的 `glyphs` 是视觉顺序，`textStart/textLength` 仍是逻辑范围。
+     *
+     * @param list<GlyphRun> $runs
+     * @return list<GlyphRun>
+     */
+    private function visualRuns(array $runs, int $baseLevel): array
+    {
+        if ($runs === []) {
+            return [];
+        }
+        $flatGlyphs = [];
+        $flatRuns = [];
+        $flatLevels = [];
+        $maxLevel = 0;
+        $minOdd = \PHP_INT_MAX;
+        foreach ($runs as $ri => $run) {
+            foreach ($run->glyphs as $glyph) {
+                $flatGlyphs[] = $glyph;
+                $flatRuns[] = $ri;
+                $flatLevels[] = $run->level;
+                if ($run->level > $maxLevel) {
+                    $maxLevel = $run->level;
+                }
+                if (($run->level & 1) === 1 && $run->level < $minOdd) {
+                    $minOdd = $run->level;
+                }
+            }
+        }
+        $count = \count($flatGlyphs);
+        if ($count === 0) {
+            return $runs;
+        }
+        if ($minOdd === \PHP_INT_MAX && $maxLevel === 0 && $baseLevel === 0) {
+            return $runs;
+        }
+
+        // L1：行尾空白 / 隔离符重置为段落级别
+        for ($i = $count - 1; $i >= 0; $i--) {
+            $cls = UnicodeData::bidiClass($flatGlyphs[$i]->codepoint);
+            if ($cls === BidiData::WS || $cls === BidiData::S
+                || $cls === BidiData::FSI || $cls === BidiData::LRI
+                || $cls === BidiData::RLI || $cls === BidiData::PDI) {
+                $flatLevels[$i] = $baseLevel;
+            } else {
+                break;
+            }
+        }
+
+        // L2：从最高级别到最低奇数级别反转 level >= 该级别的连续段
+        $order = \range(0, $count - 1);
+        $maxLevel = 0;
+        $minOdd = \PHP_INT_MAX;
+        foreach ($flatLevels as $lvl) {
+            if ($lvl > $maxLevel) {
+                $maxLevel = $lvl;
+            }
+            if (($lvl & 1) === 1 && $lvl < $minOdd) {
+                $minOdd = $lvl;
+            }
+        }
+        if ($minOdd !== \PHP_INT_MAX) {
+            for ($lvl = $maxLevel; $lvl >= $minOdd; $lvl--) {
+                $segStart = -1;
+                for ($p = 0; $p < $count; $p++) {
+                    if ($flatLevels[$order[$p]] >= $lvl) {
+                        if ($segStart < 0) {
+                            $segStart = $p;
+                        }
+                    } elseif ($segStart >= 0) {
+                        $lo = $segStart;
+                        $hi = $p - 1;
+                        while ($lo < $hi) {
+                            $tmp = $order[$lo];
+                            $order[$lo] = $order[$hi];
+                            $order[$hi] = $tmp;
+                            $lo++;
+                            $hi--;
+                        }
+                        $segStart = -1;
+                    }
+                }
+                if ($segStart >= 0) {
+                    $lo = $segStart;
+                    $hi = $count - 1;
+                    while ($lo < $hi) {
+                        $tmp = $order[$lo];
+                        $order[$lo] = $order[$hi];
+                        $order[$hi] = $tmp;
+                        $lo++;
+                        $hi--;
+                    }
+                }
+            }
+        }
+
+        // 视觉 runs：相邻视觉字形同原 run 合并
+        $out = [];
+        $buf = [];
+        $active = -1;
+        foreach ($order as $i) {
+            $ri = $flatRuns[$i];
+            if ($ri !== $active) {
+                if ($active >= 0) {
+                    $out[] = $this->makeVisualRun($buf, $runs[$active]);
+                }
+                $active = $ri;
+                $buf = [];
+            }
+            $buf[] = $flatGlyphs[$i];
+        }
+        if ($active >= 0) {
+            $out[] = $this->makeVisualRun($buf, $runs[$active]);
+        }
+
+        return $out;
+    }
+
+    /** @param list<Glyph> $glyphs 视觉顺序字形 */
+    private function makeVisualRun(array $glyphs, GlyphRun $owner): GlyphRun
+    {
+        $width = 0.0;
+        $min = \PHP_INT_MAX;
+        $max = 0;
+        foreach ($glyphs as $glyph) {
+            $width += $glyph->advance;
+            if ($glyph->cluster < $min) {
+                $min = $glyph->cluster;
+            }
+            $end = $glyph->clusterEnd();
+            if ($end > $max) {
+                $max = $end;
+            }
+        }
+
+        return new GlyphRun(
+            $glyphs,
+            $owner->face,
+            $owner->style,
+            $width,
+            $min,
+            $max - $min,
+            $owner->argb,
+            $owner->tag,
+            $owner->underline,
+            $owner->background,
+            $owner->level,
+        );
+    }
+
+    private function alignOffset(TextAlign $align, float $lineWidth, float $maxWidth, TextDirection $direction): float
     {
         if (is_infinite($maxWidth)) {
             return 0.0;
         }
+        $startOffset = $direction === TextDirection::Rtl ? max(0.0, $maxWidth - $lineWidth) : 0.0;
         return match ($align) {
             // Justify 的富余已经在 sliceRuns 里摊成步进，这里不再偏移
-            TextAlign::Start, TextAlign::Justify => 0.0,
+            TextAlign::Start, TextAlign::Justify => $startOffset,
             TextAlign::Center => max(0.0, ($maxWidth - $lineWidth) / 2.0),
-            TextAlign::End => max(0.0, $maxWidth - $lineWidth),
+            TextAlign::End => $direction === TextDirection::Rtl ? 0.0 : max(0.0, $maxWidth - $lineWidth),
         };
     }
 }

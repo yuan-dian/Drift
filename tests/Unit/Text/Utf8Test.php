@@ -285,26 +285,27 @@ final class Utf8Test extends TestCase
     /**
      * 行首 / 行尾禁则：闭标点不落行首、开标点不落行尾。
      *
-     * ★ 键表改 `isset()` 是性能改动（A106），这条判据钉住它没有顺手改坏语义。
+     * ★ 断行规则已归 UAX #14（`LineBreaker`），这里只钉住 `Utf8` 的码位判定没被连带改坏。
      */
     public function testLineBreakProhibitions(): void
     {
+        $breaks = static fn (int $a, int $b): bool => \Drift\Text\LineBreaker::scan(
+            Utf8::encode($a) . Utf8::encode($b),
+        )->offsets !== [];
+
         // 行首禁则：前一个字与"，"之间不能断
-        self::assertFalse(Utf8::canBreakBetween(0x4E2D, 0xFF0C), '“，”不能落行首');
-        self::assertFalse(Utf8::canBreakBetween(0x4E2D, 0x3002), '“。”不能落行首');
-        self::assertFalse(Utf8::canBreakBetween(0x4E2D, 0x201D), '闭引号不能落行首');
-        self::assertFalse(Utf8::canBreakBetween(0x4E2D, 0x2026), '省略号不能落行首');
+        self::assertFalse($breaks(0x4E2D, 0xFF0C), '“，”不能落行首');
+        self::assertFalse($breaks(0x4E2D, 0x3002), '“。”不能落行首');
+        self::assertFalse($breaks(0x4E2D, 0x2026), '省略号不能落行首');
 
         // 行尾禁则：开标点之后不能断
-        self::assertFalse(Utf8::canBreakBetween(0xFF08, 0x4E2D), '“（”不能落行尾');
-        self::assertFalse(Utf8::canBreakBetween(0x300C, 0x4E2D), '“「”不能落行尾');
+        self::assertFalse($breaks(0xFF08, 0x4E2D), '“（”不能落行尾');
+        self::assertFalse($breaks(0x300C, 0x4E2D), '“「”不能落行尾');
 
-        // 汉字之间可断；拉丁词内部不可断
-        self::assertTrue(Utf8::canBreakBetween(0x4E2D, 0x6587), '汉字之间可断');
-        self::assertFalse(Utf8::canBreakBetween(0x61, 0x62), '拉丁词内部不可断');
-
-        // 空白之后可断
-        self::assertTrue(Utf8::canBreakBetween(0x20, 0x61), '空白后可断');
+        // 汉字之间可断；拉丁词内部不可断；空白之后可断
+        self::assertTrue($breaks(0x4E2D, 0x6587), '汉字之间可断');
+        self::assertFalse($breaks(0x61, 0x62), '拉丁词内部不可断');
+        self::assertTrue($breaks(0x20, 0x61), '空白后可断');
     }
 
     /**

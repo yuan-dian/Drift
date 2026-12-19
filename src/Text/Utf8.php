@@ -8,8 +8,7 @@ namespace Drift\Text;
  *
  * ★ 断行与光标按码位走，但对外偏移一律是字节偏移（源文本是字节串）：
  *   混用两套下标是"光标乱跳"的根源。
- * ★ 断行只做最小实现：拉丁按空白、CJK 按字边界 + 基本禁则；
- *   完整 UAX #14 与 bidi 需要 ICU 数据，不做。
+ * ★ 断行归 UAX #14（{@see LineBreaker}）；`Utf8` 只做 UTF-8 解码、宽度与空白。
  *
  * ★ **畸形字节一律给 `U+FFFD`，绝不伪造码位**（A106）。旧实现不校验续字节，
  *   截断的 `\xF0` 会解出 `U+0000`、`\xED\xA0\x80` 会解出代理区 `U+D800`、
@@ -26,25 +25,6 @@ final class Utf8
 {
     /** 替换字符：非法 / 截断序列的码位 */
     public const int REPLACEMENT = 0xFFFD;
-
-    /**
-     * 不能出现在行首的标点（行首禁则）。
-     *
-     * ★ 写成**键表**而不是 `list` + `in_array()`：这张表在断行的每对相邻字形上
-     *   查一次，是文本栈最热的谓词；`isset()` 实测比 `in_array()` 快 1.8×（A106）。
-     */
-    private const array NO_LINE_START = [
-        0x3001 => true, 0x3002 => true, 0xFF0C => true, 0xFF0E => true, 0xFF01 => true,
-        0xFF1F => true, 0xFF1B => true, 0xFF1A => true, 0xFF09 => true, 0x3009 => true,
-        0x300B => true, 0x300D => true, 0x300F => true, 0x3011 => true, 0x3015 => true,
-        0x2019 => true, 0x201D => true, 0x2026 => true, 0x00B7 => true,
-    ];
-
-    /** 不能出现在行尾的标点（行尾禁则），同样是键表 */
-    private const array NO_LINE_END = [
-        0xFF08 => true, 0x3008 => true, 0x300A => true, 0x300C => true, 0x300E => true,
-        0x3010 => true, 0x3014 => true, 0x2018 => true, 0x201C => true,
-    ];
 
     private function __construct()
     {
@@ -397,9 +377,8 @@ final class Utf8
     /**
      * 排版意义上的空白。
      *
-     * ★ U+2028 / U+2029（行 / 段分隔符）在这里算空白，于是断行循环会把断点放在它们
-     *   之后、`trimWhitespace()` 会把它们从行尾吃掉（跟 `\n` 一样的观感）。这是**软**
-     *   换行语义：真正的"必须断"目前只认 `\n`，详见 `TextLayout::breakLines()`。
+     * ★ U+2028 / U+2029 在这里算空白，但它们同时是 UAX #14 的 BK（强制断行），
+     *   由 `LineBreaker` 处理；`isWhitespace` 只用于行首/行尾 trim。
      */
     public static function isWhitespace(int $codepoint): bool
     {
@@ -487,36 +466,5 @@ final class Utf8
             || ($codepoint >= 0x1F250 && $codepoint <= 0x1F251)
             || ($codepoint >= 0x1F260 && $codepoint <= 0x1F265)
             || ($codepoint >= 0x1F300 && $codepoint <= 0x1FAFF);   // emoji（过近似）
-    }
-
-    /**
-     * `$before` 与 `$after` 之间能不能断行。
-     *
-     * 规则：任一侧是全角就可断（表意字间、拉丁与表意的边界）；两侧都窄（拉丁词
-     * 内部）不可断，整词溢出也不劈开。禁则优先：行首不放闭标点、行尾不放开标点。
-     */
-    public static function canBreakBetween(int $before, int $after): bool
-    {
-        if (!self::allowsLineBoundary($before, $after)) {
-            return false;
-        }
-        if (self::isWhitespace($before)) {
-            return true;
-        }
-
-        return self::isWide($before) || self::isWide($after);
-    }
-
-    /**
-     * 禁则层面：这两个码位之间能不能断行 —— **只看标点，不看宽窄**。
-     *
-     * ★ 供断行循环在"空白被 trim 掉之后"复核真正相邻的两个码位：`canBreakBetween()`
-     *   只认传入的相邻一对，看不到空白后面的标点，而 `trimWhitespace()` 会把空白
-     *   从行首 / 行尾吃掉，于是标点会被"穿透"到行首或行尾（A106 复审）。
-     *   两张禁则表只此一处读者，`canBreakBetween()` 与补眼都走这里。
-     */
-    public static function allowsLineBoundary(int $before, int $after): bool
-    {
-        return !isset(self::NO_LINE_START[$after]) && !isset(self::NO_LINE_END[$before]);
     }
 }

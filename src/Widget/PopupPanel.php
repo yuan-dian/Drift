@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Widget;
 
 use Drift\Geometry\EdgeInsets;
+use Drift\Geometry\EdgeInsetsDirectional;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderPopupPanel;
 use Drift\Rendering\BoxStyle;
@@ -22,7 +23,7 @@ use Drift\Rendering\MetricToken;
  */
 final class PopupPanel extends SingleChildRenderObjectWidget
 {
-    private EdgeInsets $padding;
+    private EdgeInsets|EdgeInsetsDirectional $padding;
 
     private float $minWidth = 0.0;
 
@@ -42,7 +43,7 @@ final class PopupPanel extends SingleChildRenderObjectWidget
         return new self($content);
     }
 
-    public function padding(EdgeInsets $value): static
+    public function padding(EdgeInsets|EdgeInsetsDirectional $value): static
     {
         $this->mutate();
         $this->padding = $value;
@@ -94,8 +95,12 @@ final class PopupPanel extends SingleChildRenderObjectWidget
 
     public function createRenderObject(BuildContext $context): RenderBox
     {
+        $padding = $this->padding instanceof EdgeInsetsDirectional
+            ? $this->padding->resolve($context->textDirection())
+            : $this->padding;
+
         return new RenderPopupPanel(
-            $this->padding,
+            $padding,
             $this->minWidth,
             $this->shadowBlur,
             $this->resolveBoxStyle($context) ?? BoxStyle::none(),

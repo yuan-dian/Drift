@@ -94,8 +94,8 @@ $canvas->assertFrameBalanced();
 
 - `TextMetricsProvider` / `DeterministicMetricsProvider` 负责度量，`TextShaper` / `DeterministicShaper` 负责字形归属与定位；同面内的 GSUB/GPOS（kerning、ligature、mark 定位）经 `TextShapingPort`（AOT 下是 `NativeTextShaping` → `drift_text_shape` 的 HarfBuzz 桥）整形，无桥或输出不可信时退回逐码点度量。
 - `FontCollection` / `DeterministicFontCollection` 管字体回退链，`FontManager` / `FontLocator` 定位与加载。回退单位是**字素**：整字素共用一个面，基字与 mark 不会落到不同 run——跨面的 mark 定位与连字无从发生；没有面覆盖整字素时退回基字面。
-- `FontFace` 有三种实现：`TtfFace` 解析真 TTF 做步进度量并给出 `fontKey` / `glyphId`，`BitmapFontFace` 走位图路径，`NotdefFontFace` 是链尾兜底——缺字画占位而不崩。不做 bidi 与断行禁则。
-- `TextLayout` 把文本、样式、最大宽与缩放排成 `Paragraph`；字形位图在**回放时**才产生，录制代价与字形数无关。断行与省略号回退以**字素**为单位：一个字素摊成多个字形（组合重音、ZWJ emoji）时只在簇间断，簇内 cluster 区间重叠就不登记断点、回退时整簇一起退——否则重音会被甩到下一行行首。caret 与命中同住 `Paragraph`：字形覆盖的 cluster 是多字节区间（ligature、组合字素）时按字节在 advance 上线性插值，`caretX()` 与 `indexAt()` 严格互逆——否则光标进不去 "fi" 中间、点中间也命不中该字节；零宽 mark 与单字节簇退化为吸附簇首。编辑侧同口径：`TextDraft` 的插入符与 `TextBoundary` 的词/段扫描都按字素簇走，簇首定类、整簇进出——组合字素（基字 + 变音符）不会被双击选区或 Ctrl+← 从中间劈开。IME 只管候选窗定位：编辑面找到真正的文本盒并加绝对原点给出窗口坐标（`EditableText::caretRect()`），`TextEditingBridge::imeCaretRect()` 只投影成 `[x, y, h]`；组字窗交给系统画。
+- `FontFace` 有三种实现：`TtfFace` 解析真 TTF 做步进度量并给出 `fontKey` / `glyphId`，`BitmapFontFace` 走位图路径，`NotdefFontFace` 是链尾兜底——缺字画占位而不崩。断行归 UAX #14（`LineBreaker`，见 A276），双向文本归 UAX #9（`BidiResolver` + `BidiResult`，见 A278）：段落级解析、行内按级别视觉重排（L1/L2）、RTL 镜像码位，`Paragraph` 的命中与插入符按视觉顺序映射。
+- `TextLayout` 把文本、样式、最大宽排成 `Paragraph`（方向由 `TextStyle::$direction` 给，默认跟随 `Directionality` 语境）；字形位图在**回放时**才产生，录制代价与字形数无关。断行点由 UAX #14（`LineBreaker`）给（逻辑顺序字节偏移；强制换行符不画、CRLF 只算一次），`TextLayout` 只在断点处贪心回退；断行与省略号回退以**字素**为单位：一个字素摊成多个字形（组合重音、ZWJ emoji）时只在簇间断，簇内 cluster 区间重叠就不登记断点、回退时整簇一起退——否则重音会被甩到下一行行首。caret 与命中同住 `Paragraph`：字形覆盖的 cluster 是多字节区间（ligature、组合字素）时按字节在 advance 上线性插值，`caretX()` 与 `indexAt()` 严格互逆——否则光标进不去 "fi" 中间、点中间也命不中该字节；零宽 mark 与单字节簇退化为吸附簇首。编辑侧同口径：`TextDraft` 的插入符与 `TextBoundary` 的词/段扫描都按字素簇走，簇首定类、整簇进出——组合字素（基字 + 变音符）不会被双击选区或 Ctrl+← 从中间劈开。IME 只管候选窗定位：编辑面找到真正的文本盒并加绝对原点给出窗口坐标（`EditableText::caretRect()`），`TextEditingBridge::imeCaretRect()` 只投影成 `[x, y, h]`；组字窗交给系统画。
 
 ## 确定性来源
 

@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Drift\Text;
 
+use Drift\Geometry\TextDirection;
+
 /**
  * 文本整形端口：按字体面把一段 UTF-8 字节区间整形成字形序列。
  *
@@ -19,7 +21,14 @@ interface TextShapingPort
      * @param string $text 完整文本（UTF-8）
      * @param int $start 字节起始偏移
      * @param int $length 字节长度
+     * @param TextDirection $direction run 方向（HarfBuzz RTL 输出视觉顺序，调用方按需反转）
      * @return list<ShapedGlyph> 度量为字体单位
      */
-    public function shape(string $fontKey, string $text, int $start, int $length): array;
+    public function shape(
+        string $fontKey,
+        string $text,
+        int $start,
+        int $length,
+        TextDirection $direction,
+    ): array;
 }

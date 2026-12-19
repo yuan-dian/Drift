@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Widget;
 
 use Drift\Geometry\Alignment;
+use Drift\Geometry\AlignmentDirectional;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderProxy;
 
@@ -37,18 +38,19 @@ use Drift\Layout\RenderProxy;
  */
 class Align extends NullableChildRenderObjectWidget
 {
-    private Alignment $alignment;
+    private ?Alignment $alignment = null;
 
-    public function __construct(?Alignment $alignment = null)
+    private ?AlignmentDirectional $alignmentDir = null;
+
+    public function __construct(Alignment|AlignmentDirectional|null $alignment = null)
     {
         parent::__construct();
 
         // 默认 `center`（与 Flutter 的 `Align` 一致）；`Center` 是本类的 0 号特例。
-        $this->alignment = $alignment ?? Alignment::center();
-        $this->alignContent($this->alignment);
+        $this->alignment($alignment ?? Alignment::center());
     }
 
-    public static function make(?Widget $child = null, ?Alignment $alignment = null): self
+    public static function make(?Widget $child = null, Alignment|AlignmentDirectional|null $alignment = null): self
     {
         $self = new self($alignment);
         if ($child !== null) {
@@ -64,10 +66,16 @@ class Align extends NullableChildRenderObjectWidget
      * ★ **必须同时写回 `mods`**：布局只读 `mods.alignment()`，只改本对象的字段
      *   等于"改了没反应、也不报错"（对齐是基类 ⑦ 步施加的，不在这里）。
      */
-    public function alignment(Alignment $alignment): static
+    public function alignment(Alignment|AlignmentDirectional $alignment): static
     {
         $this->mutate();
-        $this->alignment = $alignment;
+        if ($alignment instanceof AlignmentDirectional) {
+            $this->alignmentDir = $alignment;
+            $this->alignment = null;
+        } else {
+            $this->alignment = $alignment;
+            $this->alignmentDir = null;
+        }
         $this->alignContent($alignment);
 
         return $this;

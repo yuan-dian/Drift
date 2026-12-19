@@ -8,6 +8,7 @@ use Drift\Text\DeterministicShaper;
 use Drift\Text\FontLocator;
 use Drift\Text\NativeTextShaping;
 use Drift\Text\ShapedGlyph;
+use Drift\Geometry\TextDirection;
 use Drift\Text\TextShapingPort;
 use Drift\Text\TextStyle;
 use Drift\Text\TtfFace;
@@ -154,9 +155,9 @@ final class TextShapingTest extends TestCase
         $GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_RESULT'] = pack('VVlll', 42, 0, 1200, -30, 12)
             . pack('VVlll', 7, 2, 0, 5, -6);
 
-        $glyphs = (new NativeTextShaping())->shape('ttf:C:/fonts/a.ttf', 'AB', 0, 2);
+        $glyphs = (new NativeTextShaping())->shape('ttf:C:/fonts/a.ttf', 'AB', 0, 2, TextDirection::Ltr);
 
-        self::assertSame([['ttf:C:/fonts/a.ttf', 'AB', 0, 2]], $GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_CALLS']);
+        self::assertSame([['ttf:C:/fonts/a.ttf', 'AB', 0, 2, 0]], $GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_CALLS']);
         self::assertCount(2, $glyphs);
         self::assertSame(42, $glyphs[0]->glyphId);
         self::assertSame(0, $glyphs[0]->cluster);
@@ -175,17 +176,17 @@ final class TextShapingTest extends TestCase
         $port = new NativeTextShaping();
 
         $GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_RESULT'] = '';
-        self::assertSame([], $port->shape('ttf:x', 'A', 0, 1), '空串 ⇒ 无法整形');
+        self::assertSame([], $port->shape('ttf:x', 'A', 0, 1, TextDirection::Ltr), '空串 ⇒ 无法整形');
 
         $GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_RESULT'] = str_repeat("\0", 19);
-        self::assertSame([], $port->shape('ttf:x', 'A', 0, 1), '不足 20 字节 ⇒ 拒绝');
+        self::assertSame([], $port->shape('ttf:x', 'A', 0, 1, TextDirection::Ltr), '不足 20 字节 ⇒ 拒绝');
 
         $GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_RESULT'] = str_repeat("\0", 25);
-        self::assertSame([], $port->shape('ttf:x', 'A', 0, 1), '不是 20 的整数倍 ⇒ 拒绝');
+        self::assertSame([], $port->shape('ttf:x', 'A', 0, 1, TextDirection::Ltr), '不是 20 的整数倍 ⇒ 拒绝');
 
         $GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_FAIL'] = true;
         $GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_RESULT'] = pack('VVlll', 1, 0, 100, 0, 0);
-        self::assertSame([], $port->shape('ttf:x', 'A', 0, 1), '桥失败 ⇒ 空数组');
+        self::assertSame([], $port->shape('ttf:x', 'A', 0, 1, TextDirection::Ltr), '桥失败 ⇒ 空数组');
     }
 }
 
@@ -200,7 +201,7 @@ final class FakeShapingPort implements TextShapingPort
     {
     }
 
-    public function shape(string $fontKey, string $text, int $start, int $length): array
+    public function shape(string $fontKey, string $text, int $start, int $length, \Drift\Geometry\TextDirection $direction): array
     {
         $this->calls[] = [$fontKey, $text, $start, $length];
         return $this->result;

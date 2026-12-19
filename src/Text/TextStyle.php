@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Drift\Text;
 
+use Drift\Geometry\TextDirection;
+
 /**
  * 文本样式（字体族 / 字重 / 排版参数 / 颜色），属文本栈；widget 层的 `size()` /
  * `bold()` / `color()` 经主题解析后落成这里的值。
@@ -35,6 +37,8 @@ final readonly class TextStyle
         public bool $ellipsize = false,
         /** `-1` = 未指定；由调用方决定回落（主题角色色 / 黑） */
         public int $argb = -1,
+        /** 段落基础方向（UAX #9 段落级别） */
+        public TextDirection $direction = TextDirection::Ltr,
     ) {
         $this->family = $family ?? FontFamily::sans();
     }
@@ -95,6 +99,11 @@ final readonly class TextStyle
         return $this->copy(['argb' => $argb]);
     }
 
+    public function withDirection(TextDirection $direction): self
+    {
+        return $this->copy(['direction' => $direction]);
+    }
+
     /** 排版结果的缓存键分量（完整键 = (text, style, maxWidth, scale)）；**不含颜色** */
     public function cacheKey(): string
     {
@@ -109,6 +118,7 @@ final readonly class TextStyle
             $this->align->value,
             (string) $this->maxLines,
             $this->ellipsize ? 'E' : '-',
+            $this->direction->value,
         ]);
     }
 
@@ -127,7 +137,8 @@ final readonly class TextStyle
             && $this->align === $other->align
             && $this->maxLines === $other->maxLines
             && $this->ellipsize === $other->ellipsize
-            && $this->argb === $other->argb;
+            && $this->argb === $other->argb
+            && $this->direction === $other->direction;
     }
 
     /**
@@ -149,6 +160,7 @@ final readonly class TextStyle
         $maxLines = $changes['maxLines'] ?? $this->maxLines;
         $ellipsize = $changes['ellipsize'] ?? $this->ellipsize;
         $argb = $changes['argb'] ?? $this->argb;
+        $direction = $changes['direction'] ?? $this->direction;
 
         if ($family === $this->family
             && $size === $this->size
@@ -160,10 +172,11 @@ final readonly class TextStyle
             && $maxLines === $this->maxLines
             && $ellipsize === $this->ellipsize
             && $argb === $this->argb
+            && $direction === $this->direction
         ) {
             return $this;
         }
 
-        return new self($family, $size, $weight, $slant, $lineHeight, $letterSpacing, $align, $maxLines, $ellipsize, $argb);
+        return new self($family, $size, $weight, $slant, $lineHeight, $letterSpacing, $align, $maxLines, $ellipsize, $argb, $direction);
     }
 }

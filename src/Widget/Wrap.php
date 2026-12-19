@@ -102,7 +102,14 @@ final class Wrap extends MultiChildRenderObjectWidget
 
     public function createRenderObject(BuildContext $context): RenderBox
     {
-        return new RenderWrap($this->direction, $this->spacing, $this->runSpacing, $this->align, $this->runAlign);
+        return new RenderWrap(
+            $this->direction,
+            $this->spacing,
+            $this->runSpacing,
+            $this->align,
+            $this->runAlign,
+            $context->textDirection(),
+        );
     }
 
     /** @return list<Widget> */

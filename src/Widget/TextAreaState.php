@@ -501,6 +501,7 @@ final class TextAreaState extends EditableTextState implements Scrollable, Scrol
 
     public function build(BuildContext $ctx): Widget
     {
+        $this->textDirection = $ctx->textDirection();
         $area = $this->area();
 
         $box = TextAreaBox::make(

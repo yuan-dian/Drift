@@ -95,6 +95,7 @@ final class TextFieldState extends EditableTextState
 
     public function build(BuildContext $ctx): Widget
     {
+        $this->textDirection = $ctx->textDirection();
         $field = $this->field();
 
         $error = $field->errorText();
