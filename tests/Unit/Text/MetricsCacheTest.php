@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Unit\Text;
 
-use Drift\Geometry\Scale;
 use Drift\Text\DeterministicFontManager;
 use Drift\Text\DeterministicMetricsProvider;
 use Drift\Text\DeterministicShaper;
@@ -33,10 +32,9 @@ final class MetricsCacheTest extends TestCase
     {
         $p = $this->provider();
         $style = TextStyle::of(14.0);
-        $scale = Scale::of(1.0);
 
-        $first = $p->layout('hello', $style, 100.0, $scale);
-        $again = $p->layout('hello', $style, 100.0, $scale);
+        $first = $p->layout('hello', $style, 100.0);
+        $again = $p->layout('hello', $style, 100.0);
 
         self::assertSame($first, $again, '同键必须复用同一份结果');
         self::assertSame(1, $p->cachedCount());
@@ -47,10 +45,9 @@ final class MetricsCacheTest extends TestCase
     {
         $p = $this->provider();
         $style = TextStyle::of(14.0);
-        $scale = Scale::of(1.0);
 
-        $wide = $p->layout('中文中文中文', $style, 400.0, $scale);
-        $narrow = $p->layout('中文中文中文', $style, 40.0, $scale);
+        $wide = $p->layout('中文中文中文', $style, 400.0);
+        $narrow = $p->layout('中文中文中文', $style, 40.0);
 
         self::assertNotSame($wide, $narrow);
         self::assertGreaterThan($wide->lineCount(), $narrow->lineCount(), '窄宽度必须折更多行');
@@ -66,10 +63,9 @@ final class MetricsCacheTest extends TestCase
     {
         $p = $this->provider();
         $style = TextStyle::of(14.0);
-        $scale = Scale::of(1.0);
 
         for ($i = 0; $i < 1500; $i++) {
-            $p->layout('t' . $i, $style, 400.0, $scale);
+            $p->layout('t' . $i, $style, 400.0);
         }
 
         self::assertLessThanOrEqual(1024, $p->cachedCount(), '两代各 512 条 ⇒ 上限 1024');
@@ -85,25 +81,23 @@ final class MetricsCacheTest extends TestCase
     {
         $p = $this->provider();
         $style = TextStyle::of(14.0);
-        $scale = Scale::of(1.0);
 
-        $hot = $p->layout('hot', $style, 400.0, $scale);
+        $hot = $p->layout('hot', $style, 400.0);
 
         for ($i = 0; $i < 600; $i++) {
-            $p->layout('t' . $i, $style, 400.0, $scale);
+            $p->layout('t' . $i, $style, 400.0);
         }
 
-        self::assertSame($hot, $p->layout('hot', $style, 400.0, $scale), '上一代里的常用键仍要命中');
+        self::assertSame($hot, $p->layout('hot', $style, 400.0), '上一代里的常用键仍要命中');
     }
 
     public function testClearCacheDropsBothGenerations(): void
     {
         $p = $this->provider();
         $style = TextStyle::of(14.0);
-        $scale = Scale::of(1.0);
 
         for ($i = 0; $i < 600; $i++) {
-            $p->layout('t' . $i, $style, 400.0, $scale);
+            $p->layout('t' . $i, $style, 400.0);
         }
         $p->clearCache();
 

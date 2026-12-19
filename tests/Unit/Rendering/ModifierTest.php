@@ -461,7 +461,7 @@ final class ModifierTest extends SmokeTestCase
 
         $list = new DisplayList();
         // 全能力 ⇒ 每层一个 `drawShadow` op（降级会变成三层 drawRect，不好数层数）
-        $mods->paintBehind(new RecordingCanvas($list, CanvasCapabilities::ALL_MASK), new Size(40.0, 20.0));
+        $mods->paintBehind(new RecordingCanvas($list, CanvasCapabilities::forProfile(CanvasCapabilities::PROFILE_SKIA_CPU)), new Size(40.0, 20.0));
 
         $n = 0;
         for ($i = 0; $i < $list->count(); $i++) {

@@ -3,8 +3,6 @@ declare(strict_types=1);
 
 namespace Drift\Text;
 
-use Drift\Geometry\Scale;
-
 /**
  * ★ **布局确定性的注入点**（§8.1 最后一层 / §14.2）。
  *
@@ -13,8 +11,9 @@ use Drift\Geometry\Scale;
  * ★ 只有一个排版实现：`DeterministicMetricsProvider`。软光栅与 Skia 画的是同一个
  *   `Paragraph`，差异只在光栅层（不是"两套排版互校"）。
  *
- * ★ 缓存归**实现内部**，键 = `(text, style, maxWidth, scale)`（§7.1）。
+ * ★ 缓存归**实现内部**，键 = `(text, style, maxWidth)`（§7.1）。
  *   接口上不暴露缓存，因为它是实现细节，不是契约。
+ * ★ 布局 DPR 无关：输入是逻辑单位，设备量化由绘制侧完成。
  *
  * @api extension
  */
@@ -25,7 +24,7 @@ interface TextMetricsProvider
      *
      * @param float $maxWidth 逻辑单位；`INF` = 不限宽（不折行）
      */
-    public function layout(string $text, TextStyle $style, float $maxWidth, Scale $scale): Paragraph;
+    public function layout(string $text, TextStyle $style, float $maxWidth): Paragraph;
 
     /**
      * 富文本排版（W8-5）：span 列表 → 段落。
@@ -36,8 +35,8 @@ interface TextMetricsProvider
      * @param list<TextSpan> $spans
      * @param float $maxWidth 逻辑单位；`INF` = 不限宽（不折行）
      */
-    public function layoutSpans(array $spans, TextStyle $style, float $maxWidth, Scale $scale): Paragraph;
+    public function layoutSpans(array $spans, TextStyle $style, float $maxWidth): Paragraph;
 
     /** 单行宽度（逻辑单位）—— 不折行时的便捷入口 */
-    public function advance(string $text, TextStyle $style, Scale $scale): float;
+    public function advance(string $text, TextStyle $style): float;
 }

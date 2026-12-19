@@ -10,7 +10,7 @@ use Drift\Geometry\Scale;
  *
  * ★ 两件事正交：**造哪种画布**看 `RenderBackend`，**怎么上屏**看 `SurfacePresenter`。
  *   平台只装配这两件，不再各写一份 resize / 底色 / 清屏 —— 那是 N×M 的重复来源。
- * ★ 贴屏失败的判断留在 Presenter：只有它知道直贴还是 RGBA、有没有原生画布要释放。
+ * ★ 释放走 `SurfaceCanvas::dispose()`（幂等）：表面与 Presenter 都调，不做 `instanceof` 分派。
  *
  * @internal 平台实现；应用只认 `RenderSurface`
  */
@@ -22,7 +22,7 @@ final class CanvasSurface implements RenderSurface
 
     private float $dpr = 1.0;
 
-    private ?Canvas $canvas = null;
+    private ?SurfaceCanvas $canvas = null;
 
     private Color $background;
 
@@ -52,9 +52,9 @@ final class CanvasSurface implements RenderSurface
         $this->background = $color;
     }
 
-    public function beginFrame(float $timestampMs): Canvas
+    public function beginFrame(float $timestampMs): SurfaceCanvas
     {
-        return $this->canvas = match ($this->backend) {
+        $canvas = match ($this->backend) {
             RenderBackend::Skia => new SkiaCanvas(
                 $this->width,
                 $this->height,
@@ -68,6 +68,9 @@ final class CanvasSurface implements RenderSurface
                 Scale::of($this->dpr),
             ),
         };
+        $this->canvas = $canvas;
+
+        return $canvas;
     }
 
     public function endFrame(): void
@@ -82,9 +85,8 @@ final class CanvasSurface implements RenderSurface
         try {
             $this->presenter->present($this->windowHandle, $canvas, $this->width, $this->height);
         } finally {
-            // presenter 正常路径已释放画布，这里只兜它自己抛异常的后半段：拿不到句柄
-            // ⇒ 4MB 原生位图永久留在桥的槽位里（dispose 幂等，重复调无副作用）。
-            self::release($canvas);
+            // presenter 正常路径已释放；这里只兜它抛异常的后半段（dispose 幂等）。
+            $canvas->dispose();
         }
     }
 
@@ -94,14 +96,6 @@ final class CanvasSurface implements RenderSurface
         $this->canvas = null;
 
         if ($canvas !== null) {
-            self::release($canvas);
-        }
-    }
-
-    /** 只有 Skia 画布持有原生资源；与各 presenter 的释放判据同一条 */
-    private static function release(Canvas $canvas): void
-    {
-        if ($canvas instanceof SkiaCanvas) {
             $canvas->dispose();
         }
     }

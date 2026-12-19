@@ -24,7 +24,6 @@ use function drift_skia_draw_image;
 use function drift_skia_draw_path;
 use function drift_skia_draw_rect;
 use function drift_skia_draw_shadow;
-use function drift_skia_font_ready;
 use function drift_skia_image_upload;
 use function drift_skia_pop_clip;
 use function drift_skia_pop_layer;
@@ -44,7 +43,7 @@ use function drift_skia_translate;
  * `isValid()` 会如实回答，供上层记 Diagnostic。
  * @api
  */
-final class SkiaCanvas implements Canvas
+final class SkiaCanvas implements SurfaceCanvas
 {
     /** 0 = 创建失败（见类注释：静默跳过，不中止） */
     private int $handle = 0;
@@ -67,11 +66,10 @@ final class SkiaCanvas implements Canvas
 
     private readonly Scale $scale;
 
+    private ?CapabilityTable $capabilityTable = null;
+
     /** 当前是否真挂着渐变/虚线源（只有挂了才发 clear_source，免得每次 draw 多一次桥调用） */
     private bool $sourceActive = false;
-
-    /** 字体未就绪只报一次 —— 每帧报会把日志刷掉 */
-    private bool $fontWarned = false;
 
     public function __construct(
         private readonly int $width,
@@ -104,14 +102,12 @@ final class SkiaCanvas implements Canvas
     }
 
     /**
-     * 画布句柄 —— 只给壳侧直贴路径用（`drift_win_present_skia()`）：让壳直接读
-     * Skia 表面贴屏，像素不进 PHP（否则每帧两次 swizzle + 4MB 跨界）。
-     * 0 = 创建失败 ⇒ 调用方（`Win32Presenter` 直贴）回落到"这一帧不贴"，不是错误。
-     * @api platform 只有 `src/Platform/Win32/Win32Presenter` 会读它
+     * 原生句柄：平台直贴用，像素不进 PHP；创建失败返回 null。
+     * @api platform
      */
-    public function handle(): int
+    public function nativeHandle(): ?int
     {
-        return $this->handle;
+        return $this->handle !== 0 ? $this->handle : null;
     }
 
     /** 原始 RGBA 字节流（行优先，每像素 4 字节）—— 与 `RasterCanvas::toRgba()` 同格式 */
@@ -340,8 +336,6 @@ final class SkiaCanvas implements Canvas
             return;
         }
 
-        $this->warnIfFontMissing();
-
         // 文本必须吃画布变换：父盒给的位置是靠 translate() 递下来的
         //   （与 RasterCanvas 同一条坑）。
         $originX = $x + $this->offsetX;
@@ -368,13 +362,15 @@ final class SkiaCanvas implements Canvas
                 //   循环内累加拼接会写坏（同 `packPath()` 那条坑）⇒ 真机字全没、解释器全过。
                 // ★ 与 `RasterCanvas::blendBitmap()` 同口径：字形原点量化到设备像素，
                 //   字形的 offsetX/offsetY 在逻辑空间叠加后**一次**量化。
+                // ★ 字形身份由文本系统给：run 的 `fontKey` 定字体文件，每字 `glyphId`
+                //   定该面内的字形；本类不传 family / bold / 码位，桥不选面。
                 $tp = SurfaceProfile::$on ? \hrtime(true) : 0;
                 $parts = [];
                 $penStart = $pen;
                 foreach ($run->glyphs as $glyph) {
                     $parts[] = \pack(
                         'lff',
-                        $glyph->codepoint,
+                        $glyph->glyphId,
                         round($this->scale->deviceX((float) ($pen + $glyph->offsetX))),
                         round($this->scale->deviceY((float) ($baselineLogical + $glyph->offsetY))),
                     );
@@ -387,14 +383,12 @@ final class SkiaCanvas implements Canvas
                 //   合在一起就分不清"该少画字"还是"该少跨界"。
                 $this->opAdd('op:glyph-pack', $tp);
 
-                $family = $run->face->familyName();
-                $bold = $run->face->weight()->isBold();
+                $fontKey = $run->face->fontKey();
 
                 $t = SurfaceProfile::$on ? \hrtime(true) : 0;
                 drift_skia_draw_glyphs(
                     $this->handle,
-                    $family,
-                    $bold,
+                    $fontKey,
                     $pixelSize,
                     $argb,
                     $data,
@@ -406,15 +400,10 @@ final class SkiaCanvas implements Canvas
     }
 
 
-    /** Core 两 op + P3 渐变/虚线 + P4 Optional（PATH/IMAGE/SHADOW/LAYER）+ Extended CLIP_PATH。
-     *  平铺叶子常量，不复用 ALL_MASK：AOT 对常量链会生成引用未声明临时量的坏代码。 */
-    public function capabilities(): int
+    public function capabilities(): CapabilityTable
     {
-        return CanvasCapabilities::CAP_ELLIPSE | CanvasCapabilities::CAP_LINE
-            | CanvasCapabilities::CAP_GRADIENT | CanvasCapabilities::CAP_DASH
-            | CanvasCapabilities::CAP_PATH | CanvasCapabilities::CAP_IMAGE
-            | CanvasCapabilities::CAP_SHADOW | CanvasCapabilities::CAP_LAYER
-            | CanvasCapabilities::CAP_CLIP_PATH | CanvasCapabilities::CAP_BACKDROP;
+        return $this->capabilityTable
+            ??= CanvasCapabilities::forProfile(CanvasCapabilities::PROFILE_SKIA_CPU);
     }
 
     /**
@@ -788,25 +777,6 @@ final class SkiaCanvas implements Canvas
         }
         drift_skia_clear_source($this->handle);
         $this->sourceActive = false;
-    }
-    /**
-     * 字体未就绪时记一条 Diagnostic（只记一次）。
-     * 必须可观测：字体加载失败的现象是"矩形全对、字全没了"，看起来像排版 bug。
-     */
-    private function warnIfFontMissing(): void
-    {
-        if ($this->fontWarned) {
-            return;
-        }
-        $this->fontWarned = true;
-
-        if (!drift_skia_font_ready()) {
-            Errors::report(
-                'Skia 后端找不到可用字体（包内 fonts/ 与系统字体都没命中）⇒ 文字不绘制；'
-                . '要跨机确定性就随包附带 fonts/，否则检查系统字体是否可用',
-                Errors::DIAGNOSTIC,
-            );
-        }
     }
 
     /**

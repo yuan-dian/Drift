@@ -226,25 +226,22 @@ function drift_skia_push_clip_path(
 ): void {}
 
 /**
- * 画**一段 run 的全部字形**：`$data` 是 `$count` 条 12 字节记录（交错布局）。
+ * 画**一段 run 的全部字形**：`$fontKey` 指到具体字体面（`ttf:<字体文件路径>`），
+ * `$data` 是 `$count` 条 12 字节记录（交错布局）。
  *
- * 几何仍全部来自 PHP（笔位、基线都是排版给的）—— 本函数只施加，不塑形。
- * 批量化换的是跨边界次数（N → 1）与 `SkFont`/`SkPaint` 的构造次数，不是分工。
+ * 字形身份与几何都来自文本系统：`$fontKey` 定用哪份字体文件（按路径打开并缓存
+ * `SkTypeface`），`$glyphId` 是该面内的字形号，笔位/基线由 `Paragraph` 给。
+ * 本函数只施加给定字形与位置，**不选面、不回退、不做码位→字形映射**。
  *
- * ★ 记录布局与 `pack('lff', 码位, 笔位, 基线)` 逐字节对应（int32 + 两个 float32，
- *   两端同机 ⇒ 机器字节序直接互通）。`$data` 短于 `$count × 12` 时整段不画并写
- *   stderr（画半个 run 比不画更难查，静默不画同样难查）。
- *
- * ★ `$family` 当前**未使用**（Drift 的确定性字体没有真实对应物，一律用目录字体），
- *   留着是为了 M4 的 `SkiaTextMetricsProvider` 落地时不用改 ABI。
- *   `$bold` 现在就用（选 Regular / Bold 字面）。
- *
+ * ★ 记录布局与 `pack('lff', 字形号, 笔位, 基线)` 逐字节对应（int32 + 两个 float32，
+ *   两端同机 ⇒ 机器字节序直接互通）。`$glyphId = 0`（缺字）跳过不画（不画 .notdef
+ *   方框）。`$data` 短于 `$count × 12` 时整段不画并写 stderr（画半个 run 比不画更难查）。
+ * ★ 无法解析 `$fontKey`（不是 `ttf:` 或文件打不开）⇒ 整段不画，同一键只写一次 stderr。
  * ★ 字号是**物理像素**（= 逻辑字号 × dpr）—— 字形光栅在设备分辨率上做（§8.2 坑 2）。
  */
 function drift_skia_draw_glyphs(
     int $canvas,
-    string $family,
-    bool $bold,
+    string $fontKey,
     float $fontSize,
     int $rgba,
     string $data,
@@ -258,12 +255,3 @@ function drift_skia_draw_glyphs(
  *   不需要在 PHP 侧再做一次 RGBA↔BGRA 换算（那是壳的私事，见 `drift_win32.cc`）。
  */
 function drift_skia_read_pixels(int $canvas): string {}
-
-/**
- * 目录字体是否已就绪（诊断用）。
- *
- * ★ 字体加载失败**不中止**（与 `Errors::installFatalBox` 同档：它是渲染能力问题，
- *   不是应用状态问题），但必须**可观测** —— 否则现象是"矩形都画对了、字全没了"，
- *   看起来像排版 bug。`SkiaCanvas` 在首次 `drawParagraph` 时问一次并记 Diagnostic。
- */
-function drift_skia_font_ready(): bool {}

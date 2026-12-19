@@ -35,7 +35,9 @@ use Drift\Errors;
  *
  * ## 诚实边界
  *
- * - **不做 kerning / ligature**（`GPOS` 不解析）⇒ 拉丁成对字母略宽；中文无 kern
+ * - **本类只做度量**（cmap 覆盖 + hmtx 步进 + typo 行度量）：kerning / ligature /
+ *   mark 定位由 `TextShapingPort`（AOT 下的 HarfBuzz 桥）在整形阶段做；无桥时
+ *   `DeterministicShaper` 退回这里的逐码点度量（拉丁成对字母略宽；中文无 kern）
  * - **不做 bidi / 断行禁则**（要 ICU）⇒ 现有 greedy 断行不变
  * - **不做字体回退**（`cmap` 没有就是没有：emoji / 扩展 B 仍缺）⇒ 回退链是下一步
  * - 字体文件**整份读进内存**（Noto Sans SC 约 11 MB）：桌面应用可接受，换来
@@ -205,6 +207,12 @@ final class TtfFace implements FontFace
     public function path(): string
     {
         return $this->path;
+    }
+
+    /** 后端资源键：`ttf:<字体文件路径>`（Skia 桥按路径打开同一份文件） */
+    public function fontKey(): string
+    {
+        return 'ttf:' . $this->path;
     }
 
     public function familyName(): string
@@ -441,7 +449,8 @@ final class TtfFace implements FontFace
 
     // ─────────────────────────────── 查表 ───────────────────────────────
 
-    private function glyphId(int $codepoint): int
+    /** 码位 → cmap 里的字形号；`0` = 缺字（`hasGlyph()` 与桥的字形身份同源） */
+    public function glyphId(int $codepoint): int
     {
         if ($codepoint < 0 || $codepoint > 0x10FFFF) {
             return 0;

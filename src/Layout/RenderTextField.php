@@ -5,7 +5,6 @@ namespace Drift\Layout;
 
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Rect;
-use Drift\Geometry\Scale;
 use Drift\Geometry\Size;
 use Drift\Layout\Traits\PaintsOwnBoxChrome;
 use Drift\Rendering\BoxStyle;
@@ -51,7 +50,6 @@ final class RenderTextField extends RenderBox implements TextInputBox
         private readonly int $selectionStart,
         private readonly int $selectionEnd,
         private readonly TextMetricsProvider $metrics,
-        private readonly Scale $scale = new Scale(1.0),
         private readonly bool $obscure = false,
     ) {
     }
@@ -144,7 +142,7 @@ final class RenderTextField extends RenderBox implements TextInputBox
         $inner = $constraints->deflate($this->chrome->insets);
         $maxWidth = $inner->hasBoundedWidth() ? $inner->maxWidth : INF;
 
-        $this->paragraph = $this->metrics->layout($this->shownText(), $this->chrome->style, $maxWidth, $this->scale);
+        $this->paragraph = $this->metrics->layout($this->shownText(), $this->chrome->style, $maxWidth);
 
         // ★ 宽取"内容宽"而不是"可用宽"：字段在 Row 里要按内容宽参与分配，
         //   想要撑满的调用方用 Expanded 包（与 Button 的形态一致）。
@@ -162,7 +160,7 @@ final class RenderTextField extends RenderBox implements TextInputBox
     protected function contentIntrinsicWidth(float $height): float
     {
         return $this->chrome->insets->horizontal()
-            + $this->metrics->advance($this->shownText(), $this->chrome->style, $this->scale);
+            + $this->metrics->advance($this->shownText(), $this->chrome->style);
     }
 
     protected function contentIntrinsicHeight(float $width): float
@@ -229,7 +227,6 @@ final class RenderTextField extends RenderBox implements TextInputBox
             $this->chrome->style,
             $x - $this->chrome->insets->left,
             $this->metrics,
-            $this->scale,
         );
 
         return $this->obscure ? $this->fromDisplayOffset($display) : $display;
@@ -261,7 +258,6 @@ final class RenderTextField extends RenderBox implements TextInputBox
         TextStyle $style,
         float $x,
         TextMetricsProvider $metrics,
-        Scale $scale,
     ): int {
         if ($x <= 0.0) {
             return 0;
@@ -273,7 +269,7 @@ final class RenderTextField extends RenderBox implements TextInputBox
 
         foreach (Utf8::decode($text) as $glyph) {
             $bound = $glyph[1] + $glyph[2];
-            $boundX = $metrics->advance(substr($text, 0, $bound), $style, $scale);
+            $boundX = $metrics->advance(substr($text, 0, $bound), $style);
             if ($x <= ($previousX + $boundX) * 0.5) {
                 return $previousOffset;
             }
@@ -302,7 +298,6 @@ final class RenderTextField extends RenderBox implements TextInputBox
         return $this->metrics->advance(
             substr($this->displayText(), 0, $this->toDisplayOffset($offset)),
             $this->chrome->style,
-            $this->scale,
         );
     }
 

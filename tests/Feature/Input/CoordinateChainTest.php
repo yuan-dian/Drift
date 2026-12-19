@@ -108,15 +108,15 @@ final class CoordinateChainTest extends SmokeTestCase
 
         $imeApp->dispatchInput(KeyEvent::down(KeyChord::tab()));
         check(
-            'IME · 焦点在第一个字段 ⇒ 窗口坐标含容器 padding（24+29, 24+4）',
-            $imeApp->imeCaretRect() === [53.0, 28.0, 16.8],
+            'IME · 焦点在第一个字段 ⇒ 窗口坐标含容器 padding（24+28.534, 24+4）',
+            $imeApp->imeCaretRect() === [52.534, 28.0, 16.8],
             '(' . implode(', ', $imeApp->imeCaretRect() ?? []) . ')'
         );
 
         $imeApp->dispatchInput(KeyEvent::down(KeyChord::tab()));
         check(
             'IME · 焦点在第二个字段 ⇒ y 沿父链累积（+32.8 = 字段高 + spacing）',
-            $imeApp->imeCaretRect() === [52.0, 60.8, 16.8],
+            $imeApp->imeCaretRect() === [51.82, 60.8, 16.8],
             '(' . implode(', ', $imeApp->imeCaretRect() ?? []) . ')'
         );
 
@@ -133,8 +133,8 @@ final class CoordinateChainTest extends SmokeTestCase
         $imeLabeledApp->dispatchInput(KeyEvent::down(KeyChord::tab()));
         $labeledCaret = $imeLabeledApp->imeCaretRect();
         check(
-            'IME · 带 label 的 TextField 光标矩形含 label 偏移（24+53, 24+14.4+4+4）',
-            $labeledCaret === [77.0, 46.4, 16.8],
+            'IME · 带 label 的 TextField 光标矩形含 label 偏移（24+52.81, 24+14.4+4+4）',
+            $labeledCaret === [76.81, 46.4, 16.8],
             '(' . implode(', ', $labeledCaret ?? []) . ')'
         );
 
@@ -142,7 +142,7 @@ final class CoordinateChainTest extends SmokeTestCase
         $areaCaret = $imeLabeledApp->imeCaretRect();
         check(
             'IME · 带 label 的 TextArea 光标矩形含 label 偏移与上方字段高度',
-            $areaCaret === [52.0, 97.6, 16.8],
+            $areaCaret === [51.82, 97.6, 16.8],
             '(' . implode(', ', $areaCaret ?? []) . ')'
         );
 

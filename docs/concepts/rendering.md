@@ -50,27 +50,27 @@ $canvas->assertFrameBalanced();
 | `SkiaCanvas` | 默认真机后端 | 走真 Skia；变换与裁剪共用一条保存栈，PHP 侧镜像栈深 |
 | `RecordingCanvas` | 录制 | 把 op 录进 `DisplayList`，供回放、快照与 golden |
 
-## 能力位掩码与 Optional 显式失败
+## 能力表与 Optional 显式失败
 
-`CanvasCapabilities::CAP_*` 是能力位的唯一事实源，`capabilities()` 返回掩码，调用方查一次即可，不在每次绘制时查。`RECT` / `TEXT` / `SAVE` / `CLIP_RECT` 等原语无条件支持，不进掩码。
+`CanvasCapabilities::PROFILES` 是唯一事实源：每个后端 profile（`soft-raster` / `skia-cpu` / `skia-gpu`）逐 op 登记档位，`capabilities()` 返回对应的 `CapabilityTable`，调用方查一次即可，不在每次绘制时查。`RECT` / `TEXT` / `SAVE` / `CLIP_RECT` 等原语无条件支持，不进表。`skia-gpu` 只声明能力档位，尚未启用（deps 未开 Ganesh）。
 
-位只回答「能不能发起这个 op」，不回答「画得像不像」。三种语义要分开读：
+档位相对参考语义（Skia CPU）判定，三档：
 
-- **exact**：两后端同义，如椭圆与直线。
-- **approx**：Raster 置位但产出是降级近似——虚线退实线、层用 alpha 乘数、背景模糊为空实现、图像最近邻 blit。把近似当支持读，会以为两后端等价，这正是 golden 只跑 Raster 时验不出画质差异的根因。
-- **optional**：`CAP_SHADOW` 只有 Skia 支持；Raster 遇到 `drawShadow` 会响亮失败。
+- **exact**：与参考语义同义，如椭圆与直线。
+- **approximate**：能画但有登记降级——虚线退实线、层用 alpha 乘数、背景模糊为空实现、图像最近邻 blit。把近似当支持读，会以为两后端等价，这正是 golden 只跑 Raster 时验不出画质差异的根因。
+- **unsupported**：`soft-raster` 的 `shadow`；直接发 `drawShadow` 会响亮失败。
 
-缺位怎么处置由调用方决定：有的降级形状，有的跳过这一笔，只有不查位直接发 Optional op 才走 `unsupportedOp` 响亮失败。这三条不是同一条规则。
+缺位怎么处置由调用方决定：有的降级形状，有的跳过这一笔，只有不查表直接发 Optional op 才走 `unsupportedOp` 响亮失败。这三条不是同一条规则。
 
 阴影是最完整的一处例外：`ShadowPainter::paint()` 把「真模糊」与「三层递减外扩」两条路都收在自己里面，调用方不查位、也不写降级形状。理由是这个 op 的语义只有一种（矩形 + 圆角 + 偏移 + 扩散），降级不该由每个控件重写一遍；而 `ShadowPainter` 的入参里没有「盒内已扣多少留白」，所以两种留白模型都能直接用它。
 
-逐位的语义档与降级说明登记在 `CanvasCapabilities::SEMANTICS`（src 侧唯一事实源，上表三档就是它的 `tier` 列），契约测试消费它做对账；新增位不登记、后端返回与登记不符，都会咬红。每行的前两列是**期望值**，实际能力以各后端 `capabilities()` 返回为准。
+逐 op 的降级说明登记在 `CanvasCapabilities::NOTES`，契约测试对账 profile 覆盖、档位合法与后端声明；新增 op 不登记、某 profile 漏列、后端 profile 名不符，都会咬红。
 
 ## DisplayList 可重放与 golden
 
 `DisplayList` 用连续的 `OP_*` 常量记录绘制命令。`record()` 拒绝未知 op；`replay()` 对未处理的分支响亮失败，新增 op 漏补分支不会静默丢像素；`assertBalanced()` 检查保存、裁剪、层三种栈深。
 
-录制层的能力位必须等于回放端：`RecordingCanvas` 默认取 Raster 的能力集，要求「全录」的调用方显式传 `ALL_MASK`；显式全录记下的阴影 op 若回放端是 Raster，就会在回放时响亮失败。这避免「录的时候有、放的时候静默没有」。
+录制层的能力表必须等于回放端：`RecordingCanvas` 默认取 `soft-raster` 的能力表，要求「全录」的调用方显式传 `skia-cpu` 能力表；显式全录记下的阴影 op 若回放端是 Raster，就会在回放时响亮失败。这避免「录的时候有、放的时候静默没有」。
 
 因为命令流可重放，同一份 op 可以打到不同后端做逐字节比对。golden 分原语与整页两套基线：原语基细粒度定位 op 差异，整页基覆盖组合后的画面。真窗口受 DPI 与时序影响，不能当基线。
 
@@ -78,17 +78,17 @@ $canvas->assertFrameBalanced();
 
 文本栈三拆：度量、整形、编辑各管各的。度量归框架自己，用确定性实现，不外包给系统文本 API——系统 API 在无窗与跨平台下不可复现，而 golden 要求同输入同像素。
 
-- `TextMetricsProvider` / `DeterministicMetricsProvider` 负责度量，`TextShaper` / `DeterministicShaper` 负责字形归属与定位。
-- `FontCollection` / `DeterministicFontCollection` 管字体回退链，`FontManager` / `FontLocator` 定位与加载。
-- `FontFace` 有三种实现：`TtfFace` 解析真 TTF 做步进度量，`BitmapFontFace` 走位图路径，`NotdefFontFace` 是链尾兜底——缺字画占位而不崩。不做 GPOS kerning、bidi 与断行禁则。
-- `TextLayout` 把文本、样式、最大宽与缩放排成 `Paragraph`；字形位图在**回放时**才产生，录制代价与字形数无关。IME 只管候选窗定位：编辑面找到真正的文本盒并加绝对原点给出窗口坐标（`EditableText::caretRect()`），`TextEditingBridge::imeCaretRect()` 只投影成 `[x, y, h]`；组字窗交给系统画。
+- `TextMetricsProvider` / `DeterministicMetricsProvider` 负责度量，`TextShaper` / `DeterministicShaper` 负责字形归属与定位；同面内的 GSUB/GPOS（kerning、ligature、mark 定位）经 `TextShapingPort`（AOT 下是 `NativeTextShaping` → `drift_text_shape` 的 HarfBuzz 桥）整形，无桥或输出不可信时退回逐码点度量。
+- `FontCollection` / `DeterministicFontCollection` 管字体回退链，`FontManager` / `FontLocator` 定位与加载。回退单位是**字素**：整字素共用一个面，基字与 mark 不会落到不同 run——跨面的 mark 定位与连字无从发生；没有面覆盖整字素时退回基字面。
+- `FontFace` 有三种实现：`TtfFace` 解析真 TTF 做步进度量并给出 `fontKey` / `glyphId`，`BitmapFontFace` 走位图路径，`NotdefFontFace` 是链尾兜底——缺字画占位而不崩。不做 bidi 与断行禁则。
+- `TextLayout` 把文本、样式、最大宽与缩放排成 `Paragraph`；字形位图在**回放时**才产生，录制代价与字形数无关。断行与省略号回退以**字素**为单位：一个字素摊成多个字形（组合重音、ZWJ emoji）时只在簇间断，簇内 cluster 区间重叠就不登记断点、回退时整簇一起退——否则重音会被甩到下一行行首。caret 与命中同住 `Paragraph`：字形覆盖的 cluster 是多字节区间（ligature、组合字素）时按字节在 advance 上线性插值，`caretX()` 与 `indexAt()` 严格互逆——否则光标进不去 "fi" 中间、点中间也命不中该字节；零宽 mark 与单字节簇退化为吸附簇首。编辑侧同口径：`TextDraft` 的插入符与 `TextBoundary` 的词/段扫描都按字素簇走，簇首定类、整簇进出——组合字素（基字 + 变音符）不会被双击选区或 Ctrl+← 从中间劈开。IME 只管候选窗定位：编辑面找到真正的文本盒并加绝对原点给出窗口坐标（`EditableText::caretRect()`），`TextEditingBridge::imeCaretRect()` 只投影成 `[x, y, h]`；组字窗交给系统画。
 
 ## 确定性来源
 
 可重放不是凭空成立的，它来自几处主动注入：
 
-- **字体度量**：确定性字体集合与预置字形数据，不依赖机器上装了什么；Skia 光栅化的字面来源则是「可选包内字体 → 系统字体」，只有跨机像素一致才需要随包附带 `fonts/`。
-- **DPI 与视口**：由平台注入约束，视口为 0 有专门处理，不让布局读到含糊尺寸。
+- **字体度量**：确定性字体集合与预置字形数据，不依赖机器上装了什么；Skia 光栅化的字面来源由文本系统定位（可选包内 `fonts/` → 平台系统字体，都找不到退回内置位图面并记 Diagnostic），按 `fontKey + glyphId` 交给后端，只有跨机像素一致才需要随包附带 `fonts/`。
+- **DPI 与视口**：由平台注入约束，视口为 0 有专门处理，不让布局读到含糊尺寸。排版不接收 dpr（逻辑单位），设备换算只在绘制侧：字形笔位经 `Scale::deviceX/deviceY` 落物理像素；golden 全在 dpr=1，另有跨 DPR 判据量 dpr=2 墨迹跨度应为 2 倍，守这条换算不被误删。
 - **主题**：注入的 token，控件不读系统外观的当次结果。
 - **时间**：帧时间戳由 `FrameClock` 注入，布局与渲染不读环境时钟；动画推进也走注入的时间戳。
 

@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Drift\Widget;
 
 use Drift\Core\Readable;
-use Drift\Geometry\Scale;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderText;
 use Drift\Widget\Traits\TextStyleResolution;
@@ -95,8 +94,6 @@ final class Text extends RenderBoxWidget
             $this->content,
             $this->resolvedStyle($context),
             $context->metrics(),
-            // 与 createRenderObject() 一致：`Text` 不暴露缩放，盒拿默认 1.0。
-            Scale::identity(),
         );
     }
 }

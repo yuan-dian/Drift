@@ -22,7 +22,7 @@
 | **5 分钟体验**：让代码变成窗口 | 动手 | [5 分钟上手](start/first-5-minutes.md) |
 | **如何安装**：装什么、怎么跑 | 动手 | [快速开始](start/quickstart.md) · [环境搭建](contributing/setup.md) |
 | **能力**：能做什么、边界在哪 | 建立预期 | [框架概览](start/overview.md) · [平台端口](guides/platform-ports.md) |
-| **架构**：为什么这样设计 | 理解 | [心智模型](concepts/model.md) → [渲染模型](concepts/rendering.md) |
+| **架构**：为什么这样设计 | 理解 | [心智模型](concepts/model.md) → [渲染模型](concepts/rendering.md) · [渲染后端路线](concepts/render-backend-roadmap.md) |
 | **流程**：一帧怎么跑、应用怎么装 | 理解 | [帧管线](concepts/frame-pipeline.md) · [应用解剖](start/app-anatomy.md) · [协作流程](contributing/workflow.md) |
 | **如何使用**：按任务写代码 | 查用 | [写业务](#写业务按任务查) · [出问题](#出问题按症状查) |
 
@@ -85,7 +85,7 @@
 
 ## 深入机制：理解为什么这样设计
 
-这五页解释机制，不是使用说明。先看前三页，遇到具体问题再回到上面按任务查。
+这几页解释机制，不是使用说明。先看前三页，遇到具体问题再回到上面按任务查。
 
 | 你想搞懂 | 去哪 |
 |---|---|

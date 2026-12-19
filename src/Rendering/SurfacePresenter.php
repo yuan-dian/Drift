@@ -17,5 +17,5 @@ interface SurfacePresenter
      * @param int $width 物理像素宽（由表面在 resize 时记下）
      * @param int $height 物理像素高
      */
-    public function present(int $windowHandle, Canvas $canvas, int $width, int $height): void;
+    public function present(int $windowHandle, SurfaceCanvas $canvas, int $width, int $height): void;
 }

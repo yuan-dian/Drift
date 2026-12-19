@@ -9,7 +9,6 @@ use Drift\Dev\Tests\Support\Semantics;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Rect;
-use Drift\Geometry\Scale;
 use Drift\Geometry\Size;
 use Drift\Layout\RenderSegment;
 use Drift\Layout\RenderSegmentedControl;
@@ -56,12 +55,11 @@ final class SegmentedControlTest extends SmokeTestCase
 
         $context = smokeContext();
         $style = TextStyle::of($context->textSize(TextRole::Body));
-        $scale = new Scale(1.0);
 
         // 期望几何全部由度量现推（RenderText 的自然宽 = advance；行高 = layout(...)->height）
         $equal = 0.0;
         foreach (self::LABELS as $label) {
-            $adv = $context->metrics()->advance($label, $style, $scale);
+            $adv = $context->metrics()->advance($label, $style);
             if ($adv > $equal) {
                 $equal = $adv;
             }
@@ -69,11 +67,11 @@ final class SegmentedControlTest extends SmokeTestCase
 
         $this->m = [
             'equal' => $equal,
-            'lineH' => $context->metrics()->layout(self::LABELS[0], $style, INF, $scale)->height,
+            'lineH' => $context->metrics()->layout(self::LABELS[0], $style, INF)->height,
             'inset' => SegmentedStyle::DEFAULT_INSET,
             'gap' => SegmentedStyle::DEFAULT_GAP,
             'boxW' => $equal + 2.0 * SegmentedStyle::DEFAULT_INSET,
-            'boxH' => $context->metrics()->layout(self::LABELS[0], $style, INF, $scale)->height
+            'boxH' => $context->metrics()->layout(self::LABELS[0], $style, INF)->height
                 + 2.0 * SegmentedStyle::DEFAULT_INSET,
         ];
     }

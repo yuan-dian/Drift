@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Feature\Table;
 
 use Drift\Dev\Tests\Support\SmokeTestCase;
-use Drift\Geometry\Scale;
 use Drift\Widget\BuildContext;
 use Drift\Widget\InlineEditorBox;
 
@@ -98,7 +97,7 @@ final class TapTest extends SmokeTestCase
         $s = EditSession::open();
         // 字宽要从度量取：中文字形宽度随主题字体变，写死 16 会在换字体时静默错位
         $probe = new BuildContext(Fixtures::VIEW_W, Fixtures::VIEW_H, $s->app->theme(), $s->app->metrics());
-        $glyphW = $s->app->metrics()->advance('乙', InlineEditorBox::editorStyle($probe), new Scale(1.0));
+        $glyphW = $s->app->metrics()->advance('乙', InlineEditorBox::editorStyle($probe));
         $split = 108.0 + $glyphW;
 
         $left = EditSession::open();

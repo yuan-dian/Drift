@@ -5,7 +5,6 @@ namespace Drift\Layout;
 
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Rect;
-use Drift\Geometry\Scale;
 use Drift\Geometry\Size;
 use Drift\Input\CursorShape;
 use Drift\Rendering\Canvas;
@@ -40,7 +39,6 @@ final class RenderRichText extends RenderBox
         private readonly array $spans,
         private readonly TextStyle $style,
         private readonly TextMetricsProvider $metrics,
-        private readonly Scale $scale = new Scale(1.0),
     ) {
     }
 
@@ -146,7 +144,7 @@ final class RenderRichText extends RenderBox
     {
         $maxWidth = $constraints->hasBoundedWidth() ? $constraints->maxWidth : INF;
 
-        $this->paragraph = $this->metrics->layoutSpans($this->spans, $this->style, $maxWidth, $this->scale);
+        $this->paragraph = $this->metrics->layoutSpans($this->spans, $this->style, $maxWidth);
 
         return new Size($this->paragraph->width, $this->paragraph->height);
     }
@@ -155,7 +153,7 @@ final class RenderRichText extends RenderBox
     {
         $total = 0.0;
         foreach ($this->spans as $span) {
-            $total += $this->metrics->advance($span->text, $span->style, $this->scale);
+            $total += $this->metrics->advance($span->text, $span->style);
         }
 
         return $total;
@@ -167,7 +165,6 @@ final class RenderRichText extends RenderBox
             $this->spans,
             $this->style,
             is_infinite($width) ? INF : $width,
-            $this->scale,
         );
 
         return $paragraph->height;

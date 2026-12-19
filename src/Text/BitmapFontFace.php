@@ -103,6 +103,18 @@ final class BitmapFontFace implements FontFace
         return isset($this->glyphs[$codepoint]);
     }
 
+    /** 内置位图面没有可交给后端的字体文件；键只标识「哪个位图面」 */
+    public function fontKey(): string
+    {
+        return 'bitmap:' . $this->family . ':' . $this->weight->value . ':' . $this->slant->value . ':' . $this->unitsPerEm;
+    }
+
+    /** 位图面没有 gid 表：以码位作面内字形号（0 = 无此字形） */
+    public function glyphId(int $codepoint): int
+    {
+        return isset($this->glyphs[$codepoint]) ? $codepoint : 0;
+    }
+
     public function glyphAdvance(int $codepoint): float
     {
         $rows = $this->glyphs[$codepoint] ?? null;

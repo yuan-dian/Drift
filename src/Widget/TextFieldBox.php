@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace Drift\Widget;
 
-use Drift\Geometry\Scale;
 use Drift\Input\CursorShape;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderTextField;
@@ -88,7 +87,6 @@ final class TextFieldBox extends RenderBoxWidget
             $this->selectionStart,
             $this->selectionEnd,
             $context->metrics(),
-            new Scale(1.0),
             $this->obscure,
         );
 

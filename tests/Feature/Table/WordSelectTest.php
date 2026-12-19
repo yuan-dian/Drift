@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Feature\Table;
 
 use Drift\Dev\Tests\Support\SmokeTestCase;
-use Drift\Geometry\Scale;
 use Drift\Widget\BuildContext;
 use Drift\Widget\InlineEditorBox;
 
@@ -201,7 +200,7 @@ final class WordSelectTest extends SmokeTestCase
             $s->app->metrics(),
         );
 
-        $width = $s->app->metrics()->advance($text, InlineEditorBox::editorStyle($probe), new Scale(1.0));
+        $width = $s->app->metrics()->advance($text, InlineEditorBox::editorStyle($probe));
         self::assertGreaterThan(0.0, $width, '度量给出的字宽必须为正：' . $text);
 
         return $width;

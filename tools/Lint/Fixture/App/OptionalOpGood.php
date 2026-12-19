@@ -23,7 +23,7 @@ final class OptionalOpGood extends CustomPainter
     public function paint(Canvas $canvas, Size $size): void
     {
         $caps = $canvas->capabilities();
-        if (($caps & CanvasCapabilities::CAP_IMAGE) !== 0) {
+        if ($caps->supports(CanvasCapabilities::OP_IMAGE)) {
             $canvas->drawImage(
                 ImageHandle::fromRgba(str_repeat("\x00", 16), 2, 2),
                 null,

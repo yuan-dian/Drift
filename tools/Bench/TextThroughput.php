@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Drift\Dev\Bench;
 
 use Drift\App\AppScope;
-use Drift\Geometry\Scale;
 use Drift\Text\TextStyle;
 
 /**
@@ -39,7 +38,6 @@ final class TextThroughput
         $scope = new AppScope();
         $metrics = $scope->metrics();
         $style = TextStyle::of(14.0);
-        $scale = Scale::of(1.0);
         $seed = str_repeat('The quick brown fox jumps. 中文排版。', 120);
 
         $rows = [];
@@ -49,7 +47,7 @@ final class TextThroughput
                 // 尾巴带上 rep：每发都是新文本 ⇒ 必然 cache miss，量的是真排版
                 $text = substr($seed, 0, $length) . '#' . $rep;
                 $start = \hrtime(true);
-                $metrics->layout($text, $style, 800.0, $scale);
+                $metrics->layout($text, $style, 800.0);
                 $ms = (\hrtime(true) - $start) / 1e6;
                 if ($ms < $best) {
                     $best = $ms;

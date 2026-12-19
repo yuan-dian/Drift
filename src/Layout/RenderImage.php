@@ -102,11 +102,9 @@ final class RenderImage extends RenderBox
             return; // 没排过 / 零尺寸 ⇒ 无墨
         }
 
-        // ★ 守卫（`optional-op-guard`）：三个后端都有 `CAP_IMAGE` ⇒ 今天恒真；
+        // ★ 守卫（`optional-op-guard`）：现有 profile 都支持 image ⇒ 今天恒真；
         //   留着给将来只实现 Core 的后端兜底（缺位就跳过，图片缺席不影响布局）。
-        //   与 `CAP_SHADOW` 走降级的差异登记在 `CanvasCapabilityContractTest`。
-        $caps = $canvas->capabilities();
-        if (($caps & CanvasCapabilities::CAP_IMAGE) === 0) {
+        if (!$canvas->capabilities()->supports(CanvasCapabilities::OP_IMAGE)) {
             return;
         }
 

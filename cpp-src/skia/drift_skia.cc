@@ -1,45 +1,30 @@
 /**
- * Drift 的 Skia 光栅后端（§7.2 裁决 1 的第三个 `Canvas` 实现）。
+ * Drift 的 Skia 光栅后端（A49 的像素层 · `skia-cpu` profile）。
  *
- * 与 PHP 的边界见 `cpp-src/drift_skia.stub.php`。本文件**只做三件事**：
+ * 与 PHP 的边界见 `cpp-src/skia/drift_skia.stub.php`。本文件**只做三件事**：
  *   ① 建/释放离屏 Skia 画布（`SkBitmap` + `SkCanvas::MakeRasterDirectN32`）；
  *   ② 把 PHP 的绘制命令施加到画布上（矩形 / 圆角 / 描边 / 裁剪 / 平移 / 字形）；
- *   ③ 把画布像素取回成 RGBA 字节，交给平台壳的 present（Win32 / X11 共用这一份桥）。
+ *   ③ 把画布像素取回成 RGBA 字节，交给平台壳的 present（Win32 / X11 / macOS 共用这一份桥）。
  *
- * ★ **不建窗、不泵消息、不贴屏**：那三件是 `drift_win32.cc` 的职责。贴屏只有一处
- *   （§7.3 "present 是唯一跨边界的一次"），`WM_PAINT` 重贴缓存的逻辑因此不用重写。
+ * ★ **不建窗、不泵消息、不贴屏**：那三件是平台壳的职责。贴屏只有一处（A49 的
+ *   呈现层），`WM_PAINT` 重贴缓存的逻辑因此不用重写。
+ *
+ * ★ **文本身份来自 PHP**（A50）：`draw_glyphs` 收 `fontKey`（`ttf:<路径>`）与每字
+ *   `glyphId` + 位置 —— 本文件只按路径打开字体文件、缓存 `SkTypeface`、把给定字形
+ *   提交给 Skia。**不做字体发现、不做回退、不做码位→字形映射**：字体文件归
+ *   `FontLocator`，选面与字形号归 Drift 文本系统。
  *
  * ★ **几何一律来自 PHP**：本文件不含任何排版逻辑 —— 段落的行基线、笔位都是
- *   `Paragraph` 算好后传进来的（§7.2 "画布只负责施加，不重算"）。若让 Skia 自己
- *   塑形，步进会换成 HarfBuzz 的度量，与 Drift 的度量对不上 ⇒ 断行/光标/命中全错。
- *   ⇒ 所以字形是**逐个**画的（每个都带 PHP 给的位置），不是"传一段文本让 Skia 排"。
+ *   `Paragraph` 算好后传进来的。若让 Skia 自己塑形，步进会换成 HarfBuzz 的度量，
+ *   与 Drift 的度量对不上 ⇒ 断行/光标/命中全错。
  *
  * ★ **本后端不链 SkParagraph / SkUnicode / ICU**（M1 范围）：不需要 `icudtl.dat`，
- *   也不需要那 5 个注册表符号。真字体重排版（`SkiaTextMetricsProvider`）归 M4。
- *
- * ★ 字体分三层，**命中即停**：
- *   ① 可选包内字体：exe 旁 `fonts/` / `cpp/fonts/`，或 cwd 的 `cpp/fonts` / `fonts`。
- *      这是确定性路径 —— 跨机器像素一致、离线可用，但不是分发前提。
- *   ② 系统字体：Windows `C:\Windows\Fonts`，Linux `/usr/share/fonts` 等。
- *      默认路径；已知文件名直开（不扫整个目录，避免首帧被拖成黑窗），
- *      拉丁面缺字时按码点回退 CJK 面（否则中文全是豆腐块）。
- *   ③ 都找不到时 `drift_skia_font_ready()` 如实回答 false，让 PHP 侧记一条
- *      Diagnostic（否则现象是"矩形全对、字全没了"，看起来像排版 bug）。
- *
- * ★ 探针可用 `DRIFT_DISABLE_BUNDLED_FONTS=1` 屏蔽第 ① 层，单独验系统字体；
- *   `DRIFT_DISABLE_SYSTEM_FONTS=1` 屏蔽第 ② 层，单独验没有字体时的诊断行为。
- *   两个开关都不影响正常启动。
+ *   也不需要那 5 个注册表符号。
  */
 
 #define NOMINMAX
 
 #include <phpx.h>
-#ifdef _WIN32
-// ★ 必须在 phpx.h **之后**（与 drift_win32.cc 同序）：phpx.h 拉进来的
-//   php_network.h 依赖 winsock2 的 `timeval`，而 windows.h 先到会把旧
-//   winsock.h 带进来 ⇒ C2027 未定义类型 timeval（实测）。
-#include <windows.h>
-#endif
 
 #include <cstdint>
 #include <cstdio>
@@ -50,13 +35,6 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
-#ifndef _WIN32
-#include <unistd.h>
-#endif
-#if defined(__APPLE__)
-// macOS 没有 /proc/self/exe：定位当前可执行文件只能问 dyld。
-#include <mach-o/dyld.h>
-#endif
 
 #include "include/core/SkBitmap.h"
 #include "include/core/SkBlurTypes.h"
@@ -80,7 +58,6 @@
 #include "include/effects/SkGradient.h"
 #include "include/effects/SkDashPathEffect.h"
 #include "include/effects/SkImageFilters.h"
-#include "include/ports/SkFontMgr_directory.h"
 #include "include/ports/SkFontMgr_empty.h"
 
 using namespace php;
@@ -150,349 +127,38 @@ static void applyPaintSource(SkiaSlot *slot, SkPaint *paint) {
 
 // ─────────────────────────────────────────────────────────────── 字体 ──
 
-/** 可选的包内字体目录；只在用户显式附带字体包时才会命中。 */
-const char *const kBundledFontDirs[] = { "cpp/fonts", "fonts" };
-
-sk_sp<SkFontMgr> g_fontMgr;
-sk_sp<SkTypeface> g_faceRegular;
-sk_sp<SkTypeface> g_faceBold;
-// 系统字体默认常是拉丁面（Segoe UI / DejaVu），中文会画成豆腐块；
-// 单独留一条 CJK 回退面，按码点缺字时才用。
-sk_sp<SkTypeface> g_faceCjk;
-sk_sp<SkTypeface> g_faceCjkBold;
-bool g_fontProbed = false;
-bool g_fontReady = false;
-
 /** 环境变量开关：只认 "1"，避免拼写差异把探针判据悄悄关掉。 */
 bool envDisabled(const char *name) {
     const char *value = std::getenv(name);
     return value != NULL && std::strcmp(value, "1") == 0;
 }
 
-/**
- * exe 所在目录（**含尾部路径分隔符**）；取不到时返回空串。
- *
- * ★ Windows 用 `GetModuleFileNameA`（ANSI）而不是 `W`：`SkFontMgr_New_Custom_Directory`
- *   收的是 `const char*`，Windows 侧按 ANSI 代码页解析 ⇒ 两者编码口径一致。
- * ★ Linux 用 `/proc/self/exe`，语义与 Windows 侧一致（定位**当前 ELF**，不是 cwd）。
- */
-#ifdef _WIN32
-std::string exeDirA() {
-    char buf[MAX_PATH * 4];
-    DWORD n = GetModuleFileNameA(NULL, buf, (DWORD)sizeof(buf));
-    if (n == 0 || n >= (DWORD)sizeof(buf)) {
-        return std::string();
-    }
-    while (n > 0 && buf[n - 1] != '\\' && buf[n - 1] != '/') {
-        n--;
-    }
-    return std::string(buf, (size_t)n);
-}
-#elif defined(__APPLE__)
-std::string exeDirA() {
-    // 先问长度再取：`_NSGetExecutablePath` 在缓冲不够时回填所需长度并返回 -1。
-    uint32_t size = 0;
-    _NSGetExecutablePath(nullptr, &size);
-    if (size == 0 || size > 65536U) {
-        return std::string();
-    }
-    std::string buf(size, '\0');
-    if (_NSGetExecutablePath(&buf[0], &size) != 0) {
-        return std::string();
-    }
-    // 回填的 size 含结尾 NUL；按第一个 NUL 截断成真正的路径。
-    const size_t end = buf.find('\0');
-    if (end == std::string::npos) {
-        return std::string();
-    }
-    const size_t slash = buf.rfind('/', end);
-    if (slash == std::string::npos) {
-        return std::string();
-    }
-    // 含尾部 '/'，与 Windows 分支的语义一致（调用方直接拼文件名）。
-    return buf.substr(0, slash + 1);
-}
-#else
-std::string exeDirA() {
-    char buf[4096];
-    ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
-    if (n <= 0) {
-        return std::string();
-    }
-    buf[n] = '\0';
-    while (n > 0 && buf[n - 1] != '/') {
-        n--;
-    }
-    return std::string(buf, (size_t)n);
-}
-#endif
+// 文本系统给的字体面键：`ttf:<字体文件路径>` → 打开的 `SkTypeface`。
+// ★ 本桥不做字体发现 / 回退 / 码位→字形映射（A50）：文件由 PHP 的 `FontLocator`
+//   定位，选面与字形号由文本系统给出；这里只负责按路径打开并缓存。
+// ★ 打开失败也缓存（空 `sk_sp`）：同一坏键不会每帧重试打开 + 刷 stderr。
+static std::unordered_map<std::string, sk_sp<SkTypeface>> g_typefaces;
 
-/** 系统字体目录。用 Custom_Directory FontMgr 读文件，不新增 DirectWrite / fontconfig 链接依赖。 */
-void addSystemFontDirs(std::string *out, int *count, int cap) {
-#ifdef _WIN32
-    char windowsDir[MAX_PATH];
-    UINT n = GetSystemWindowsDirectoryA(windowsDir, (UINT)sizeof(windowsDir));
-    if (n > 0 && n < sizeof(windowsDir) && *count < cap) {
-        std::string dir(windowsDir);
-        // GetSystemWindowsDirectoryA 在部分镜像上带尾分隔符；不去就会拼出 C:\\Windows\\Fonts。
-        while (!dir.empty() && (dir.back() == '\\' || dir.back() == '/')) {
-            dir.pop_back();
-        }
-        out[(*count)++] = dir + "\\Fonts";
+static sk_sp<SkTypeface> typefaceForKey(const std::string &key) {
+    std::unordered_map<std::string, sk_sp<SkTypeface>>::iterator found = g_typefaces.find(key);
+    if (found != g_typefaces.end()) {
+        return found->second;
     }
-#else
-    const char *fixed[] = {
-        "/usr/share/fonts", "/usr/local/share/fonts",
-        "/usr/share/fonts/truetype", "/usr/share/fonts/truetype/dejavu",
-        "/usr/share/fonts/opentype",
-#if defined(__APPLE__)
-        "/System/Library/Fonts", "/Library/Fonts",
-#endif
-    };
-    for (int i = 0; i < (int)(sizeof(fixed) / sizeof(fixed[0])) && *count < cap; i++) {
-        out[(*count)++] = fixed[i];
-    }
-    const char *home = std::getenv("HOME");
-    if (home != NULL && *home != '\0' && *count < cap) {
-        out[(*count)++] = std::string(home) + "/.fonts";
-        if (*count < cap) {
-            out[(*count)++] = std::string(home) + "/.local/share/fonts";
-        }
-    }
-#endif
-}
 
-/** 系统字体按 family 匹配；包名随平台不同，逐个试到命中为止。 */
-sk_sp<SkTypeface> matchSystemFace(const sk_sp<SkFontMgr> &mgr, bool bold) {
-    static const char *const families[] = {
-        "sans-serif", "Arial", "Segoe UI", "DejaVu Sans", "Liberation Sans", "Noto Sans"
-    };
-    const SkFontStyle style = bold ? SkFontStyle::Bold() : SkFontStyle::Normal();
-    for (int i = 0; i < (int)(sizeof(families) / sizeof(families[0])); i++) {
-        sk_sp<SkTypeface> face = mgr->matchFamilyStyle(families[i], style);
-        if (face) {
-            return face;
-        }
-    }
-    return nullptr;
-}
-
-/**
- * 按已知文件名直接开字体，绕开目录扫描。
- *
- * ★ 空 FontMgr 只负责 `makeFromFile`，不会先扫整个目录 —— 系统字体目录里往往
- *   几百个文件，冷盘上扫描会把首帧推后，用户看到的是"黑窗闪一下才出内容"。
- *   family 匹配在文件都没命中时才走慢路径（`SkFontMgr_New_Custom_Directory`）。
- */
-sk_sp<SkTypeface> firstSystemFile(const sk_sp<SkFontMgr> &mgr, const std::string &dir,
-                                  const char *const *names, int count) {
-    for (int i = 0; i < count; i++) {
-        sk_sp<SkTypeface> face = mgr->makeFromFile((dir + "/" + names[i]).c_str());
-        if (face) {
-            return face;
-        }
-    }
-    return nullptr;
-}
-
-/** 跨多个系统目录找一个 CJK 回退面；每个目录都用空 FontMgr，不触发全目录扫描。 */
-sk_sp<SkTypeface> firstSystemFileInDirs(const std::string *dirs, int dirCount,
-                                        const char *const *names, int nameCount) {
-    for (int i = 0; i < dirCount; i++) {
+    sk_sp<SkTypeface> face;
+    if (key.size() > 4u && key.compare(0, 4u, "ttf:") == 0) {
         sk_sp<SkFontMgr> mgr = SkFontMgr_New_Custom_Empty();
-        sk_sp<SkTypeface> face = firstSystemFile(mgr, dirs[i], names, nameCount);
-        if (face) {
-            return face;
-        }
+        face = mgr->makeFromFile(key.c_str() + 4);
     }
-    return nullptr;
-}
-
-// ── 系统 CJK 回退面的候选文件名 ─────────────────────────────────────────
-// ★ 提到 `ensureFont()` **外面**：包内字体命中时也要找这个面（见下）。
-//   原来是 `ensureFont()` 里的局部 static，只有"主字体来自系统"那个分支用得到。
-#ifdef _WIN32
-static const char *const kCjkRegularFiles[] = {
-    "msyh.ttc", "simsun.ttc", "simhei.ttf", "Deng.ttf"
-};
-static const char *const kCjkBoldFiles[] = {
-    "msyhbd.ttc", "simhei.ttf", "Dengb.ttf"
-};
-#elif defined(__APPLE__)
-static const char *const kCjkRegularFiles[] = {
-    "PingFang.ttc", "STHeiti Light.ttc", "Hiragino Sans GB.ttc"
-};
-static const char *const kCjkBoldFiles[] = {
-    "PingFang.ttc", "STHeiti Medium.ttc", "Hiragino Sans GB.ttc"
-};
-#else
-static const char *const kCjkRegularFiles[] = {
-    "NotoSansCJKsc-Regular.otf", "NotoSansCJK-Regular.ttc",
-    "wqy-zenhei.ttc", "wqy-microhei.ttc", "DroidSansFallbackFull.ttf"
-};
-static const char *const kCjkBoldFiles[] = {
-    "NotoSansCJKsc-Bold.otf", "NotoSansCJK-Bold.ttc",
-    "wqy-zenhei.ttc", "wqy-microhei.ttc", "DroidSansFallbackFull.ttf"
-};
-#endif
-
-/**
- * 系统 CJK 回退面 —— 与"主字体从哪来"无关，两个分支都要找。
- *
- * ★ 为什么包内字体命中时也要找：包内 Noto Sans SC 若做了**子集化**（只留常用字），
- *   生僻字在主面拿不到 glyph，全靠这个面兜底。**全字库时它是死权重** ——
- *   `drawGlyphs` 逐字先查 `latin`，全字库永不缺字 ⇒ 一次都用不到（零成本）。
- * ★ 用空 FontMgr + 已知文件名直开，不扫整个字体目录（Windows 有几百个字体文件）。
- * ★ `DRIFT_DISABLE_SYSTEM_FONTS` 一样管这里：禁了系统字体就不该有回退面。
- */
-void ensureSystemCjkFallback() {
-    if (envDisabled("DRIFT_DISABLE_SYSTEM_FONTS")) {
-        return;
+    if (!face) {
+        fprintf(
+            stderr,
+            "drift_skia_draw_glyphs: 无法解析 fontKey=%s —— 该段不绘制\n",
+            key.c_str()
+        );
     }
-
-    std::string dirs[10];
-    int count = 0;
-    addSystemFontDirs(dirs, &count, 10);
-
-    // 先落局部再赋值：与 `ensureFont()` 里同一条纪律（避免属性直读被推成 Variant）。
-    sk_sp<SkTypeface> regular = firstSystemFileInDirs(
-        dirs, count, kCjkRegularFiles,
-        (int)(sizeof(kCjkRegularFiles) / sizeof(kCjkRegularFiles[0])));
-    sk_sp<SkTypeface> bold = firstSystemFileInDirs(
-        dirs, count, kCjkBoldFiles,
-        (int)(sizeof(kCjkBoldFiles) / sizeof(kCjkBoldFiles[0])));
-
-    g_faceCjk = regular;
-    g_faceCjkBold = bold;
-}
-
-/**
- * 懒加载字体，**只试一次**。包内字体优先，系统字体兜底；两者都可被探针单独关掉。
- *
- * ★ 包内路径仍按固定文件名精确匹配：它承担确定性渲染，不能让系统字体插队。
- * ★ 系统路径先按已知文件名直接开，再按 family 匹配 —— 后者只作兜底。
- *   `SkFontMgr_New_Custom_Directory` 对不存在的目录不返回 null，判据必须落在
- *   makeFromFile / matchFamilyStyle 的返回值上。
- * ★ **两个分支都会调 `ensureSystemCjkFallback()`**（2026-12-14）：包内字体是全字库时
- *   那个面用不到，但它让"包内换子集"成为纯资源替换 —— 不改这里的任何分支。
- */
-void ensureFont() {
-    if (g_fontProbed) {
-        return;
-    }
-    g_fontProbed = true;
-
-    std::string bundled[4];
-    int bundledCount = 0;
-    if (!envDisabled("DRIFT_DISABLE_BUNDLED_FONTS")) {
-        const std::string exe = exeDirA();
-        if (!exe.empty()) {
-            bundled[bundledCount++] = exe + "fonts";
-            bundled[bundledCount++] = exe + "cpp/fonts";
-        }
-        for (int i = 0; i < 2; i++) {
-            bundled[bundledCount++] = kBundledFontDirs[i];
-        }
-        for (int i = 0; i < bundledCount; i++) {
-            const std::string &dir = bundled[i];
-            sk_sp<SkFontMgr> mgr = SkFontMgr_New_Custom_Directory(dir.c_str());
-            if (!mgr) {
-                continue;
-            }
-            sk_sp<SkTypeface> regular = mgr->makeFromFile((dir + "/NotoSansSC-Regular.ttf").c_str());
-            if (!regular) {
-                continue;
-            }
-            g_fontMgr = mgr;
-            g_faceRegular = regular;
-            g_faceBold = mgr->makeFromFile((dir + "/NotoSansSC-Bold.ttf").c_str());
-            // ★ 包内字体命中**也**要找系统 CJK 面。
-            //   全字库时它是死权重（`drawGlyphs` 逐字先查 `latin`，永不缺字 ⇒ 不切面）；
-            //   一旦包内换成**子集**（只留常用字），生僻字就全靠这个面兜底。
-            //   ★ 顺序在这里无所谓：面选择发生在 `drawGlyphs`，与本函数的加载顺序无关。
-            ensureSystemCjkFallback();
-            g_fontReady = true;
-            return;
-        }
-    }
-
-    if (envDisabled("DRIFT_DISABLE_SYSTEM_FONTS")) {
-        return;
-    }
-    std::string systemDirs[10];
-    int systemCount = 0;
-    addSystemFontDirs(systemDirs, &systemCount, 10);
-#ifdef _WIN32
-    static const char *const regularFiles[] = {
-        "segoeui.ttf", "arial.ttf", "calibri.ttf", "tahoma.ttf", "msyh.ttc"
-    };
-    static const char *const boldFiles[] = {
-        "segoeuib.ttf", "arialbd.ttf", "calibrib.ttf", "tahomabd.ttf", "msyhbd.ttc"
-    };
-#else
-    static const char *const regularFiles[] = {
-        "DejaVuSans.ttf", "LiberationSans-Regular.ttf", "NotoSans-Regular.ttf",
-        "NotoSansCJK-Regular.ttc", "Arial.ttf"
-    };
-    static const char *const boldFiles[] = {
-        "DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf", "NotoSans-Bold.ttf",
-        "NotoSansCJK-Bold.ttc", "Arial_Bold.ttf"
-    };
-#endif
-    for (int i = 0; i < systemCount; i++) {
-        // 快路径：空 FontMgr + 已知文件名直开，不扫描整个系统字体目录。
-        sk_sp<SkFontMgr> mgr = SkFontMgr_New_Custom_Empty();
-        sk_sp<SkTypeface> regular = firstSystemFile(
-            mgr, systemDirs[i], regularFiles,
-            (int)(sizeof(regularFiles) / sizeof(regularFiles[0])));
-        sk_sp<SkTypeface> bold = regular
-            ? firstSystemFile(mgr, systemDirs[i], boldFiles,
-                              (int)(sizeof(boldFiles) / sizeof(boldFiles[0])))
-            : nullptr;
-
-        // 慢路径：已知文件一个都不在，才扫目录按 family 匹配（可能是定制字体目录）。
-        if (!regular) {
-            mgr = SkFontMgr_New_Custom_Directory(systemDirs[i].c_str());
-            if (!mgr) {
-                continue;
-            }
-            regular = matchSystemFace(mgr, false);
-            bold = regular ? matchSystemFace(mgr, true) : nullptr;
-        }
-        if (!regular) {
-            continue;
-        }
-        g_fontMgr = mgr;
-        g_faceRegular = regular;
-        g_faceBold = bold ? bold : regular;
-        // 与包内分支共用同一个探测（见 `ensureSystemCjkFallback` 的 docblock）。
-        ensureSystemCjkFallback();
-        g_fontReady = true;
-        return;
-    }
-}
-/** 码点 → UTF-8（`drawString` 收 UTF-8，不是码点） */
-size_t encodeUtf8(uint32_t cp, char out[4]) {
-    if (cp < 0x80u) {
-        out[0] = (char)cp;
-        return 1;
-    }
-    if (cp < 0x800u) {
-        out[0] = (char)(0xC0u | (cp >> 6));
-        out[1] = (char)(0x80u | (cp & 0x3Fu));
-        return 2;
-    }
-    if (cp < 0x10000u) {
-        out[0] = (char)(0xE0u | (cp >> 12));
-        out[1] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
-        out[2] = (char)(0x80u | (cp & 0x3Fu));
-        return 3;
-    }
-    out[0] = (char)(0xF0u | (cp >> 18));
-    out[1] = (char)(0x80u | ((cp >> 12) & 0x3Fu));
-    out[2] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
-    out[3] = (char)(0x80u | (cp & 0x3Fu));
-    return 4;
+    g_typefaces[key] = face;
+    return face;
 }
 
 }   // namespace
@@ -514,9 +180,6 @@ Int php_drift_skia_canvas_create(Int width, Int height, Int backgroundRgba) {
     if (w <= 0 || h <= 0) {
         return (Int)0;   // 0 尺寸窗口（最小化）不是错误，只是没有可画的东西
     }
-    // 字体在**建画布时**探测，不等首笔 drawGlyph：系统字体目录扫描在冷盘/托管
-    // runner 上可能慢过首帧 ⇒ 首帧先把空白贴出去，探针抓到的就是白窗。
-    ensureFont();
 
     SkiaSlot *slot = nullptr;
     // ★★ 不透明位由**底色 alpha** 决定（不新增参数）：`a == 255` ⇒ 这扇窗本来就全不
@@ -1374,38 +1037,12 @@ void php_drift_skia_clear_source(Int handle) {
     slot->dash = nullptr;
 }
 
-// ── 字形码位 → glyph 缓存 ──────────────────────────────────────────────────
-// cmap 是字体的静态表：同一码位在同一 face 上永远得到同一个 glyph id。旧路径每个
-// 字形都要问两次 `unicharToGlyph()`（拉丁面 + CJK 面）—— 一屏几千字就是几千次查表
-// 加两次跨界内循环。按 face 分桶缓存，稳态只剩一次哈希。
-//
-// ★ key 用 `SkTypeface*`：face 由全局 `sk_sp` 持有到进程结束，指针稳定。
-// ★ 缺字（0）也缓存：缺字是最常见的重复查询。
-static std::unordered_map<const SkTypeface *, std::unordered_map<uint32_t, uint16_t>> g_cmap;
-
-static uint16_t cachedGlyphId(SkTypeface *face, uint32_t codepoint) {
-    std::unordered_map<const SkTypeface *, std::unordered_map<uint32_t, uint16_t>>::iterator bucket =
-        g_cmap.find(face);
-    if (bucket == g_cmap.end()) {
-        bucket = g_cmap.emplace(face, std::unordered_map<uint32_t, uint16_t>()).first;
-    }
-    std::unordered_map<uint32_t, uint16_t>::iterator found = bucket->second.find(codepoint);
-    if (found != bucket->second.end()) {
-        return found->second;
-    }
-    const uint16_t glyph = (uint16_t)face->unicharToGlyph((SkUnichar)codepoint);
-    bucket->second[codepoint] = glyph;
-    return glyph;
-}
-
 // ── 字形提交：整段 TextBlob ────────────────────────────────────────────────
-// 逐字 `drawSimpleText` 每个字就是一次 canvas 调用（内部各建一个单字 glyph run）；
-// `SkTextBlob` 一次提交整段，Skia 只建一次 run 表与掩码管理。
-// ★ 一个 run 内可能混面（拉丁缺字回退 CJK），而 blob 只认一个 font ⇒ 按 face 分段。
-//   段数 ≤ 2，位置是绝对坐标，分段不改变排版。
+// 一个 run 只有一个字体面（回退分段在文本系统完成）⇒ 一次 `MakeFromPosGlyphs`
+// 提交整段，Skia 只建一次 run 表与掩码管理。
 // ★ 不做 blob 缓存：`Paragraph` 把缓存归 `TextMetricsProvider`（见其 docblock），
 //   而 `GlyphRun::withColor()` 会产新对象、`glyphs` 是值数组 ⇒ 没有稳定身份可用。
-// ★ `DRIFT_NO_TEXTBLOB=1` 退回逐字：像素等价要用**同一份二进制**对照才说得清。
+// ★ `DRIFT_NO_TEXTBLOB=1` 退回逐字 `drawGlyphs`：像素等价要用**同一份二进制**对照。
 
 /** 逐字路径（A/B 对照与 blob 建不出来时的退路） */
 static void drawGlyphsPerGlyph(
@@ -1414,10 +1051,9 @@ static void drawGlyphsPerGlyph(
     int n,
     SkScalar fontSize,
     SkColor color,
-    SkTypeface *latin,
-    SkTypeface *cjk
+    SkTypeface *face
 ) {
-    SkFont font(sk_ref_sp(latin), fontSize);
+    SkFont font(sk_ref_sp(face), fontSize);
     font.setSubpixel(true);
     font.setEdging(SkFont::Edging::kAntiAlias);
 
@@ -1425,38 +1061,24 @@ static void drawGlyphsPerGlyph(
     paint.setAntiAlias(true);
     paint.setColor(color);
 
-    SkTypeface *current = latin;
     const char *p = data;
     for (int i = 0; i < n; i++) {
-        int32_t codepoint;
+        int32_t glyphId;
         float penX;
         float baselineY;
-        memcpy(&codepoint, p, 4u);
+        memcpy(&glyphId, p, 4u);
         memcpy(&penX, p + 4u, 4u);
         memcpy(&baselineY, p + 8u, 4u);
         p += 12u;
-
-        SkTypeface *face = latin;
-        if (cachedGlyphId(latin, (uint32_t)codepoint) == 0
-            && cjk && cachedGlyphId(cjk, (uint32_t)codepoint) != 0) {
-            face = cjk;
+        if (glyphId == 0) {
+            continue;   // 缺字不画 .notdef 方框
         }
-        if (face != current) {
-            font.setTypeface(sk_ref_sp(face));
-            current = face;
-        }
-
-        // ★★ 必须用**收长度**的重载：`drawString(const char str[])` 内部走
-        //   `strlen(str)` ⇒ `char utf8[4]` 没有终止符时会**读到栈上的未初始化字节**
-        //   （画不出东西，且不报错 —— 真机上表现为"窗口全白，其它一切正常"）。
-        char utf8[4];
-        const size_t length = encodeUtf8((uint32_t)codepoint, utf8);
-        c->drawSimpleText(
-            utf8,
-            length,
-            SkTextEncoding::kUTF8,
-            (SkScalar)penX,
-            (SkScalar)baselineY,
+        SkGlyphID glyph = (SkGlyphID)(uint32_t)glyphId;
+        SkPoint point = SkPoint::Make((SkScalar)penX, (SkScalar)baselineY);
+        c->drawGlyphs(
+            SkSpan<const SkGlyphID>(&glyph, 1),
+            SkSpan<const SkPoint>(&point, 1),
+            SkPoint::Make(0, 0),
             font,
             paint
         );
@@ -1465,8 +1087,7 @@ static void drawGlyphsPerGlyph(
 
 void php_drift_skia_draw_glyphs(
     Int canvas,
-    String family,
-    Bool bold,
+    String fontKey,
     Float fontSize,
     Int rgba,
     String data,
@@ -1475,13 +1096,6 @@ void php_drift_skia_draw_glyphs(
     SkCanvas *c = canvasFor(canvas);
     const int n = (int)count;
     if (c == NULL || n <= 0 || fontSize <= 0.0) {
-        return;
-    }
-
-    // `family` 当前未使用（见 stub 的说明）；先问一次，未就绪就**不画** ——
-    // 静默画方框比不画更难查。
-    ensureFont();
-    if (!g_fontReady) {
         return;
     }
 
@@ -1499,10 +1113,11 @@ void php_drift_skia_draw_glyphs(
         return;
     }
 
-    // 面选择只在真正回退时切（同 run 内通常零次）：拉丁面缺字才用 CJK 面，
-    //   且每字都从拉丁面起判（CJK 面也含拉丁字形）。
-    sk_sp<SkTypeface> latin = (bool)bold && g_faceBold ? g_faceBold : g_faceRegular;
-    sk_sp<SkTypeface> cjk = (bool)bold && g_faceCjkBold ? g_faceCjkBold : g_faceCjk;
+    const std::string key(fontKey.data(), fontKey.length());
+    sk_sp<SkTypeface> face = typefaceForKey(key);
+    if (!face) {
+        return;   // typefaceForKey 已写一次 stderr
+    }
 
     const SkColor color = (SkColor)(uint32_t)rgba;
 
@@ -1511,50 +1126,36 @@ void php_drift_skia_draw_glyphs(
     //   开关，不是运行期开关 —— 缓存它不改变任何可观察行为。
     static const bool noTextBlob = envDisabled("DRIFT_NO_TEXTBLOB");
     if (noTextBlob) {
-        drawGlyphsPerGlyph(c, data.data(), n, (SkScalar)fontSize, color, latin.get(), cjk.get());
+        drawGlyphsPerGlyph(c, data.data(), n, (SkScalar)fontSize, color, face.get());
         return;
     }
 
     // 静态缓冲：一帧内多个 run 顺序处理，复用避免每 run 一次分配。
     static std::vector<SkGlyphID> glyphs;
     static std::vector<SkPoint> points;
-    static std::vector<int> segStart;
-    static std::vector<SkTypeface *> segFace;
-    glyphs.resize((size_t)n);
-    points.resize((size_t)n);
-    segStart.clear();
-    segFace.clear();
+    glyphs.clear();
+    points.clear();
 
-    segStart.push_back(0);
-    segFace.push_back(latin.get());
-
-    SkTypeface *current = latin.get();
     const char *p = data.data();
     for (int i = 0; i < n; i++) {
-        int32_t codepoint;
+        int32_t glyphId;
         float penX;
         float baselineY;
-        memcpy(&codepoint, p, 4u);
+        memcpy(&glyphId, p, 4u);
         memcpy(&penX, p + 4u, 4u);
         memcpy(&baselineY, p + 8u, 4u);
         p += stride;
-
-        SkTypeface *face = latin.get();
-        if (cachedGlyphId(latin.get(), (uint32_t)codepoint) == 0
-            && cjk && cachedGlyphId(cjk.get(), (uint32_t)codepoint) != 0) {
-            face = cjk.get();
+        if (glyphId == 0) {
+            continue;   // 缺字不画 .notdef 方框
         }
-        if (face != current) {
-            segStart.push_back(i);
-            segFace.push_back(face);
-            current = face;
-        }
-        glyphs[(size_t)i] = (SkGlyphID)cachedGlyphId(face, (uint32_t)codepoint);
-        points[(size_t)i] = SkPoint::Make((SkScalar)penX, (SkScalar)baselineY);
+        glyphs.push_back((SkGlyphID)(uint32_t)glyphId);
+        points.push_back(SkPoint::Make((SkScalar)penX, (SkScalar)baselineY));
     }
-    segStart.push_back(n);
+    if (glyphs.empty()) {
+        return;
+    }
 
-    SkFont font(latin, (SkScalar)fontSize);
+    SkFont font(face, (SkScalar)fontSize);
     font.setSubpixel(true);
     font.setEdging(SkFont::Edging::kAntiAlias);
 
@@ -1562,28 +1163,20 @@ void php_drift_skia_draw_glyphs(
     paint.setAntiAlias(true);
     paint.setColor(color);
 
-    for (size_t s = 0; s < segFace.size(); s++) {
-        const int begin = segStart[s];
-        const int end = segStart[s + 1];
-        if (end <= begin) {
-            continue;
-        }
-        font.setTypeface(sk_ref_sp(segFace[s]));
-        sk_sp<SkTextBlob> blob = SkTextBlob::MakeFromPosGlyphs(
-            SkSpan<const SkGlyphID>(glyphs.data() + begin, (size_t)(end - begin)),
-            SkSpan<const SkPoint>(points.data() + begin, (size_t)(end - begin)),
-            font
+    sk_sp<SkTextBlob> blob = SkTextBlob::MakeFromPosGlyphs(
+        SkSpan<const SkGlyphID>(glyphs.data(), glyphs.size()),
+        SkSpan<const SkPoint>(points.data(), points.size()),
+        font
+    );
+    if (blob) {
+        c->drawTextBlob(blob.get(), 0, 0, paint);
+    } else {
+        // 极罕见（内存/尺寸极端）。不静默：画半段字比整段不画更难查。
+        fprintf(
+            stderr,
+            "drift_skia_draw_glyphs: TextBlob 建不出来（%d 字形）—— 这一段不画\n",
+            (int)glyphs.size()
         );
-        if (blob) {
-            c->drawTextBlob(blob.get(), 0, 0, paint);
-        } else {
-            // 极罕见（内存/尺寸极端）。不静默：画半段字比整段不画更难查。
-            fprintf(
-                stderr,
-                "drift_skia_draw_glyphs: TextBlob 建不出来（%d 字形）—— 这一段不画\n",
-                end - begin
-            );
-        }
     }
 }
 
@@ -1622,11 +1215,6 @@ String php_drift_skia_read_pixels(Int canvas) {
     }
 
     return String(out);
-}
-
-Bool php_drift_skia_font_ready() {
-    ensureFont();
-    return (Bool)g_fontReady;
 }
 
 // ─────────────────────────────────────────── 零拷贝取像素（喂贴屏）──

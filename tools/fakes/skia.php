@@ -99,8 +99,7 @@ if (!function_exists('drift_skia_canvas_create')) {
 
     function drift_skia_draw_glyphs(
         int $canvas,
-        string $family,
-        bool $bold,
+        string $fontKey,
         float $fontSize,
         int $rgba,
         string $data,
@@ -108,24 +107,23 @@ if (!function_exists('drift_skia_canvas_create')) {
     ): void {
         // 记一条批次（判"跨界次数 = run 数"用），再展开成逐字条目 ——
         // 既有读 `draw_glyph` 的判据不必跟着改。
-        $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['draw_glyphs', $family, $bold, $fontSize, $rgba, $count];
+        $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['draw_glyphs', $fontKey, $fontSize, $rgba, $count];
 
         $sabotage = !empty($GLOBALS['DRIFT_SMOKE_SKIA_SABOTAGE']);
 
         for ($i = 0; $i < $count; $i++) {
-            $rec = \unpack('lcp/fpen/fbase', \substr($data, $i * 12, 12));
+            $rec = \unpack('lgid/fpen/fbase', \substr($data, $i * 12, 12));
             $penX = (float) ($rec['pen'] ?? 0.0);
             if ($sabotage) {
                 $penX += 1.0; // 已知违规件：只服务量具反例自检（判据恒真 = 夹具空转）
             }
             $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = [
                 'draw_glyph',
-                $family,
-                $bold,
+                $fontKey,
                 $fontSize,
                 $penX,
                 (float) ($rec['base'] ?? 0.0),
-                (int) ($rec['cp'] ?? 0),
+                (int) ($rec['gid'] ?? 0),
                 $rgba,
             ];
         }
@@ -251,11 +249,6 @@ if (!function_exists('drift_skia_canvas_create')) {
     {
         return '';
     }
-
-    function drift_skia_font_ready(): bool
-    {
-        return true;
-    }
 }
 
 // ── 假桥记录的访问器与换算（⑨+1 用）──────────────────────────────
@@ -314,7 +307,7 @@ function skiaClipCalls(): array
     return $out;
 }
 
-/** @return list<array> draw_glyph 记录：[op, family, bold, fontSize, penX, baselineY, codepoint, rgba] */
+/** @return list<array> draw_glyph 记录：[op, fontKey, fontSize, penX, baselineY, glyphId, rgba] */
 function skiaGlyphCalls(): array
 {
     $out = [];
@@ -326,7 +319,7 @@ function skiaGlyphCalls(): array
     return $out;
 }
 
-/** @return list<array> draw_glyphs 批次记录：[op, family, bold, fontSize, rgba, count]（跨界次数 = run 数） */
+/** @return list<array> draw_glyphs 批次记录：[op, fontKey, fontSize, rgba, count]（跨界次数 = run 数） */
 function skiaGlyphBatches(): array
 {
     $out = [];

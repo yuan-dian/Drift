@@ -6,7 +6,6 @@ namespace Drift\Widget\Table;
 use Drift\Errors;
 use Drift\Geometry\Axis;
 use Drift\Geometry\Rect;
-use Drift\Geometry\Scale;
 use Drift\Geometry\Size;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
@@ -914,9 +913,8 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
             return \strlen($seed);
         }
 
-        $scale = new Scale(1.0);
         $pad = $column->paddingX();
-        $textW = $metrics->advance($seed, $style, $scale);
+        $textW = $metrics->advance($seed, $style);
 
         $textX = match ($column->alignMode()) {
             TextAlign::End => $rect->width - $pad - $textW,
@@ -924,7 +922,7 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
             default => $pad,
         };
 
-        return RenderTextField::offsetAtX($seed, $style, $contentX - $rect->left - $textX, $metrics, $scale);
+        return RenderTextField::offsetAtX($seed, $style, $contentX - $rect->left - $textX, $metrics);
     }
 
     /** 滚动条的显隐节律（懒建：没滚过的表不建，滚动条恒亮） */

@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Drift\Text;
 
 use Drift\Errors;
-use Drift\Geometry\Scale;
 
 /**
  * 断行 / 对齐 / 行高 / ellipsize。
@@ -12,6 +11,7 @@ use Drift\Geometry\Scale;
  * ★ 真测量后端与确定性参考实现共用这份断行算法 ⇒ 差异只可能来自"度量"层，
  *   conformance 抓的是真差异，不是两套排版各自漂移。
  * ★ 贪心断行：放不下就回退到最后一个可断点（由 `Utf8::canBreakBetween()` 给）。
+ * ★ 布局 DPR 无关：字形步进是逻辑单位分数，设备量化留到绘制侧。
  *
  * @api
  */
@@ -28,15 +28,13 @@ final class TextLayout
         string $text,
         TextStyle $style,
         float $maxWidth,
-        Scale $scale,
         FontCollection $collection,
     ): Paragraph {
         return $this->layoutRuns(
             $text,
-            $this->shaper->shape($text, $style, $collection, $scale->dpr),
+            $this->shaper->shape($text, $style, $collection),
             $style,
             $maxWidth,
-            $scale,
             $collection,
         );
     }
@@ -56,7 +54,6 @@ final class TextLayout
         array $spans,
         TextStyle $paragraphStyle,
         float $maxWidth,
-        Scale $scale,
         FontCollection $collection,
     ): Paragraph {
         $maxSize = $paragraphStyle->size;
@@ -74,7 +71,7 @@ final class TextLayout
         $runs = [];
         $offset = 0;
         foreach ($spans as $span) {
-            $spanRuns = $this->shaper->shape($span->text, $span->style, $collection, $scale->dpr);
+            $spanRuns = $this->shaper->shape($span->text, $span->style, $collection);
             foreach ($spanRuns as $run) {
                 $runs[] = $run->shifted($offset)->withSpan($span->argb, $span->tag, $span->underline, $span->background);
             }
@@ -82,7 +79,7 @@ final class TextLayout
             $texts[] = $span->text;
         }
 
-        return $this->layoutRuns(implode('', $texts), $runs, $paragraphStyle, $maxWidth, $scale, $collection);
+        return $this->layoutRuns(implode('', $texts), $runs, $paragraphStyle, $maxWidth, $collection);
     }
 
     /** @param list<GlyphRun> $runs */
@@ -91,7 +88,6 @@ final class TextLayout
         array $runs,
         TextStyle $style,
         float $maxWidth,
-        Scale $scale,
         FontCollection $collection,
     ): Paragraph {
         $align = $style->align;
@@ -170,8 +166,13 @@ final class TextLayout
                 // 省略号必须放得下：放不下就从行尾回退字形
                 $budget = is_infinite($maxWidth) ? INF : max(0.0, $maxWidth - $ellipsisWidth);
                 while ($end > $start && $width > $budget) {
-                    $end--;
-                    $width -= $glyphs[$end]->advance + $spacing[$end];
+                    // 整字素退：同 cluster 的字形要么一起走，要么一起留 —— 逐个退会把
+                    // 基字留下、mark 甩掉（或反过来），省略号旁挂一个孤立重音。
+                    $cluster = $glyphs[$end - 1]->cluster;
+                    while ($end > $start && $glyphs[$end - 1]->cluster === $cluster) {
+                        $end--;
+                        $width -= $glyphs[$end]->advance + $spacing[$end];
+                    }
                 }
                 $cluster = $end < $count ? $glyphs[$end]->cluster : $textLength;
                 $ellipsis = $this->ellipsisRun($ellipsisFace, $style, $cluster);
@@ -263,6 +264,7 @@ final class TextLayout
             }
 
             if ($index + 1 < $count
+                && self::isGraphemeBoundary($glyphs, $index + 1)
                 && Utf8::canBreakBetween($codepoint, $glyphs[$index + 1]->codepoint)
                 && !self::leavesForbiddenBoundary($glyphs, $index + 1)) {
                 $lastBreak = $index + 1;
@@ -274,6 +276,27 @@ final class TextLayout
         $lines[] = [$lineStart, $count];
 
         return $this->trimWhitespace($lines, $glyphs);
+    }
+
+    /**
+     * 字形边界 `$index` 是否是字素边界（能否在这里断行）。
+     *
+     * ★ 整形把一个字素摊成多字形时（combining mark 共享 cluster、ZWJ emoji），
+     *   相邻字形可能同属一个 cluster：在它们之间断开，会把重音甩到下一行行首。
+     *   判据是 cluster 区间**首尾相接**：前字形的 `clusterEnd` 恰等于后字形的
+     *   `cluster` 才是字素边界；区间重叠（同 cluster）或留缝都不算。
+     * ★ 一项例外：`codepoint = U+FFFD` 的畸形字形没有 cluster 区间，按码位逐字
+     *   处理，`clusterEnd()` 由 `byteLength()` 推出，仍是相接的。
+     *
+     * @param list<Glyph> $glyphs
+     */
+    private static function isGraphemeBoundary(array $glyphs, int $index): bool
+    {
+        if ($index <= 0 || $index >= \count($glyphs)) {
+            return false;
+        }
+
+        return $glyphs[$index - 1]->clusterEnd() === $glyphs[$index]->cluster;
     }
 
     /**
@@ -443,7 +466,7 @@ final class TextLayout
             $owner->style,
             $width,
             $start,
-            $last->cluster + Utf8::byteLength($last->codepoint) - $start,
+            $last->clusterEnd() - $start,
             $owner->argb,
             $owner->tag,
             $owner->underline,
@@ -454,7 +477,8 @@ final class TextLayout
     private function ellipsisRun(FontFace $face, TextStyle $style, int $cluster): GlyphRun
     {
         $advance = $face->glyphAdvance(self::ELLIPSIS) * $style->size;
-        $glyph = new Glyph(self::ELLIPSIS, $advance, 0.0, 0.0, $cluster);
+        $end = $cluster + Utf8::byteLength(self::ELLIPSIS);
+        $glyph = new Glyph(self::ELLIPSIS, $face->glyphId(self::ELLIPSIS), $advance, 0.0, 0.0, $cluster, $end);
 
         return new GlyphRun(
             [$glyph],
@@ -462,7 +486,7 @@ final class TextLayout
             $style,
             $advance + $style->letterSpacing,
             $cluster,
-            Utf8::byteLength(self::ELLIPSIS)
+            $end - $cluster
         );
     }
 

@@ -18,6 +18,7 @@ use Drift\Text\DeterministicFontManager;
 use Drift\Text\DeterministicMetricsProvider;
 use Drift\Text\DeterministicShaper;
 use Drift\Text\FontLocator;
+use Drift\Text\NativeTextShaping;
 use Drift\Text\TextMetricsProvider;
 use Drift\Text\TtfFace;
 use Drift\Theme\ThemeData;
@@ -164,11 +165,21 @@ final class AppScope
         $cjk = DeterministicFontManager::cjkFace();
 
         $manager = new DeterministicFontManager();
-        $fontPath = FontLocator::find('NotoSansSC-Regular.ttf');
-        $ttf = $fontPath === null ? null : TtfFace::fromFile($fontPath, [$latin, $cjk]);
-
-        if ($ttf !== null) {
-            $manager->registerFace($ttf);
+        $exe = WorkerProcess::executable();
+        $fontFiles = FontLocator::fontFiles($exe === '' ? null : \dirname($exe));
+        $registered = 0;
+        foreach ($fontFiles as $fontPath) {
+            $ttf = TtfFace::fromFile($fontPath, [$latin, $cjk]);
+            if ($ttf !== null) {
+                $manager->registerFace($ttf);
+                ++$registered;
+            }
+        }
+        if ($registered === 0) {
+            Errors::report(
+                '没有可用的真实字体文件（包内 fonts/ 与系统字体都没命中）⇒ 文本退回内置位图面，Skia 后端不绘制位图面字形',
+                Errors::DIAGNOSTIC,
+            );
         }
 
         $manager->registerFace($latin);
@@ -176,7 +187,9 @@ final class AppScope
 
         $this->metrics = new DeterministicMetricsProvider(
             $manager->collection(),
-            new DeterministicShaper(),
+            \function_exists('drift_text_shape')
+                ? new DeterministicShaper(new NativeTextShaping())
+                : new DeterministicShaper(),
         );
 
         return $this->metrics;

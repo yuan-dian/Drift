@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Unit\Text;
 
-use Drift\Geometry\Scale;
 use Drift\Text\Paragraph;
 use Drift\Text\TextStyle;
 use Drift\Text\Utf8;
@@ -22,7 +21,7 @@ final class ParagraphGeometryTest extends TestCase
 {
     private function para(string $text, float $maxWidth = INF): Paragraph
     {
-        return smokeContext()->metrics()->layout($text, TextStyle::of(14.0), $maxWidth, Scale::of(1.0));
+        return smokeContext()->metrics()->layout($text, TextStyle::of(14.0), $maxWidth);
     }
 
     public function testEmptyParagraphIsEmpty(): void

@@ -22,8 +22,8 @@ final class LayerCache
 
     private float $h = -1.0;
 
-    /** Optional op 集合是录制时按回放端 capabilities() 定的，换端就必须重录。 */
-    private int $caps = -1;
+    /** 录制时按回放端能力表定的，换 profile / 换表就必须重录（存指纹）。 */
+    private ?string $caps = null;
 
     /** 上一次 `beginRecord()` 的结论：hit / first / invalidated / resized / capabilities。 */
     private string $miss = 'first';
@@ -40,7 +40,7 @@ final class LayerCache
     public function invalidate(): void
     {
         $this->list = null;
-        $this->caps = -1;
+        $this->caps = null;
         $this->miss = 'invalidated';
     }
 
@@ -48,14 +48,14 @@ final class LayerCache
      * 命中 ⇒ 重放到 `$canvas` 并返回 `null`；否则返回一张**录制画布**，
      * 调用方往它上面画完后必须调 `endRecord()`。
      *
-     * ★ 命中判据含回放端能力位：换端不重录会把按旧端能力选定的命令流
+     * ★ 命中判据含回放端能力表指纹：换端不重录会把按旧端能力选定的命令流
      *   直接回放给新端（Optional op 可能在回放时响亮失败）。
      */
     public function beginRecord(Canvas $canvas, float $w, float $h): ?Canvas
     {
         $caps = $canvas->capabilities();
         $cached = $this->list;
-        if ($cached !== null && $this->w === $w && $this->h === $h && $this->caps === $caps) {
+        if ($cached !== null && $this->w === $w && $this->h === $h && $this->caps === $caps->fingerprint()) {
             $this->miss = 'hit';
             $cached->replay($canvas);
 
@@ -103,7 +103,7 @@ final class LayerCache
         $this->recording = null;
         $this->w = $w;
         $this->h = $h;
-        $this->caps = $canvas->capabilities();
+        $this->caps = $canvas->capabilities()->fingerprint();
         $list->replay($canvas);
     }
 }

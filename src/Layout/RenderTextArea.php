@@ -6,7 +6,6 @@ namespace Drift\Layout;
 use Drift\Geometry\Axis;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Rect;
-use Drift\Geometry\Scale;
 use Drift\Geometry\Size;
 use Drift\Layout\Traits\PaintsOwnBoxChrome;
 use Drift\Layout\Traits\ScrollBarHostDefaults;
@@ -70,7 +69,6 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
          *   决定权在 build、执行权在 layout：State 知道插入符变没变，盒在 layout 完对齐。
          */
         private readonly ?int $revealCaret = null,
-        private readonly Scale $scale = new Scale(1.0),
     ) {
     }
 
@@ -192,7 +190,7 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
             ? max(0.0, $inner->maxWidth - ScrollBarGeometry::THICKNESS - ScrollBarGeometry::MARGIN)
             : INF;
 
-        $this->paragraph = $this->metrics->layout($this->shownText(), $this->chrome->style, $maxWidth, $this->scale);
+        $this->paragraph = $this->metrics->layout($this->shownText(), $this->chrome->style, $maxWidth);
 
         // 多行是**块级**：有界宽就撑满（与单行"按内容宽参与 Row 分配"相反）；
         //   无界时才退回内容宽，否则空的多行框会在 `Row` 里塌成 0 宽。
@@ -230,7 +228,7 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
 
     protected function contentIntrinsicWidth(float $height): float
     {
-        return $this->chrome->insets->horizontal() + $this->metrics->advance($this->shownText(), $this->chrome->style, $this->scale);
+        return $this->chrome->insets->horizontal() + $this->metrics->advance($this->shownText(), $this->chrome->style);
     }
 
     protected function contentIntrinsicHeight(float $width): float

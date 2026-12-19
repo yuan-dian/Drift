@@ -7,6 +7,7 @@ use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\Rect;
 use Drift\Rendering\BoxShadow;
 use Drift\Rendering\CanvasCapabilities;
+use Drift\Rendering\CapabilityTable;
 use Drift\Rendering\Color;
 use Drift\Rendering\DisplayList;
 use Drift\Rendering\RecordingCanvas;
@@ -22,17 +23,15 @@ use Drift\Rendering\ShadowPainter;
  * 而命令流能直接回答"画了几次、每次的矩形多大、偏移多少"——**形状**是这里
  * 真正要钉的东西，像素只是它的结果。
  *
- * ★ `RecordingCanvas` 默认取 Raster 的能力（无 `CAP_SHADOW`）⇒ 走降级；
- *   传 `ALL_MASK` 才走真模糊。两条路用同一个夹具，差别只在构造参数。
+ * ★ `RecordingCanvas` 默认取 soft-raster 的能力（无 shadow）⇒ 走降级；
+ *   传 skia-cpu 能力表才走真模糊。两条路用同一个夹具，差别只在构造参数。
  */
 final class ShadowPainterTest extends SmokeTestCase
 {
-    private static function record(BoxShadow $shadow, int $capabilities = -1): DisplayList
+    private static function record(BoxShadow $shadow, ?CapabilityTable $capabilities = null): DisplayList
     {
         $list = new DisplayList();
-        $canvas = $capabilities < 0
-            ? new RecordingCanvas($list)
-            : new RecordingCanvas($list, $capabilities);
+        $canvas = new RecordingCanvas($list, $capabilities);
 
         ShadowPainter::paint($canvas, new Rect(0.0, 0.0, 40.0, 20.0), 4.0, $shadow);
 
@@ -140,7 +139,7 @@ final class ShadowPainterTest extends SmokeTestCase
     {
         $list = self::record(
             new BoxShadow(Color::fromRgba(10, 20, 30, 180), 2.0, 5.0, 12.0),
-            CanvasCapabilities::ALL_MASK,
+            CanvasCapabilities::forProfile(CanvasCapabilities::PROFILE_SKIA_CPU),
         );
 
         check(
@@ -180,7 +179,7 @@ final class ShadowPainterTest extends SmokeTestCase
     public function testEachLayerCostsItsOwnOps(): void
     {
         $list = new DisplayList();
-        $canvas = new RecordingCanvas($list, CanvasCapabilities::ALL_MASK);
+        $canvas = new RecordingCanvas($list, CanvasCapabilities::forProfile(CanvasCapabilities::PROFILE_SKIA_CPU));
 
         $rect = new Rect(0.0, 0.0, 40.0, 20.0);
         ShadowPainter::paint($canvas, $rect, 4.0, new BoxShadow(Color::fromRgba(0, 0, 0, 40), 0.0, 1.0, 4.0));

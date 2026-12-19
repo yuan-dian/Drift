@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Drift\Layout;
 
 use Drift\Geometry\BoxConstraints;
-use Drift\Geometry\Scale;
 use Drift\Geometry\Size;
 use Drift\Rendering\Canvas;
 use Drift\Rendering\Paint;
@@ -41,12 +40,11 @@ final class RenderText extends RenderBox
         private readonly string $content,
         private readonly TextStyle $style,
         private readonly TextMetricsProvider $metrics,
-        private readonly Scale $scale = new Scale(1.0),
     ) {
     }
 
     /**
-     * 新配置与本盒**完全等价**吗（内容 / 样式 / 度量源 / 缩放）？
+     * 新配置与本盒**完全等价**吗（内容 / 样式 / 度量源）？
      *
      * 只做全同判定、不做就地改写：`paragraph` 是 `performLayout()` 的产物，就地换内容
      * 会让盒带着上一轮的段落到 `paint()`（静默画旧字）。
@@ -60,12 +58,10 @@ final class RenderText extends RenderBox
         string $content,
         TextStyle $style,
         TextMetricsProvider $metrics,
-        Scale $scale,
     ): bool {
         return $this->content === $content
             && ($this->style === $style || $this->style->equals($style))
-            && $this->metrics === $metrics
-            && $this->scale->equals($scale);
+            && $this->metrics === $metrics;
     }
 
     /** @internal 冒烟 / 调试：当前渲染的文本内容 */
@@ -116,14 +112,14 @@ final class RenderText extends RenderBox
     {
         $maxWidth = $constraints->hasBoundedWidth() ? $constraints->maxWidth : INF;
 
-        $this->paragraph = $this->metrics->layout($this->content, $this->style, $maxWidth, $this->scale);
+        $this->paragraph = $this->metrics->layout($this->content, $this->style, $maxWidth);
 
         return new Size($this->paragraph->width, $this->paragraph->height);
     }
 
     protected function contentIntrinsicWidth(float $height): float
     {
-        return $this->metrics->advance($this->content, $this->style, $this->scale);
+        return $this->metrics->advance($this->content, $this->style);
     }
 
     protected function contentIntrinsicHeight(float $width): float
@@ -132,7 +128,6 @@ final class RenderText extends RenderBox
             $this->content,
             $this->style,
             is_infinite($width) ? INF : $width,
-            $this->scale,
         );
 
         return $paragraph->height;

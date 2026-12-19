@@ -7,7 +7,7 @@ use Drift\Geometry\EdgeInsets;
 use Drift\Geometry\Rect;
 
 /**
- * 阴影的**唯一实现**：一层一次，有 `CAP_SHADOW` 走真模糊（Skia），没有就走
+ * 阴影的**唯一实现**：一层一次，后端支持 shadow 走真模糊（Skia），没有就走
  * "三层递减外扩"软光栅。
  *
  * ★ 收成一处是为了防"多份实现漂移"：漏一处就退化成"某个控件还是假阴影"。
@@ -35,7 +35,7 @@ final class ShadowPainter
             $radius = \max(0.0, $radius + $shadow->spread);
         }
 
-        if (($canvas->capabilities() & CanvasCapabilities::CAP_SHADOW) !== 0) {
+        if ($canvas->capabilities()->supports(CanvasCapabilities::OP_SHADOW)) {
             // 真模糊。`dx`/`dy` 交给 `Shadow` 原语（它自己就有这两个字段，
             // 在这里再 translate 一次等于两套偏移口径）。
             $canvas->drawShadow(new Shadow(

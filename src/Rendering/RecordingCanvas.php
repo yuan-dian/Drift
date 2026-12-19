@@ -19,16 +19,17 @@ final class RecordingCanvas implements Canvas
 {
     private readonly DisplayList $list;
 
-    /** 对外声称的能力位；默认取回放端能力，见构造器 */
-    private readonly int $capabilities;
+    /** 对外声称的能力表；默认取回放端（soft-raster），见构造器 */
+    private readonly CapabilityTable $capabilities;
 
-    public function __construct(DisplayList $list, int $capabilities = -1)
+    public function __construct(DisplayList $list, ?CapabilityTable $capabilities = null)
     {
         $this->list = $list;
-        // 默认 = 离屏回放端（Raster）的能力。全录会让 Optional op（drawShadow）
+        // 默认 = 离屏回放端（soft-raster）。全录会让 Optional op（drawShadow）
         // 在回放时 unsupportedOp 响亮失败。
-        // ★ 不能把外部类静态调用写成参数默认值（AOT 下不安全），用 -1 哨兵在方法体内解析。
-        $this->capabilities = $capabilities < 0 ? RasterCanvas::supportedCapabilities() : $capabilities;
+        // ★ 静态工厂不写成参数默认值（AOT 下不安全），用 null 在方法体内解析。
+        $this->capabilities = $capabilities
+            ?? CanvasCapabilities::forProfile(CanvasCapabilities::PROFILE_SOFT_RASTER);
     }
 
     public static function create(): self
@@ -100,8 +101,8 @@ final class RecordingCanvas implements Canvas
         $this->list->record(DisplayList::OP_DRAW_PARAGRAPH, $paragraph, $paint, $x, $y);
     }
 
-    /** 声称能力 = 构造时注入的回放端能力；不是全量。 */
-    public function capabilities(): int
+    /** 声称能力 = 构造时注入的回放端能力表；不是全量。 */
+    public function capabilities(): CapabilityTable
     {
         return $this->capabilities;
     }

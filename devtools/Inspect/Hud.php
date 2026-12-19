@@ -8,7 +8,6 @@ use Drift\DevTools\Debug\Recorder;
 use Drift\Geometry\BoxConstraints;
 use Drift\Rendering\FrameStage;
 use Drift\Geometry\Rect;
-use Drift\Geometry\Scale;
 use Drift\Rendering\Canvas;
 use Drift\Rendering\ColorToken;
 use Drift\Rendering\Paint;
@@ -316,14 +315,13 @@ final class Hud
         }
 
         $style = $theme->textStyle(TextRole::Caption);
-        $scale = Scale::of(1.0);
 
         /** @var list<Paragraph> $paragraphs */
         $paragraphs = [];
         $textWidth = 0.0;
         $textHeight = 0.0;
         foreach ($lines as $i => $line) {
-            $paragraph = $metrics->layout($line, $style, self::MAX_LINE, $scale);
+            $paragraph = $metrics->layout($line, $style, self::MAX_LINE);
             $paragraphs[] = $paragraph;
             $textWidth = \max($textWidth, $paragraph->width);
             $textHeight += $paragraph->height + ($i > 0 ? self::GAP : 0.0);

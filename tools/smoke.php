@@ -402,7 +402,7 @@ if (str_starts_with($caseArg, '--case=')) {
         // 显式家族名找不到任何 face ⇒ 连行高都拿不到 ⇒ 必须响亮失败（§8.3 血账 1）
         $manager = DeterministicFontManager::standard();
         (new DeterministicMetricsProvider($manager->collection(), new DeterministicShaper()))
-            ->layout('x', TextStyle::of(14.0)->withFamily(FontFamily::named('NoSuchFont')), INF, Scale::of(1.0));
+            ->layout('x', TextStyle::of(14.0)->withFamily(FontFamily::named('NoSuchFont')), INF);
     }
 
     if ($case === 'fontfile') {
@@ -665,6 +665,7 @@ function boxOrigin(RenderBox $box): array
 //   `tools/autoload.php`（方向是 tests → tools）；反过来让 tools/smoke.php 去
 //   require tests/ 会造出反向依赖，而 smoke 是能独立跑的开发工具。
 require_once __DIR__ . '/fakes/skia.php';
+require_once __DIR__ . '/fakes/text.php';
 require_once __DIR__ . '/fakes/win32.php';
 require_once __DIR__ . '/fakes/x11.php';
 require_once __DIR__ . '/fakes/macos.php';
@@ -677,7 +678,7 @@ require_once __DIR__ . '/fakes/macos.php';
  * 显式传 0.0，grep 实证）⇒ 本算式与桥记录一致；真塑形（M4）产生非零 offset 后，
  * 本判据会**逼出** Skia 侧漏加 offset 的修复（分歧现状由 P4 钉住）。
  *
- * @return list<array{codepoint:int, penX:float, baselineY:float}>
+ * @return list<array{glyphId:int, fontKey:string, penX:float, baselineY:float}>
  */
 function skiaExpectedGlyphs(Paragraph $paragraph, float $originX, float $originY, Scale $scale): array
 {
@@ -689,7 +690,8 @@ function skiaExpectedGlyphs(Paragraph $paragraph, float $originX, float $originY
         foreach ($line->runs as $run) {
             foreach ($run->glyphs as $glyph) {
                 $out[] = [
-                    'codepoint' => $glyph->codepoint,
+                    'glyphId' => $glyph->glyphId,
+                    'fontKey' => $run->face->fontKey(),
                     'penX' => round(($pen + $glyph->offsetX) * $dpr),
                     'baselineY' => round(($baselineLogical + $glyph->offsetY) * $dpr),
                 ];
@@ -1497,8 +1499,8 @@ check(
 
 // ── P. 段落路径 conformance：drawParagraph 与软光栅逐字形同构 ──────────
 // ★ drawParagraph 是 Canvas 唯一还没有跨后端覆盖的绘制方法（⑫ 只有 Raster 侧）。
-//   判据 = 跨后端**几何**同构：桥收到的每个字形（penX / baselineY / codepoint /
-//   family / rgba）与软光栅的墨迹位置逐一对得上 —— 与 drawRect 的"设备矩形 ==
+//   判据 = 跨后端**几何**同构：桥收到的每个字形（fontKey / glyphId / penX /
+//   baselineY / rgba）与软光栅的墨迹位置逐一对得上 —— 与 drawRect 的"设备矩形 ==
 //   墨迹 bbox"同款思路，只是比较单位从矩形换成字形。
 // ★ 位图字体的 bearingX ≡ 0（"位图即 em 盒"，P1 钉住）⇒ 字形原点 = 墨迹左沿
 //   ⇒ 桥收到的 penX 与软光栅墨迹左沿**可直接互比**。bearingY = −ascent×pixelSize
@@ -1518,7 +1520,7 @@ $pUnit = Scale::of(1.0);
 // 平移必须被文本吃掉（RasterCanvas 类注释：不跟 ⇒ Center 算好的偏移画不出来，
 // "矩形跟着变换、文字不跟"是最难发现的半边错）。
 skiaBridgeReset();
-$p1Paragraph = $pMetrics->layout('A', $pBody, INF, $pUnit);
+$p1Paragraph = $pMetrics->layout('A', $pBody, INF);
 $p1List = new DisplayList();
 $p1Rec = new RecordingCanvas($p1List);
 $p1Rec->save();
@@ -1534,23 +1536,24 @@ $inkP1 = deviceInkBounds($rasterP1);
 $expectP1 = skiaExpectedGlyphs($p1Paragraph, 7.0, 5.0, $pUnit);
 $p1Face = $p1Paragraph->lines[0]->runs[0]->face;
 check(
-    'Skia conformance · P1 桥恰好一次 draw_glyph（codepoint=U+41 / family=sans / rgba=红）',
+    'Skia conformance · P1 桥恰好一次 draw_glyph（glyphId=U+41 / fontKey=该 run 的面 / rgba=红）',
     count($glyphsP1) === 1
-        && $glyphsP1[0][6] === 0x41
-        && $glyphsP1[0][1] === $p1Face->familyName()
-        && $glyphsP1[0][7] === $red->toArgb(),
+        && $glyphsP1[0][5] === 0x41
+        && $glyphsP1[0][5] === $p1Face->glyphId(0x41)
+        && $glyphsP1[0][1] === $p1Face->fontKey()
+        && $glyphsP1[0][6] === $red->toArgb(),
     count($glyphsP1) === 1
-        ? 'cp=U+' . dechex($glyphsP1[0][6]) . ' family=' . $glyphsP1[0][1] . ' rgba=' . $glyphsP1[0][7]
+        ? 'gid=' . $glyphsP1[0][5] . ' fontKey=' . $glyphsP1[0][1] . ' rgba=' . $glyphsP1[0][6]
         : '次数=' . count($glyphsP1)
 );
 check(
     'Skia conformance · P1 平移被文本吃掉：penX=(7+0)、baselineY=(5+13.65)、fontSize=14',
     count($glyphsP1) === 1 && count($expectP1) === 1
-        && $glyphsP1[0][4] === $expectP1[0]['penX']
-        && $glyphsP1[0][5] === $expectP1[0]['baselineY']
-        && $glyphsP1[0][3] === 14.0,
+        && $glyphsP1[0][3] === $expectP1[0]['penX']
+        && $glyphsP1[0][4] === $expectP1[0]['baselineY']
+        && $glyphsP1[0][2] === 14.0,
     count($glyphsP1) === 1
-        ? '桥 penX=' . $glyphsP1[0][4] . ' baselineY=' . $glyphsP1[0][5] . ' fontSize=' . $glyphsP1[0][3]
+        ? '桥 penX=' . $glyphsP1[0][3] . ' baselineY=' . $glyphsP1[0][4] . ' fontSize=' . $glyphsP1[0][2]
         : '次数=' . count($glyphsP1)
 );
 $p1Bitmap = $p1Face->rasterize(0x41, 14.0);
@@ -1561,8 +1564,8 @@ check(
 );
 check(
     'Skia conformance · P1 跨后端同构：桥收到的 penX == 软光栅墨迹左沿',
-    count($glyphsP1) === 1 && $inkP1 !== null && (float) $inkP1[0] === $glyphsP1[0][4],
-    '墨迹左沿=' . fmtInk($inkP1) . ' 桥 penX=' . (count($glyphsP1) === 1 ? (string) $glyphsP1[0][4] : '无')
+    count($glyphsP1) === 1 && $inkP1 !== null && (float) $inkP1[0] === $glyphsP1[0][3],
+    '墨迹左沿=' . fmtInk($inkP1) . ' 桥 penX=' . (count($glyphsP1) === 1 ? (string) $glyphsP1[0][3] : '无')
 );
 check(
     'Skia conformance · P1 软光栅墨迹 bbox == 独立算式（含 bearingY 的纵向定位）',
@@ -1573,7 +1576,7 @@ check(
 // ── P2. 多字形步进与并集墨迹（dpr=1）──
 // 步进 = 逐字 advance 累加（不是等距）——桥的 penX 序列与墨迹并集双向钉住。
 skiaBridgeReset();
-$p2Paragraph = $pMetrics->layout('Hello', $pBody, INF, $pUnit);
+$p2Paragraph = $pMetrics->layout('Hello', $pBody, INF);
 $p2List = new DisplayList();
 (new RecordingCanvas($p2List))->drawParagraph($p2Paragraph, Paint::fill($red), 0.0, 0.0);
 $rasterP2 = new RasterCanvas(80, 24, null, $pUnit);
@@ -1584,24 +1587,29 @@ $glyphsP2 = skiaGlyphCalls();
 $inkP2 = deviceInkBounds($rasterP2);
 $expectP2 = skiaExpectedGlyphs($p2Paragraph, 0.0, 0.0, $pUnit);
 $p2Pens = [];
+$p2Gids = [];
 $p2ExpectPens = [];
+$p2ExpectGids = [];
 foreach ($glyphsP2 as $g) {
-    $p2Pens[] = $g[4];
+    $p2Pens[] = $g[3];
+    $p2Gids[] = $g[5];
 }
 foreach ($expectP2 as $e) {
     $p2ExpectPens[] = $e['penX'];
+    $p2ExpectGids[] = $e['glyphId'];
 }
 check(
-    'Skia conformance · P2 五个字形全部过桥，penX 按 advance 逐步进（不是等距）',
-    count($glyphsP2) === 5 && $p2Pens === $p2ExpectPens,
+    'Skia conformance · P2 五个字形全部过桥，penX 按 advance 逐步进（不是等距），glyphId 同文本系统',
+    count($glyphsP2) === 5 && $p2Pens === $p2ExpectPens && $p2Gids === $p2ExpectGids,
     '桥 penX=[' . implode(',', $p2Pens) . '] 期望=[' . implode(',', $p2ExpectPens) . ']'
+        . ' gid=[' . implode(',', $p2Gids) . '] 期望=[' . implode(',', $p2ExpectGids) . ']'
 );
 // ★ 批处理的核心判据：跨界次数只跟 **run 数**走，与字形数无关。
 //   改回逐字版（或打包时漏了一条）这里立刻红 —— 而像素判据看不出来（画得一样）。
 check(
     'Skia conformance · P2 整段一次过桥：5 字形只 1 次 draw_glyphs（跨界次数 = run 数）',
-    count(skiaGlyphBatches()) === 1 && (skiaGlyphBatches()[0][5] ?? 0) === 5,
-    '批次=' . count(skiaGlyphBatches()) . ' count=' . (skiaGlyphBatches()[0][5] ?? '无')
+    count(skiaGlyphBatches()) === 1 && (skiaGlyphBatches()[0][4] ?? 0) === 5,
+    '批次=' . count(skiaGlyphBatches()) . ' count=' . (skiaGlyphBatches()[0][4] ?? '无')
 );
 // ★ 判据从 "==" 放宽成 ">="（§24.2 #21）：拉丁字模改成 32 网格、位图宽取自真字体
 //   advance 之后，`H` 的字形在**位图内**左边留了 1 列空白（真字体的 side bearing）。
@@ -1609,8 +1617,8 @@ check(
 //   "精确相等"由下一条（并集 bbox == 独立算式）保证 —— 那条会同时钉住空列宽度。
 check(
     'Skia conformance · P2 跨后端同构：墨迹左沿 ≥ 首字形 penX（side bearing 在位图内）',
-    $inkP2 !== null && count($glyphsP2) === 5 && $inkP2[0] >= (int) $glyphsP2[0][4],
-    'ink=' . fmtInk($inkP2) . ' 首字形 penX=' . (count($glyphsP2) === 5 ? (string) $glyphsP2[0][4] : '无')
+    $inkP2 !== null && count($glyphsP2) === 5 && $inkP2[0] >= (int) $glyphsP2[0][3],
+    'ink=' . fmtInk($inkP2) . ' 首字形 penX=' . (count($glyphsP2) === 5 ? (string) $glyphsP2[0][3] : '无')
 );
 // ★ 期望值只算**一次**（落变量）：放进 $cond 和诊断串各算一次时，两次求值
 //   在灰度降采样字模下会不一致（诊断串打印两边相同却 FAIL，最难查）
@@ -1626,7 +1634,7 @@ check(
 // 各 5 字形，空格不成字形）；dpr=2 用**同一份** DisplayList 回放 —— 段落是
 // 缩放无关的值对象，dpr 只由画布施加（⑫ 同款口径）。
 skiaBridgeReset();
-$p3Paragraph = $pMetrics->layout('Hello Drift', $pBody, 40.0, $pUnit);
+$p3Paragraph = $pMetrics->layout('Hello Drift', $pBody, 40.0);
 $p3List = new DisplayList();
 (new RecordingCanvas($p3List))->drawParagraph($p3Paragraph, Paint::fill($red), 0.0, 0.0);
 $rasterP3 = new RasterCanvas(90, 80, null, $pUnit);
@@ -1639,13 +1647,13 @@ $expectP3 = skiaExpectedGlyphs($p3Paragraph, 0.0, 0.0, $pUnit);
 check(
     'Skia conformance · P3 两行各自过桥：前 5 字形 baseline = 行0(13.65)、后 5 = 行1(30.45)',
     count($glyphsP3) === 10
-        && $glyphsP3[0][5] === $expectP3[0]['baselineY']
-        && $glyphsP3[4][5] === $expectP3[4]['baselineY']
-        && $glyphsP3[5][5] === $expectP3[5]['baselineY']
-        && $glyphsP3[9][5] === $expectP3[9]['baselineY']
-        && $glyphsP3[5][5] > $glyphsP3[0][5],
+        && $glyphsP3[0][4] === $expectP3[0]['baselineY']
+        && $glyphsP3[4][4] === $expectP3[4]['baselineY']
+        && $glyphsP3[5][4] === $expectP3[5]['baselineY']
+        && $glyphsP3[9][4] === $expectP3[9]['baselineY']
+        && $glyphsP3[5][4] > $glyphsP3[0][4],
     count($glyphsP3) === 10
-        ? '行0 baseline=' . $glyphsP3[0][5] . ' 行1 baseline=' . $glyphsP3[5][5]
+        ? '行0 baseline=' . $glyphsP3[0][4] . ' 行1 baseline=' . $glyphsP3[5][4]
         : '次数=' . count($glyphsP3)
 );
 check(
@@ -1657,10 +1665,10 @@ check(
 check(
     'Skia conformance · P3 每行一次过桥：2 行 = 2 次 draw_glyphs（不是 10 次逐字）',
     count(skiaGlyphBatches()) === 2
-        && (skiaGlyphBatches()[0][5] ?? 0) === 5
-        && (skiaGlyphBatches()[1][5] ?? 0) === 5,
+        && (skiaGlyphBatches()[0][4] ?? 0) === 5
+        && (skiaGlyphBatches()[1][4] ?? 0) === 5,
     '批次=' . count(skiaGlyphBatches())
-        . ' counts=[' . (skiaGlyphBatches()[0][5] ?? '无') . ',' . (skiaGlyphBatches()[1][5] ?? '无') . ']'
+        . ' counts=[' . (skiaGlyphBatches()[0][4] ?? '无') . ',' . (skiaGlyphBatches()[1][4] ?? '无') . ']'
 );
 // dpr=2：同一份命令流回放到 2× 画布 —— 位置 ×2、字号 ×2、墨迹随之（⑫ 同款口径）
 skiaBridgeReset();
@@ -1674,13 +1682,13 @@ $expectP3x2 = skiaExpectedGlyphs($p3Paragraph, 0.0, 0.0, Scale::of(2.0));
 check(
     'Skia conformance · P3 dpr=2：fontSize=28、末位 penX 与行 baseline 全部 ×2',
     count($glyphsP3x2) === 10
-        && $glyphsP3x2[0][3] === 28.0
-        && $glyphsP3x2[4][4] === $expectP3x2[4]['penX']
-        && $glyphsP3x2[0][5] === $expectP3x2[0]['baselineY']
-        && $glyphsP3x2[5][5] === $expectP3x2[5]['baselineY'],
+        && $glyphsP3x2[0][2] === 28.0
+        && $glyphsP3x2[4][3] === $expectP3x2[4]['penX']
+        && $glyphsP3x2[0][4] === $expectP3x2[0]['baselineY']
+        && $glyphsP3x2[5][4] === $expectP3x2[5]['baselineY'],
     count($glyphsP3x2) === 10
-        ? 'fontSize=' . $glyphsP3x2[0][3] . ' 行0末 penX=' . $glyphsP3x2[4][4]
-            . ' 行0 baseline=' . $glyphsP3x2[0][5] . ' 行1 baseline=' . $glyphsP3x2[5][5]
+        ? 'fontSize=' . $glyphsP3x2[0][2] . ' 行0末 penX=' . $glyphsP3x2[4][3]
+            . ' 行0 baseline=' . $glyphsP3x2[0][4] . ' 行1 baseline=' . $glyphsP3x2[5][4]
         : '次数=' . count($glyphsP3x2)
 );
 // ★ 同 P2：side bearing 在位图内 ⇒ 墨迹左沿 ≥ penX；精确值由 bbox 那条钉住。
@@ -1689,7 +1697,7 @@ $p3ExpectInk = skiaExpectedInkBounds($p3Paragraph, 0.0, 0.0, Scale::of(2.0));
 check(
     'Skia conformance · P3 dpr=2 跨后端同构：墨迹左沿 ≥ 桥 penX（含 side bearing），且并集 bbox == 独立算式',
     $inkP3x2 !== null && count($glyphsP3x2) === 10
-        && $inkP3x2[0] >= (int) $glyphsP3x2[0][4]
+        && $inkP3x2[0] >= (int) $glyphsP3x2[0][3]
         && $inkP3x2 === $p3ExpectInk,
     'ink=' . fmtInk($inkP3x2) . ' 期望=' . fmtInk($p3ExpectInk)
 );
@@ -1711,7 +1719,7 @@ check(
 skiaBridgeReset();
 $p4Face = $pFontManager->faces()[0];
 $p4Advance = $p4Face->glyphAdvance(0x41) * $pBody->size;
-$p4Glyph = new Glyph(0x41, $p4Advance, 3.0, 2.0, 0);
+$p4Glyph = new Glyph(0x41, $p4Face->glyphId(0x41), $p4Advance, 3.0, 2.0, 0);
 $p4Run = new GlyphRun([$p4Glyph], $p4Face, $pBody, $p4Advance, 0, 1);
 $p4Line = new TextLine([$p4Run], 0.0, 13.65, 16.8, $p4Advance, 0.0, 0, 1);
 $p4Paragraph = new Paragraph('A', [$p4Line], $p4Advance, 16.8, $pBody, INF);
@@ -1732,15 +1740,15 @@ check(
 );
 check(
     'Skia conformance · P4 Skia 施加 offset（修复后）：桥 penX=3、baselineY=16（先加后 round）',
-    count($glyphsP4) === 1 && $glyphsP4[0][4] === 3.0 && $glyphsP4[0][5] === 16.0,
+    count($glyphsP4) === 1 && $glyphsP4[0][3] === 3.0 && $glyphsP4[0][4] === 16.0,
     count($glyphsP4) === 1
-        ? '桥 penX=' . $glyphsP4[0][4] . ' baselineY=' . $glyphsP4[0][5]
+        ? '桥 penX=' . $glyphsP4[0][3] . ' baselineY=' . $glyphsP4[0][4]
         : '次数=' . count($glyphsP4)
 );
 check(
     'Skia conformance · P4 分歧已修：两后端墨迹左沿差 0px（桥 penX 与墨迹左沿同解）',
-    $inkP4 !== null && count($glyphsP4) === 1 && (float) $inkP4[0] - $glyphsP4[0][4] === 0.0,
-    '墨迹左沿 − 桥 penX = ' . ($inkP4 !== null && count($glyphsP4) === 1 ? (string) ((float) $inkP4[0] - $glyphsP4[0][4]) : 'n/a')
+    $inkP4 !== null && count($glyphsP4) === 1 && (float) $inkP4[0] - $glyphsP4[0][3] === 0.0,
+    '墨迹左沿 − 桥 penX = ' . ($inkP4 !== null && count($glyphsP4) === 1 ? (string) ((float) $inkP4[0] - $glyphsP4[0][3]) : 'n/a')
 );
 
 // ── 段落路径量具反例自检（§20 纪律 1）───────────────────────────────
@@ -1752,7 +1760,7 @@ check(
 skiaBridgeReset();
 $GLOBALS['DRIFT_SMOKE_SKIA_SABOTAGE'] = true;
 $listSP = new DisplayList();
-(new RecordingCanvas($listSP))->drawParagraph($pMetrics->layout('A', $pBody, INF, $pUnit), Paint::fill($red), 0.0, 0.0);
+(new RecordingCanvas($listSP))->drawParagraph($pMetrics->layout('A', $pBody, INF), Paint::fill($red), 0.0, 0.0);
 $rasterSP = new RasterCanvas(40, 30, null, $pUnit);
 $skiaSP = new SkiaCanvas(40, 30, null, $pUnit);
 $listSP->replay($rasterSP);
@@ -1761,8 +1769,8 @@ $inkSP = deviceInkBounds($rasterSP);
 $glyphsSPBad = skiaGlyphCalls();
 check(
     'Skia conformance · 段落反例自检：桥把 penX 篡改一格 ⇒ 互比判据变假（否则判据恒真、夹具空转）',
-    $inkSP !== null && count($glyphsSPBad) === 1 && (float) $inkSP[0] !== $glyphsSPBad[0][4],
-    'ink=' . fmtInk($inkSP) . ' 篡改后桥 penX=' . (count($glyphsSPBad) === 1 ? (string) $glyphsSPBad[0][4] : '无')
+    $inkSP !== null && count($glyphsSPBad) === 1 && (float) $inkSP[0] !== $glyphsSPBad[0][3],
+    'ink=' . fmtInk($inkSP) . ' 篡改后桥 penX=' . (count($glyphsSPBad) === 1 ? (string) $glyphsSPBad[0][3] : '无')
 );
 $GLOBALS['DRIFT_SMOKE_SKIA_SABOTAGE'] = false;
 skiaBridgeReset();
@@ -1771,8 +1779,8 @@ $listSP->replay($skiaSP2);
 $glyphsSPGood = skiaGlyphCalls();
 check(
     'Skia conformance · 段落反例自检正对照：同一输入不篡改 ⇒ 判据为真',
-    $inkSP !== null && count($glyphsSPGood) === 1 && (float) $inkSP[0] === $glyphsSPGood[0][4],
-    'ink=' . fmtInk($inkSP) . ' 桥 penX=' . (count($glyphsSPGood) === 1 ? (string) $glyphsSPGood[0][4] : '无')
+    $inkSP !== null && count($glyphsSPGood) === 1 && (float) $inkSP[0] === $glyphsSPGood[0][3],
+    'ink=' . fmtInk($inkSP) . ' 桥 penX=' . (count($glyphsSPGood) === 1 ? (string) $glyphsSPGood[0][3] : '无')
 );
 
 
@@ -1790,34 +1798,34 @@ check('Rendering · W8 未闭合写了 Errors.log', str_contains(logText($log), 
 fresh($log);
 $capsRaster = new RasterCanvas(8, 8, Color::white(), Scale::of(1.0));
 check(
-    'Canvas · Raster capabilities() = Core + Extended + CAP_IMAGE（W1 三步 + W8-1 图像 blit）',
-    $capsRaster->capabilities() === (CanvasCapabilities::CAP_ELLIPSE | CanvasCapabilities::CAP_LINE
-        | CanvasCapabilities::CAP_GRADIENT | CanvasCapabilities::CAP_DASH
-        | CanvasCapabilities::CAP_CLIP_PATH | CanvasCapabilities::CAP_PATH
-        | CanvasCapabilities::CAP_LAYER | CanvasCapabilities::CAP_IMAGE
-        | CanvasCapabilities::CAP_BACKDROP)
+    'Canvas · Raster capabilities() 声明 soft-raster 且与登记表一致',
+    $capsRaster->capabilities()->profile() === CanvasCapabilities::PROFILE_SOFT_RASTER
+        && $capsRaster->capabilities()->equals(
+            CanvasCapabilities::forProfile(CanvasCapabilities::PROFILE_SOFT_RASTER),
+        )
 );
 $capsSkia = new SkiaCanvas(8, 8, null, Scale::of(1.0));
 check(
-    'Canvas · Skia capabilities() = Core + Extended + Optional + CLIP_PATH（P4 全 op 走 SkShader/Skia 原语）',
-    $capsSkia->capabilities() === (CanvasCapabilities::CAP_ELLIPSE | CanvasCapabilities::CAP_LINE
-        | CanvasCapabilities::CAP_GRADIENT | CanvasCapabilities::CAP_DASH
-        | CanvasCapabilities::CAP_PATH | CanvasCapabilities::CAP_IMAGE
-        | CanvasCapabilities::CAP_SHADOW | CanvasCapabilities::CAP_LAYER
-        | CanvasCapabilities::CAP_CLIP_PATH | CanvasCapabilities::CAP_BACKDROP)
+    'Canvas · Skia capabilities() 声明 skia-cpu 且与登记表一致',
+    $capsSkia->capabilities()->profile() === CanvasCapabilities::PROFILE_SKIA_CPU
+        && $capsSkia->capabilities()->equals(
+            CanvasCapabilities::forProfile(CanvasCapabilities::PROFILE_SKIA_CPU),
+        )
 );
 $capsRec = RecordingCanvas::create();
-// ★ 默认值在 2026-10-25 改成"回放端（Raster）的支持面"：`RecordingCanvas` 的真实
-//   消费者只有离屏回放，默认 ALL_MASK 会让它录下 Optional op（drawShadow）然后
-//   回放时响亮失败（smoke 的 Card / 浮层段当场全崩）。
+// ★ 默认 = 回放端（soft-raster）的能力表：`RecordingCanvas` 的真实消费者只有离屏回放，
+//   默认全录会让它录下 Optional op（drawShadow）然后回放时响亮失败。
 check(
-    'Canvas · Recording 默认能力 = Raster 支持面（离屏回放端，不录 Optional）',
-    $capsRec->capabilities() === RasterCanvas::supportedCapabilities()
+    'Canvas · Recording 默认能力 = soft-raster（离屏回放端，不录 Optional）',
+    $capsRec->capabilities()->profile() === CanvasCapabilities::PROFILE_SOFT_RASTER
+        && !$capsRec->capabilities()->supports(CanvasCapabilities::OP_SHADOW)
 );
 check(
-    'Canvas · Recording 显式传 ALL_MASK ⇒ 全录（"回放裁决"模式仍可用）',
-    (new RecordingCanvas(new DisplayList(), CanvasCapabilities::ALL_MASK))->capabilities()
-        === CanvasCapabilities::ALL_MASK
+    'Canvas · Recording 显式传 skia-cpu 能力表 ⇒ 全录（"回放裁决"模式仍可用）',
+    (new RecordingCanvas(
+        new DisplayList(),
+        CanvasCapabilities::forProfile(CanvasCapabilities::PROFILE_SKIA_CPU),
+    ))->capabilities()->supports(CanvasCapabilities::OP_SHADOW)
 );
 
 // ── 路径填充 / 描边 / 曲线：Core 层 path 的双后端同构 ────────────────────
@@ -2586,26 +2594,29 @@ $notdef = $registry->faceFor(0x1F600, FontFamily::sans(), FontWeight::Regular, F
 check('Text · 链上都不含 ⇒ 兜底 face（布局不塌、但不画方框）', !$notdef->hasGlyph(0x1F600) && $notdef->glyphAdvance(0x1F600) === 1.0 && $notdef->rasterize(0x1F600, 16.0) === null);
 
 // 行高（§8.2 坑 3）
-$hello = $textMetrics->layout('Hello', $body, INF, $unit);
+$hello = $textMetrics->layout('Hello', $body, INF);
 check('Text · 行高 = (lineGap + (ascent+descent) × lineHeight) × size', abs($hello->lines[0]->height - 16.8) < 1e-9, (string) $hello->lines[0]->height);
 check('Text · INF 不限宽 ⇒ 不折行', $hello->lineCount() === 1);
 
 // 断行（§13.1 C5 的溢出契约）
-$latinWrapped = $textMetrics->layout('Hello Drift', $body, 40.0, $unit);
+$latinWrapped = $textMetrics->layout('Hello Drift', $body, 40.0);
 check(
     'Text · 拉丁整词不被劈开（放不下就溢出，不静默折断）',
     $latinWrapped->lineCount() === 2
         && substr('Hello Drift', $latinWrapped->lines[0]->textStart, $latinWrapped->lines[0]->textLength) === 'Hello',
     (string) $latinWrapped->lineCount()
 );
-// 期望值 55 → 45 是 §24.2 #20 的步进语义变化（拉丁 0.75em → 0.625em），不是回归
-// 45 → 35：拉丁 advance 由固定 0.625em 改为真字体值（§24.2 #21）
-check('Text · 行尾空白被修剪（不参与宽度）', $latinWrapped->lines[0]->width === 35.0, (string) $latinWrapped->lines[0]->width);
-check('Text · CJK 按字边界断行', $textMetrics->layout('中文断行测试', $body, 30.0, $unit)->lineCount() === 3);
+// 行尾空白不进行宽：首行宽 = 纯词宽（逻辑单位分数，不再按设备像素取整）
+check(
+    'Text · 行尾空白被修剪（不参与宽度）',
+    abs($latinWrapped->lines[0]->width - $textMetrics->advance('Hello', $body)) < 1e-9,
+    (string) $latinWrapped->lines[0]->width
+);
+check('Text · CJK 按字边界断行', $textMetrics->layout('中文断行测试', $body, 30.0)->lineCount() === 3);
 
 // 禁则（§8.3 对策 ②）：闭标点不落行首
 $rule = '中文，测试。';
-$ruleWrapped = $textMetrics->layout($rule, $body, 34.0, $unit);
+$ruleWrapped = $textMetrics->layout($rule, $body, 34.0);
 $lineHeads = [];
 foreach ($ruleWrapped->lines as $line) {
     $lineHeads[] = substr($rule, $line->textStart, 3);
@@ -2617,11 +2628,11 @@ check(
 );
 
 // 空文本 / 硬换行 / 省略号
-$empty = $textMetrics->layout('', $body, INF, $unit);
+$empty = $textMetrics->layout('', $body, INF);
 check('Text · 空文本仍有一行高（不塌成 0）', $empty->lineCount() === 1 && $empty->height > 0.0);
-check('Text · 硬换行按 \\n 断', $textMetrics->layout("a\nb\nc", $body, INF, $unit)->lineCount() === 3);
+check('Text · 硬换行按 \\n 断', $textMetrics->layout("a\nb\nc", $body, INF)->lineCount() === 3);
 
-$clamped = $textMetrics->layout('Hello Drift Framework', $body->withMaxLines(2)->withEllipsize(true), 60.0, $unit);
+$clamped = $textMetrics->layout('Hello Drift Framework', $body->withMaxLines(2)->withEllipsize(true), 60.0);
 $lastLine = $clamped->lines[$clamped->lineCount() - 1];
 $lastRun = $lastLine->runs[count($lastLine->runs) - 1];
 $lastGlyph = $lastRun->glyphs[count($lastRun->glyphs) - 1];
@@ -2629,21 +2640,20 @@ check('Text · 省略号：行数被 maxLines 夹住', $clamped->lineCount() ===
 check('Text · 省略号：末行以 U+2026 结尾', $lastGlyph->codepoint === TextLayout::ELLIPSIS);
 check('Text · 省略号：末行宽度不超 maxWidth', $lastLine->width <= 60.0, (string) $lastLine->width);
 
-// 缓存归实现内部，键 = (text, style, maxWidth, scale)（§7.1 / §8.1）
+// 缓存归实现内部，键 = (text, style, maxWidth)（§7.1 / §8.1）；布局与 DPR 无关
 $probe = new DeterministicMetricsProvider($registry, new DeterministicShaper());
-$probe->layout('Cache Probe', $body, INF, $unit);
-$probe->layout('Cache Probe', $body, INF, $unit);
+$probe->layout('Cache Probe', $body, INF);
+$probe->layout('Cache Probe', $body, INF);
 check('Text · 同键复用（不重复排版）', $probe->cachedCount() === 1, (string) $probe->cachedCount());
-$probe->layout('Cache Probe', $body->withSize(15.0), INF, $unit);
-$probe->layout('Cache Probe', $body, 100.0, $unit);
-$probe->layout('Cache Probe', $body, INF, Scale::of(1.5));
-$probe->layout('Cache Probe', $body->withAlign(TextAlign::Center), INF, $unit);
-$probe->layout('Cache Probe Other', $body, INF, $unit);
-check('Text · 键的四个分量都参与（text/style/maxWidth/scale）', $probe->cachedCount() === 6, (string) $probe->cachedCount());
+$probe->layout('Cache Probe', $body->withSize(15.0), INF);
+$probe->layout('Cache Probe', $body, 100.0);
+$probe->layout('Cache Probe', $body->withAlign(TextAlign::Center), INF);
+$probe->layout('Cache Probe Other', $body, INF);
+check('Text · 键的三个分量都参与（text/style/maxWidth）', $probe->cachedCount() === 5, (string) $probe->cachedCount());
 
 // 光标唯一入口 / advance
 check('Text · indexAt 落在正确的码位', $hello->indexAt(12.0, 8.0) === 1);
-check('Text · advance() 与单行 layout 宽度一致', abs($textMetrics->advance('Hello', $body, $unit) - $hello->width) < 1e-9);
+check('Text · advance() 与单行 layout 宽度一致', abs($textMetrics->advance('Hello', $body) - $hello->width) < 1e-9);
 
 // 光栅：位图即 em 盒，未覆盖不画方框
 $bitmap = $latinFace->rasterize(0x41, 14.0);
@@ -2688,7 +2698,7 @@ check('Text · 降采样尺寸仍随 pixelSize 缩放（灰度不改几何）', 
 // 这条钉**消费链**（blend 真的按 alpha 混合了），不是钉实现。
 $grayCanvas = new RasterCanvas(24, 24, null, $unit);
 $grayCanvas->clear(Color::fromRgb(255, 255, 255));
-$grayPara = $textMetrics->layout('中', $body, INF, $unit);
+$grayPara = $textMetrics->layout('中', $body, INF);
 $grayCanvas->drawParagraph($grayPara, Paint::fill(Color::fromRgb(0, 0, 0)), 2.0, 2.0);
 $grayPixels = 0;
 for ($gy = 0; $gy < $grayCanvas->height(); $gy++) {
@@ -2721,7 +2731,7 @@ check('Text · 未实现就说是未实现（不静默忽略注册）', str_cont
 fresh($log);
 $black = Color::fromRgb(0, 0, 0);
 $textScale = Scale::of(1.0);
-$textParagraph = $textMetrics->layout('Hello', $body, INF, $textScale);
+$textParagraph = $textMetrics->layout('Hello', $body, INF);
 $textList = new DisplayList();
 (new RecordingCanvas($textList))->drawParagraph($textParagraph, Paint::fill($black), 0.0, 0.0);
 check('Rendering · 段落录制成一条命令', $textList->count() === 1 && $textList->opAt(0) === DisplayList::OP_DRAW_PARAGRAPH);
@@ -2755,7 +2765,7 @@ check('Rendering · 裁剪对文本生效（区内画、区外挡）', $clippedI
 
 // 没有位图的字形（兜底 face）不画 —— 不是画一个方框顶上
 $blankList = new DisplayList();
-$blankParagraph = $textMetrics->layout("\u{1F600}", $body, INF, $textScale);
+$blankParagraph = $textMetrics->layout("\u{1F600}", $body, INF);
 (new RecordingCanvas($blankList))->drawParagraph($blankParagraph, Paint::fill($black), 0.0, 0.0);
 $blankCanvas = new RasterCanvas(32, 20, Color::white(), $textScale);
 $blankList->replay($blankCanvas);

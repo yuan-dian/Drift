@@ -17,7 +17,7 @@ use Drift\Text\Paragraph;
  * `Paint::$strokeWidth`、虚线、阴影各长度、`$sigma`、字号是**逻辑长度**（画布只乘 dpr）。
  * 实现一律经 `Scale`（`deviceRect` / `deviceX` / `deviceY` / `deviceLength`）换算，
  * 后端之间只传设备单位。
- * 能力位见 `CanvasCapabilities::CAP_*`；`capabilities()` 返回掩码，调用方查一次即可。
+ * 能力按 profile 登记在 `CanvasCapabilities`；`capabilities()` 返回能力表，调用方查一次即可。
  *
  * @api extension
  */
@@ -67,11 +67,11 @@ interface Canvas
     public function drawParagraph(Paragraph $paragraph, Paint $paint, float $x = 0.0, float $y = 0.0): void;
 
     /**
-     * 能力位掩码（`CanvasCapabilities::CAP_*`）。
+     * 能力表（op → exact / approximate / unsupported）。
      *
-     * 录制画布返回**回放端**的能力，默认取 `RasterCanvas::supportedCapabilities()`，不是全量。
+     * 录制画布返回**回放端**的能力，默认取 `soft-raster`，不是全量。
      */
-    public function capabilities(): int;
+    public function capabilities(): CapabilityTable;
 
     /** 内接椭圆，Core 层。 */
     public function drawEllipse(Rect $rect, Paint $paint): void;

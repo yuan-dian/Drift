@@ -22,7 +22,7 @@ final class BackendBranchGood extends CustomPainter
     {
         // 正确形态：查能力位，按位取舍，永不判 `instanceof RasterCanvas`
         $caps = $canvas->capabilities();
-        $color = ($caps & CanvasCapabilities::CAP_PATH) !== 0
+        $color = $caps->supports(CanvasCapabilities::OP_PATH)
             ? Color::black()
             : Color::fromRgb(60, 60, 60);
         $canvas->drawRect(new Rect(0.0, 0.0, 10.0, 10.0), Paint::fill($color));

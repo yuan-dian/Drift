@@ -83,7 +83,7 @@ final class HelloAppTest extends SmokeTestCase
 
         $shiftCanvas = new RasterCanvas(320, 240, Color::white(), Scale::of(1.0));
         $shiftCanvas->translate(50.0, 20.0);
-        $shiftPara = $context->metrics()->layout('Hi', TextStyle::of(14.0), INF, Scale::of(1.0));
+        $shiftPara = $context->metrics()->layout('Hi', TextStyle::of(14.0), INF);
         $shiftList = new DisplayList();
         (new RecordingCanvas($shiftList))->drawParagraph($shiftPara, Paint::fill(Color::black()), 0.0, 0.0);
         $shiftList->replay($shiftCanvas);

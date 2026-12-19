@@ -703,9 +703,7 @@ function main(): void
         ? $surface->backend()->value
         : 'unknown';
     echo '[BACKEND] ' . $backend . "\n";
-    if (\function_exists('drift_skia_font_ready')) {
-        echo '[FONT] ready=' . (\drift_skia_font_ready() ? '1' : '0') . "\n";
-    }
+    echo '[FONT] ready=' . (\Drift\Text\FontLocator::fontFiles() === [] ? '0' : '1') . "\n";
     echo "surface ready\n";
 
     $app = new X11ProbeApplication();

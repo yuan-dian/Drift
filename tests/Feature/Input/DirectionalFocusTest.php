@@ -100,10 +100,13 @@ final class DirectionalFocusTest extends SmokeTestCase
     /** 竖列 A/B 下面接一个横排 C/D：一次布局同时量两个轴 */
     private function twoAxes(): Application
     {
+        // 四个按钮同尺寸：方向键判据只看几何，不被不同字形的步进宽度带偏
+        $button = static fn(string $label): Widget => Button::make($label)->boxSize(80.0, 32.0);
+
         return $this->app(Column::make()->paddingAll(12.0)->children([
-            Button::make('A'),
-            Button::make('B'),
-            Row::make()->children([Button::make('C'), Button::make('D')]),
+            $button('A'),
+            $button('B'),
+            Row::make()->children([$button('C'), $button('D')]),
         ]));
     }
 

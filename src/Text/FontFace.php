@@ -26,6 +26,15 @@ interface FontFace
 
     public function hasGlyph(int $codepoint): bool;
 
+    /**
+     * 后端资源键：`ttf:<路径>` 指到具体字体文件（后端按它打开同一份字体）；
+     * 内置位图面 / 兜底面没有后端可解析的文件，返回 `bitmap:*` / `notdef`。
+     */
+    public function fontKey(): string;
+
+    /** 码位 → 该面内的字形号；`0` = 此面没有该字形 */
+    public function glyphId(int $codepoint): int;
+
     /** 步进宽度，**em 的倍数** */
     public function glyphAdvance(int $codepoint): float;
 

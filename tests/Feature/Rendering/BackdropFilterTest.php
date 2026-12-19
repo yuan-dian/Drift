@@ -232,9 +232,9 @@ final class BackdropFilterTest extends SmokeTestCase
     {
         $raster = new RasterCanvas(200, 200, Color::white(), Scale::of(1.0));
         check(
-            'Canvas · Raster 也置 CAP_BACKDROP（近似 = 不模糊，与 CAP_LAYER 同档）',
-            ($raster->capabilities() & CanvasCapabilities::CAP_BACKDROP) !== 0,
-            'caps=' . $raster->capabilities(),
+            'Canvas · Raster 也声明 backdrop（近似 = 不模糊，与 layer 同档）',
+            $raster->capabilities()->supports(CanvasCapabilities::OP_BACKDROP),
+            'profile=' . $raster->capabilities()->profile(),
         );
     }
 

@@ -199,31 +199,45 @@ final class TextBoundary
     }
 
     /**
-     * `$offset` 起（或包住它）的字符 → `[码位, 起点, 终点]`。
-     * `boundaryBefore()` 在字符内部给的是段首，所以内部偏移也能拿到整字。
+     * `$offset` 起（或包住它）的**字素** → `[定类码位, 簇首, 簇末]`。
+     *
+     * ★ 扫描单位是字素，不是码位：组合字素（基字 + 变音符）里两码位可能分属
+     *   不同类（CJK + LATIN），按码位扫会在字素中间断词 —— Ctrl+← 落进簇内、
+     *   双击只选半个音标。与 `TextDraft` 同走 {@see Grapheme}，边界口径不分叉。
+     * ★ 定类码位取簇首：UAX #29 簇首就是基字，整簇一个类；异常输入全由 mark
+     *   组成时簇首是 mark，按它自身归类即可，不额外查一张记号表。
      *
      * @return array{0: int, 1: int, 2: int}|null
      */
     private static function at(string $text, int $offset): ?array
     {
         $char = Utf8::charAt($text, $offset);
+        if ($char === null) {
+            return null;
+        }
 
-        return $char === null ? null : [$char[0], $char[1], $char[1] + $char[2]];
+        $start = Grapheme::before($text, $char[1]);
+        $end = Grapheme::after($text, $start);
+
+        return [Utf8::charAt($text, $start)[0], $start, $end];
     }
 
-    /** 终点恰好是 `$end` 的字符；`$end` 为 0 时没有左邻。 */
+    /** 终点恰好是 `$end` 的字素；`$end` 为 0 时没有左邻。 */
     private static function endingAt(string $text, int $end): ?array
     {
         if ($end <= 0) {
             return null;
         }
+        if ($end > \strlen($text)) {
+            return null;
+        }
 
-        return self::at($text, Utf8::boundaryBefore($text, $end - 1));
+        return self::at($text, Grapheme::before($text, $end - 1));
     }
 
     /**
-     * 第一个起点 ≥ `$offset` 的字符。落在字符内部时取该字符的终点（下一个起点），
-     * 与旧的 `indexAtOrAfter()` 一致。
+     * 第一个起点 ≥ `$offset` 的字素。落在簇内部时取下一簇的起点，
+     * 与旧的 `firstAtOrAfter()` 一致（插入符在字素内时向后跳到整字素之后）。
      */
     private static function firstAtOrAfter(string $text, int $offset, int $length): ?array
     {
@@ -231,10 +245,11 @@ final class TextBoundary
             return null;
         }
 
-        $boundary = Utf8::boundaryBefore($text, $offset);
-        $start = $boundary === $offset ? $offset : Utf8::boundaryAfter($text, $offset);
+        // offset 本身是簇首 ⇒ 就是这一簇；落在簇内 ⇒ 取下一簇起点。
+        $head = Grapheme::before($text, $offset);
+        $start = $head === $offset ? $offset : Grapheme::after($text, $head);
 
-        return self::at($text, $start);
+        return self::at($text, $start < $length ? $start : $offset);
     }
 
     /** 词字符 = 拉丁词 或 CJK（"取侧"只看这条，不看细分四类） */

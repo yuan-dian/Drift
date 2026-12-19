@@ -25,7 +25,7 @@ use Drift\Text\Paragraph;
  *
  * @api
  */
-final class RasterCanvas implements Canvas
+final class RasterCanvas implements SurfaceCanvas
 {
     private string $pixels;
     private float $offsetX = 0.0;
@@ -40,6 +40,8 @@ final class RasterCanvas implements Canvas
     private ?Matrix2D $transform = null;
     private Rect $clip;
     private readonly Scale $scale;
+
+    private ?CapabilityTable $capabilityTable = null;
 
     /** @var list<array{float, float, ?Matrix2D}> 变换栈：[offsetX, offsetY, transform]（裁剪独立成栈） */
     private array $stack = [];
@@ -123,6 +125,21 @@ final class RasterCanvas implements Canvas
     public function toRgba(): string
     {
         return $this->pixels;
+    }
+
+    /** 软光栅没有原生资源：永远可用、无直贴句柄、释放是空操作 */
+    public function isValid(): bool
+    {
+        return true;
+    }
+
+    public function nativeHandle(): ?int
+    {
+        return null;
+    }
+
+    public function dispose(): void
+    {
     }
 
     /** 读一个像素（**预乘** RGBA，见 `toRgba()`） */
@@ -327,27 +344,10 @@ final class RasterCanvas implements Canvas
     }
 
 
-    /**
-     * 软光栅的支持面（静态；`RecordingCanvas` 按回放端降级要用它）。
-     *
-     * ★ 平铺叶子常量一次 `|`：tpc 对常量链会生成引用未声明临时量的坏代码，
-     *   故不复用 `ALL_MASK`。
-     */
-    public static function supportedCapabilities(): int
+    public function capabilities(): CapabilityTable
     {
-        return CanvasCapabilities::CAP_ELLIPSE | CanvasCapabilities::CAP_LINE
-            | CanvasCapabilities::CAP_GRADIENT | CanvasCapabilities::CAP_DASH
-            | CanvasCapabilities::CAP_CLIP_PATH | CanvasCapabilities::CAP_PATH
-            | CanvasCapabilities::CAP_LAYER | CanvasCapabilities::CAP_IMAGE
-            | CanvasCapabilities::CAP_BACKDROP;
-    }
-
-    public function capabilities(): int
-    {
-        // Extended 位都是"产出了像素但近似"：虚线在矩形/椭圆描边退化、层不透明度是
-        // 乘数、图像最近邻、`blurBackdrop` 是空实现。能力位只回答"能不能画"，
-        // 逐位的近似登记在 `CanvasCapabilities::SEMANTICS`。
-        return self::supportedCapabilities();
+        return $this->capabilityTable
+            ??= CanvasCapabilities::forProfile(CanvasCapabilities::PROFILE_SOFT_RASTER);
     }
 
     /**

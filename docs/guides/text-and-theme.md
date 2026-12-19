@@ -103,15 +103,16 @@ Card::make($x)->border($c, 0.0) // 明确无边框
 |---|---|---|
 | 度量 | `TextMetricsProvider` | `DeterministicMetricsProvider` |
 | 整形 | `TextShaper` | `DeterministicShaper` |
+| 整形端口 | `TextShapingPort` | `NativeTextShaping`（AOT 桥）/ 逐码点回退 |
 | 字体集合 | `FontCollection` | `DeterministicFontCollection` |
 | 字体管理 | `FontManager` / `FontLocator` | `DeterministicFontManager` |
 | 字体面 | `FontFace` | `TtfFace` / `BitmapFontFace` / `NotdefFontFace` |
 
-度量归 Drift 自己，不外包给系统 API：系统文本 API 在无窗、跨平台下不可复现，而确定性实现保证同输入同像素。`TextLayout::layout()` 把"文本 + 样式 + 最大宽 + 缩放"排成 `Paragraph`；字形位图在回放时才产生（`Canvas::drawParagraph()` 存 `Paragraph` 引用），录制代价与字形数无关。
+度量归 Drift 自己，不外包给系统 API：系统文本 API 在无窗、跨平台下不可复现，而确定性实现保证同输入同像素。`TextLayout::layout()` 把"文本 + 样式 + 最大宽"排成 `Paragraph`；字形位图在回放时才产生（`Canvas::drawParagraph()` 存 `Paragraph` 引用），录制代价与字形数无关。
 
-`FontFamily` 声明字体族，`DeterministicFontCollection` 按 `FontFace` 顺序回退。需要新增字体能力时接到这条链上，不要在绘制点临时判断。
+`FontFamily` 声明字体族，`DeterministicFontCollection` 按 `FontFace` 顺序回退。需要新增字体能力时接到这条链上，不要在绘制点临时判断。同一字体面内的 kerning / ligature / mark 定位由 `TextShapingPort` 整形（AOT 下是 `NativeTextShaping` → `drift_text_shape` 的 HarfBuzz 桥，强制 LTR，bidi 尚未做）；桥不可用或输出不可信时退回逐码点度量。
 
-Skia 光栅后端的**字面来源**是另一条链：exe 旁可选 `fonts/`（Noto Sans SC，确定性 / 离线）→ 系统字体目录（Windows `C:\Windows\Fonts`、Linux `/usr/share/fonts` 等，默认路径）→ 都拿不到时 `drift_skia_font_ready()` 报 false，由 PHP 侧记 Diagnostic。系统拉丁面缺字时按码点回退到 CJK 面（微软雅黑 / Noto CJK 等），所以不带字体包也能显示中文；但跨机字形仍可能不同，要确定性渲染就随包带 `fonts/`。探针可用 `DRIFT_DISABLE_BUNDLED_FONTS=1` 与 `DRIFT_DISABLE_SYSTEM_FONTS=1` 单独验每层。
+Skia 光栅后端的**字面来源**归文本系统：`FontLocator::fontFiles()` 先找包内 `fonts/`（Noto Sans SC 常规 / 粗体，确定性 / 离线），再按平台找系统字体（Windows `segoeui` / `Deng`、macOS `Arial` / `Arial Unicode`、Linux `DejaVu Sans` / `Noto Sans CJK`，只收单 face TTF/OTF）；`AppScope::metrics()` 把找到的文件逐个注册为 `TtfFace`，一个都找不到才退回内置位图面并记 Diagnostic。每个字体面给出 `fontKey()`（`ttf:<路径>`）与 `glyphId()`，`SkiaCanvas` 按 `fontKey + glyphId` 过桥，后端只打开对应字体文件并按给定字形号绘制，不按码位选面或回退；`glyphId = 0` 不画。所以不带字体包也能显示中文（系统字体兜底），但跨机字形仍可能不同，要确定性渲染就随包带 `fonts/`。探针可用 `DRIFT_DISABLE_BUNDLED_FONTS=1` 与 `DRIFT_DISABLE_SYSTEM_FONTS=1` 单独验每层。
 
 ### 成熟框架怎么做回退（对照）
 

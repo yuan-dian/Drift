@@ -7,7 +7,6 @@ use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Rendering\CanvasCapabilities;
 use Drift\Rendering\DisplayList;
 use Drift\Rendering\LayerCache;
-use Drift\Rendering\RasterCanvas;
 use Drift\Rendering\RecordingCanvas;
 
 /**
@@ -23,7 +22,7 @@ final class LayerCacheCapabilityTest extends SmokeTestCase
     {
         $cache = new LayerCache();
 
-        $full = CanvasCapabilities::ALL_MASK;
+        $full = CanvasCapabilities::forProfile(CanvasCapabilities::PROFILE_SKIA_CPU);
         $sinkA = new RecordingCanvas(new DisplayList(), $full);
         check(
             'LayerCache · 首帧返回录制画布',
@@ -37,7 +36,7 @@ final class LayerCacheCapabilityTest extends SmokeTestCase
             $cache->beginRecord($same, 10.0, 10.0) === null,
         );
 
-        $other = new RecordingCanvas(new DisplayList(), RasterCanvas::supportedCapabilities());
+        $other = new RecordingCanvas(new DisplayList(), CanvasCapabilities::forProfile(CanvasCapabilities::PROFILE_SOFT_RASTER));
         check(
             'LayerCache · 回放端能力变了 ⇒ 必须重录，不许回放旧命令流',
             $cache->beginRecord($other, 10.0, 10.0) !== null,

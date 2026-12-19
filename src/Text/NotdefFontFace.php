@@ -53,6 +53,17 @@ final class NotdefFontFace implements FontFace
         return false;
     }
 
+    /** 兜底面没有字形，也没有后端可解析的字体文件 */
+    public function fontKey(): string
+    {
+        return 'notdef';
+    }
+
+    public function glyphId(int $codepoint): int
+    {
+        return 0;
+    }
+
     public function glyphAdvance(int $codepoint): float
     {
         if ($codepoint < 0x20 || $codepoint === 0x7F) {

@@ -61,7 +61,7 @@ final class P4Painter extends CustomPainter
         $caps = $canvas->capabilities();
 
         // 软阴影：卡片背后（drawShadow，alpha = 浓度，不是额外乘算）
-        if (($caps & CanvasCapabilities::CAP_SHADOW) !== 0) {
+        if ($caps->supports(CanvasCapabilities::OP_SHADOW)) {
             $canvas->drawShadow(new Shadow(new Rect(10.0, 8.0, 130.0, 60.0), new Color(0, 0, 0, 60), 8.0, 3.0, 4.0, 6.0));
         }
 
@@ -79,7 +79,7 @@ final class P4Painter extends CustomPainter
         $canvas->popLayer();
 
         // 图像：渐变 swatch（drawImage，内存 RGBA 字节串过桥）
-        if (($caps & CanvasCapabilities::CAP_IMAGE) !== 0) {
+        if ($caps->supports(CanvasCapabilities::OP_IMAGE)) {
             $canvas->drawImage($this->makeSwatch(48, 48), null, new Rect(144.0, 15.0, 48.0, 48.0));
         }
 

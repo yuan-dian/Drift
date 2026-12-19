@@ -4,13 +4,13 @@ declare(strict_types=1);
 namespace Drift\Text;
 
 use Drift\Geometry\Rect;
-use Drift\Geometry\Scale;
 
 /**
  * 不可变排版结果（值对象，不是句柄）。
  *
  * Skia 后端若缓存 `skia::textlayout::Paragraph`，那是 `TextMetricsProvider`
- * 实现内部的私有细节，不上公共接口；缓存键 = `(text, style, maxWidth, scale)`。
+ * 实现内部的私有细节，不上公共接口；缓存键 = `(text, style, maxWidth)`。
+ * 布局 DPR 无关：同一份段落跨屏换 DPI 复用，设备量化归绘制侧。
  *
  * @api
  */
@@ -28,7 +28,7 @@ final readonly class Paragraph
     }
 
     /**
-     * 缓存键：`(text, style, maxWidth, scale)`，直接是**拼接好的串**，不做摘要。
+     * 缓存键：`(text, style, maxWidth)`，直接是**拼接好的串**，不做摘要。
      *
      * ★ 不 `hash('sha256')`：`TextMetricsProvider` 每次排版前都要算一遍，长文本
      *   上摘要本身就要 2µs（实测 3.6KB），而 PHP 数组键的内部哈希已经是 O(n)
@@ -38,23 +38,22 @@ final readonly class Paragraph
      * ★ `TextMetricsProvider` 排版前就要算键，所以只暴露静态版 —— 结果对象的实例
      *   缓存键没有消费者，留着只会多一处"看起来能用"的承诺（A106 复审）。
      */
-    public static function keyFor(string $text, TextStyle $style, float $maxWidth, Scale $scale): string
+    public static function keyFor(string $text, TextStyle $style, float $maxWidth): string
     {
         return implode("\x1f", [
             $text,
             $style->cacheKey(),
             (string) $maxWidth,
-            (string) $scale->dpr,
         ]);
     }
 
     /**
-     * 富文本缓存键：各 span 的 (text, 样式) + 段落样式 + maxWidth + scale。
+     * 富文本缓存键：各 span 的 (text, 样式) + 段落样式 + maxWidth。
      * 不含颜色：颜色不影响排版，进键会让"只换颜色"也整段重排。
      *
      * @param list<TextSpan> $spans
      */
-    public static function keyForSpans(array $spans, TextStyle $style, float $maxWidth, Scale $scale): string
+    public static function keyForSpans(array $spans, TextStyle $style, float $maxWidth): string
     {
         $parts = [];
         foreach ($spans as $span) {
@@ -66,7 +65,6 @@ final readonly class Paragraph
             implode("\x1e", $parts),
             $style->cacheKey(),
             (string) $maxWidth,
-            (string) $scale->dpr,
         ]);
     }
 
@@ -104,11 +102,23 @@ final readonly class Paragraph
         $pen = $line->offsetX;
         foreach ($line->runs as $run) {
             foreach ($run->glyphs as $glyph) {
-                $midpoint = $pen + $glyph->advance / 2.0;
-                if ($x < $midpoint) {
-                    return $glyph->cluster;
+                $end = $pen + $glyph->advance;
+                if ($x < $end) {
+                    // ★ 与 caretXInLine() 严格互逆：x 落在字形覆盖的宽度内时，按
+                    //   该比例反算它属于 cluster 区间的哪个字节。ligature / 组合
+                    //   字素的一个字形跨多字节，中点法会永远命不中区间内的字节。
+                    //   advance=0（mark）或单字节簇 ⇒ 返回簇首，与旧行为一致。
+                    $start = $glyph->cluster;
+                    $span = $glyph->clusterEnd() - $start;
+                    if ($span > 1 && $glyph->advance > 0.0) {
+                        $ratio = ($x - $pen) / $glyph->advance;
+                        $ratio = $ratio < 0.0 ? 0.0 : $ratio;
+                        $byte = $start + (int) ($ratio * $span);
+                        return $byte < $glyph->clusterEnd() ? $byte : $start;
+                    }
+                    return $start;
                 }
-                $pen += $glyph->advance;
+                $pen = $end;
             }
         }
 
@@ -213,9 +223,18 @@ final readonly class Paragraph
 
         foreach ($line->runs as $run) {
             foreach ($run->glyphs as $glyph) {
-                // cluster 是字形在源文本里的起始字节；落在这个字形之前 ⇒ 就是它左边
-                if ($glyph->cluster >= $offset) {
-                    return $pen;
+                $start = $glyph->cluster;
+                $end = $glyph->clusterEnd();
+                if ($offset >= $start && $offset < $end) {
+                    // ★ 一个字形可能覆盖多个字节（ligature / 组合字素）：在这段 cluster
+                    //   内按字节位置线性插值，光标才落得进 "fi" 中间。单字节字形 span=1
+                    //   时插值退化为 0，与旧实现「吸附到字形左边」逐值相同。
+                    //   advance=0 的 mark 字形插不出位置 ⇒ 吸附簇首，不除零。
+                    $span = $end - $start;
+                    if ($span <= 1 || $glyph->advance <= 0.0) {
+                        return $pen;
+                    }
+                    return $pen + ($offset - $start) / $span * $glyph->advance;
                 }
                 $pen += $glyph->advance;
             }

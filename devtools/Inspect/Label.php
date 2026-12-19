@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Drift\DevTools\Inspect;
 
 use Drift\Geometry\Rect;
-use Drift\Geometry\Scale;
 use Drift\Rendering\Canvas;
 use Drift\Rendering\ColorToken;
 use Drift\Rendering\Paint;
@@ -17,7 +16,7 @@ use Drift\Theme\ThemeData;
 /**
  * 叠加层上的小标签：`320×48` 这种"值就在框边上"的读数。
  *
- * 度量器按 `(文本, 样式, 宽度, 缩放)` 缓存段落且**没有上限**，接口上也没有
+ * 度量器按 `(文本, 样式, 宽度)` 缓存段落且**没有上限**，接口上也没有
  * `clearCache()`。叠加层每帧标"当前尺寸"会在拖窗口时灌进无界的新键 —— 又是"用了没定界"，
  * 所以这里超过 `CACHE_MAX` 整体清空；不做 LRU，因为文本种类少，下一帧重排比维护访问序便宜。
  * 碰不到度量器自己的缓存（强行清会连带清掉应用的段落缓存），真正的定界在 {@see Inspector}：
@@ -119,6 +118,6 @@ final class Label
             $this->cache = [];
         }
 
-        return $this->cache[$text] = $metrics->layout($text, $style, \INF, Scale::of(1.0));
+        return $this->cache[$text] = $metrics->layout($text, $style, \INF);
     }
 }

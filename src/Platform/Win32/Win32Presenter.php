@@ -3,9 +3,8 @@ declare(strict_types=1);
 
 namespace Drift\Platform\Win32;
 
-use Drift\Rendering\Canvas;
 use Drift\Rendering\RgbaPresenter;
-use Drift\Rendering\SkiaCanvas;
+use Drift\Rendering\SurfaceCanvas;
 
 use function drift_win_present;
 use function drift_win_present_skia;
@@ -21,25 +20,22 @@ use function drift_win_present_skia;
  */
 final class Win32Presenter extends RgbaPresenter
 {
-    public function present(int $windowHandle, Canvas $canvas, int $width, int $height): void
+    public function present(int $windowHandle, SurfaceCanvas $canvas, int $width, int $height): void
     {
-        if ($width <= 0 || $height <= 0) {
-            parent::present($windowHandle, $canvas, $width, $height);
+        if (!$canvas->isValid()) {
+            $canvas->dispose();
 
             return;
         }
 
-        if ($canvas instanceof SkiaCanvas) {
-            if (!$canvas->isValid()) {
+        if ($width > 0 && $height > 0) {
+            $native = $canvas->nativeHandle();
+            if ($native !== null) {
+                drift_win_present_skia($windowHandle, $native);
                 $canvas->dispose();
 
                 return;
             }
-
-            drift_win_present_skia($windowHandle, $canvas->handle());
-            $canvas->dispose();
-
-            return;
         }
 
         parent::present($windowHandle, $canvas, $width, $height);

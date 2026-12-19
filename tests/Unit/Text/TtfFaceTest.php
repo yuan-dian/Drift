@@ -5,7 +5,6 @@ namespace Drift\Dev\Tests\Unit\Text;
 
 use Drift\Dev\Smoke\App\ModalApplication;
 use Drift\Dev\Tests\Support\SmokeTestCase;
-use Drift\Geometry\Scale;
 use Drift\Text\DeterministicFontManager;
 use Drift\Text\FontLocator;
 use Drift\Text\TextStyle;
@@ -25,8 +24,8 @@ use Drift\Text\TtfFace;
  * ## 判据必须能区分 TTF 与位图
  *
  * 中文表外字两边都是 1.0em（分不出来），所以取 'Ω'（TTF 0.758 / notdef 猜 0.5）
- * 与 '—'（TTF 0.894 / notdef 猜 0.5）。集成那条还按**量化后**写期望：0.758 × 14
- * = 10.612 ⇒ 11，而 notdef 对 Ω 猜 0.5em ⇒ 7 —— 静默退回位图会当场红。
+ * 与 '—'（TTF 0.894 / notdef 猜 0.5）。集成那条按逻辑单位写期望：0.758 × 14
+ * = 10.612，而 notdef 对 Ω 猜 0.5em ⇒ 7 —— 静默退回位图会当场红。
  *
  * ## 框架借鉴与排坑
  *
@@ -45,7 +44,6 @@ final class TtfFaceTest extends SmokeTestCase
         $latinFace = $fontManager->faces()[0];
         $cjkFace = $fontManager->faces()[1];
         $body = TextStyle::of(14.0);
-        $unit = Scale::of(1.0);
 
         $fontPath = FontLocator::find('NotoSansSC-Regular.ttf');
         check('Text · 字体文件能定位（分发形态：fonts/ 或 cpp/fonts）', $fontPath !== null, (string) $fontPath);
@@ -95,12 +93,11 @@ final class TtfFaceTest extends SmokeTestCase
 
         // —— 集成：Application::metrics() 真的接了真字体（不是静默退回位图）
         $ttfApp = new ModalApplication();
-        $ttfAdvance = $ttfApp->metrics()->advance('Ω', $body, $unit);
-        //    ★ 期望值要按**量化后**写：`DeterministicShaper` 把步进 round 到设备像素
-        //      （§8.2 坑 4），0.758 × 14 = 10.612 ⇒ 11。notdef 对 Ω 猜 0.5em ⇒ 7 —— 两者可分。
+        $ttfAdvance = $ttfApp->metrics()->advance('Ω', $body);
+        //    ★ 布局是逻辑单位：0.758 × 14 = 10.612，不按 dpr 取整；notdef 猜 0.5em ⇒ 7。
         check(
-            'Text · Application::metrics() 已接真字体（Ω 宽 11px，不是 notdef 猜的 7px）',
-            abs($ttfAdvance - 11.0) < 1e-9,
+            'Text · Application::metrics() 已接真字体（Ω 宽 10.612，不是 notdef 猜的 7）',
+            abs($ttfAdvance - 0.758 * 14.0) < 1e-9,
             sprintf('%.4f（notdef 会是 7.0）', $ttfAdvance),
         );
 
