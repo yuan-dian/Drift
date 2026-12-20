@@ -124,7 +124,7 @@ final class TextLayout
         $ellipsize = $style->ellipsize;
 
         // 行高与基线取**回退链首**（最匹配的那个 face）—— 空文本也要有行高，否则塌成 0
-        $chain = $collection->resolve($style->family, $style->weight, $style->slant);
+        $chain = $collection->resolve($style->family, $style->weight, $style->slant, $style->width, $style->variations);
         if ($chain === []) {
             Errors::report('文本栈：家族「' . $style->family->name . '」没有可用的字体面');
         }
@@ -183,7 +183,7 @@ final class TextLayout
         $ellipsisFace = null;
         $ellipsisWidth = 0.0;
         if ($ellipsisLine >= 0) {
-            $ellipsisFace = $collection->faceFor(self::ELLIPSIS, $style->family, $style->weight, $style->slant);
+            $ellipsisFace = $collection->faceFor(self::ELLIPSIS, $style->family, $style->weight, $style->slant, $style->width, $style->variations);
             $ellipsisWidth = $ellipsisFace->glyphAdvance(self::ELLIPSIS) * $style->size + $style->letterSpacing;
         }
 

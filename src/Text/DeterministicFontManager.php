@@ -88,7 +88,13 @@ final class DeterministicFontManager implements FontManager
 
     public function registerFile(string $path, int $faceIndex = 0): void
     {
-        Errors::report('DeterministicFontManager 不解析字体文件（M0 只带内置点阵字模）：' . $path);
+        $face = TtfFace::fromFile($path, [], null, $faceIndex);
+        if ($face === null) {
+            Errors::report('DeterministicFontManager::registerFile 无法解析字体：' . $path, Errors::DIAGNOSTIC);
+
+            return;
+        }
+        $this->registerFace($face);
     }
 
     public function registerBytes(string $bytes, int $faceIndex = 0): void

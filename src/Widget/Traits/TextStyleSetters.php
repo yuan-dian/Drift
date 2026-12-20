@@ -6,12 +6,15 @@ namespace Drift\Widget\Traits;
 use Drift\Geometry\TextDirection;
 use Drift\Rendering\Color;
 use Drift\Rendering\ColorToken;
+use Drift\Text\FontSlant;
+use Drift\Text\FontWeight;
+use Drift\Text\FontWidth;
 use Drift\Text\TextRole;
 use Drift\Text\TextStyle;
 use Drift\Widget\TextStyleSpec;
 
 /**
- * 文本外观的写侧：13 个链式 setter，落到一份 {@see TextStyleSpec}。
+ * 文本外观的写侧：18 个链式 setter，落到一份 {@see TextStyleSpec}。
  *
  * ★ 声明只存一份（`$textSpec`），派生只在一处（`TextStyleSpec::resolve()`）⇒
  *   "加一根轴要改 5 个地方"退化成两处：这里加一个 setter、spec 里加一个 `with*`。
@@ -33,6 +36,16 @@ trait TextStyleSetters
 
     public function size(float $pt): static { return $this->edit(static fn (TextStyleSpec $s): TextStyleSpec => $s->withSize($pt)); }
     public function bold(bool $v = true): static { return $this->edit(static fn (TextStyleSpec $s): TextStyleSpec => $s->withBold($v)); }
+    public function weight(FontWeight $weight): static { return $this->edit(static fn (TextStyleSpec $s): TextStyleSpec => $s->withWeight($weight)); }
+    public function slant(FontSlant $slant): static { return $this->edit(static fn (TextStyleSpec $s): TextStyleSpec => $s->withSlant($slant)); }
+    /** 字宽（与盒子的 `width(float)` 区分，故带 `font` 前缀） */
+    public function fontWidth(FontWidth $width): static { return $this->edit(static fn (TextStyleSpec $s): TextStyleSpec => $s->withWidth($width)); }
+
+    /** @param array<string, bool> $features OpenType 特性开关（tag => 启用） */
+    public function features(array $features): static { return $this->edit(static fn (TextStyleSpec $s): TextStyleSpec => $s->withFeatures($features)); }
+
+    /** @param array<string, float> $variations 可变字体轴坐标（tag => 值） */
+    public function variations(array $variations): static { return $this->edit(static fn (TextStyleSpec $s): TextStyleSpec => $s->withVariations($variations)); }
     public function maxLines(int $n): static { return $this->edit(static fn (TextStyleSpec $s): TextStyleSpec => $s->withMaxLines($n)); }
     public function ellipsize(bool $v = true): static { return $this->edit(static fn (TextStyleSpec $s): TextStyleSpec => $s->withEllipsize($v)); }
 

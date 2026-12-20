@@ -6,7 +6,9 @@ namespace Drift\Widget;
 use Drift\Geometry\TextDirection;
 use Drift\Rendering\Color;
 use Drift\Rendering\ColorToken;
+use Drift\Text\FontSlant;
 use Drift\Text\FontWeight;
+use Drift\Text\FontWidth;
 use Drift\Text\TextRole;
 use Drift\Text\TextStyle;
 
@@ -33,6 +35,13 @@ final class TextStyleSpec
         public readonly ?TextStyle $base = null,
         public readonly ?float $size = null,
         public readonly ?bool $bold = null,
+        public readonly ?FontWeight $weight = null,
+        public readonly ?FontSlant $slant = null,
+        public readonly ?FontWidth $width = null,
+        /** @var array<string, bool>|null OpenType 特性开关；`null` = 没设 */
+        public readonly ?array $features = null,
+        /** @var array<string, float>|null 可变字体轴坐标；`null` = 没设 */
+        public readonly ?array $variations = null,
         /** `0` 是合法值（不限行）；`null` 才是"没设" */
         public readonly ?int $maxLines = null,
         public readonly ?bool $ellipsize = null,
@@ -69,6 +78,33 @@ final class TextStyleSpec
     public function withBold(bool $bold): self
     {
         return $this->copy(['bold' => $bold]);
+    }
+
+    public function withWeight(FontWeight $weight): self
+    {
+        return $this->copy(['weight' => $weight]);
+    }
+
+    public function withSlant(FontSlant $slant): self
+    {
+        return $this->copy(['slant' => $slant]);
+    }
+
+    public function withWidth(FontWidth $width): self
+    {
+        return $this->copy(['width' => $width]);
+    }
+
+    /** @param array<string, bool> $features */
+    public function withFeatures(array $features): self
+    {
+        return $this->copy(['features' => $features]);
+    }
+
+    /** @param array<string, float> $variations */
+    public function withVariations(array $variations): self
+    {
+        return $this->copy(['variations' => $variations]);
     }
 
     public function withMaxLines(int $maxLines): self
@@ -123,6 +159,26 @@ final class TextStyleSpec
             $style = $style->withWeight($this->bold ? FontWeight::Bold : FontWeight::Regular);
         }
 
+        if ($this->weight !== null) {
+            $style = $style->withWeight($this->weight);
+        }
+
+        if ($this->slant !== null) {
+            $style = $style->withSlant($this->slant);
+        }
+
+        if ($this->width !== null) {
+            $style = $style->withWidth($this->width);
+        }
+
+        if ($this->features !== null) {
+            $style = $style->withFeatures($this->features);
+        }
+
+        if ($this->variations !== null) {
+            $style = $style->withVariations($this->variations);
+        }
+
         if ($this->color !== null) {
             $style = $style->withArgb($this->color->toArgb());
         }
@@ -146,6 +202,11 @@ final class TextStyleSpec
             $changes['base'] ?? $this->base,
             $changes['size'] ?? $this->size,
             $changes['bold'] ?? $this->bold,
+            $changes['weight'] ?? $this->weight,
+            $changes['slant'] ?? $this->slant,
+            $changes['width'] ?? $this->width,
+            $changes['features'] ?? $this->features,
+            $changes['variations'] ?? $this->variations,
             $changes['maxLines'] ?? $this->maxLines,
             $changes['ellipsize'] ?? $this->ellipsize,
             $changes['color'] ?? $this->color,

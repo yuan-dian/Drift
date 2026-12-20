@@ -15,9 +15,20 @@
 /**
  * 对 `$text` 的字节区间 `[$start, $start + $length)` 整形。
  *
- * `$fontKey` 是 `FontFace::fontKey()`（`ttf:<路径>`）；返回二进制：每字形 20 字节
+ * `$fontKey` 是 `FontFace::fontKey()`（`ttf:<faceIndex>:<轴坐标>:<路径>`，轴坐标如
+ * `wght=600,wdth=75`，空 = 默认实例）；返回二进制：每字形 20 字节
  * `[glyphId u32][cluster u32][advance i32][offsetX i32][offsetY i32]`（字体单位）。
- * `cluster` 是相对**整段 `$text`** 的 UTF-8 字节偏移。空串 = 无法整形（字体打不开 /
- * 缓冲失败 / 非 `ttf:` 键）⇒ 调用方退回逐码点确定性度量。
+ * `cluster` 是相对**整段 `$text`** 的 UTF-8 字节偏移。
+ * `$features` 为 `tag=0/1,...`（空串 = 默认特性）；`$script` 为 ISO 15924 四字母标签
+ * （空串 = 由 HarfBuzz 推断）。空串 = 无法整形（字体打不开 / 缓冲失败 / 非 `ttf:` 键）
+ * ⇒ 调用方退回逐码点确定性度量。
  */
-function drift_text_shape(string $fontKey, string $text, int $start, int $length, int $rtl): string {}
+function drift_text_shape(
+    string $fontKey,
+    string $text,
+    int $start,
+    int $length,
+    int $rtl,
+    string $features,
+    string $script,
+): string {}

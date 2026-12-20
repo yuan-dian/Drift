@@ -20,6 +20,7 @@ use Drift\Text\DeterministicShaper;
 use Drift\Text\FontFace;
 use Drift\Text\FontMetrics;
 use Drift\Text\FontSlant;
+use Drift\Text\FontWidth;
 use Drift\Text\FontWeight;
 use Drift\Text\GlyphBitmap;
 use Drift\Text\TextStyle;
@@ -370,6 +371,11 @@ final class CountingFace implements FontFace
     public function slant(): FontSlant
     {
         return $this->inner->slant();
+    }
+
+    public function width(): FontWidth
+    {
+        return $this->inner->width();
     }
 
     public function metrics(): FontMetrics

@@ -8,9 +8,14 @@ use Drift\Text\DeterministicFontCollection;
 use Drift\Text\DeterministicFontData;
 use Drift\Text\DeterministicFontManager;
 use Drift\Text\FontFamily;
+use Drift\Text\FontFace;
+use Drift\Text\FontMetrics;
 use Drift\Text\FontSlant;
+use Drift\Text\FontWidth;
 use Drift\Text\FontWeight;
+use Drift\Text\GlyphBitmap;
 use Drift\Text\NotdefFontFace;
+use Drift\Text\VariableFontFace;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -90,5 +95,124 @@ final class FontCollectionTest extends TestCase
         self::assertSame($bold, $collection->resolve($family, FontWeight::Bold, FontSlant::Normal)[0], '字重是键的一部分');
         self::assertSame($italic, $collection->resolve($family, FontWeight::Regular, FontSlant::Italic)[0], '倾斜是键的一部分');
         self::assertSame($regular, $collection->resolve($family, FontWeight::Regular, FontSlant::Normal)[0], '回到第一次问的那条仍是它');
+    }
+
+    public function testWidthIsPartOfRankingAndCacheKey(): void
+    {
+        $glyphs = DeterministicFontData::latin();
+        $normal = BitmapFontFace::fromGlyphs('sans', FontWeight::Regular, FontSlant::Normal, 32, 28, 4, 0, $glyphs);
+        $condensed = BitmapFontFace::fromGlyphs('sans', FontWeight::Regular, FontSlant::Normal, 32, 28, 4, 0, $glyphs, FontWidth::Condensed);
+        $expanded = BitmapFontFace::fromGlyphs('sans', FontWeight::Regular, FontSlant::Normal, 32, 28, 4, 0, $glyphs, FontWidth::Expanded);
+
+        $collection = new DeterministicFontCollection(['sans' => [$normal, $condensed, $expanded]], new NotdefFontFace());
+        $family = FontFamily::sans();
+        $weight = FontWeight::Regular;
+        $slant = FontSlant::Normal;
+
+        self::assertSame($normal, $collection->resolve($family, $weight, $slant, FontWidth::Normal)[0]);
+        self::assertSame($condensed, $collection->resolve($family, $weight, $slant, FontWidth::Condensed)[0], '字宽是键的一部分');
+        self::assertSame($expanded, $collection->resolve($family, $weight, $slant, FontWidth::Expanded)[0]);
+        self::assertSame($normal, $collection->resolve($family, $weight, $slant, FontWidth::Normal)[0], '回到第一次问的那条仍是它');
+    }
+
+    public function testVariableFaceDerivesCoordinatesForRequestedStyle(): void
+    {
+        $variable = new VariableTestFace('sans');
+        $collection = new DeterministicFontCollection(['sans' => [$variable]], new NotdefFontFace());
+        $family = FontFamily::sans();
+
+        self::assertSame($variable, $collection->resolve($family, FontWeight::Regular, FontSlant::Normal)[0], '默认样式 ⇒ 原面');
+
+        $bold = $collection->resolve($family, FontWeight::Bold, FontSlant::Normal)[0];
+        self::assertNotSame($variable, $bold);
+        self::assertSame(['wght' => 700.0], $bold->variations(), '字重自动派生到 wght 轴');
+        self::assertSame('var:wght=700', $bold->fontKey());
+
+        $condensed = $collection->resolve($family, FontWeight::Regular, FontSlant::Normal, FontWidth::Condensed)[0];
+        self::assertSame(['wdth' => 75.0], $condensed->variations(), '字宽自动派生到 wdth 轴');
+
+        $explicit = $collection->resolve($family, FontWeight::Regular, FontSlant::Normal, FontWidth::Normal, ['wght' => 650.0])[0];
+        self::assertSame(['wght' => 650.0], $explicit->variations(), '显式轴坐标覆盖自动派生');
+        self::assertSame(
+            $explicit,
+            $collection->resolve($family, FontWeight::Regular, FontSlant::Normal, FontWidth::Normal, ['wght' => 650.0])[0],
+            '显式轴坐标是缓存键的一部分',
+        );
+    }
+}
+
+/** @internal 可变面替身：wght / wdth 两轴 */
+final class VariableTestFace implements VariableFontFace
+{
+    /** @var array<string, float> */
+    private readonly array $variations;
+
+    /**
+     * @param array<string, float> $variations
+     */
+    public function __construct(
+        private readonly string $family = 'sans',
+        array $variations = [],
+        private readonly ?self $base = null,
+    ) {
+        \ksort($variations);
+        $this->variations = $variations;
+    }
+
+    public function familyName(): string { return $this->family; }
+    public function weight(): FontWeight { return FontWeight::Regular; }
+    public function slant(): FontSlant { return FontSlant::Normal; }
+    public function width(): FontWidth { return FontWidth::Normal; }
+    public function metrics(): FontMetrics { return FontMetrics::fromUnits(800, 200, 0, 1000); }
+    public function unitsPerEm(): int { return 1000; }
+    public function hasGlyph(int $codepoint): bool { return true; }
+
+    public function fontKey(): string
+    {
+        $axes = [];
+        foreach ($this->variations as $tag => $value) {
+            $axes[] = $tag . '=' . (string) $value;
+        }
+
+        return 'var:' . \implode(',', $axes);
+    }
+
+    /** @return array<string, float> */
+    public function variations(): array { return $this->variations; }
+
+    public function glyphId(int $codepoint): int { return 1; }
+    public function glyphAdvance(int $codepoint): float { return 0.5; }
+    public function rasterizeGlyph(int $glyphId, float $pixelSize): ?GlyphBitmap { return null; }
+
+    public function axes(): array
+    {
+        return [
+            'wght' => ['min' => 100.0, 'default' => 400.0, 'max' => 900.0],
+            'wdth' => ['min' => 50.0, 'default' => 100.0, 'max' => 200.0],
+        ];
+    }
+
+    public function withVariations(array $variations): self
+    {
+        $normalized = [];
+        foreach ($this->axes() as $tag => $axis) {
+            if (!\array_key_exists($tag, $variations)) {
+                continue;
+            }
+            $value = \max($axis['min'], \min($axis['max'], (float) $variations[$tag]));
+            if (\abs($value - $axis['default']) < 1e-6) {
+                continue;
+            }
+            $normalized[$tag] = $value;
+        }
+        \ksort($normalized);
+        if ($normalized === $this->variations) {
+            return $this;
+        }
+        if ($normalized === []) {
+            return $this->base ?? $this;
+        }
+
+        return new self($this->family, $normalized, $this->base ?? $this);
     }
 }

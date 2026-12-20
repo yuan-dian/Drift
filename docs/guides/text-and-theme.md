@@ -112,11 +112,13 @@ Card::make($x)->border($c, 0.0) // 明确无边框
 
 断行归 UAX #14（Unicode 16.0 默认规则集）：`LineBreaker::scan()` 把文本折成基字单元后逐条套 LB4–LB31，输出逻辑顺序的可断字节偏移与强制断点；`TextLayout::breakLines()` 只在断点处贪心回退（仍守字素边界），强制换行符（`\n` / `\r\n` / `\v` / `\f` / U+0085 / U+2028 / U+2029）不画且 CRLF 只算一次。类表是 UCD 生成物（`src/Text/Unicode/Data/LineBreakData.php`，`tools/gen-linebreak-table.py`），官方判据在 `tests/Data/UCD-16.0.0/`；资源层与编码见 A277；按语言 tailoring（日/韩/泰）未做。
 
-`FontFamily` 声明字体族，`DeterministicFontCollection` 按 `FontFace` 顺序回退。需要新增字体能力时接到这条链上，不要在绘制点临时判断。同一字体面内的 kerning / ligature / mark 定位由 `TextShapingPort` 整形（AOT 下是 `NativeTextShaping` → `drift_text_shape` 的 HarfBuzz 桥，按 run 的 bidi 方向传 `rtl`，RTL run 按 L4 镜像码位后再整形）；桥不可用或输出不可信时退回逐码点度量。
+`FontFamily` 声明字体族，`DeterministicFontCollection` 按 `FontFace` 顺序回退：排序键是（倾斜匹配、字宽距离、字重距离、注册序），逻辑家族（`sans` / `serif` / `mono`）缺链时退默认链，显式家族名（`FontFamily::named('Microsoft YaHei')`）按 `name` 表家族名匹配、找不到返回空。样式四轴由 `TextStyle` 的 `weight` / `slant` / `width` 与显式 `variations` 给出（控件层对应 `weight()` / `slant()` / `fontWidth()` / `variations()`）；可变字体面（`VariableFontFace`，`fvar` 轴）会按请求自动派生 `wght` / `wdth` / `slnt` / `ital` 坐标，坐标属于面身份（进 `fontKey`）。需要新增字体能力时接到这条链上，不要在绘制点临时判断。同一字体面内的 kerning / ligature / mark 定位 / 特性开关由 `TextShapingPort::shape(ShapeRequest)` 整形（AOT 下是 `NativeTextShaping` → `drift_text_shape` 的 HarfBuzz 桥；请求带方向、`features` 与 `script`，run 由塑形器按 `(face, bidi 级别, script)` 切分）；桥不可用或输出不可信时退回逐码点度量。
 
 双向文本由 UAX #9 处理（`BidiResolver` / `BidiResult`，见 A278）：段落基础方向来自 `TextStyle::$direction`，文本控件默认取 `Directionality` 语境（`$context->textDirection()`），可用 `Text::make(...)->direction(TextDirection::Rtl)` 显式覆盖；`TextLayout` 在行内按级别做 L1/L2 视觉重排并镜像成对括号，`Paragraph` 的 `caretX()` / `indexAt()` / `selectionRects()` 都按视觉顺序返回。布局方向性用 `Directionality::scope(TextDirection::Rtl, $subtree)` 声明子树方向；`padding(EdgeInsetsDirectional::only(start: 12, end: 8))` / `alignContent(AlignmentDirectional::topStart())` / `Align` / `Stack` 接受方向化类型并在布局期解析成物理值，`Row` / `Wrap` 在 RTL 下镜像主轴，`Column` 交叉轴 Start/End 翻转，`IconName::ArrowLeft/ArrowRight` 自动镜像，编辑控件方向键按段落方向互换左右。
 
-Skia 光栅后端的**字面来源**归文本系统：`FontLocator::fontFiles()` 先找包内 `fonts/`（Noto Sans SC 常规 / 粗体，确定性 / 离线），再按平台找系统字体（Windows `segoeui` / `Deng`、macOS `Arial` / `Arial Unicode`、Linux `DejaVu Sans` / `Noto Sans CJK`，只收单 face TTF/OTF）；`AppScope::metrics()` 把找到的文件逐个注册为 `TtfFace`，一个都找不到才退回内置位图面并记 Diagnostic。每个字体面给出 `fontKey()`（`ttf:<路径>`）与 `glyphId()`，`SkiaCanvas` 按 `fontKey + glyphId` 过桥，后端只打开对应字体文件并按给定字形号绘制，不按码位选面或回退；`glyphId = 0` 不画。所以不带字体包也能显示中文（系统字体兜底），但跨机字形仍可能不同，要确定性渲染就随包带 `fonts/`。探针可用 `DRIFT_DISABLE_BUNDLED_FONTS=1` 与 `DRIFT_DISABLE_SYSTEM_FONTS=1` 单独验每层。
+Skia 光栅后端的**字面来源**归文本系统：`FontLocator::fontFiles()` 先找包内 `fonts/`（Noto Sans SC 常规 / 粗体，确定性 / 离线，注册为逻辑家族 `sans`），再按平台找系统字体（Windows `segoeui` / `Deng`、macOS `Arial` / `Arial Unicode`、Linux `DejaVu Sans` / `Noto Sans CJK`）；`FontLocator::faceFiles()` 另外扫描包内与系统字体目录的全部字体面（含 TTC 每个 face，TTF/OTF/TTC 都收），`AppScope::metrics()` 把 `fontFiles()` 的结果注册到 `sans`、把 `faceFiles()` 的结果按 `name` 表家族名注册（`TtfFace` 只读文件头与小表，cmap/hmtx 首次查字形时才读），一个都找不到才退回内置位图面并记 Diagnostic。每个字体面给出 `fontKey()`（`ttf:<faceIndex>:<轴坐标>:<路径>`，如 `ttf:1:wght=600:C:\Windows\Fonts\msyh.ttc`）与 `glyphId()`，`SkiaCanvas` 按 `fontKey + glyphId` 过桥，后端只打开对应字体面（TTC 集合下标 / 可变轴坐标）并按给定字形号绘制，不按码位选面或回退；`glyphId = 0` 不画。所以不带字体包也能显示中文（系统字体兜底），但跨机字形仍可能不同，要确定性渲染就随包带 `fonts/`。探针可用 `DRIFT_DISABLE_BUNDLED_FONTS=1` 与 `DRIFT_DISABLE_SYSTEM_FONTS=1` 单独验每层。
+
+脚本分段与特性：`DeterministicShaper` 用 `UnicodeData::script()`（UAX #24，表 `ScriptData` 为 UCD 16.0.0 生成物）把 run 按 `(face, bidi 级别, script)` 切开，Common / Inherited 继承相邻强脚本，并显式传给 HarfBuzz（不再靠推断）；OpenType 特性用 `TextStyle::withFeatures(['tnum' => true, 'liga' => false])` 或控件 `features()` 开关，轴坐标用 `withVariations(['wght' => 650.0])`。彩色 emoji 与 UAX #15 规范化仍未做。
 
 ### 成熟框架怎么做回退（对照）
 
@@ -132,7 +134,7 @@ Drift 的取舍（都是**有意的**，改之前先看代价）：
 
 - **只按码点问一次**，不做 run 切分。`MapCharacters` 的逐段形态是为了少查表，我们没有可省的 shaping 阶段，逐字查更简单。
 - **不做 `scale` 归一**：DirectWrite 会给不同面一个缩放让 x-height 对齐。我们混排时拉丁面与 CJK 面字号观感可能有细微差异，目前接受。
-- **认文件名不认家族名**（Qt/Skia 认族名）。好处是不依赖 fontconfig / 注册表索引，坏处是系统换了字体文件名就失配 —— 那时退化到"扫目录按族名匹配"的慢路径。
+- **默认链认候选文件名，命名家族认 `name` 表族名**：逻辑家族（`sans` / `serif` / `mono`）的默认链走包内字体或平台候选文件名，不依赖 fontconfig / 注册表索引；显式家族名（`FontFamily::named('Microsoft YaHei')`）与系统字体枚举读 `name` 表族名匹配，枚举按目录排序保证确定性。系统换了字体文件名时默认链失配，但枚举出的命名家族仍可用。
 - **没有回退缓存**：每个字形一次 `unicharToGlyph()`。Skia 内部有字形缓存，实测不是瓶颈；真要加就照 Skia Paragraph 的 `FallbackCache`（LRU）形态，别自己发明。
 
 

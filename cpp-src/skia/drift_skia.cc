@@ -9,7 +9,7 @@
  * ★ **不建窗、不泵消息、不贴屏**：那三件是平台壳的职责。贴屏只有一处（A49 的
  *   呈现层），`WM_PAINT` 重贴缓存的逻辑因此不用重写。
  *
- * ★ **文本身份来自 PHP**（A50）：`draw_glyphs` 收 `fontKey`（`ttf:<路径>`）与每字
+ * ★ **文本身份来自 PHP**（A50）：`draw_glyphs` 收 `fontKey`（`ttf:<faceIndex>:<轴坐标>:<路径>`）与每字
  *   `glyphId` + 位置 —— 本文件只按路径打开字体文件、缓存 `SkTypeface`、把给定字形
  *   提交给 Skia。**不做字体发现、不做回退、不做码位→字形映射**：字体文件归
  *   `FontLocator`，选面与字形号归 Drift 文本系统。
@@ -41,7 +41,9 @@
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColor.h"
 #include "include/core/SkFont.h"
+#include "include/core/SkFontArguments.h"
 #include "include/core/SkFontMgr.h"
+#include "include/core/SkStream.h"
 #include "include/core/SkImage.h"
 #include "include/core/SkImageInfo.h"
 #include "include/core/SkMaskFilter.h"
@@ -134,11 +136,65 @@ bool envDisabled(const char *name) {
     return value != NULL && std::strcmp(value, "1") == 0;
 }
 
-// 文本系统给的字体面键：`ttf:<字体文件路径>` → 打开的 `SkTypeface`。
+// 文本系统给的字体面键：`ttf:<faceIndex>:<轴坐标>:<路径>` → 打开的 `SkTypeface`。
 // ★ 本桥不做字体发现 / 回退 / 码位→字形映射（A50）：文件由 PHP 的 `FontLocator`
-//   定位，选面与字形号由文本系统给出；这里只负责按路径打开并缓存。
+//   定位，选面、集合下标、轴坐标与字形号由文本系统给出；这里只负责按路径打开并缓存。
 // ★ 打开失败也缓存（空 `sk_sp`）：同一坏键不会每帧重试打开 + 刷 stderr。
 static std::unordered_map<std::string, sk_sp<SkTypeface>> g_typefaces;
+
+static uint32_t skiaTagOf(const char *s) {
+    return ((uint32_t)(unsigned char)s[0] << 24)
+        | ((uint32_t)(unsigned char)s[1] << 16)
+        | ((uint32_t)(unsigned char)s[2] << 8)
+        | (uint32_t)(unsigned char)s[3];
+}
+
+struct SkiaFaceKey {
+    std::string path;
+    int index = 0;
+    std::vector<std::pair<uint32_t, float>> variations;
+};
+
+static SkiaFaceKey parseSkiaFaceKey(const std::string &key) {
+    SkiaFaceKey out;
+    if (key.size() <= 4u || key.compare(0, 4u, "ttf:") != 0) {
+        return out;
+    }
+    const std::string rest = key.substr(4);
+    const size_t first = rest.find(':');
+    bool canonical = first != std::string::npos && first > 0;
+    for (size_t i = 0; canonical && i < first; i++) {
+        if (rest[i] < '0' || rest[i] > '9') {
+            canonical = false;
+        }
+    }
+    const size_t second = canonical ? rest.find(':', first + 1) : std::string::npos;
+    if (!canonical || second == std::string::npos) {
+        out.path = rest;
+        return out;
+    }
+    out.index = std::atoi(rest.substr(0, first).c_str());
+    const std::string axes = rest.substr(first + 1, second - first - 1);
+    out.path = rest.substr(second + 1);
+    size_t pos = 0;
+    while (pos < axes.size()) {
+        const size_t comma = axes.find(',', pos);
+        const std::string part = axes.substr(
+            pos,
+            comma == std::string::npos ? std::string::npos : comma - pos
+        );
+        if (part.size() > 5u && part[4] == '=') {
+            out.variations.push_back(
+                std::make_pair(skiaTagOf(part.c_str()), (float)std::atof(part.c_str() + 5))
+            );
+        }
+        if (comma == std::string::npos) {
+            break;
+        }
+        pos = comma + 1;
+    }
+    return out;
+}
 
 static sk_sp<SkTypeface> typefaceForKey(const std::string &key) {
     std::unordered_map<std::string, sk_sp<SkTypeface>>::iterator found = g_typefaces.find(key);
@@ -147,9 +203,30 @@ static sk_sp<SkTypeface> typefaceForKey(const std::string &key) {
     }
 
     sk_sp<SkTypeface> face;
-    if (key.size() > 4u && key.compare(0, 4u, "ttf:") == 0) {
+    const SkiaFaceKey parsed = parseSkiaFaceKey(key);
+    if (!parsed.path.empty()) {
         sk_sp<SkFontMgr> mgr = SkFontMgr_New_Custom_Empty();
-        face = mgr->makeFromFile(key.c_str() + 4);
+        if (parsed.variations.empty()) {
+            face = mgr->makeFromFile(parsed.path.c_str(), parsed.index);
+        } else {
+            std::unique_ptr<SkStreamAsset> stream = SkStream::MakeFromFile(parsed.path.c_str());
+            if (stream) {
+                std::vector<SkFontArguments::VariationPosition::Coordinate> coords;
+                for (size_t i = 0; i < parsed.variations.size(); i++) {
+                    SkFontArguments::VariationPosition::Coordinate coord;
+                    coord.axis = parsed.variations[i].first;
+                    coord.value = parsed.variations[i].second;
+                    coords.push_back(coord);
+                }
+                SkFontArguments args;
+                args.setCollectionIndex(parsed.index);
+                SkFontArguments::VariationPosition position;
+                position.coordinates = coords.empty() ? nullptr : coords.data();
+                position.coordinateCount = (int)coords.size();
+                args.setVariationDesignPosition(position);
+                face = mgr->makeFromStream(std::move(stream), args);
+            }
+        }
     }
     if (!face) {
         fprintf(

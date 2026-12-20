@@ -28,6 +28,7 @@ final class BitmapFontFace implements FontFace
         private readonly FontMetrics $metrics,
         private readonly int $unitsPerEm,
         private readonly array $glyphs,
+        private readonly FontWidth $width = FontWidth::Normal,
     ) {
         if ($unitsPerEm <= 0) {
             Errors::report('BitmapFontFace：unitsPerEm 必须为正，收到 ' . $unitsPerEm);
@@ -62,6 +63,7 @@ final class BitmapFontFace implements FontFace
         int $descent,
         int $lineGap,
         array $glyphs,
+        FontWidth $width = FontWidth::Normal,
     ): self {
         return new self(
             $family,
@@ -70,6 +72,7 @@ final class BitmapFontFace implements FontFace
             FontMetrics::fromUnits($ascent, $descent, $lineGap, $unitsPerEm),
             $unitsPerEm,
             $glyphs,
+            $width,
         );
     }
 
@@ -86,6 +89,11 @@ final class BitmapFontFace implements FontFace
     public function slant(): FontSlant
     {
         return $this->slant;
+    }
+
+    public function width(): FontWidth
+    {
+        return $this->width;
     }
 
     public function metrics(): FontMetrics

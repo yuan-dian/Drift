@@ -5,7 +5,9 @@ namespace Drift\Dev\Tests\Unit\Widget;
 
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Rendering\Color;
+use Drift\Text\FontSlant;
 use Drift\Text\FontWeight;
+use Drift\Text\FontWidth;
 use Drift\Text\TextRole;
 use Drift\Text\TextStyle;
 use Drift\Widget\TextStyleSpec;
@@ -85,6 +87,29 @@ final class TextStyleSpecTest extends SmokeTestCase
      * ★ 端到端那条（`Text::make()->style(...)` → 渲染盒的样式）在 `TextTest` 里，
      *   因为"基线取谁"由 `TextStyleResolution` 决定。
      */
+    public function testFontAxesOverrideTheBase(): void
+    {
+        $style = TextStyleSpec::blank()
+            ->withWeight(FontWeight::Light)
+            ->withSlant(FontSlant::Italic)
+            ->withWidth(FontWidth::Condensed)
+            ->withFeatures(['tnum' => true])
+            ->withVariations(['wght' => 650.0])
+            ->applyTo(self::base());
+
+        check('weight() 盖过基线字重', $style->weight === FontWeight::Light);
+        check('slant() 盖过基线倾斜', $style->slant === FontSlant::Italic);
+        check('width() 落到 TextStyle::width', $style->width === FontWidth::Condensed);
+        check('features() 落到 TextStyle::features', $style->features === ['tnum' => true]);
+        check('variations() 落到 TextStyle::variations', $style->variations === ['wght' => 650.0]);
+        check(
+            'bold 与 weight 同给时 weight 赢',
+            TextStyleSpec::blank()->withBold(true)->withWeight(FontWeight::Light)->applyTo(self::base())->weight === FontWeight::Light
+        );
+
+        $this->flushChecks();
+    }
+
     public function testBaseLayoutAxesSurvive(): void
     {
         $out = TextStyleSpec::blank()->applyTo(TextStyle::of(30.0)->withMaxLines(3)->withEllipsize(true));

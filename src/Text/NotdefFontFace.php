@@ -38,6 +38,11 @@ final class NotdefFontFace implements FontFace
         return FontSlant::Normal;
     }
 
+    public function width(): FontWidth
+    {
+        return FontWidth::Normal;
+    }
+
     public function metrics(): FontMetrics
     {
         return $this->metrics;

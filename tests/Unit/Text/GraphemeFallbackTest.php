@@ -8,9 +8,11 @@ use Drift\Text\DeterministicShaper;
 use Drift\Text\FontFace;
 use Drift\Text\FontMetrics;
 use Drift\Text\FontSlant;
+use Drift\Text\FontWidth;
 use Drift\Text\FontWeight;
 use Drift\Text\GlyphBitmap;
 use Drift\Text\ShapedGlyph;
+use Drift\Text\ShapeRequest;
 use Drift\Text\TextShapingPort;
 use Drift\Text\TextStyle;
 use PHPUnit\Framework\TestCase;
@@ -54,7 +56,7 @@ final class GraphemeFallbackTest extends TestCase
 
         self::assertCount(1, $runs, '整字素不分叉成两个 run');
         self::assertSame('ttf:full', $runs[0]->face->fontKey(), '选覆盖整字素的面，而非只覆盖基字的链首');
-        self::assertSame([['ttf:full', self::CLUSTER, 0, 3]], $port->calls, '整字素一次整形');
+        self::assertSame([['ttf:full', self::CLUSTER, 0, 3, 'Latn']], $port->calls, '整字素一次整形');
         self::assertCount(2, $runs[0]->glyphs);
         self::assertSame([0, 0], [$runs[0]->glyphs[0]->cluster, $runs[0]->glyphs[1]->cluster], 'mark 与基字同 cluster');
         self::assertSame(3, $runs[0]->glyphs[1]->clusterEnd());
@@ -128,8 +130,8 @@ final class GraphemeFallbackTest extends TestCase
         self::assertSame('ttf:full', $runs[1]->face->fontKey());
         self::assertSame([1, 3], [$runs[1]->textStart, $runs[1]->textLength], '第二个 run 覆盖整个字素');
         self::assertSame([
-            ['ttf:base', 'A' . self::CLUSTER, 0, 1],
-            ['ttf:full', 'A' . self::CLUSTER, 1, 3],
+            ['ttf:base', 'A' . self::CLUSTER, 0, 1, 'Latn'],
+            ['ttf:full', 'A' . self::CLUSTER, 1, 3, 'Latn'],
         ], $port->calls, '相邻 run 各自整形，mark 不与基字分开');
     }
 }
@@ -147,6 +149,7 @@ final class CoverageFace implements FontFace
     public function familyName(): string { return 'sans'; }
     public function weight(): FontWeight { return FontWeight::Regular; }
     public function slant(): FontSlant { return FontSlant::Normal; }
+    public function width(): FontWidth { return FontWidth::Normal; }
     public function metrics(): FontMetrics { return FontMetrics::fromUnits(800, 200, 0, 1000); }
     public function unitsPerEm(): int { return 1000; }
     public function hasGlyph(int $codepoint): bool { return ($this->glyphs[$codepoint] ?? 0) !== 0; }
@@ -159,7 +162,7 @@ final class CoverageFace implements FontFace
 /** @internal 记录端口调用，返回预设字形序列 */
 final class RecordingPort implements TextShapingPort
 {
-    /** @var list<array{string, string, int, int}> */
+    /** @var list<array{string, string, int, int, string|null}> */
     public array $calls = [];
 
     /** @param list<ShapedGlyph> $result */
@@ -167,13 +170,13 @@ final class RecordingPort implements TextShapingPort
     {
     }
 
-    public function shape(string $fontKey, string $text, int $start, int $length, \Drift\Geometry\TextDirection $direction): array
+    public function shape(ShapeRequest $request): array
     {
-        $this->calls[] = [$fontKey, $text, $start, $length];
+        $this->calls[] = [$request->fontKey, $request->text, $request->start, $request->length, $request->script];
         // 预设 cluster 是相对 run 起点的；按 start 平移，否则第二个 run 会被判越界。
         $shifted = [];
         foreach ($this->result as $g) {
-            $shifted[] = new ShapedGlyph($g->glyphId, $start + $g->cluster, $g->advance, $g->offsetX, $g->offsetY);
+            $shifted[] = new ShapedGlyph($g->glyphId, $request->start + $g->cluster, $g->advance, $g->offsetX, $g->offsetY);
         }
         return $shifted;
     }

@@ -12,9 +12,9 @@ declare(strict_types=1);
  * ★ 签名与 `cpp-src/skia/drift_text.stub.php` 逐字一致（`tools/abi-check.php` 守）。
  */
 if (!function_exists('drift_text_shape')) {
-    function drift_text_shape(string $fontKey, string $text, int $start, int $length, int $rtl = 0): string
+    function drift_text_shape(string $fontKey, string $text, int $start, int $length, int $rtl = 0, string $features = '', string $script = ''): string
     {
-        $GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_CALLS'][] = [$fontKey, $text, $start, $length, $rtl];
+        $GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_CALLS'][] = [$fontKey, $text, $start, $length, $rtl, $features, $script];
         if (!empty($GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_FAIL'])) {
             return '';
         }

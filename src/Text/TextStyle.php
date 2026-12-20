@@ -29,6 +29,7 @@ final readonly class TextStyle
         public float $size = 14.0,
         public FontWeight $weight = FontWeight::Regular,
         public FontSlant $slant = FontSlant::Normal,
+        public FontWidth $width = FontWidth::Normal,
         public float $lineHeight = 1.2,
         public float $letterSpacing = 0.0,
         public TextAlign $align = TextAlign::Start,
@@ -39,6 +40,10 @@ final readonly class TextStyle
         public int $argb = -1,
         /** 段落基础方向（UAX #9 段落级别） */
         public TextDirection $direction = TextDirection::Ltr,
+        /** @var array<string, bool> OpenType 特性开关（tag => 启用） */
+        public array $features = [],
+        /** @var array<string, float> 可变字体轴坐标（tag => 值） */
+        public array $variations = [],
     ) {
         $this->family = $family ?? FontFamily::sans();
     }
@@ -66,6 +71,35 @@ final readonly class TextStyle
     public function withSlant(FontSlant $slant): self
     {
         return $this->copy(['slant' => $slant]);
+    }
+
+    public function withWidth(FontWidth $width): self
+    {
+        return $this->copy(['width' => $width]);
+    }
+
+    /** @param array<string, bool> $features OpenType 特性开关（tag => 启用） */
+    public function withFeatures(array $features): self
+    {
+        $normalized = [];
+        foreach ($features as $tag => $on) {
+            $normalized[$tag] = (bool) $on;
+        }
+        \ksort($normalized);
+
+        return $this->copy(['features' => $normalized]);
+    }
+
+    /** @param array<string, float> $variations 可变字体轴坐标（tag => 值） */
+    public function withVariations(array $variations): self
+    {
+        $normalized = [];
+        foreach ($variations as $tag => $value) {
+            $normalized[$tag] = (float) $value;
+        }
+        \ksort($normalized);
+
+        return $this->copy(['variations' => $normalized]);
     }
 
     public function withLineHeight(float $lineHeight): self
@@ -113,13 +147,34 @@ final readonly class TextStyle
             (string) $this->size,
             (string) $this->weight->value,
             $this->slant->value,
+            (string) $this->width->value,
             (string) $this->lineHeight,
             (string) $this->letterSpacing,
             $this->align->value,
             (string) $this->maxLines,
             $this->ellipsize ? 'E' : '-',
             $this->direction->value,
+            self::mapKey($this->features, static fn (bool $on): string => $on ? '1' : '0'),
+            self::mapKey($this->variations, static fn (float $v): string => (string) $v),
         ]);
+    }
+
+    /**
+     * @param array<string, mixed> $map
+     * @param callable(mixed): string $format
+     */
+    private static function mapKey(array $map, callable $format): string
+    {
+        if ($map === []) {
+            return '';
+        }
+        \ksort($map);
+        $parts = [];
+        foreach ($map as $tag => $value) {
+            $parts[] = $tag . '=' . $format($value);
+        }
+
+        return \implode(',', $parts);
     }
 
     /**
@@ -132,6 +187,9 @@ final readonly class TextStyle
             && $this->family->equals($other->family)
             && $this->weight === $other->weight
             && $this->slant === $other->slant
+            && $this->width === $other->width
+            && $this->features == $other->features
+            && $this->variations == $other->variations
             && $this->lineHeight === $other->lineHeight
             && $this->letterSpacing === $other->letterSpacing
             && $this->align === $other->align
@@ -154,6 +212,9 @@ final readonly class TextStyle
         $size = $changes['size'] ?? $this->size;
         $weight = $changes['weight'] ?? $this->weight;
         $slant = $changes['slant'] ?? $this->slant;
+        $width = $changes['width'] ?? $this->width;
+        $features = $changes['features'] ?? $this->features;
+        $variations = $changes['variations'] ?? $this->variations;
         $lineHeight = $changes['lineHeight'] ?? $this->lineHeight;
         $letterSpacing = $changes['letterSpacing'] ?? $this->letterSpacing;
         $align = $changes['align'] ?? $this->align;
@@ -166,6 +227,9 @@ final readonly class TextStyle
             && $size === $this->size
             && $weight === $this->weight
             && $slant === $this->slant
+            && $width === $this->width
+            && $features === $this->features
+            && $variations === $this->variations
             && $lineHeight === $this->lineHeight
             && $letterSpacing === $this->letterSpacing
             && $align === $this->align
@@ -177,6 +241,6 @@ final readonly class TextStyle
             return $this;
         }
 
-        return new self($family, $size, $weight, $slant, $lineHeight, $letterSpacing, $align, $maxLines, $ellipsize, $argb, $direction);
+        return new self($family, $size, $weight, $slant, $width, $lineHeight, $letterSpacing, $align, $maxLines, $ellipsize, $argb, $direction, $features, $variations);
     }
 }

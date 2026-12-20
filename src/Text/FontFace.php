@@ -19,6 +19,8 @@ interface FontFace
 
     public function slant(): FontSlant;
 
+    public function width(): FontWidth;
+
     /** 归一化度量（em 的倍数） */
     public function metrics(): FontMetrics;
 
@@ -27,8 +29,8 @@ interface FontFace
     public function hasGlyph(int $codepoint): bool;
 
     /**
-     * 后端资源键：`ttf:<路径>` 指到具体字体文件（后端按它打开同一份字体）；
-     * 内置位图面 / 兜底面没有后端可解析的文件，返回 `bitmap:*` / `notdef`。
+     * 后端资源键：`ttf:<faceIndex>:<轴坐标>:<路径>` 指到具体字体面（后端按它打开
+     * 同一份字体并施加集合下标 / 轴坐标）；内置位图面 / 兜底面返回 `bitmap:*` / `notdef`。
      */
     public function fontKey(): string;
 

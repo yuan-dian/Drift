@@ -6,6 +6,7 @@ namespace Drift\Dev\Tests\Unit\Text;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Text\FontFamily;
 use Drift\Text\FontSlant;
+use Drift\Text\FontWidth;
 use Drift\Text\FontWeight;
 use Drift\Text\TextAlign;
 use Drift\Text\TextStyle;
@@ -104,6 +105,9 @@ final class TextStyleTest extends SmokeTestCase
             'withEllipsize' => $base->withEllipsize(false),
             'withFamily' => $base->withFamily($base->family),
             'withArgb' => $base->withArgb(-1),
+            'withWidth' => $base->withWidth(FontWidth::Normal),
+            'withFeatures' => $base->withFeatures([]),
+            'withVariations' => $base->withVariations([]),
         ];
 
         $wrong = [];
@@ -137,6 +141,9 @@ final class TextStyleTest extends SmokeTestCase
             'size' => $base->withSize(16.0),
             'weight' => $base->withWeight(FontWeight::Bold),
             'slant' => $base->withSlant(FontSlant::Italic),
+            'width' => $base->withWidth(FontWidth::Condensed),
+            'features' => $base->withFeatures(['tnum' => true]),
+            'variations' => $base->withVariations(['wght' => 600.0]),
             'lineHeight' => $base->withLineHeight(1.5),
             'letterSpacing' => $base->withLetterSpacing(1.0),
             'align' => $base->withAlign(TextAlign::Center),

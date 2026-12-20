@@ -176,6 +176,7 @@ use Drift\Text\DeterministicFontManager;
 use Drift\Text\DeterministicMetricsProvider;
 use Drift\Text\DeterministicShaper;
 use Drift\Text\FontFamily;
+use Drift\Text\FontLocator;
 use Drift\Text\FontSlant;
 use Drift\Text\FontWeight;
 use Drift\Text\Glyph;
@@ -406,8 +407,21 @@ if (str_starts_with($caseArg, '--case=')) {
     }
 
     if ($case === 'fontfile') {
-        // M0 只带内置点阵字模：解析字体文件这条路没实现 ⇒ 必须响亮失败而不是静默忽略
-        DeterministicFontManager::standard()->registerFile('C:/nope.ttf');
+        // registerFile 真解析字体文件（name/OS2/cmap 惰性）：注册后 face 数 +1
+        $path = FontLocator::find('NotoSansSC-Regular.ttf');
+        $manager = DeterministicFontManager::standard();
+        $before = count($manager->faces());
+        if ($path !== null) {
+            $manager->registerFile($path);
+        }
+        echo 'registered=' . (count($manager->faces()) - $before)
+            . ' faces=' . count($manager->faces())
+            . ' ready=' . ($manager->isReady() ? '1' : '0');
+    }
+
+    if ($case === 'fontbytes') {
+        // 字体字节注册仍未实现 ⇒ 必须响亮失败而不是静默忽略
+        DeterministicFontManager::standard()->registerBytes('x');
     }
 
 
@@ -2732,8 +2746,12 @@ check('Text · 家族无可用 face 写了 Errors.log', str_contains(logText($lo
 
 fresh($log);
 [$code, $output] = runCase(__FILE__, 'fontfile', null);
-check('Text · M0 不解析字体文件 ⇒ 响亮失败', $code === 3, '实际 ' . $code . ' / ' . $output);
-check('Text · 未实现就说是未实现（不静默忽略注册）', str_contains(logText($log), '不解析字体文件'));
+check('Text · registerFile 解析字体文件并注册（face 数 +1）', $code === 0 && $output === 'registered=1 faces=3 ready=1', '实际 ' . $code . ' / ' . $output);
+
+fresh($log);
+[$code, $output] = runCase(__FILE__, 'fontbytes', null);
+check('Text · registerBytes 未实现 ⇒ 响亮失败', $code === 3, '实际 ' . $code . ' / ' . $output);
+check('Text · 未实现就说是未实现（不静默忽略注册）', str_contains(logText($log), '不解析字体字节'));
 
 // ⑫ 文字上屏：段落绘制命令 → 字形位图上屏（§7.2 / §8.2 坑 2）
 fresh($log);

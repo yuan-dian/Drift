@@ -15,12 +15,33 @@ namespace Drift\Text;
 interface FontCollection
 {
     /**
-     * 按家族 + 字重 + 倾斜挑一条回退链（最匹配的在前）。
+     * 按家族 + 样式四轴挑一条回退链（最匹配的在前）。
      *
+     * `$variations` 是显式轴坐标（如 `['wght' => 650.0]`），只作用于可变字体面；
+     * 可变面在无显式坐标时按 `weight` / `slant` / `width` 自动派生坐标。
+     *
+     * @param array<string, float> $variations
      * @return list<FontFace>
      */
-    public function resolve(FontFamily $family, FontWeight $weight, FontSlant $slant): array;
+    public function resolve(
+        FontFamily $family,
+        FontWeight $weight,
+        FontSlant $slant,
+        FontWidth $width = FontWidth::Normal,
+        array $variations = [],
+    ): array;
 
-    /** 链上第一个含该字形的 face；都不含 ⇒ 返回兜底 face */
-    public function faceFor(int $codepoint, FontFamily $family, FontWeight $weight, FontSlant $slant): FontFace;
+    /**
+     * 链上第一个含该字形的 face；都不含 ⇒ 返回兜底 face。
+     *
+     * @param array<string, float> $variations
+     */
+    public function faceFor(
+        int $codepoint,
+        FontFamily $family,
+        FontWeight $weight,
+        FontSlant $slant,
+        FontWidth $width = FontWidth::Normal,
+        array $variations = [],
+    ): FontFace;
 }

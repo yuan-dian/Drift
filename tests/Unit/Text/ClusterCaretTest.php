@@ -8,6 +8,7 @@ use Drift\Text\FontCollection;
 use Drift\Text\FontFace;
 use Drift\Text\FontMetrics;
 use Drift\Text\FontSlant;
+use Drift\Text\FontWidth;
 use Drift\Text\FontWeight;
 use Drift\Text\Glyph;
 use Drift\Text\GlyphBitmap;
@@ -154,6 +155,7 @@ final class CaretFace implements FontFace
     public function familyName(): string { return 'sans'; }
     public function weight(): FontWeight { return FontWeight::Regular; }
     public function slant(): FontSlant { return FontSlant::Normal; }
+    public function width(): FontWidth { return FontWidth::Normal; }
     public function metrics(): FontMetrics { return FontMetrics::fromUnits(800, 200, 0, 1000); }
     public function unitsPerEm(): int { return 1000; }
     public function hasGlyph(int $codepoint): bool { return true; }

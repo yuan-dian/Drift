@@ -6,66 +6,73 @@ namespace Drift\Text;
 use Drift\Errors;
 
 /**
- * 真字体（TTF/OTF）的**度量面**：cmap 覆盖判定 + hmtx 步进 + typo 行度量。
+ * 真字体（TTF/OTF/TTC）的**度量面**：cmap 覆盖判定 + hmtx 步进 + typo 行度量 +
+ * fvar 轴坐标。
  *
  * ```php
- * $face = TtfFace::fromFile('fonts/NotoSansSC-Regular.ttf', $bitmapFace);
+ * $face = TtfFace::fromFile('fonts/NotoSansSC-Regular.ttf', $glyphSources, 'sans');
  * ```
- *
- * ## 为什么需要它（§8.2 坑 6 的原话是「**一套**测量实现，两个后端」）
- *
- * 内置位图字模只覆盖**生成器扫到的那批字**（源码字面量口径）。表外字符退
- * `NotdefFontFace`，宽度按"宽/窄"猜 1.0 / 0.5 em —— 而真机（Skia 后端）的字形
- * 来自真 TTF、**全字集**。于是同一个字：画得出，宽度是猜的 ⇒ 长句错位、换行点
- * 算错、居中块偏。本类把"宽度"接回真字体，**漏字不再是宽度错**。
  *
  * ## 只做度量，不做光栅
  *
- * `rasterizeGlyph()` **委托**给构造时给的字形源（`soft` 后端用 `BitmapFontFace`）：
- * 位图源按码位索引，本类用反查 cmap 把 TTF 字形号换回代表码位再委托；没有码位
- * 映射的 GSUB 专用字形 ⇒ `null`（不画错字）。Skia 后端不走这条路 —— 它按
- * `fontKey + glyphId` 直接画，不经过 `FontFace::rasterizeGlyph()`。
+ * `rasterizeGlyph()` 委托给构造时给的字形源（`soft` 后端用 `BitmapFontFace`）：
+ * 位图源按码位索引，本类用反查 cmap 把字形号换回代表码位再委托；没有码位映射的
+ * GSUB 专用字形 ⇒ `null`。Skia 后端不走这条路 —— 它按 `fontKey + glyphId` 直接画。
  *
- * ## 两张表的取舍：行度量用 `sTypo`，不用 `hhea`
+ * ## 行度量用 `sTypo`，不用 `hhea`
  *
- * Noto Sans SC 的 `hhea` 是 `ascent 1160 / descent 288`（**1.448 em**，给 CJK
- * 字形顶部留白），`OS/2` 的 `sTypo` 是 `880 / -120`（**1.0 em**）。
- * 用 hhea ⇒ 所有行高凭空 +45%，且与既有位图面（0.875 / 0.125）差一档；
- * 用 sTypo ⇒ 与位图面几乎重合，布局不突变。规范也把 `sTypo*` 定为"排版用"
- * （`fsSelection` bit 7 `USE_TYPO_METRICS` 就是为它存在的）。
+ * Noto Sans SC 的 `hhea` 是 1.448em（给 CJK 顶部留白），`OS/2` 的 `sTypo` 是 1.0em。
+ * 规范也把 `sTypo*` 定为"排版用"（`fsSelection` bit 7）。
  *
- * ## 诚实边界
+ * ## 惰性加载与身份
  *
- * - **本类只做度量**（cmap 覆盖 + hmtx 步进 + typo 行度量）：kerning / ligature /
- *   mark 定位由 `TextShapingPort`（AOT 下的 HarfBuzz 桥）在整形阶段做；无桥时
- *   `DeterministicShaper` 退回这里的逐码点度量（拉丁成对字母略宽；中文无 kern）
- * - **不做 bidi / 断行禁则**（要 ICU）⇒ 现有 greedy 断行不变
- * - **不做字体回退**（`cmap` 没有就是没有：emoji / 扩展 B 仍缺）⇒ 回退链是下一步
- * - 字体文件**整份读进内存**（Noto Sans SC 约 11 MB）：桌面应用可接受，换来
- *   随机访问零 syscall；不解析 `glyf`/`loca`（那是光栅的事）
+ * 构造只读文件头与 head/hhea/OS2/name/fvar（小表）；cmap 与 hmtx 在首次查字形时
+ * 才读 —— 枚举几百个系统字体时不能把每个文件都读进内存。
+ * `fontKey()` 编码 `(faceIndex, 轴坐标, 路径)`，TTC 的每个 face 与可变字体的每个
+ * 坐标实例都是独立身份，后端据此重建同一个 `hb_font` / `SkTypeface`。
  *
  * @api
  */
-final class TtfFace implements FontFace
+final class TtfFace implements VariableFontFace
 {
-    /** @var array<string, int> 表 tag → 文件内偏移（只留用到的 5 张） */
+    /** @var array<string, array{int, int}> 表 tag → [文件内偏移, 长度] */
     private array $tables = [];
 
     private int $upem = 1000;
 
     private FontMetrics $metrics;
 
+    private int $numHMetrics = 0;
+
+    private FontWeight $weight = FontWeight::Regular;
+
+    private FontSlant $slant = FontSlant::Normal;
+
+    private FontWidth $width = FontWidth::Normal;
+
+    /** @var array<string, array{min: float, default: float, max: float}> */
+    private array $axes = [];
+
+    /** @var array<string, float> 生效的轴坐标（只留非默认值） */
+    private array $variations = [];
+
+    /** @var array<string, self> 本面派生出的坐标实例（按轴键缓存） */
+    private array $derived = [];
+
+    private ?self $base = null;
+
+    private string $family;
+
+    private ?string $resolvedFamily = null;
+
+    // ── cmap 惰性状态 ──────────────────────────────────────────────────
+    private bool $cmapReady = false;
+
+    private ?string $cmapData = null;
+
     private int $cmapFormat = 0;
 
     private int $cmapOffset = 0;
-
-    private int $numHMetrics = 0;
-
-    // ── cmap 摊平后的查表列（`decodeCmap()` 填）─────────────────────────
-    // ★ 旧实现每次比较都在 10MB 字符串上 `ord()`：实测 4.5µs/字符，而塑形每字符
-    //   查两次（`hasGlyph` + `glyphAdvance`）⇒ 塑形 8.3µs/字符。摊平成数组后
-    //   一次查表 0.66µs。这是 FreeType 的 charmap 预载、HarfBuzz 的 face accelerator
-    //   做的同一件事：cmap 是**常驻字典**，不是每次现查的搜索树。
 
     /** @var list<int> format 12：每组的首码位 / 末码位 / 首字 gid */
     private array $g12Start = [];
@@ -88,120 +95,115 @@ final class TtfFace implements FontFace
     /** @var list<int> */
     private array $s4Range = [];
 
-    /** format 4 的 glyphIdArray 起点（`idRangeOffset` 非零时按它间接取） */
+    /** format 4 的 glyphIdArray 起点（相对 cmap 表；`idRangeOffset` 非零时按它间接取） */
     private int $s4RangeBase = 0;
 
-    /**
-     * 码位 → gid 的记忆（只记命中）。cmap 不可变 ⇒ 结果稳定。
-     * 超限整体清空：纯性能缓存，清了只是回到 0.66µs，不会算错。
-     *
-     * @var array<int, int>
-     */
-    private array $gidCache = [];
-
-    /**
-     * gid → 步进（em 的倍数）。hmtx 只读、按 gid 索引 ⇒ 天然的上界是字形数。
-     *
-     * @var array<int, float>
-     */
-    private array $advanceCache = [];
+    private ?string $hmtxData = null;
 
     private const int GID_CACHE_MAX = 8192;
 
-    /**
-     * ★ **不是 `readonly`**：字重 / 倾斜来自 `OS/2` 与 `head`，只能在 `parse()`
-     *   里读出来 —— 而 `readonly` 只允许在构造器里写一次。字重错标的代价是
-     *   回退链选错 face（`distanceTo()` 排序），所以宁可让它们可变也要"从文件读"。
-     */
-    private FontWeight $weight = FontWeight::Regular;
+    /** @var array<int, int> 码位 → gid（只记命中） */
+    private array $gidCache = [];
 
-    private FontSlant $slant = FontSlant::Normal;
+    /** @var array<int, float> gid → 步进（em 的倍数） */
+    private array $advanceCache = [];
 
-    /** @var list<FontFace> */
-    private readonly array $glyphs;
+    /** @var array<int, int> gid → 代表码位（`-1` = 无映射） */
+    private array $codepointCache = [];
+
+    /** @var array<string, self|false> 解析结果按「文件 + 家族 + faceIndex + 字形源」记忆 */
+    private static array $parsed = [];
 
     /**
      * @param list<FontFace> $glyphs 字形源（按序问，第一个 `hasGlyph()` 为真的画）
      */
     private function __construct(
         private readonly string $path,
-        private readonly string $family,
-        array $glyphs,
-        private readonly string $data,
+        private readonly array $glyphs,
+        private readonly int $faceIndex,
+        string $family,
     ) {
-        $this->glyphs = $glyphs;
+        $this->family = $family;
     }
 
     /**
      * 从文件读一张度量面。
      *
-     * @param string $path 字体文件路径
-     * @param list<FontFace> $glyphs 字形源（`soft` 后端传位图面；`skia` 后端传空列表）。
-     *   ★ 收**列表**而不是单个 face：位图有两个面（拉丁 95 字 / CJK 864 字），
-     *   upem 不同不能合并成一张，只能"按序问第一个有该字形的"。
-     * @param string $family 逻辑家族名（`sans` / `serif` / `mono`）—— **不读 `name` 表**：
-     *   Drift 的家族是逻辑名（§8.2 坑 1），字体文件里的 "Noto Sans SC" 不是它
-     *
-     * @return self|null 读不到 / 不是可用的 TTF ⇒ `null`（**已记 Diagnostic**，
-     *   调用方据此降级到确定性位图面 —— 降级是有意的，但不是静默的）
+     * @param list<FontFace> $glyphs 字形源（`soft` 后端传位图面；`skia` 后端传空列表）
+     * @param string|null $family 逻辑家族名（`sans` / `serif` / `mono`）；`null` = 读 `name` 表，
+     *   读不到退回 `sans`。逻辑名优先是 A50 的约定：字体文件里的 "Noto Sans SC" 不是逻辑家族
+     * @param int $faceIndex TTC 集合下标（非集合字体只能为 0）
+     * @return self|null 读不到 / 不是可用字体 ⇒ `null`（已记 Diagnostic）
      *
      * @api
      */
-    /**
-     * 解析结果按「文件 + 字形源」记忆（`false` = 上次就失败了，别重复报诊断）。
-     *
-     * ★ 必须缓存：整份 10MB 读进内存 + 解析约 3–4ms，而字体文件在进程生命周期内不变。
-     *   每个 `AppScope` 重来一遍 = 每开一个窗口付一次，还多占 11MB。
-     * ★ 键带 mtime / size：文件被重新生成时自然失效，不需要手工清。
-     * ★ 键带字形源：`rasterizeGlyph()` 委托给它，两个调用方给不同字形源就不能共用实例。
-     *
-     * @var array<string, self|false>
-     */
-    private static array $parsed = [];
-
-    public static function fromFile(string $path, array $glyphs = [], string $family = 'sans'): ?self
+    public static function fromFile(string $path, array $glyphs = [], ?string $family = null, int $faceIndex = 0): ?self
     {
-        if (!is_file($path)) {
+        if (!\is_file($path)) {
             Errors::report('TtfFace：字体文件不存在 —— ' . $path, Errors::DIAGNOSTIC);
 
             return null;
         }
 
-        $mtime = filemtime($path);
-        $parts = [$path, (string) ($mtime === false ? 0 : $mtime), (string) filesize($path), $family];
+        $mtime = \filemtime($path);
+        $parts = [$path, (string) ($mtime === false ? 0 : $mtime), (string) \filesize($path), $family ?? "\0", (string) $faceIndex];
         foreach ($glyphs as $glyphFace) {
             $parts[] = $glyphFace->familyName();
         }
-        $key = implode('|', $parts);
+        $key = \implode('|', $parts);
 
         $cached = self::$parsed[$key] ?? null;
         if ($cached !== null) {
             return $cached === false ? null : $cached;
         }
 
-        $data = file_get_contents($path);
-        if ($data === false || strlen($data) < 12) {
+        $handle = @\fopen($path, 'rb');
+        if ($handle === false) {
             Errors::report('TtfFace：字体文件读不出来 —— ' . $path, Errors::DIAGNOSTIC);
+            self::$parsed[$key] = false;
 
             return null;
         }
 
-        // 头部魔数：0x00010000 = TrueType、'OTTO' = CFF、'ttcf' = 集合（不支持）
-        $magic = substr($data, 0, 4);
-        if ($magic === 'ttcf') {
-            Errors::report('TtfFace：字体集合（ttcf）不支持，请给单个 face —— ' . $path, Errors::DIAGNOSTIC);
+        $face = new self($path, $glyphs, $faceIndex, $family ?? 'sans');
+        $ok = $face->parseMeta($handle);
+        @\fclose($handle);
+        if (!$ok) {
+            self::$parsed[$key] = false;
 
             return null;
         }
-        if ($magic !== "\x00\x01\x00\x00" && $magic !== 'OTTO' && $magic !== 'true') {
-            Errors::report('TtfFace：不是可识别的 TTF/OTF（magic=' . bin2hex($magic) . '）—— ' . $path, Errors::DIAGNOSTIC);
-
-            return null;
+        if ($family === null) {
+            $face->family = $face->resolvedFamily ?? 'sans';
         }
 
-        $face = new self($path, $family, $glyphs, $data);
+        return self::$parsed[$key] = $face;
+    }
 
-        return self::$parsed[$key] = $face->parse() ? $face : false;
+    /**
+     * 字体文件包含的 face 数（TTC 读集合头，其余 1）；不是可识别字体 ⇒ 0。
+     *
+     * @api
+     */
+    public static function faceCount(string $path): int
+    {
+        $handle = @\fopen($path, 'rb');
+        if ($handle === false) {
+            return 0;
+        }
+        $head = @\fread($handle, 12);
+        @\fclose($handle);
+        if (!\is_string($head) || \strlen($head) < 12) {
+            return 0;
+        }
+        if (\substr($head, 0, 4) === 'ttcf') {
+            $count = self::u32($head, 8);
+
+            return ($count > 0 && $count <= 256) ? $count : 0;
+        }
+        $magic = \substr($head, 0, 4);
+
+        return ($magic === "\x00\x01\x00\x00" || $magic === 'OTTO' || $magic === 'true') ? 1 : 0;
     }
 
     /** 字体文件路径（诊断 / golden 绑定用） */
@@ -210,10 +212,10 @@ final class TtfFace implements FontFace
         return $this->path;
     }
 
-    /** 后端资源键：`ttf:<字体文件路径>`（Skia 桥按路径打开同一份文件） */
+    /** 后端资源键：`ttf:<faceIndex>:<轴坐标>:<路径>`（Skia / HarfBuzz 桥据此重建同一 face） */
     public function fontKey(): string
     {
-        return 'ttf:' . $this->path;
+        return 'ttf:' . $this->faceIndex . ':' . self::axesKey($this->variations) . ':' . $this->path;
     }
 
     public function familyName(): string
@@ -223,12 +225,91 @@ final class TtfFace implements FontFace
 
     public function weight(): FontWeight
     {
+        if (isset($this->variations['wght'])) {
+            $value = (int) \round($this->variations['wght'] / 100.0) * 100;
+
+            return FontWeight::from(\max(100, \min(900, $value)));
+        }
+
         return $this->weight;
     }
 
     public function slant(): FontSlant
     {
+        if (isset($this->variations['ital']) && $this->variations['ital'] >= 0.5) {
+            return FontSlant::Italic;
+        }
+        if (isset($this->variations['slnt']) && \abs($this->variations['slnt']) > 1e-3) {
+            return FontSlant::Oblique;
+        }
+
         return $this->slant;
+    }
+
+    public function width(): FontWidth
+    {
+        if (isset($this->variations['wdth'])) {
+            $percent = $this->variations['wdth'];
+            $best = FontWidth::Normal;
+            $bestDistance = \abs($percent - $best->percent());
+            foreach (FontWidth::cases() as $case) {
+                $distance = \abs($percent - $case->percent());
+                if ($distance < $bestDistance) {
+                    $best = $case;
+                    $bestDistance = $distance;
+                }
+            }
+
+            return $best;
+        }
+
+        return $this->width;
+    }
+
+    /** @return array<string, array{min: float, default: float, max: float}> */
+    public function axes(): array
+    {
+        return $this->axes;
+    }
+
+    /** @return array<string, float> */
+    public function variations(): array
+    {
+        return $this->variations;
+    }
+
+    public function withVariations(array $variations): self
+    {
+        $normalized = [];
+        foreach ($this->axes as $tag => $axis) {
+            if (!\array_key_exists($tag, $variations)) {
+                continue;
+            }
+            $value = (float) $variations[$tag];
+            $value = \max($axis['min'], \min($axis['max'], $value));
+            if (\abs($value - $axis['default']) < 1e-6) {
+                continue;
+            }
+            $normalized[$tag] = $value;
+        }
+        \ksort($normalized);
+        if ($normalized === $this->variations) {
+            return $this;
+        }
+        if ($normalized === []) {
+            return $this->base ?? $this;
+        }
+        $key = self::axesKey($normalized);
+        $cached = $this->derived[$key] ?? null;
+        if ($cached !== null) {
+            return $cached;
+        }
+        $face = clone $this;
+        $face->variations = $normalized;
+        $face->derived = [];
+        $face->base = $this->base ?? $this;
+
+        return $this->derived[$key] = $face;
     }
 
     public function metrics(): FontMetrics
@@ -253,14 +334,13 @@ final class TtfFace implements FontFace
         if ($gid === 0) {
             // 回退链本应先问 hasGlyph；走到这里说明选 face 的逻辑错了 —— 不静默
             Errors::report(
-                sprintf('%s（%s）未覆盖 U+%04X，步进按 0 计', $this->family, $this->path, $codepoint),
+                \sprintf('%s（%s）未覆盖 U+%04X，步进按 0 计', $this->family, $this->path, $codepoint),
                 Errors::DIAGNOSTIC,
             );
 
             return 0.0;
         }
 
-        // hmtx 只读且按 gid 索引 ⇒ 按 gid 记忆（不是按码位：多个码位可映到同一 gid）
         $cached = $this->advanceCache[$gid] ?? 0.0;
         if ($cached > 0.0) {
             return $cached;
@@ -290,15 +370,7 @@ final class TtfFace implements FontFace
         return null;
     }
 
-    /**
-     * 字形号 → 代表码位（反查 cmap，结果记忆化）。
-     *
-     * 位图字形源按码位索引；GSUB 替换出的纯字形没有码位映射 ⇒ `0`。
-     *
-     * @var array<int, int> `-1` = 无映射
-     */
-    private array $codepointCache = [];
-
+    /** 字形号 → 代表码位（反查 cmap，结果记忆化）；纯 GSUB 字形无映射 ⇒ 0 */
     private function codepointForGlyph(int $glyphId): int
     {
         if ($glyphId <= 0) {
@@ -307,6 +379,9 @@ final class TtfFace implements FontFace
         $cached = $this->codepointCache[$glyphId] ?? 0;
         if ($cached !== 0) {
             return $cached > 0 ? $cached : 0;
+        }
+        if (!$this->ensureCmap()) {
+            return 0;
         }
 
         $codepoint = $this->cmapFormat === 12
@@ -361,21 +436,64 @@ final class TtfFace implements FontFace
         return 0;
     }
 
-    // ─────────────────────────────── 解析 ───────────────────────────────
+    // ─────────────────────────────── 元数据 ───────────────────────────────
 
-    private function parse(): bool
+    /** @param resource $handle */
+    private function parseMeta($handle): bool
     {
-        $data = $this->data;
-        $numTables = $this->u16(4);
+        $header = self::readAt($handle, 0, 12);
+        if ($header === null) {
+            Errors::report('TtfFace：读不出文件头 —— ' . $this->path, Errors::DIAGNOSTIC);
 
-        for ($i = 0; $i < $numTables; $i++) {
-            $rec = 12 + $i * 16;
-            $tag = substr($data, $rec, 4);
-            if ($tag === 'head' || $tag === 'hhea' || $tag === 'hmtx' || $tag === 'cmap' || $tag === 'OS/2') {
-                $this->tables[$tag] = $this->u32($rec + 8);
+            return false;
+        }
+        $magic = \substr($header, 0, 4);
+        $dirOffset = 0;
+        if ($magic === 'ttcf') {
+            $count = self::u32($header, 8);
+            if ($this->faceIndex < 0 || $this->faceIndex >= $count) {
+                Errors::report(
+                    \sprintf('TtfFace：faceIndex %d 超出集合范围（共 %d）—— %s', $this->faceIndex, $count, $this->path),
+                    Errors::DIAGNOSTIC,
+                );
+
+                return false;
             }
+            $offsetBytes = self::readAt($handle, 12 + $this->faceIndex * 4, 4);
+            if ($offsetBytes === null) {
+                Errors::report('TtfFace：读不出集合目录 —— ' . $this->path, Errors::DIAGNOSTIC);
+
+                return false;
+            }
+            $dirOffset = self::u32($offsetBytes, 0);
+        } elseif ($this->faceIndex !== 0) {
+            Errors::report('TtfFace：非集合字体不支持 faceIndex=' . $this->faceIndex . ' —— ' . $this->path, Errors::DIAGNOSTIC);
+
+            return false;
+        } elseif ($magic !== "\x00\x01\x00\x00" && $magic !== 'OTTO' && $magic !== 'true') {
+            Errors::report('TtfFace：不是可识别的 TTF/OTF（magic=' . \bin2hex($magic) . '）—— ' . $this->path, Errors::DIAGNOSTIC);
+
+            return false;
         }
 
+        $dir = self::readAt($handle, $dirOffset, 12);
+        if ($dir === null) {
+            Errors::report('TtfFace：读不出表目录 —— ' . $this->path, Errors::DIAGNOSTIC);
+
+            return false;
+        }
+        $numTables = self::u16($dir, 4);
+        $records = $numTables > 0 ? self::readAt($handle, $dirOffset + 12, $numTables * 16) : null;
+        if ($records === null) {
+            Errors::report('TtfFace：表目录不完整 —— ' . $this->path, Errors::DIAGNOSTIC);
+
+            return false;
+        }
+        for ($i = 0; $i < $numTables; $i++) {
+            $rec = $i * 16;
+            $tag = \substr($records, $rec, 4);
+            $this->tables[$tag] = [self::u32($records, $rec + 8), self::u32($records, $rec + 12)];
+        }
         foreach (['head', 'hhea', 'hmtx', 'cmap'] as $required) {
             if (!isset($this->tables[$required])) {
                 Errors::report('TtfFace：缺表 ' . $required . ' —— ' . $this->path, Errors::DIAGNOSTIC);
@@ -384,80 +502,250 @@ final class TtfFace implements FontFace
             }
         }
 
-        $head = $this->tables['head'];
-        $this->upem = $this->u16($head + 18);
+        $head = $this->readTable($handle, 'head');
+        if ($head === null || \strlen($head) < 54) {
+            Errors::report('TtfFace：head 表不完整 —— ' . $this->path, Errors::DIAGNOSTIC);
+
+            return false;
+        }
+        $this->upem = self::u16($head, 18);
         if ($this->upem <= 0) {
             Errors::report('TtfFace：unitsPerEm 非法（' . $this->upem . '）—— ' . $this->path, Errors::DIAGNOSTIC);
 
             return false;
         }
+        if ((self::u16($head, 44) & 0x0002) !== 0) {
+            $this->slant = FontSlant::Italic;
+        }
 
-        $hhea = $this->tables['hhea'];
-        $this->numHMetrics = $this->u16($hhea + 34);
+        $hhea = $this->readTable($handle, 'hhea');
+        if ($hhea === null || \strlen($hhea) < 36) {
+            Errors::report('TtfFace：hhea 表不完整 —— ' . $this->path, Errors::DIAGNOSTIC);
+
+            return false;
+        }
+        $this->numHMetrics = self::u16($hhea, 34);
         if ($this->numHMetrics <= 0) {
             Errors::report('TtfFace：numberOfHMetrics 非法 —— ' . $this->path, Errors::DIAGNOSTIC);
 
             return false;
         }
+        $ascent = self::i16($hhea, 4);
+        $descent = -self::i16($hhea, 6);
+        $lineGap = self::i16($hhea, 8);
 
-        // 行度量：优先 OS/2 的 sTypo*（见类头"两张表的取舍"）
-        $ascent = $this->i16($hhea + 4);
-        $descent = -$this->i16($hhea + 6);
-        $lineGap = $this->i16($hhea + 8);
-
-        if (isset($this->tables['OS/2'])) {
-            $os2 = $this->tables['OS/2'];
-            $typoAscent = $this->i16($os2 + 68);
-            $typoDescent = -$this->i16($os2 + 70);
+        // 行度量优先 OS/2 的 sTypo*（规范定为排版用；hhea 给 CJK 顶部留白会凭空 +45% 行高）
+        $os2 = $this->readTable($handle, 'OS/2');
+        if ($os2 !== null && \strlen($os2) >= 74) {
+            $weightClass = self::u16($os2, 4);
+            if ($weightClass >= 100 && $weightClass <= 900) {
+                $this->weight = FontWeight::from($weightClass - ($weightClass % 100));
+            }
+            $widthClass = self::u16($os2, 6);
+            if ($widthClass >= 1 && $widthClass <= 9) {
+                $this->width = FontWidth::from($widthClass);
+            }
+            $typoAscent = self::i16($os2, 68);
+            $typoDescent = -self::i16($os2, 70);
             if ($typoAscent > 0 && $typoDescent > 0) {
                 $ascent = $typoAscent;
                 $descent = $typoDescent;
-                $lineGap = $this->i16($os2 + 72);
-            }
-
-            $weightClass = $this->u16($os2 + 4);
-            if ($weightClass >= 100 && $weightClass <= 900) {
-                $mapped = FontWeight::from($weightClass - ($weightClass % 100));
-                $this->weight = $mapped;
+                $lineGap = self::i16($os2, 72);
             }
         }
 
         $this->metrics = FontMetrics::fromUnits($ascent, $descent, $lineGap, $this->upem);
 
-        // 倾斜：head.macStyle bit 1
-        if (($this->u16($head + 44) & 0x0002) !== 0) {
-            $this->slant = FontSlant::Italic;
+        $name = $this->readTable($handle, 'name');
+        if ($name !== null) {
+            $this->resolvedFamily = self::familyFromNameTable($name);
+        }
+        $fvar = $this->readTable($handle, 'fvar');
+        if ($fvar !== null) {
+            $this->axes = self::axesFromFvar($fvar);
         }
 
-        if (!$this->selectCmap()) {
-            return false;
-        }
-
-        return $this->decodeCmap();
+        return true;
     }
 
     /**
-     * 选一张 cmap 子表：**优先 (3,10) format 12**（全 Unicode），退 (3,1) format 4
-     * （BMP）。两者都不在 ⇒ 失败（不猜）。
+     * `name` 表 → 家族名：nameID 16（typographic family）优先于 1；Windows 英文优先。
      */
-    private function selectCmap(): bool
+    private static function familyFromNameTable(string $table): ?string
     {
-        $cmap = $this->tables['cmap'];
-        $count = $this->u16($cmap + 2);
-
-        $format12 = null;
-        $format4 = null;
-
+        $len = \strlen($table);
+        if ($len < 6) {
+            return null;
+        }
+        $count = self::u16($table, 2);
+        $stringOffset = self::u16($table, 4);
+        $best = null;
+        $bestScore = -1;
         for ($i = 0; $i < $count; $i++) {
-            $rec = $cmap + 4 + $i * 8;
-            $platform = $this->u16($rec);
-            $encoding = $this->u16($rec + 2);
-            $offset = $cmap + $this->u32($rec + 4);
-            $format = $this->u16($offset);
-
-            if ($platform !== 3) {
+            $rec = 6 + $i * 12;
+            if ($rec + 12 > $len) {
+                break;
+            }
+            $nameId = self::u16($table, $rec + 6);
+            if ($nameId !== 1 && $nameId !== 16) {
                 continue;
             }
+            $platform = self::u16($table, $rec);
+            $language = self::u16($table, $rec + 4);
+            $length = self::u16($table, $rec + 8);
+            $offset = $stringOffset + self::u16($table, $rec + 10);
+            if ($length === 0 || $offset + $length > $len) {
+                continue;
+            }
+            $raw = \substr($table, $offset, $length);
+            $name = ($platform === 3 || $platform === 0) ? self::utf16be($raw) : $raw;
+            $name = \trim($name, " \t\r\n\0");
+            if ($name === '') {
+                continue;
+            }
+            $score = ($nameId === 16 ? 100 : 0)
+                + ($platform === 3 ? 20 : ($platform === 0 ? 10 : 0))
+                + ($language === 0x0409 ? 5 : 0);
+            if ($score > $bestScore) {
+                $bestScore = $score;
+                $best = $name;
+            }
+        }
+
+        return $best;
+    }
+
+    /** @return array<string, array{min: float, default: float, max: float}> */
+    private static function axesFromFvar(string $table): array
+    {
+        $len = \strlen($table);
+        if ($len < 16) {
+            return [];
+        }
+        $axesOffset = self::u16($table, 4);
+        $axisCount = self::u16($table, 8);
+        $axisSize = self::u16($table, 10);
+        if ($axisSize < 20 || $axesOffset + $axisCount * $axisSize > $len) {
+            return [];
+        }
+        $axes = [];
+        for ($i = 0; $i < $axisCount; $i++) {
+            $rec = $axesOffset + $i * $axisSize;
+            $tag = \substr($table, $rec, 4);
+            $axes[$tag] = [
+                'min' => self::fixed($table, $rec + 4),
+                'default' => self::fixed($table, $rec + 8),
+                'max' => self::fixed($table, $rec + 12),
+            ];
+        }
+
+        return $axes;
+    }
+
+    private static function utf16be(string $raw): string
+    {
+        $len = \strlen($raw);
+        $chars = [];
+        for ($i = 0; $i + 1 < $len; $i += 2) {
+            $unit = (\ord($raw[$i]) << 8) | \ord($raw[$i + 1]);
+            if ($unit >= 0xD800 && $unit <= 0xDBFF && $i + 3 < $len) {
+                $low = (\ord($raw[$i + 2]) << 8) | \ord($raw[$i + 3]);
+                if ($low >= 0xDC00 && $low <= 0xDFFF) {
+                    $unit = 0x10000 + (($unit - 0xD800) << 10) + ($low - 0xDC00);
+                    $i += 2;
+                }
+            }
+            $chars[] = Utf8::encode($unit);
+        }
+
+        return \implode('', $chars);
+    }
+
+    private static function axesKey(array $variations): string
+    {
+        if ($variations === []) {
+            return '';
+        }
+        \ksort($variations);
+        $parts = [];
+        foreach ($variations as $tag => $value) {
+            $text = \rtrim(\rtrim(\sprintf('%.4F', (float) $value), '0'), '.');
+            if ($text === '-0') {
+                $text = '0';
+            }
+            $parts[] = $tag . '=' . $text;
+        }
+
+        return \implode(',', $parts);
+    }
+
+    /** @param resource $handle */
+    private function readTable($handle, string $tag): ?string
+    {
+        $entry = $this->tables[$tag] ?? null;
+        if ($entry === null) {
+            return null;
+        }
+
+        return self::readAt($handle, $entry[0], $entry[1]);
+    }
+
+    /** @param resource $handle */
+    private static function readAt($handle, int $offset, int $length): ?string
+    {
+        if ($length <= 0) {
+            return '';
+        }
+        if (\fseek($handle, $offset) !== 0) {
+            return null;
+        }
+        $data = @\fread($handle, $length);
+
+        return (\is_string($data) && \strlen($data) === $length) ? $data : null;
+    }
+
+    // ─────────────────────────────── cmap ───────────────────────────────
+
+    private function ensureCmap(): bool
+    {
+        if ($this->cmapReady) {
+            return $this->cmapFormat !== 0;
+        }
+        $this->cmapReady = true;
+        $handle = @\fopen($this->path, 'rb');
+        if ($handle === false) {
+            return false;
+        }
+        $cmap = $this->readTable($handle, 'cmap');
+        @\fclose($handle);
+        if ($cmap === null || \strlen($cmap) < 4) {
+            Errors::report('TtfFace：读不出 cmap —— ' . $this->path, Errors::DIAGNOSTIC);
+
+            return false;
+        }
+        $this->cmapData = $cmap;
+
+        return $this->selectCmap() && $this->decodeCmap();
+    }
+
+    /** 优先 (3,10) format 12（全 Unicode），退 (3,1) format 4（BMP）；都不在 ⇒ 失败 */
+    private function selectCmap(): bool
+    {
+        $cmap = $this->cmapData ?? '';
+        $count = self::u16($cmap, 2);
+        $format12 = null;
+        $format4 = null;
+        for ($i = 0; $i < $count; $i++) {
+            $rec = 4 + $i * 8;
+            if ($rec + 8 > \strlen($cmap)) {
+                break;
+            }
+            if (self::u16($cmap, $rec) !== 3) {
+                continue;
+            }
+            $encoding = self::u16($cmap, $rec + 2);
+            $offset = self::u32($cmap, $rec + 4);
+            $format = self::u16($cmap, $offset);
             if ($encoding === 10 && $format === 12 && $format12 === null) {
                 $format12 = $offset;
             }
@@ -465,7 +753,6 @@ final class TtfFace implements FontFace
                 $format4 = $offset;
             }
         }
-
         if ($format12 !== null) {
             $this->cmapFormat = 12;
             $this->cmapOffset = $format12;
@@ -478,70 +765,59 @@ final class TtfFace implements FontFace
 
             return true;
         }
-
         Errors::report('TtfFace：没有可用的 cmap 子表（要 (3,10)f12 或 (3,1)f4）—— ' . $this->path, Errors::DIAGNOSTIC);
 
         return false;
     }
 
-    /**
-     * 把选中的 cmap 子表摊平成 PHP 数组。
-     *
-     * 只读一次文件字节，之后每次查表都只碰数组 —— 见字段区的注释。
-     * 一次性成本：format 12 的 1065 组约 0.5ms。
-     */
     private function decodeCmap(): bool
     {
+        $cmap = $this->cmapData ?? '';
         $offset = $this->cmapOffset;
-
         if ($this->cmapFormat === 12) {
-            $groups = $this->u32($offset + 12);
+            $groups = self::u32($cmap, $offset + 12);
             for ($i = 0; $i < $groups; $i++) {
                 $at = $offset + 16 + $i * 12;
-                $this->g12Start[] = $this->u32($at);
-                $this->g12End[] = $this->u32($at + 4);
-                $this->g12Glyph[] = $this->u32($at + 8);
+                $this->g12Start[] = self::u32($cmap, $at);
+                $this->g12End[] = self::u32($cmap, $at + 4);
+                $this->g12Glyph[] = self::u32($cmap, $at + 8);
             }
 
             return true;
         }
 
-        $segX2 = $this->u16($offset + 6);
-        $segments = intdiv($segX2, 2);
+        $segX2 = self::u16($cmap, $offset + 6);
+        $segments = \intdiv($segX2, 2);
         $endBase = $offset + 14;
-        $startBase = $endBase + $segX2 + 2; // 跳过 endCode 后的 reservedPad
+        $startBase = $endBase + $segX2 + 2;
         $deltaBase = $startBase + $segX2;
         $this->s4RangeBase = $deltaBase + $segX2;
-
         for ($i = 0; $i < $segments; $i++) {
-            $this->s4End[] = $this->u16($endBase + $i * 2);
-            $this->s4Start[] = $this->u16($startBase + $i * 2);
-            $this->s4Delta[] = $this->u16($deltaBase + $i * 2);
-            $this->s4Range[] = $this->u16($this->s4RangeBase + $i * 2);
+            $this->s4End[] = self::u16($cmap, $endBase + $i * 2);
+            $this->s4Start[] = self::u16($cmap, $startBase + $i * 2);
+            $this->s4Delta[] = self::u16($cmap, $deltaBase + $i * 2);
+            $this->s4Range[] = self::u16($cmap, $this->s4RangeBase + $i * 2);
         }
 
         return true;
     }
 
-    // ─────────────────────────────── 查表 ───────────────────────────────
-
-    /** 码位 → cmap 里的字形号；`0` = 缺字（`hasGlyph()` 与桥的字形身份同源） */
+    /** 码位 → 面内字形号；`0` = 缺字 */
     public function glyphId(int $codepoint): int
     {
         if ($codepoint < 0 || $codepoint > 0x10FFFF) {
             return 0;
         }
-
         $cached = $this->gidCache[$codepoint] ?? 0;
         if ($cached !== 0) {
             return $cached;
         }
-
+        if (!$this->ensureCmap()) {
+            return 0;
+        }
         $gid = $this->cmapFormat === 12
             ? $this->glyphIdFormat12($codepoint)
             : $this->glyphIdFormat4($codepoint);
-
-        // 只记命中：miss 一次 0.66µs，为它多存一个哨兵不值得
         if ($gid > 0) {
             if (\count($this->gidCache) >= self::GID_CACHE_MAX) {
                 $this->gidCache = [];
@@ -552,18 +828,12 @@ final class TtfFace implements FontFace
         return $gid;
     }
 
-    /**
-     * format 12：nGroups 个 (startChar, endChar, startGlyph) 区间，升序且不重叠。
-     *
-     * 二分找**最后一个 start ≤ cp** 的组，再判上界 —— 比"同时比 start 与 end"
-     * 少一半比较，且 `$found` 一旦落在组内就是答案。
-     */
+    /** format 12：nGroups 个升序不重叠区间，二分找最后一个 start ≤ cp */
     private function glyphIdFormat12(int $codepoint): int
     {
         $lo = 0;
         $hi = \count($this->g12Start) - 1;
         $found = -1;
-
         while ($lo <= $hi) {
             $mid = ($lo + $hi) >> 1;
             if ($this->g12Start[$mid] <= $codepoint) {
@@ -573,7 +843,6 @@ final class TtfFace implements FontFace
                 $hi = $mid - 1;
             }
         }
-
         if ($found < 0 || $codepoint > $this->g12End[$found]) {
             return 0;
         }
@@ -581,16 +850,13 @@ final class TtfFace implements FontFace
         return $this->g12Glyph[$found] + ($codepoint - $this->g12Start[$found]);
     }
 
-    /**
-     * format 4：BMP 分段表。二分找"第一个 endCode >= cp"的段，再判 startCode 与
-     * `idRangeOffset` 的间接跳转（spec 的经典结构，见 OpenType 5.2.2）。
-     */
+    /** format 4：BMP 分段表（二分找段 + idDelta / idRangeOffset 间接跳转） */
     private function glyphIdFormat4(int $codepoint): int
     {
         if ($codepoint > 0xFFFF) {
             return 0;
         }
-
+        $cmap = $this->cmapData ?? '';
         $segments = \count($this->s4End);
         $lo = 0;
         $hi = $segments - 1;
@@ -602,54 +868,71 @@ final class TtfFace implements FontFace
                 $hi = $mid - 1;
             }
         }
-
         if ($lo >= $segments || $codepoint < $this->s4Start[$lo]) {
             return 0;
         }
-
         $delta = $this->s4Delta[$lo];
         $rangeOffset = $this->s4Range[$lo];
-
         if ($rangeOffset === 0) {
             return ($codepoint + $delta) & 0xFFFF;
         }
-
         $address = $this->s4RangeBase + $lo * 2 + $rangeOffset
             + ($codepoint - $this->s4Start[$lo]) * 2;
-        if ($address + 1 >= strlen($this->data)) {
+        if ($address + 1 >= \strlen($cmap)) {
             return 0;
         }
-
-        $gid = $this->u16($address);
+        $gid = self::u16($cmap, $address);
 
         return $gid === 0 ? 0 : (($gid + $delta) & 0xFFFF);
     }
 
-    /** hmtx：前 numberOfHMetrics 项各 4 字节（advance + lsb），之后只有 lsb ⇒ 沿用最后一项 */
+    /** hmtx：前 numberOfHMetrics 项各 4 字节（advance + lsb），之后沿用最后一项 */
     private function advanceUnits(int $glyphId): int
     {
+        if ($this->hmtxData === null) {
+            $handle = @\fopen($this->path, 'rb');
+            if ($handle === false) {
+                return 0;
+            }
+            $this->hmtxData = $this->readTable($handle, 'hmtx') ?? '';
+            @\fclose($handle);
+        }
         $index = $glyphId < $this->numHMetrics ? $glyphId : $this->numHMetrics - 1;
+        $offset = $index * 4;
+        if ($offset + 1 >= \strlen($this->hmtxData)) {
+            return 0;
+        }
 
-        return $this->u16($this->tables['hmtx'] + $index * 4);
+        return self::u16($this->hmtxData, $offset);
     }
 
-    private function u16(int $offset): int
+    private static function u16(string $data, int $offset): int
     {
-        return (ord($this->data[$offset]) << 8) | ord($this->data[$offset + 1]);
+        return (\ord($data[$offset]) << 8) | \ord($data[$offset + 1]);
     }
 
-    private function i16(int $offset): int
+    private static function i16(string $data, int $offset): int
     {
-        $value = $this->u16($offset);
+        $value = self::u16($data, $offset);
 
         return $value >= 0x8000 ? $value - 0x10000 : $value;
     }
 
-    private function u32(int $offset): int
+    private static function u32(string $data, int $offset): int
     {
-        return (ord($this->data[$offset]) << 24)
-            | (ord($this->data[$offset + 1]) << 16)
-            | (ord($this->data[$offset + 2]) << 8)
-            | ord($this->data[$offset + 3]);
+        return (\ord($data[$offset]) << 24)
+            | (\ord($data[$offset + 1]) << 16)
+            | (\ord($data[$offset + 2]) << 8)
+            | \ord($data[$offset + 3]);
+    }
+
+    private static function fixed(string $data, int $offset): float
+    {
+        $value = self::u32($data, $offset);
+        if ($value >= 0x80000000) {
+            $value -= 0x100000000;
+        }
+
+        return $value / 65536.0;
     }
 }

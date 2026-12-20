@@ -15,8 +15,8 @@ namespace Drift\Text;
  * ① 包内字体：exe 旁 `fonts/`、`<cwd>/fonts`、`<cwd>/cpp/fonts`、仓库 `cpp/fonts`。
  *    Noto Sans SC 的常规 + 粗体两个单 face 文件，一个文件同时覆盖拉丁与 CJK。
  * ② 系统字体：Windows `C:\Windows\Fonts`、macOS `/System/Library/Fonts`、Linux `/usr/share/fonts` 等；
- *    分拉丁面与 CJK 回退面、各含常规与粗体；只收单 face 的 TTF/OTF
- *    （`TtfFace` 不解析 `.ttc` 集合）。
+ *    分拉丁面与 CJK 回退面、各含常规与粗体；TTF/OTF/TTC 都收（`TtfFace` 按 faceIndex 读集合）。
+ *    `faceFiles()` 另行枚举目录内全部字体面（含 TTC 每个 face），供按家族名匹配。
  * ③ 都没有 ⇒ 返回空表，调用方退回内置位图面并留诊断。
  *
  * ★ **找不到不报错**：返回 `null` / `[]`，调用方决定降级；降级要留痕
@@ -72,6 +72,78 @@ final class FontLocator
         $bundled = self::bundledFonts($exeDir);
 
         return $bundled !== [] ? $bundled : self::systemFonts();
+    }
+
+    /**
+     * 枚举全部字体面：包内目录在前，系统字体目录在后（路径排序、确定性）。
+     *
+     * @return list<array{0: string, 1: int}> `[路径, faceIndex]`
+     */
+    public static function faceFiles(?string $exeDir = null): array
+    {
+        $out = [];
+        $seen = [];
+        $paths = self::scanFontFiles(self::bundledDirs($exeDir));
+        if (!self::disabled('DRIFT_DISABLE_SYSTEM_FONTS')) {
+            $paths = [...$paths, ...self::scanFontFiles(self::systemDirs())];
+        }
+        foreach ($paths as $path) {
+            $count = TtfFace::faceCount($path);
+            for ($i = 0; $i < $count; $i++) {
+                $key = $path . '#' . $i;
+                if (isset($seen[$key])) {
+                    continue;
+                }
+                $seen[$key] = true;
+                $out[] = [$path, $i];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * 目录（递归 ≤2 层）内 `.ttf` / `.otf` / `.ttc`，排序去重。
+     *
+     * @param list<string> $dirs
+     * @return list<string>
+     */
+    private static function scanFontFiles(array $dirs): array
+    {
+        $out = [];
+        foreach ($dirs as $dir) {
+            self::scanDir($dir, 2, $out);
+        }
+        $out = \array_values(\array_unique($out));
+        \sort($out);
+
+        return $out;
+    }
+
+    /** @param list<string> $out */
+    private static function scanDir(string $dir, int $depth, array &$out): void
+    {
+        if ($depth < 0 || !\is_dir($dir)) {
+            return;
+        }
+        $entries = @\scandir($dir);
+        if ($entries === false) {
+            return;
+        }
+        foreach ($entries as $entry) {
+            if ($entry === '.' || $entry === '..' || $entry[0] === '.') {
+                continue;
+            }
+            $path = $dir . DIRECTORY_SEPARATOR . $entry;
+            if (\is_dir($path)) {
+                self::scanDir($path, $depth - 1, $out);
+                continue;
+            }
+            $ext = \strtolower(\pathinfo($entry, PATHINFO_EXTENSION));
+            if ($ext === 'ttf' || $ext === 'otf' || $ext === 'ttc') {
+                $out[] = $path;
+            }
+        }
     }
 
     /** @return list<string> */

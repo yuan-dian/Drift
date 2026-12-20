@@ -2,13 +2,12 @@
  * Drift 的文本整形桥（A49 的语义层 · HarfBuzz 的最小封装）。
  *
  * 与 PHP 的边界见 `cpp-src/skia/drift_text.stub.php`。本文件**只做两件事**：
- *   ① 按 `fontKey`（`ttf:<路径>`）打开并缓存 `hb_face_t` / `hb_font_t`；
- *   ② 对一段 UTF-8 字节区间跑 `hb_shape`，把字形号、cluster、步进与偏移按固定
- *      二进制回给 PHP。
+ *   ① 按 `fontKey`（`ttf:<faceIndex>:<轴坐标>:<路径>`）打开并缓存 `hb_face_t` / `hb_font_t`；
+ *   ② 对一段 UTF-8 字节区间跑 `hb_shape`（方向、script、OpenType 特性、可变轴坐标），
+ *      把字形号、cluster、步进与偏移按固定二进制回给 PHP。
  *
- * ★ **不做字体发现、不做回退分段、不做断行**：字体面与 run 由 Drift 文本系统
- *   （`DeterministicShaper` + `FontLocator`）决定；本桥只做同一面内的 GSUB/GPOS
- *   （kerning、ligature、mark 定位），并且强制 LTR（bidi 尚未做）。
+ * ★ **不做字体发现、不做回退分段、不做断行**：字体面、run 与 script 分段由 Drift 文本系统
+ *   （`DeterministicShaper` + `FontLocator`）决定；本桥只做同一面内的 GSUB/GPOS。
  * ★ **HarfBuzz 符号静态并入 `skia.lib`**（`skia_use_harfbuzz = true`），deps 不
  *   打包独立 `harfbuzz.lib` 与 `hb*.h` ⇒ 这里手写用到的公开 API 声明（C ABI，
  *   结构体布局多年稳定）。新增用到的 hb API 必须同时补声明并核对上游头。
@@ -24,6 +23,7 @@
 #include <cstring>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 using namespace php;
 
@@ -37,6 +37,7 @@ typedef uint32_t hb_codepoint_t;
 typedef int32_t hb_position_t;
 typedef uint32_t hb_mask_t;
 typedef uint32_t hb_tag_t;
+typedef uint32_t hb_script_t;
 typedef int hb_direction_t;
 typedef struct hb_blob_t hb_blob_t;
 typedef struct hb_face_t hb_face_t;
@@ -68,6 +69,18 @@ typedef struct {
     hb_var_int_t var;
 } hb_glyph_position_t;
 
+typedef struct hb_variation_t {
+    hb_tag_t tag;
+    float value;
+} hb_variation_t;
+
+typedef struct hb_feature_t {
+    hb_tag_t tag;
+    uint32_t value;
+    unsigned int start;
+    unsigned int end;
+} hb_feature_t;
+
 hb_blob_t *hb_blob_create_from_file_or_fail(const char *file_name);
 void hb_blob_destroy(hb_blob_t *blob);
 hb_face_t *hb_face_create(hb_blob_t *blob, unsigned int index);
@@ -77,6 +90,11 @@ hb_font_t *hb_font_create(hb_face_t *face);
 void hb_font_destroy(hb_font_t *font);
 void hb_ot_font_set_funcs(hb_font_t *font);
 void hb_font_set_scale(hb_font_t *font, int x_scale, int y_scale);
+void hb_font_set_variations(
+    hb_font_t *font,
+    const hb_variation_t *variations,
+    unsigned int variations_length
+);
 hb_buffer_t *hb_buffer_create(void);
 void hb_buffer_destroy(hb_buffer_t *buffer);
 void hb_buffer_add_utf8(
@@ -87,6 +105,7 @@ void hb_buffer_add_utf8(
     int item_length
 );
 void hb_buffer_set_direction(hb_buffer_t *buffer, hb_direction_t direction);
+void hb_buffer_set_script(hb_buffer_t *buffer, hb_script_t script);
 void hb_buffer_guess_segment_properties(hb_buffer_t *buffer);
 unsigned int hb_buffer_get_length(hb_buffer_t *buffer);
 hb_glyph_info_t *hb_buffer_get_glyph_infos(hb_buffer_t *buffer, unsigned int *length);
@@ -94,7 +113,7 @@ hb_glyph_position_t *hb_buffer_get_glyph_positions(hb_buffer_t *buffer, unsigned
 void hb_shape(
     hb_font_t *font,
     hb_buffer_t *buffer,
-    const void *features,
+    const hb_feature_t *features,
     unsigned int num_features
 );
 
@@ -103,6 +122,62 @@ void hb_shape(
 /** `HB_DIRECTION_LTR` / `HB_DIRECTION_RTL`（hb-common.h 固定为 4 / 5） */
 const hb_direction_t DIRECTION_LTR = 4;
 const hb_direction_t DIRECTION_RTL = 5;
+
+uint32_t tagOf(const char *s) {
+    return ((uint32_t)(unsigned char)s[0] << 24)
+        | ((uint32_t)(unsigned char)s[1] << 16)
+        | ((uint32_t)(unsigned char)s[2] << 8)
+        | (uint32_t)(unsigned char)s[3];
+}
+
+/** `ttf:<faceIndex>:<轴坐标>:<路径>`；无前缀格式的旧键 `ttf:<路径>` 按 index=0 / 无轴兼容 */
+struct TextFaceKey {
+    std::string path;
+    int index = 0;
+    std::vector<hb_variation_t> variations;
+};
+
+TextFaceKey parseTextFaceKey(const std::string &key) {
+    TextFaceKey out;
+    if (key.size() <= 4u || key.compare(0, 4u, "ttf:") != 0) {
+        return out;
+    }
+    const std::string rest = key.substr(4);
+    const size_t first = rest.find(':');
+    bool canonical = first != std::string::npos && first > 0;
+    for (size_t i = 0; canonical && i < first; i++) {
+        if (rest[i] < '0' || rest[i] > '9') {
+            canonical = false;
+        }
+    }
+    const size_t second = canonical ? rest.find(':', first + 1) : std::string::npos;
+    if (!canonical || second == std::string::npos) {
+        out.path = rest;
+        return out;
+    }
+    out.index = std::atoi(rest.substr(0, first).c_str());
+    const std::string axes = rest.substr(first + 1, second - first - 1);
+    out.path = rest.substr(second + 1);
+    size_t pos = 0;
+    while (pos < axes.size()) {
+        const size_t comma = axes.find(',', pos);
+        const std::string part = axes.substr(
+            pos,
+            comma == std::string::npos ? std::string::npos : comma - pos
+        );
+        if (part.size() > 5u && part[4] == '=') {
+            hb_variation_t variation;
+            variation.tag = tagOf(part.c_str());
+            variation.value = (float)std::atof(part.c_str() + 5);
+            out.variations.push_back(variation);
+        }
+        if (comma == std::string::npos) {
+            break;
+        }
+        pos = comma + 1;
+    }
+    return out;
+}
 
 /** 每个输出字形 20 字节：`[gid u32][cluster u32][advance i32][offsetX i32][offsetY i32]` */
 const size_t GLYPH_STRIDE = 20u;
@@ -134,18 +209,18 @@ TextFaceSlot *slotForKey(const std::string &key) {
     TextFaceSlot &slot = g_textFaces[key];
     slot.tried = true;
 
-    if (key.size() <= 4u || key.compare(0, 4u, "ttf:") != 0) {
+    const TextFaceKey parsed = parseTextFaceKey(key);
+    if (parsed.path.empty()) {
         fprintf(stderr, "drift_text_shape: 无法解析 fontKey=%s —— 退回逐码点\n", key.c_str());
         return &slot;
     }
-
-    const char *path = key.c_str() + 4;
+    const char *path = parsed.path.c_str();
     hb_blob_t *blob = hb_blob_create_from_file_or_fail(path);
     if (blob == nullptr) {
         fprintf(stderr, "drift_text_shape: 打不开字体 %s —— 退回逐码点\n", path);
         return &slot;
     }
-    hb_face_t *face = hb_face_create(blob, 0);
+    hb_face_t *face = hb_face_create(blob, (unsigned int)parsed.index);
     if (face == nullptr) {
         hb_blob_destroy(blob);
         fprintf(stderr, "drift_text_shape: 建不出 hb_face %s —— 退回逐码点\n", path);
@@ -164,6 +239,13 @@ TextFaceSlot *slotForKey(const std::string &key) {
     }
     hb_ot_font_set_funcs(font);
     hb_font_set_scale(font, (int)upem, (int)upem);
+    if (!parsed.variations.empty()) {
+        hb_font_set_variations(
+            font,
+            parsed.variations.data(),
+            (unsigned int)parsed.variations.size()
+        );
+    }
 
     // face 持有 blob 引用 ⇒ 本地这份可以放掉；slot 只留 face / font。
     hb_blob_destroy(blob);
@@ -175,7 +257,15 @@ TextFaceSlot *slotForKey(const std::string &key) {
 
 }   // namespace
 
-String php_drift_text_shape(String fontKey, String text, Int start, Int length, Int rtl) {
+String php_drift_text_shape(
+    String fontKey,
+    String text,
+    Int start,
+    Int length,
+    Int rtl,
+    String features,
+    String script
+) {
     const int offset = (int)start;
     const int count = (int)length;
     if (count <= 0 || offset < 0 || (size_t)(offset + count) > (size_t)text.length()) {
@@ -194,8 +284,40 @@ String php_drift_text_shape(String fontKey, String text, Int start, Int length, 
     }
     hb_buffer_add_utf8(buffer, text.data(), (int)text.length(), (unsigned int)offset, count);
     hb_buffer_set_direction(buffer, (int)rtl != 0 ? DIRECTION_RTL : DIRECTION_LTR);
+    const std::string scriptTag(script.data(), script.length());
+    if (scriptTag.size() >= 4u) {
+        hb_buffer_set_script(buffer, (hb_script_t)tagOf(scriptTag.c_str()));
+    }
     hb_buffer_guess_segment_properties(buffer);
-    hb_shape(slot->font, buffer, nullptr, 0);
+
+    std::vector<hb_feature_t> featureList;
+    const std::string featureText(features.data(), features.length());
+    size_t featurePos = 0;
+    while (featurePos < featureText.size()) {
+        const size_t comma = featureText.find(',', featurePos);
+        const std::string part = featureText.substr(
+            featurePos,
+            comma == std::string::npos ? std::string::npos : comma - featurePos
+        );
+        if (part.size() >= 6u && part[4] == '=') {
+            hb_feature_t feature;
+            feature.tag = tagOf(part.c_str());
+            feature.value = part[5] == '1' ? 1u : 0u;
+            feature.start = 0u;
+            feature.end = 0xFFFFFFFFu;
+            featureList.push_back(feature);
+        }
+        if (comma == std::string::npos) {
+            break;
+        }
+        featurePos = comma + 1;
+    }
+    hb_shape(
+        slot->font,
+        buffer,
+        featureList.empty() ? nullptr : featureList.data(),
+        (unsigned int)featureList.size()
+    );
 
     unsigned int glyphCount = 0;
     hb_glyph_info_t *infos = hb_buffer_get_glyph_infos(buffer, &glyphCount);

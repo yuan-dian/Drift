@@ -6,6 +6,7 @@ namespace Drift\Text\Unicode;
 use Drift\Text\Unicode\Data\BidiData;
 use Drift\Text\Unicode\Data\GraphemeBreakData;
 use Drift\Text\Unicode\Data\LineBreakData;
+use Drift\Text\Unicode\Data\ScriptData;
 
 /**
  * Unicode 字符属性查询（UCD 16.0.0）。
@@ -44,6 +45,9 @@ final class UnicodeData
 
     /** @var list<int> */
     private static array $bidiMirror = [];
+
+    /** @var list<int> */
+    private static array $script = [];
 
     private function __construct()
     {
@@ -168,6 +172,24 @@ final class UnicodeData
         }
 
         return self::lookup(self::$bidiMirror, $codepoint, 0);
+    }
+
+    /** UAX #24 Script：ISO 15924 四字母标签（如 `Latn` / `Hani` / `Zyyy`），未分配 `Zzzz` */
+    public static function script(int $codepoint): string
+    {
+        if ($codepoint < 0 || $codepoint > 0x10FFFF) {
+            return 'Zzzz';
+        }
+        if ($codepoint < 0x80) {
+            $index = \ord(ScriptData::ASCII[$codepoint]);
+        } else {
+            if (self::$script === []) {
+                self::$script = self::decode(ScriptData::RANGES);
+            }
+            $index = self::lookup(self::$script, $codepoint, 0);
+        }
+
+        return \substr(ScriptData::CODES, $index * 4, 4);
     }
 
     /**

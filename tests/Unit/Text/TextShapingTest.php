@@ -8,6 +8,7 @@ use Drift\Text\DeterministicShaper;
 use Drift\Text\FontLocator;
 use Drift\Text\NativeTextShaping;
 use Drift\Text\ShapedGlyph;
+use Drift\Text\ShapeRequest;
 use Drift\Geometry\TextDirection;
 use Drift\Text\TextShapingPort;
 use Drift\Text\TextStyle;
@@ -43,7 +44,7 @@ final class TextShapingTest extends TestCase
 
         $latin = DeterministicFontManager::latinFace();
         $cjk = DeterministicFontManager::cjkFace();
-        $ttf = TtfFace::fromFile($path, [$latin, $cjk]);
+        $ttf = TtfFace::fromFile($path, [$latin, $cjk], 'sans');
         self::assertNotNull($ttf, 'NotoSansSC-Regular.ttf 必须能解析成 TtfFace');
 
         $manager = new DeterministicFontManager();
@@ -63,7 +64,7 @@ final class TextShapingTest extends TestCase
 
         $runs = $shaper->shape('fi', $style, $collection);
 
-        self::assertSame([[$ttf->fontKey(), 'fi', 0, 2, 0]], $port->calls, '按 ttf 面整段 run 整形一次');
+        self::assertSame([[$ttf->fontKey(), 'fi', 0, 2, 0, [], 'Latn']], $port->calls, '按 ttf 面整段 run 整形一次');
         self::assertCount(1, $runs);
         $run = $runs[0];
         self::assertCount(1, $run->glyphs, 'ligature 合成一个字形');
@@ -150,7 +151,7 @@ final class TextShapingTest extends TestCase
         $runs = $shaper->shape('()', $style, $collection);
 
         self::assertSame(
-            [[$ttf->fontKey(), '()', 0, 2, 1]],
+            [[$ttf->fontKey(), '()', 0, 2, 1, [], null]],
             $port->calls,
             '端口收到原文（不预镜像）与 RTL 方向',
         );
@@ -160,6 +161,42 @@ final class TextShapingTest extends TestCase
         self::assertSame([100, 200], [$glyphs[0]->glyphId, $glyphs[1]->glyphId]);
         self::assertSame([0x28, 0x29], [$glyphs[0]->codepoint, $glyphs[1]->codepoint], 'codepoint 记源码位，不记镜像');
         self::assertSame(500 / $ttf->unitsPerEm() * 20.0, $glyphs[0]->advance);
+    }
+
+    public function testRunsSplitByScriptAndPassScriptToPort(): void
+    {
+        [$collection] = $this->ttfCollection();
+        $port = new FakeShapingPort([new ShapedGlyph(1, 0, 500)]);
+        $shaper = new DeterministicShaper($port);
+
+        $runs = $shaper->shape('A中', TextStyle::of(20.0), $collection);
+
+        self::assertCount(2, $runs, '拉丁与汉字按 script 切 run');
+        self::assertSame('Latn', $port->calls[0][6]);
+        self::assertSame('Hani', $port->calls[1][6]);
+        self::assertSame([0, 1], [$runs[0]->textStart, $runs[1]->textStart]);
+    }
+
+    public function testNativeTextShapingEncodesFeaturesAndScript(): void
+    {
+        $GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_CALLS'] = [];
+        $GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_RESULT'] = pack('VVlll', 1, 0, 100, 0, 0);
+        $request = new ShapeRequest(
+            'ttf:0::x',
+            'A',
+            0,
+            1,
+            TextDirection::Ltr,
+            ['tnum' => true, 'liga' => false],
+            'Latn',
+        );
+
+        (new NativeTextShaping())->shape($request);
+
+        self::assertSame(
+            [['ttf:0::x', 'A', 0, 1, 0, 'liga=0,tnum=1', 'Latn']],
+            $GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_CALLS'],
+        );
     }
 
     public function testNonTtfFaceNeverCallsPort(): void
@@ -181,9 +218,9 @@ final class TextShapingTest extends TestCase
         $GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_RESULT'] = pack('VVlll', 42, 0, 1200, -30, 12)
             . pack('VVlll', 7, 2, 0, 5, -6);
 
-        $glyphs = (new NativeTextShaping())->shape('ttf:C:/fonts/a.ttf', 'AB', 0, 2, TextDirection::Ltr);
+        $glyphs = (new NativeTextShaping())->shape(new ShapeRequest('ttf:C:/fonts/a.ttf', 'AB', 0, 2, TextDirection::Ltr));
 
-        self::assertSame([['ttf:C:/fonts/a.ttf', 'AB', 0, 2, 0]], $GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_CALLS']);
+        self::assertSame([['ttf:C:/fonts/a.ttf', 'AB', 0, 2, 0, '', '']], $GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_CALLS']);
         self::assertCount(2, $glyphs);
         self::assertSame(42, $glyphs[0]->glyphId);
         self::assertSame(0, $glyphs[0]->cluster);
@@ -201,25 +238,27 @@ final class TextShapingTest extends TestCase
     {
         $port = new NativeTextShaping();
 
+        $request = new ShapeRequest('ttf:x', 'A', 0, 1, TextDirection::Ltr);
+
         $GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_RESULT'] = '';
-        self::assertSame([], $port->shape('ttf:x', 'A', 0, 1, TextDirection::Ltr), '空串 ⇒ 无法整形');
+        self::assertSame([], $port->shape($request), '空串 ⇒ 无法整形');
 
         $GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_RESULT'] = str_repeat("\0", 19);
-        self::assertSame([], $port->shape('ttf:x', 'A', 0, 1, TextDirection::Ltr), '不足 20 字节 ⇒ 拒绝');
+        self::assertSame([], $port->shape($request), '不足 20 字节 ⇒ 拒绝');
 
         $GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_RESULT'] = str_repeat("\0", 25);
-        self::assertSame([], $port->shape('ttf:x', 'A', 0, 1, TextDirection::Ltr), '不是 20 的整数倍 ⇒ 拒绝');
+        self::assertSame([], $port->shape($request), '不是 20 的整数倍 ⇒ 拒绝');
 
         $GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_FAIL'] = true;
         $GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_RESULT'] = pack('VVlll', 1, 0, 100, 0, 0);
-        self::assertSame([], $port->shape('ttf:x', 'A', 0, 1, TextDirection::Ltr), '桥失败 ⇒ 空数组');
+        self::assertSame([], $port->shape($request), '桥失败 ⇒ 空数组');
     }
 }
 
 /** @internal 测试替身：记录调用并返回预设字形序列 */
 final class FakeShapingPort implements TextShapingPort
 {
-    /** @var list<array{string, string, int, int, int}> */
+    /** @var list<array{string, string, int, int, int, array<string, bool>, string|null}> */
     public array $calls = [];
 
     /** @param list<ShapedGlyph> $result */
@@ -227,9 +266,17 @@ final class FakeShapingPort implements TextShapingPort
     {
     }
 
-    public function shape(string $fontKey, string $text, int $start, int $length, \Drift\Geometry\TextDirection $direction): array
+    public function shape(ShapeRequest $request): array
     {
-        $this->calls[] = [$fontKey, $text, $start, $length, $direction->isRtl() ? 1 : 0];
+        $this->calls[] = [
+            $request->fontKey,
+            $request->text,
+            $request->start,
+            $request->length,
+            $request->direction->isRtl() ? 1 : 0,
+            $request->features,
+            $request->script,
+        ];
         return $this->result;
     }
 }

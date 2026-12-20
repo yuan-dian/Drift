@@ -166,10 +166,19 @@ final class AppScope
 
         $manager = new DeterministicFontManager();
         $exe = WorkerProcess::executable();
-        $fontFiles = FontLocator::fontFiles($exe === '' ? null : \dirname($exe));
+        $exeDir = $exe === '' ? null : \dirname($exe);
+        $fontFiles = FontLocator::fontFiles($exeDir);
         $registered = 0;
         foreach ($fontFiles as $fontPath) {
-            $ttf = TtfFace::fromFile($fontPath, [$latin, $cjk]);
+            $ttf = TtfFace::fromFile($fontPath, [$latin, $cjk], 'sans');
+            if ($ttf !== null) {
+                $manager->registerFace($ttf);
+                ++$registered;
+            }
+        }
+        // 枚举全部字体面（含 TTC）：按字体自带家族名注册，供 named 家族与样式匹配
+        foreach (FontLocator::faceFiles($exeDir) as [$fontPath, $faceIndex]) {
+            $ttf = TtfFace::fromFile($fontPath, [$latin, $cjk], null, $faceIndex);
             if ($ttf !== null) {
                 $manager->registerFace($ttf);
                 ++$registered;

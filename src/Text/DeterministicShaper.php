@@ -34,7 +34,7 @@ final class DeterministicShaper implements TextShaper
         FontCollection $collection,
         ?BidiResult $bidi = null,
     ): array {
-        $chain = $collection->resolve($style->family, $style->weight, $style->slant);
+        $chain = $collection->resolve($style->family, $style->weight, $style->slant, $style->width, $style->variations);
         if ($bidi === null) {
             $bidi = BidiResolver::resolve($text, $style->direction);
         }
@@ -56,27 +56,32 @@ final class DeterministicShaper implements TextShaper
             $clusters[] = $group;
         }
 
-        // 第二步：整组选 face，按（face, bidi 级别）切 run
+        // 脚本分段：Common/Inherited 继承前一个强脚本，开头则看后一个
+        $clusterScripts = self::clusterScripts($clusters);
+
+        // 第二步：整组选 face，按（face, bidi 级别, script）切 run
         $runs = [];
         $face = null;
         $level = 0;
+        $script = null;
         $chars = [];
         $start = 0;
         $length = 0;
-        foreach ($clusters as $cluster) {
+        foreach ($clusters as $clusterIndex => $cluster) {
             $clusterLevel = $levels[$cluster[0][3]] ?? 0;
+            $clusterScript = $clusterScripts[$clusterIndex];
 
             // 格式控制字符：零宽占位，不送整形
             if (\count($cluster) === 1 && UnicodeData::isBidiControl($cluster[0][0])) {
                 if ($face !== null && $chars !== []) {
-                    $runs[] = $this->buildRun($face, $chars, $style, $start, $length, $text, $level);
+                    $runs[] = $this->buildRun($face, $chars, $style, $start, $length, $text, $level, $script);
                 }
                 $face = null;
                 $chars = [];
                 $cp = $cluster[0][0];
                 $off = $cluster[0][1];
                 $sz = $cluster[0][2];
-                $ctrlFace = $chain[0] ?? $collection->faceFor($cp, $style->family, $style->weight, $style->slant);
+                $ctrlFace = $chain[0] ?? $collection->faceFor($cp, $style->family, $style->weight, $style->slant, $style->width, $style->variations);
                 $runs[] = new GlyphRun(
                     [new Glyph($cp, 0, 0.0, 0.0, 0.0, $off, $off + $sz)],
                     $ctrlFace,
@@ -94,12 +99,13 @@ final class DeterministicShaper implements TextShaper
             }
 
             $current = $this->faceForCluster($cluster, $chain, $collection, $style);
-            if ($face !== $current || $level !== $clusterLevel) {
+            if ($face !== $current || $level !== $clusterLevel || $script !== $clusterScript) {
                 if ($face !== null && $chars !== []) {
-                    $runs[] = $this->buildRun($face, $chars, $style, $start, $length, $text, $level);
+                    $runs[] = $this->buildRun($face, $chars, $style, $start, $length, $text, $level, $script);
                 }
                 $face = $current;
                 $level = $clusterLevel;
+                $script = $clusterScript;
                 $chars = [];
                 $start = $cluster[0][1];
                 $length = 0;
@@ -110,10 +116,45 @@ final class DeterministicShaper implements TextShaper
             }
         }
         if ($face !== null && $chars !== []) {
-            $runs[] = $this->buildRun($face, $chars, $style, $start, $length, $text, $level);
+            $runs[] = $this->buildRun($face, $chars, $style, $start, $length, $text, $level, $script);
         }
 
         return $runs;
+    }
+
+    /**
+     * 每个字素簇的脚本：强脚本取自身，Common/Inherited 继承前一个强脚本（开头看后一个）。
+     *
+     * @param list<list<array{int, int, int, int}>> $clusters
+     * @return list<string|null> null = 整段没有强脚本（交给端口推断）
+     */
+    private static function clusterScripts(array $clusters): array
+    {
+        $strong = [];
+        foreach ($clusters as $i => $cluster) {
+            $script = UnicodeData::script($cluster[0][0]);
+            $strong[$i] = ($script === 'Zyyy' || $script === 'Zinh' || $script === 'Zzzz') ? null : $script;
+        }
+        $next = [];
+        $carry = null;
+        for ($i = \count($clusters) - 1; $i >= 0; --$i) {
+            $next[$i] = $carry;
+            if ($strong[$i] !== null) {
+                $carry = $strong[$i];
+            }
+        }
+        $out = [];
+        $prev = null;
+        foreach ($clusters as $i => $cluster) {
+            if ($strong[$i] !== null) {
+                $prev = $strong[$i];
+                $out[$i] = $strong[$i];
+            } else {
+                $out[$i] = $prev ?? $next[$i];
+            }
+        }
+
+        return $out;
     }
 
     /**
@@ -134,7 +175,7 @@ final class DeterministicShaper implements TextShaper
             }
         }
 
-        return $collection->faceFor($chars[0][0], $style->family, $style->weight, $style->slant);
+        return $collection->faceFor($chars[0][0], $style->family, $style->weight, $style->slant, $style->width, $style->variations);
     }
 
     /** @param list<array{int, int, int, int}> $chars */
@@ -160,9 +201,10 @@ final class DeterministicShaper implements TextShaper
         int $length,
         string $text,
         int $level,
+        ?string $script = null,
     ): GlyphRun {
         $rtl = ($level & 1) === 1;
-        $glyphs = $this->shapeWithPort($face, $chars, $style, $start, $length, $text, $rtl);
+        $glyphs = $this->shapeWithPort($face, $chars, $style, $start, $length, $text, $rtl, $script);
         if ($glyphs === null) {
             $glyphs = [];
             foreach ($chars as [$codepoint, $offset, $size]) {
@@ -206,6 +248,7 @@ final class DeterministicShaper implements TextShaper
         int $length,
         string $text,
         bool $rtl,
+        ?string $script,
     ): ?array {
         if ($this->shaping === null) {
             return null;
@@ -226,8 +269,16 @@ final class DeterministicShaper implements TextShaper
 
         // 镜像不在 PHP 做：HarfBuzz 对 RTL 文本自己按 Unicode 镜像（rtlm / 码位交换），
         // 这里再预镜像会二次镜像回原形。RTL 输出是视觉顺序（cluster 递减）⇒ 反转回逻辑顺序。
-        $direction = $rtl ? TextDirection::Rtl : TextDirection::Ltr;
-        $shaped = $this->shaping->shape($fontKey, $text, $start, $length, $direction);
+        $request = new ShapeRequest(
+            $fontKey,
+            $text,
+            $start,
+            $length,
+            $rtl ? TextDirection::Rtl : TextDirection::Ltr,
+            $style->features,
+            $script,
+        );
+        $shaped = $this->shaping->shape($request);
         $count = \count($shaped);
         if ($count === 0) {
             return null;
