@@ -73,11 +73,11 @@ final class BidiLayoutTest extends TestCase
         $byCluster = [];
         foreach ($p->lines[0]->runs as $run) {
             foreach ($run->glyphs as $glyph) {
-                $byCluster[$glyph->cluster] = $glyph->codepoint;
+                $byCluster[$glyph->cluster] = [$glyph->codepoint, $glyph->glyphId];
             }
         }
-        self::assertSame(0x29, $byCluster[0], '逻辑左括号在 RTL 镜像成右括号字形');
-        self::assertSame(0x28, $byCluster[2], '逻辑右括号在 RTL 镜像成左括号字形');
+        self::assertSame([0x28, 0x29], $byCluster[0], '源码位仍是左括号；字形号取镜像后的右括号');
+        self::assertSame([0x29, 0x28], $byCluster[2], '源码位仍是右括号；字形号取镜像后的左括号');
     }
 
     public function testCaretAndHitTestAreInverseInRtl(): void

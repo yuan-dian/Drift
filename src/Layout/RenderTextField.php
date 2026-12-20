@@ -6,7 +6,6 @@ namespace Drift\Layout;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Size;
-use Drift\Geometry\TextDirection;
 use Drift\Layout\Traits\PaintsOwnBoxChrome;
 use Drift\Rendering\BoxStyle;
 use Drift\Rendering\Canvas;
@@ -25,8 +24,8 @@ use Drift\Text\Utf8;
  *   直接量得，与排版一致，不必反查段落里的行。
  * ★ `caretOffset === null` = 不在编辑 ⇒ 不画插入符；焦点是渲染态，不放业务值。
  * ★ `caretRect()` 给盒内坐标；窗口坐标由编辑面 State 经 `RenderBox::absoluteOrigin()` 换算。
- * ★ 选区是「字节区间 → 两个 x」，与插入符共用 `advanceAt()`；
- *   `offsetAt()` 把盒内 x 翻回字节偏移（吸附最近的字符边界）。
+ * ★ 选区是「字节区间 → 两个 x」，与插入符共用 `caretXAt()`；
+ *   `offsetAt()` 把盒内 x 翻回字节偏移（与多行框共用 `Paragraph::hitTestIndexAt()`）。
  *
  * @api
  */
@@ -194,7 +193,7 @@ final class RenderTextField extends RenderBox implements TextInputBox
     /**
      * 选区矩形（**盒内坐标**，已含内边距）；无选区 ⇒ `null`。
      *
-     * ★ 与 `caretRect()` 共用 `advanceAt()`：插入符右边缘与选区右边缘必须是同一个
+     * ★ 与 `caretRect()` 共用 `caretXAt()`：插入符右边缘与选区右边缘必须是同一个
      *   换算，否则"选到插入符处"会差出亚像素级的缝。
      */
     public function selectionRect(): ?Rect
@@ -217,10 +216,9 @@ final class RenderTextField extends RenderBox implements TextInputBox
     /**
      * 盒内 x ⇒ 最近的插入点（字节偏移，恒字符边界）。
      *
-     * ★ 判据是"哪个字符的**中点**更近"，与 `moveCaret()` 的吸附同向（不会把
-     *   多字节字符切成半个）。指针拖动框选、以及"点一下落插入符"都用它。
      * ★ 换算只在 `offsetAtX()` 里写一次：表格的"双击落插入符"没有盒可问
      *   （编辑器要下一帧才建出来），必须能在**建盒之前**算同一个答案。
+     * ★ 命中口径归 `Paragraph::hitTestIndexAt()`（簇中点吸附，不进簇内字节）。
      */
     public function offsetAt(float $x): int
     {
@@ -228,7 +226,7 @@ final class RenderTextField extends RenderBox implements TextInputBox
         // 拿到的仍是原文的 UTF-8 字节偏移。
         $localX = $x - $this->chrome->insets->left;
         $display = $this->paragraph !== null
-            ? self::indexAtMidpoint($this->paragraph, $localX)
+            ? $this->paragraph->hitTestIndexAt($localX, 0.0)
             : self::offsetAtX($this->displayText(), $this->chrome->style, $localX, $this->metrics);
 
         return $this->obscure ? $this->fromDisplayOffset($display) : $display;
@@ -252,8 +250,7 @@ final class RenderTextField extends RenderBox implements TextInputBox
      *
      * ★ 静态是为了"还没建盒"的调用方（表格双击：指针落在哪一格、插入符该在哪个
      *   字符之间，必须在 `beginEdit()` 那一刻就定下来，而编辑盒要下一帧才存在）。
-     *   两条路共用这一个换算 ⇒ 不会出现"点下去落这儿、盒子画在那儿"。
-     * ★ `$x <= 0` ⇒ 0（左缘之前一律落到开头）；超出末字 ⇒ `strlen()`。
+     *   两条路共用 `Paragraph::hitTestIndexAt()` ⇒ 不会出现"点下去落这儿、盒子画在那儿"。
      */
     public static function offsetAtX(
         string $text,
@@ -266,43 +263,7 @@ final class RenderTextField extends RenderBox implements TextInputBox
         }
 
         // 走真实排版：RTL / bidi 的视觉顺序只有段落几何知道
-        return self::indexAtMidpoint($metrics->layout($text, $style, INF), $x);
-    }
-
-    /**
-     * 文本区内 x ⇒ 最近插入点（按字形**中点**吸附，RTL 按视觉左右映射逻辑字节）。
-     */
-    private static function indexAtMidpoint(Paragraph $paragraph, float $x): int
-    {
-        if ($paragraph->lines === []) {
-            return 0;
-        }
-        $line = $paragraph->lines[0];
-        $pen = $line->offsetX;
-        foreach ($line->runs as $run) {
-            $rtl = $run->isRtl();
-            foreach ($run->glyphs as $glyph) {
-                $end = $pen + $glyph->advance;
-                $start = $glyph->cluster;
-                $clusterEnd = $glyph->clusterEnd();
-                if ($x < $pen) {
-                    return $rtl ? $clusterEnd : $start;
-                }
-                if ($x < $end) {
-                    $mid = $pen + $glyph->advance * 0.5;
-                    if ($rtl) {
-                        return $x < $mid ? $clusterEnd : $start;
-                    }
-
-                    return $x < $mid ? $start : $clusterEnd;
-                }
-                $pen = $end;
-            }
-        }
-
-        return $paragraph->style->direction === TextDirection::Rtl
-            ? $line->textStart
-            : $line->textStart + $line->textLength;
+        return $metrics->layout($text, $style, INF)->hitTestIndexAt($x, 0.0);
     }
 
     /** 字节偏移 ⇒ 文本区内 x（RTL 走段落视觉几何） */
@@ -315,27 +276,6 @@ final class RenderTextField extends RenderBox implements TextInputBox
 
         return $this->metrics->advance(
             substr($this->displayText(), 0, $display),
-            $this->chrome->style,
-        );
-    }
-
-    /**
-     * 字节偏移 ⇒ **文本区内**的 x（已减去左内边距）。
-     *
-     * ★ `caretRect()` / `selectionRect()` / `paint()` 共用它 ⇒ 「插入符右边缘」与
-     *   「选区右边缘」不可能算出两个值。偏移夹取到 `[0, strlen]`。
-     */
-    private function advanceAt(int $offset): float
-    {
-        if ($offset < 0) {
-            $offset = 0;
-        }
-        if ($offset > strlen($this->text)) {
-            $offset = strlen($this->text);
-        }
-
-        return $this->metrics->advance(
-            substr($this->displayText(), 0, $this->toDisplayOffset($offset)),
             $this->chrome->style,
         );
     }

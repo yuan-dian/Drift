@@ -8,7 +8,7 @@ use Drift\Errors;
 /**
  * 点阵字模的 `FontFace` 实现（确定性参考实现的一部分）。
  *
- * ★ 位图即 em 盒：每个字形行数 == `unitsPerEm`，墨迹位置就是相对基线的位置 ⇒ `rasterize()`
+ * ★ 位图即 em 盒：每个字形行数 == `unitsPerEm`，墨迹位置就是相对基线的位置 ⇒ `rasterizeGlyph()`
  *   不需要 bearing 推导，`bearingY = -ascent × pixelSize`。
  * ★ 步进 = 位图宽 / unitsPerEm（em 倍数）。advance 恰等于字身宽，不加间隙 —— 否则每字多占
  *   1/unitsPerEm，满屏字距偏松；宽度不一的字模自然得到不同步进，不需单独 advance 表。
@@ -37,7 +37,7 @@ final class BitmapFontFace implements FontFace
     /**
      * 记忆化缓存：`码位@像素尺寸` → GlyphBitmap。
      *
-     * ★ 必须加：`rasterize()` 是每帧 paint 热点（无缓存时一列表行 paint 19.4ms，
+     * ★ 必须加：`rasterizeGlyph()` 是每帧 paint 热点（无缓存时一列表行 paint 19.4ms，
      *   大量花在反复光栅同样的字）。
      * ★ 键用精确浮点字符串：量化到 1/64px 会让不同 pixelSize 共用位图、破坏 golden 的
      *   "同输入同输出"；float→string 是最短往返表示，相等才同键。
@@ -131,15 +131,15 @@ final class BitmapFontFace implements FontFace
         return strlen($rows[0]) / $this->unitsPerEm;
     }
 
-    public function rasterize(int $codepoint, float $pixelSize): ?GlyphBitmap
+    public function rasterizeGlyph(int $glyphId, float $pixelSize): ?GlyphBitmap
     {
-        $rows = $this->glyphs[$codepoint] ?? null;
+        $rows = $this->glyphs[$glyphId] ?? null;
         if ($rows === null || $pixelSize <= 0.0) {
             return null;
         }
 
         // 记忆化：同帧/跨帧同一字形反复光栅化，缓存变成一次查表。
-        $key = $codepoint . '@' . $pixelSize;
+        $key = $glyphId . '@' . $pixelSize;
         $cached = $this->rasterCache[$key] ?? null;
         if ($cached !== null) {
             return $cached;

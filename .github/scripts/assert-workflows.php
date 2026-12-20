@@ -939,10 +939,12 @@ fwrite(STDOUT, '  ok     C++ 桥按 OS 选 sources，PHP 平台实现双向 igno
 
 // ── X11 侧真正消费 Skia 产物 ─────────────────────────────────────────
 // 只编出 .a 不算接上渲染后端。这里守住四段链路：surface 用 SkiaCanvas、
-// provider 有桥就切过去、C++ 桥跨平台、工程真的链 13 个 .a。
+// provider 有桥就切过去、C++ 桥跨平台且只收 fontKey（字体发现归 PHP）、工程真的链 13 个 .a。
 $x11PresenterPhp = (string) @file_get_contents($root . '/src/Platform/X11/X11Presenter.php');
 $rgbaPresenterPhp = (string) @file_get_contents($root . '/src/Rendering/RgbaPresenter.php');
 $cpuDevicePhp = (string) @file_get_contents($root . '/src/Rendering/CpuRenderDevice.php');
+$appScopePhp = (string) @file_get_contents($root . '/src/App/AppScope.php');
+$fontLocatorPhp = (string) @file_get_contents($root . '/src/Text/FontLocator.php');
 $renderBackendPhp = (string) @file_get_contents($root . '/src/Rendering/RenderBackend.php');
 $skiaBridgeCc = (string) @file_get_contents($root . '/cpp-src/skia/drift_skia.cc');
 $x11PresentCc = (string) @file_get_contents($root . '/cpp-src/x11/drift_x11.cc');
@@ -962,9 +964,11 @@ $x11SkiaAnchors = [
     [$cpuDevicePhp, '->dispose()', '设备必须释放持久画布（Presenter 只贴屏，不再负责释放）'],
     [$x11ProviderPhp, 'new CanvasSurface(', 'provider 必须造统一表面，不再各写一份生命周期'],
     [$x11ProviderPhp, 'new X11Presenter(', 'provider 必须按平台装配 presenter'],
-    [$skiaBridgeCc, "#ifdef _WIN32\n// ★ 必须在 phpx.h", 'Skia 桥的 Windows 专属头必须被平台宏包住'],
-    [$skiaBridgeCc, '#include <windows.h>', 'Windows 分支仍要包含 windows.h（不能删了 Windows 支持）'],
-    [$skiaBridgeCc, 'readlink("/proc/self/exe"', 'Linux 字体定位必须走 /proc/self/exe，而不是 cwd'],
+    // 字体发现/字形身份归 PHP 后，桥只认 fontKey + glyphId；旧锚点守的是 C++ 自己
+    // 平台判断 + 找字体，那套真值源已经退役，留着只会让桥长回平台分叉还判绿。
+    [$skiaBridgeCc, 'String fontKey', 'Skia 桥必须按 fontKey 取字形身份（不再自行选面）'],
+    [$appScopePhp, 'FontLocator::fontFiles(', '字体文件必须由 PHP 侧 FontLocator 发现并注入文本系统'],
+    [$fontLocatorPhp, 'public static function fontFiles(', 'FontLocator 必须保留字体发现入口'],
     [$linuxProjYml, '- -Icpp/skia-linux', 'Linux 工程必须把 Skia artifact 根作为 include 根'],
     [$linuxProjYml, '- -lskia', 'Linux 工程必须链 libskia.a'],
     [$linuxProjYml, '- -lfontconfig', 'libskia.a 引用 Fc*，必须链 fontconfig'],
@@ -983,6 +987,14 @@ $x11SkiaAnchors = [
 ];
 foreach ($x11SkiaAnchors as [$text, $needle, $label]) {
     if (!str_contains($text, $needle)) {
+        fail('X11 接 Skia 链路断裂：' . $label . '（' . $needle . '）');
+    }
+}
+// 共享 Skia 桥的平台/字体真值反向判据：正向锚点只保证 fontKey 入口还在，
+// 反向锚点才拦得住"字体发现或 Windows 头又搬回 C++"导致的三平台分叉。
+foreach (['#include <windows.h>' => 'Windows 专属头混进共享 Skia 桥',
+          '/proc/self/exe' => 'C++ 桥又自行找字体（真值源应与 PHP FontLocator 单份）'] as $needle => $label) {
+    if (str_contains($skiaBridgeCc, $needle)) {
         fail('X11 接 Skia 链路断裂：' . $label . '（' . $needle . '）');
     }
 }

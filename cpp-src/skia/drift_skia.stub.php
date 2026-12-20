@@ -33,6 +33,14 @@ function drift_skia_push_clip(int $canvas, float $x, float $y, float $w, float $
 
 function drift_skia_pop_clip(int $canvas): void {}
 
+/**
+ * 压入矩形并集裁剪（**物理像素**，与当前裁剪求交）。与 `pop_clip()` 必须配对。
+ *
+ * `$rects` 为 `$count` 条 `[x0, y0, x1, y1]`（每条 4 个 little-endian int32，共 16 字节）。
+ * `count = 0` ⇒ 空区域裁光一切（仍 save 一层，保证与 pop_clip 配对）。
+ */
+function drift_skia_push_clip_region(int $canvas, int $count, string $rects): void {}
+
 /*
  * 变换分两段：纯平移走 PHP 侧 offset 快路，真仿射下推 Skia 的 CTM。
  * 文字必须吃 CTM，否则"卡片能转、卡片上的字不转"。

@@ -80,25 +80,17 @@ final readonly class Paragraph
     }
 
     /**
-     * 光标位置的唯一入口。返回源文本的字节偏移。
+     * `caretX()` 的字节逆映射：返回源文本字节偏移（可落在多字节簇内部）。
+     *
      * grapheme cluster 与 bidi 的复杂度只在这里面对一次，不在外面各写一套。
+     * 指针点击要最近的**用户可落边界** ⇒ 用 {@see self::hitTestIndexAt()}。
      */
     public function indexAt(float $x, float $y): int
     {
         if ($this->lines === []) {
             return 0;
         }
-
-        $line = $this->lines[0];
-        foreach ($this->lines as $candidate) {
-            if ($y >= $candidate->top && $y < $candidate->bottom()) {
-                $line = $candidate;
-                break;
-            }
-            if ($y >= $candidate->bottom()) {
-                $line = $candidate; // 落在行间空隙 ⇒ 取上一行
-            }
-        }
+        $line = $this->lineAtY($y);
 
         // 视觉顺序遍历（`line->runs` 已是视觉顺序）；RTL 字形内按反向比例映射逻辑字节
         $pen = $line->offsetX;
@@ -130,7 +122,7 @@ final readonly class Paragraph
                     // ★ 与 caretXInLine() 严格互逆：x 落在字形覆盖的宽度内时，按
                     //   该比例反算它属于 cluster 区间的哪个字节。ligature / 组合
                     //   字素的一个字形跨多字节，中点法会永远命不中区间内的字节。
-                    //   advance=0（mark）或单字节簇 ⇒ 返回簇首，与旧行为一致。
+                    //   单字节 / 零宽（advance=0 的 mark）⇒ 吸附簇首（旧行为）。
                     if ($span > 1 && $glyph->advance > 0.0) {
                         $ratio = ($x - $pen) / $glyph->advance;
                         $ratio = $ratio < 0.0 ? 0.0 : $ratio;
@@ -146,6 +138,61 @@ final readonly class Paragraph
         return $this->style->direction === TextDirection::Rtl
             ? $line->textStart
             : $line->textStart + $line->textLength;
+    }
+
+    /**
+     * 指针命中：返回最近的**用户可落插入符**的 cluster 边界（不返回簇内字节）。
+     *
+     * ★ 与 {@see self::indexAt()} 分工：`indexAt()` 是 `caretX()` 的字节逆映射
+     *   （ligature 内可落到中间字节），命中点击要的是簇边界中点吸附 —— 点"乙"的
+     *   右半边必须落在字后，而不是落进三字节汉字的中间。单行 / 多行输入框共用。
+     */
+    public function hitTestIndexAt(float $x, float $y): int
+    {
+        if ($this->lines === []) {
+            return 0;
+        }
+        $line = $this->lineAtY($y);
+        $pen = $line->offsetX;
+
+        foreach ($line->runs as $run) {
+            $rtl = $run->isRtl();
+            foreach ($run->glyphs as $glyph) {
+                $end = $pen + $glyph->advance;
+                if ($x < $end) {
+                    $start = $glyph->cluster;
+                    $clusterEnd = $glyph->clusterEnd();
+                    if ($x < $pen || $glyph->advance <= 0.0) {
+                        return $rtl ? $clusterEnd : $start;
+                    }
+
+                    return $x < $pen + $glyph->advance * 0.5
+                        ? ($rtl ? $clusterEnd : $start)
+                        : ($rtl ? $start : $clusterEnd);
+                }
+                $pen = $end;
+            }
+        }
+
+        return $this->style->direction === TextDirection::Rtl
+            ? $line->textStart
+            : $line->textStart + $line->textLength;
+    }
+
+    /** 行间空隙归上一行（与 `indexAt()` 同一口径） */
+    private function lineAtY(float $y): TextLine
+    {
+        $line = $this->lines[0];
+        foreach ($this->lines as $candidate) {
+            if ($y >= $candidate->top && $y < $candidate->bottom()) {
+                return $candidate;
+            }
+            if ($y >= $candidate->bottom()) {
+                $line = $candidate;
+            }
+        }
+
+        return $line;
     }
 
     /**

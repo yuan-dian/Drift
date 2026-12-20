@@ -28,7 +28,7 @@ final readonly class Scene
 
     /**
      * 重放场景。`$clipToDamage = false` 或整帧损伤时直接整棵回放；
-     * 局部帧按每个损伤矩形裁剪重放，未损伤像素保持不动。
+     * 局部帧按损伤矩形并集裁剪重放（一次遍历，未损伤像素保持不动）。
      */
     public function replay(Canvas $canvas, bool $clipToDamage = true): void
     {
@@ -37,12 +37,8 @@ final readonly class Scene
 
             return;
         }
-        foreach ($this->damage->rects as $rect) {
-            $canvas->save();
-            $canvas->pushClip($rect);
-            $this->displayList->replay($canvas);
-            $canvas->popClip();
-            $canvas->restore();
-        }
+        $canvas->pushClipRegion($this->damage);
+        $this->displayList->replay($canvas);
+        $canvas->popClip();
     }
 }

@@ -157,8 +157,15 @@ final class DisplayListBoundsTest extends SmokeTestCase
             $tb === null ? 'null' : \sprintf('%g,%g..%g,%g', $tb->left, $tb->top, $tb->right(), $tb->bottom()),
         );
 
-        $clip = new ClipRectLayer($tr, new Rect(0.0, 0.0, 12.0, 14.0));
-        $cb = $clip->bounds();
+        $trMatrix = new TransformLayer($op, 3.0, 4.0, new Matrix2D(2.0, 0.0, 0.0, 1.0, 100.0, 0.0), 5.0, 6.0);
+        $mb = $trMatrix->bounds();
+        check(
+            '外接框 · TransformLayer 与 replay 同序（offset → matrix → 合成平移）',
+            $mb !== null && $mb->left === 111.0 && $mb->top === 10.0 && $mb->right() === 131.0 && $mb->bottom() === 20.0,
+            $mb === null ? 'null' : \sprintf('%g,%g..%g,%g', $mb->left, $mb->top, $mb->right(), $mb->bottom()),
+        );
+
+        $clip = new ClipRectLayer($tr, new Rect(0.0, 0.0, 12.0, 14.0));        $cb = $clip->bounds();
         check(
             '外接框 · ClipRectLayer 与裁剪矩形求交（8,10..12,14）',
             $cb !== null && $cb->left === 8.0 && $cb->top === 10.0 && $cb->right() === 12.0 && $cb->bottom() === 14.0,

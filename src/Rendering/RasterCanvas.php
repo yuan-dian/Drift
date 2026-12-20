@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Rendering;
 
 use Drift\Errors;
+use Drift\Geometry\DamageRegion;
 use Drift\Geometry\Matrix2D;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Scale;
@@ -92,9 +93,6 @@ final class RasterCanvas implements SurfaceCanvas
 
     /** 光栅缓存单张位图上限（设备像素）：超了直画，不占预算（4 MiB） */
     private const int TILE_MAX_PIXELS = 1048576;
-
-    /** `drawPicture()` 递归深度：病态自引用环保护 */
-    private int $pictureDepth = 0;
 
     public function __construct(
         private readonly int $width,
@@ -347,6 +345,106 @@ final class RasterCanvas implements SurfaceCanvas
         $this->clip = $this->clip->intersect($this->toDevice($rect));
     }
 
+    /**
+     * 矩形并集裁剪：设备像素行掩码（与现有行掩码求交）+ 外接框缩到并集范围。
+     * 整帧只压栈不改裁剪；空区行掩码为空 ⇒ 裁光。
+     */
+    public function pushClipRegion(DamageRegion $region): void
+    {
+        $previousClip = $this->clip;
+        $previousRows = $this->clipRows;
+        $this->clipStack[] = [$previousClip, $previousRows];
+
+        if ($region->isFull()) {
+            return;
+        }
+
+        $rects = [];
+        $minX = PHP_INT_MAX;
+        $minY = PHP_INT_MAX;
+        $maxX = -1;
+        $maxY = -1;
+        foreach ($region->rects as $rect) {
+            $d = $this->toDevice($rect);
+            $x0 = \max(0, (int) \round($d->left));
+            $y0 = \max(0, (int) \round($d->top));
+            $x1 = \min($this->width, (int) \round($d->right()));
+            $y1 = \min($this->height, (int) \round($d->bottom()));
+            if ($x1 <= $x0 || $y1 <= $y0) {
+                continue;
+            }
+            $rects[] = [$x0, $y0, $x1, $y1];
+            if ($x0 < $minX) { $minX = $x0; }
+            if ($y0 < $minY) { $minY = $y0; }
+            if ($x1 > $maxX) { $maxX = $x1; }
+            if ($y1 > $maxY) { $maxY = $y1; }
+        }
+
+        if ($rects === []) {
+            $this->clip = $previousClip->intersect(Rect::zero());
+            $this->clipRows = [];
+
+            return;
+        }
+
+        $this->clip = $previousClip->intersect(Rect::fromLtrb(
+            (float) $minX,
+            (float) $minY,
+            (float) $maxX,
+            (float) $maxY,
+        ));
+        $this->clipRows = $this->buildRegionRows($rects, $minY, $maxY, $previousRows);
+    }
+
+    /**
+     * 并集矩形 → 行掩码（与已有行掩码求交；相邻同跨度行并成一条）。
+     *
+     * @param list<array{int, int, int, int}> $rects `[x0, y0, x1, y1]` 设备像素
+     * @param ?array $previousRows
+     * @return list<array{int, int, list<array{int, int}>}>
+     */
+    private function buildRegionRows(array $rects, int $minY, int $maxY, ?array $previousRows): array
+    {
+        $rows = [];
+        for ($y = $minY; $y < $maxY; $y++) {
+            $spans = [];
+            foreach ($rects as [$x0, $y0, $x1, $y1]) {
+                if ($y >= $y0 && $y < $y1) {
+                    $spans[] = [$x0, $x1];
+                }
+            }
+            if ($spans === []) {
+                continue;
+            }
+            \sort($spans);
+            $merged = [];
+            foreach ($spans as $span) {
+                $last = \count($merged) - 1;
+                if ($last >= 0 && $span[0] <= $merged[$last][1]) {
+                    if ($span[1] > $merged[$last][1]) {
+                        $merged[$last][1] = $span[1];
+                    }
+                } else {
+                    $merged[] = $span;
+                }
+            }
+            if ($previousRows !== null) {
+                $merged = $this->intersectSpans($merged, self::spansAtRow($previousRows, $y));
+                if ($merged === []) {
+                    continue;
+                }
+            }
+            $last = \count($rows) - 1;
+            if ($last >= 0 && $rows[$last][1] === $y && $rows[$last][2] === $merged) {
+                $rows[$last][1] = $y + 1;
+                continue;
+            }
+            $rows[] = [$y, $y + 1, $merged];
+        }
+
+        return $rows;
+    }
+
     public function popClip(): void
     {
         $previous = array_pop($this->clipStack);
@@ -418,10 +516,10 @@ final class RasterCanvas implements SurfaceCanvas
                     $bitmap = null;
                     $mask = null;
                     if ($cache !== null) {
-                        $glyphKey = $fontKey . '|' . $glyph->glyphId . '|' . $glyph->codepoint . '|' . (string) $pixelSize;
+                        $glyphKey = $fontKey . '|' . $glyph->glyphId . '|' . (string) $pixelSize;
                         $mask = $cache->findGlyph($glyphKey);
                         if ($mask === null) {
-                            $bitmap = $run->face->rasterize($glyph->codepoint, $pixelSize);
+                            $bitmap = $run->face->rasterizeGlyph($glyph->glyphId, $pixelSize);
                             if ($bitmap !== null) {
                                 $mask = new GlyphMask($bitmap);
                                 $cache->storeGlyph($glyphKey, $mask);
@@ -430,7 +528,7 @@ final class RasterCanvas implements SurfaceCanvas
                             $bitmap = $mask->bitmap;
                         }
                     } else {
-                        $bitmap = $run->face->rasterize($glyph->codepoint, $pixelSize);
+                        $bitmap = $run->face->rasterizeGlyph($glyph->glyphId, $pixelSize);
                     }
                     if ($bitmap !== null) {
                         if ($mask !== null) {
@@ -1628,11 +1726,6 @@ final class RasterCanvas implements SurfaceCanvas
      */
     public function drawPicture(DisplayList $picture): void
     {
-        if ($this->pictureDepth > 32) {
-            Errors::report('RasterCanvas::drawPicture() 嵌套超过 32 层，疑似自引用环');
-
-            return;
-        }
         $cache = $this->rasterCache;
         if ($cache === null || $this->transform !== null || $picture->count() === 0) {
             $this->replayPicture($picture, 0.0, 0.0);
@@ -1681,10 +1774,9 @@ final class RasterCanvas implements SurfaceCanvas
         $this->blitTile($tile, $px, $py);
     }
 
-    /** 直接回放命令流（可带设备像素吸附的额外平移），带递归深度记账 */
+    /** 直接回放命令流（可带设备像素吸附的额外平移） */
     private function replayPicture(DisplayList $picture, float $snapX, float $snapY): void
     {
-        ++$this->pictureDepth;
         if ($snapX !== 0.0 || $snapY !== 0.0) {
             $this->save();
             $this->translate($snapX, $snapY);
@@ -1693,7 +1785,6 @@ final class RasterCanvas implements SurfaceCanvas
         } else {
             $picture->replay($this);
         }
-        --$this->pictureDepth;
     }
 
     /**
@@ -1705,9 +1796,7 @@ final class RasterCanvas implements SurfaceCanvas
         $dpr = (float) $this->scale->dpr;
         $tile = new self($dw, $dh, null, $this->scale, $this->rasterCache);
         $tile->translate(-(float) $dx0 / $dpr, -(float) $dy0 / $dpr);
-        ++$this->pictureDepth;
         $picture->replay($tile);
-        --$this->pictureDepth;
         $tile->assertFrameBalanced();
         $pixels = $tile->toRgba();
         if (\strlen($pixels) !== $dw * $dh * 4) {
@@ -1999,12 +2088,21 @@ final class RasterCanvas implements SurfaceCanvas
             return null;
         }
 
-        // 二分：条目按 y0 升序，行 y ∈ [y0, y1)
-        $rows = $this->clipRows;
+        return self::spansAtRow($this->clipRows, $y);
+    }
+
+    /**
+     * 行掩码在行 `$y` 的跨度（二分；条目按 y0 升序、行区间 `[y0, y1)`）。
+     *
+     * @param list<array{int, int, list<array{int, int}>}> $rows
+     * @return list<array{int, int}> `[]` = 整行被裁
+     */
+    private static function spansAtRow(array $rows, int $y): array
+    {
         $lo = 0;
-        $hi = count($rows) - 1;
+        $hi = \count($rows) - 1;
         while ($lo <= $hi) {
-            $mid = intdiv($lo + $hi, 2);
+            $mid = ($lo + $hi) >> 1;
             $entry = $rows[$mid];
             if ($y < $entry[0]) {
                 $hi = $mid - 1;

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Rendering;
 
+use Drift\Geometry\DamageRegion;
 use Drift\Geometry\Matrix2D;
 use Drift\Geometry\Rect;
 use Drift\Text\Paragraph;
@@ -92,6 +93,11 @@ final class RecordingCanvas implements Canvas
     public function pushClip(Rect $rect): void
     {
         $this->list->record(DisplayList::OP_PUSH_CLIP, $rect);
+    }
+
+    public function pushClipRegion(DamageRegion $region): void
+    {
+        $this->list->record(DisplayList::OP_PUSH_CLIP_REGION, $region);
     }
 
     public function popClip(): void

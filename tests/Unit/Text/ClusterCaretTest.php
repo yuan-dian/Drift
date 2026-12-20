@@ -77,6 +77,19 @@ final class ClusterCaretTest extends TestCase
         self::assertSame(self::SIZE * 2, $p->caretX(2));
     }
 
+    public function testHitTestIndexSnapsToNearestBoundary(): void
+    {
+        $p = $this->paragraph(new SingleByteShaper(), 'abcd');
+
+        self::assertSame(0, $p->hitTestIndexAt(self::SIZE * 0.4, 5.0), '左半吸到簇首');
+        self::assertSame(1, $p->hitTestIndexAt(self::SIZE * 0.6, 5.0), '右半吸到簇尾');
+        self::assertSame(1, $p->hitTestIndexAt(self::SIZE, 5.0), '边界归下一簇首');
+
+        $ligature = $this->paragraph(new LigatureShaper(), 'fia');
+        self::assertSame(0, $ligature->hitTestIndexAt(self::SIZE * 0.4, 5.0));
+        self::assertSame(2, $ligature->hitTestIndexAt(self::SIZE * 0.6, 5.0), 'ligature 右半落整簇之后，不进簇内字节');
+    }
+
     public function testZeroAdvanceMarkDoesNotDivideByZero(): void
     {
         // mark 字形 advance=0：caret 落在簇内任一字节都吸附簇首，命中也不崩。
@@ -147,5 +160,5 @@ final class CaretFace implements FontFace
     public function fontKey(): string { return 'bitmap:test'; }
     public function glyphId(int $codepoint): int { return 0; }
     public function glyphAdvance(int $codepoint): float { return 1.0; }
-    public function rasterize(int $codepoint, float $pixelSize): ?GlyphBitmap { return null; }
+    public function rasterizeGlyph(int $glyphId, float $pixelSize): ?GlyphBitmap { return null; }
 }

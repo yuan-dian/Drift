@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Rendering;
 
 use Drift\Errors;
+use Drift\Geometry\DamageRegion;
 use Drift\Geometry\Matrix2D;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Scale;
@@ -33,6 +34,7 @@ use function drift_skia_pop_clip;
 use function drift_skia_pop_layer;
 use function drift_skia_push_clip;
 use function drift_skia_push_clip_path;
+use function drift_skia_push_clip_region;
 use function drift_skia_push_layer;
 use function drift_skia_read_pixels;
 use function drift_skia_restore;
@@ -81,9 +83,6 @@ final class SkiaCanvas implements SurfaceCanvas
 
     /** 桥侧图像 / 层位图 / 路径 id 分配器（进程内单调，不与 `ImageHandle` 的 id 混用） */
     private static int $nextResourceImage = 1;
-
-    /** `drawPicture()` 递归深度：病态自引用环保护 */
-    private int $pictureDepth = 0;
 
     public function __construct(
         private readonly int $width,
@@ -306,6 +305,66 @@ final class SkiaCanvas implements SurfaceCanvas
             $device->width,
             $device->height,
         );
+        $this->opAdd('op:clip', $t);
+        ++$this->skiaDepth;
+    }
+
+    /**
+     * 矩形并集裁剪：正常路径下推设备坐标 `SkRegion`；变换模式下 CTM 里的矩形并集
+     * 无法用设备 region 表达，退化为外接框裁剪（保守，仍保持与 popClip 配对）。
+     */
+    public function pushClipRegion(DamageRegion $region): void
+    {
+        if ($this->handle === 0) {
+            return;
+        }
+        $t = SurfaceProfile::$on ? \hrtime(true) : 0;
+        if ($region->isFull()) {
+            // 整帧只压栈保持配对：裁剪到整个画布（设备像素）
+            drift_skia_push_clip($this->handle, 0.0, 0.0, (float) $this->width, (float) $this->height);
+            $this->opAdd('op:clip', $t);
+            ++$this->skiaDepth;
+
+            return;
+        }
+        if ($this->devMode) {
+            $bounds = null;
+            foreach ($region->rects as $rect) {
+                $d = $this->toDevice($rect);
+                $bounds = $bounds === null ? $d : $bounds->union($d);
+            }
+            if ($bounds === null) {
+                drift_skia_push_clip_region($this->handle, 0, '');
+            } else {
+                drift_skia_push_clip(
+                    $this->handle,
+                    $bounds->left,
+                    $bounds->top,
+                    $bounds->width,
+                    $bounds->height,
+                );
+            }
+            $this->opAdd('op:clip', $t);
+            ++$this->skiaDepth;
+
+            return;
+        }
+
+        $parts = [];
+        $count = 0;
+        foreach ($region->rects as $rect) {
+            $d = $this->toDevice($rect);
+            $x0 = (int) \round($d->left);
+            $y0 = (int) \round($d->top);
+            $x1 = (int) \round($d->right());
+            $y1 = (int) \round($d->bottom());
+            if ($x1 <= $x0 || $y1 <= $y0) {
+                continue;
+            }
+            $parts[] = \pack('V4', $x0, $y0, $x1, $y1);
+            ++$count;
+        }
+        drift_skia_push_clip_region($this->handle, $count, \implode('', $parts));
         $this->opAdd('op:clip', $t);
         ++$this->skiaDepth;
     }
@@ -695,11 +754,6 @@ final class SkiaCanvas implements SurfaceCanvas
      */
     public function drawPicture(DisplayList $picture): void
     {
-        if ($this->pictureDepth > 32) {
-            Errors::report('SkiaCanvas::drawPicture() 嵌套超过 32 层，疑似自引用环');
-
-            return;
-        }
         $cache = $this->rasterCache;
         if ($this->handle === 0 || $cache === null || $this->devMode || $picture->count() === 0) {
             $this->replayPicture($picture, 0.0, 0.0);
@@ -758,10 +812,9 @@ final class SkiaCanvas implements SurfaceCanvas
         $this->opAdd('op:layer', $t);
     }
 
-    /** 直接回放命令流（可带设备像素吸附的额外平移），带递归深度记账 */
+    /** 直接回放命令流（可带设备像素吸附的额外平移） */
     private function replayPicture(DisplayList $picture, float $snapX, float $snapY): void
     {
-        ++$this->pictureDepth;
         if ($snapX !== 0.0 || $snapY !== 0.0) {
             $this->save();
             $this->translate($snapX, $snapY);
@@ -770,7 +823,6 @@ final class SkiaCanvas implements SurfaceCanvas
         } else {
             $picture->replay($this);
         }
-        --$this->pictureDepth;
     }
 
     /**
@@ -786,9 +838,7 @@ final class SkiaCanvas implements SurfaceCanvas
             return null;
         }
         $tile->translate(-(float) $dx0 / $dpr, -(float) $dy0 / $dpr);
-        ++$this->pictureDepth;
         $picture->replay($tile);
-        --$this->pictureDepth;
         $tile->assertFrameBalanced();
         $imageId = self::$nextResourceImage++;
         $ok = drift_skia_canvas_snapshot_image($handle, $imageId);

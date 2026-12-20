@@ -72,7 +72,7 @@ final class TtfFaceTest extends SmokeTestCase
         );
         check(
             'Text · 字形委托位图面（TTF 有 + 位图也有 ⇒ 画得出）',
-            $ttfFace !== null && $ttfFace->rasterize(0x4E2D, 14.0) !== null,
+            $ttfFace !== null && $ttfFace->rasterizeGlyph($ttfFace->glyphId(0x4E2D), 14.0) !== null,
         );
         //    ★★ **判据字符必须"位图永远不会收录"**：扫描口径 = 所有 cp≥0xA0 的**字符串字面量**
         //       ⇒ 任何写进夹具名/诊断串的字符，下一次重跑生成链就被补进位图 —— 'Ω' 就这样
@@ -83,7 +83,7 @@ final class TtfFaceTest extends SmokeTestCase
             'Text · TTF 有但位图没有 ⇒ 不画（不静默画方框）',
             $ttfFace !== null
                 && $ttfFace->hasGlyph($ttfOnlyCodepoint)
-                && $ttfFace->rasterize($ttfOnlyCodepoint, 14.0) === null,
+                && $ttfFace->rasterizeGlyph($ttfFace->glyphId($ttfOnlyCodepoint), 14.0) === null,
             $ttfFace === null ? 'no ttf' : sprintf('hasGlyph=%s', var_export($ttfFace->hasGlyph($ttfOnlyCodepoint), true)),
         );
         check(

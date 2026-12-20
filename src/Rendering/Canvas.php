@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Rendering;
 
+use Drift\Geometry\DamageRegion;
 use Drift\Geometry\Matrix2D;
 use Drift\Geometry\Rect;
 use Drift\Text\Paragraph;
@@ -51,6 +52,13 @@ interface Canvas
      * 压入裁剪矩形（与当前裁剪求交）。不碰偏移。
      */
     public function pushClip(Rect $rect): void;
+
+    /**
+     * 压入矩形并集裁剪（与当前裁剪求交）。复用 `pushClip` 的裁剪栈，弹出仍用 `popClip()`。
+     *
+     * 整帧损伤只压栈不改裁剪；空区裁光一切。局部重绘按它一次裁剪重放整张命令流。
+     */
+    public function pushClipRegion(DamageRegion $region): void;
 
     public function popClip(): void;
 

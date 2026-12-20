@@ -12,8 +12,10 @@ use Drift\Text\Unicode\UnicodeData;
  * ★ 按回退链把文本切成多 run（拉丁 → CJK），每 run 一个 face；回退单位是
  *   **字素**：整字素共用同一 face，mark 与基字不会被 run 边界切开。
  * ★ 先跑 UAX #9（{@see BidiResolver}）：run 按 **bidi 级别 + face** 切分，每 run
- *   带 `level`；RTL run 按 L4 镜像码位、以 RTL 方向送端口，端口输出（视觉顺序）
- *   反转回逻辑顺序 —— `GlyphRun` 的 glyphs 恒为逻辑顺序，行内重排归排版层。
+ *   带 `level`。镜像归字形映射：有整形端口时由端口做（HarfBuzz 对 RTL 自己镜像），
+ *   逐码点回退时在 `glyphId` 与步进上选镜像码位 —— `Glyph::$codepoint` 恒为源码位。
+ *   端口输出（视觉顺序）反转回逻辑顺序 —— `GlyphRun` 的 glyphs 恒为逻辑顺序，
+ *   行内重排归排版层。
  * ★ 双向格式控制字符（X9 删除类与隔离符）不送整形，生成零宽字形占位，
  *   保持 cluster 区间连续。
  * ★ 逻辑单位塑形：advance 不乘 dpr、不取整，布局与 DPR 无关。
@@ -164,15 +166,23 @@ final class DeterministicShaper implements TextShaper
         if ($glyphs === null) {
             $glyphs = [];
             foreach ($chars as [$codepoint, $offset, $size]) {
-                $cp = $codepoint;
+                $mapped = $codepoint;
                 if ($rtl) {
-                    $mirror = UnicodeData::bidiMirror($cp);
-                    if ($mirror !== 0) {
-                        $cp = $mirror;
+                    $mirror = UnicodeData::bidiMirror($codepoint);
+                    if ($mirror !== 0 && $face->glyphId($mirror) !== 0) {
+                        $mapped = $mirror;
                     }
                 }
-                $advance = $face->glyphAdvance($cp) * $style->size;
-                $glyphs[] = new Glyph($cp, $face->glyphId($cp), $advance, 0.0, 0.0, $offset, $offset + $size);
+                $advance = $face->glyphAdvance($mapped) * $style->size;
+                $glyphs[] = new Glyph(
+                    $codepoint,
+                    $face->glyphId($mapped),
+                    $advance,
+                    0.0,
+                    0.0,
+                    $offset,
+                    $offset + $size,
+                );
             }
         }
 
@@ -210,26 +220,14 @@ final class DeterministicShaper implements TextShaper
         }
 
         $codepointAt = [];
-        $mirroredParts = [];
         foreach ($chars as [$codepoint, $offset]) {
-            $cp = $codepoint;
-            if ($rtl) {
-                $mirror = UnicodeData::bidiMirror($cp);
-                if ($mirror !== 0) {
-                    $cp = $mirror;
-                }
-            }
-            $codepointAt[$offset] = $cp;
-            $mirroredParts[] = Utf8::encode($cp);
-        }
-        $shapeText = $text;
-        if ($rtl) {
-            // 镜像映射两端 UTF-8 字节长度相同（生成器断言）⇒ 偏移不变
-            $shapeText = \substr($text, 0, $start) . \implode('', $mirroredParts) . \substr($text, $start + $length);
+            $codepointAt[$offset] = $codepoint;
         }
 
+        // 镜像不在 PHP 做：HarfBuzz 对 RTL 文本自己按 Unicode 镜像（rtlm / 码位交换），
+        // 这里再预镜像会二次镜像回原形。RTL 输出是视觉顺序（cluster 递减）⇒ 反转回逻辑顺序。
         $direction = $rtl ? TextDirection::Rtl : TextDirection::Ltr;
-        $shaped = $this->shaping->shape($fontKey, $shapeText, $start, $length, $direction);
+        $shaped = $this->shaping->shape($fontKey, $text, $start, $length, $direction);
         $count = \count($shaped);
         if ($count === 0) {
             return null;

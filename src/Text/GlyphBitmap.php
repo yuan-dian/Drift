@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Drift\Text;
 
 /**
- * 一个字形的覆盖位图（`FontFace::rasterize()` 的产物）。
+ * 一个字形的覆盖位图（`FontFace::rasterizeGlyph()` 的产物）。
  *
  * `coverage` 是 `width × height` 字节，行优先，取值 0..255 —— 单通道覆盖度，
  * 颜色由调用方决定。这正好把"字形长什么样"与"画成什么颜色"分开，

@@ -151,5 +151,5 @@ final class PlainFace implements FontFace
     public function fontKey(): string { return 'bitmap:test'; }
     public function glyphId(int $codepoint): int { return 0; }
     public function glyphAdvance(int $codepoint): float { return 1.0; }
-    public function rasterize(int $codepoint, float $pixelSize): ?GlyphBitmap { return null; }
+    public function rasterizeGlyph(int $glyphId, float $pixelSize): ?GlyphBitmap { return null; }
 }

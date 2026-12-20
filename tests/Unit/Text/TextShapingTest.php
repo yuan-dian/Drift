@@ -63,7 +63,7 @@ final class TextShapingTest extends TestCase
 
         $runs = $shaper->shape('fi', $style, $collection);
 
-        self::assertSame([[$ttf->fontKey(), 'fi', 0, 2]], $port->calls, '按 ttf 面整段 run 整形一次');
+        self::assertSame([[$ttf->fontKey(), 'fi', 0, 2, 0]], $port->calls, '按 ttf 面整段 run 整形一次');
         self::assertCount(1, $runs);
         $run = $runs[0];
         self::assertCount(1, $run->glyphs, 'ligature 合成一个字形');
@@ -136,6 +136,32 @@ final class TextShapingTest extends TestCase
         self::assertEquals($plainCjk, $midByte, 'cluster 不在码位起点 ⇒ 逐码点');
     }
 
+    public function testRtlRunSendsUnmirroredTextAndReversesVisualOutput(): void
+    {
+        [$collection, $ttf] = $this->ttfCollection();
+        // RTL 段落里的中性括号全是 level 1 ⇒ 一个 RTL run（源码位与镜像由端口负责）
+        $port = new FakeShapingPort([
+            new ShapedGlyph(200, 1, 500),
+            new ShapedGlyph(100, 0, 500),
+        ]);
+        $shaper = new DeterministicShaper($port);
+        $style = TextStyle::of(20.0)->withDirection(TextDirection::Rtl);
+
+        $runs = $shaper->shape('()', $style, $collection);
+
+        self::assertSame(
+            [[$ttf->fontKey(), '()', 0, 2, 1]],
+            $port->calls,
+            '端口收到原文（不预镜像）与 RTL 方向',
+        );
+        $glyphs = $runs[0]->glyphs;
+        self::assertCount(2, $glyphs);
+        self::assertSame([0, 1], [$glyphs[0]->cluster, $glyphs[1]->cluster], '端口视觉顺序反转回逻辑顺序');
+        self::assertSame([100, 200], [$glyphs[0]->glyphId, $glyphs[1]->glyphId]);
+        self::assertSame([0x28, 0x29], [$glyphs[0]->codepoint, $glyphs[1]->codepoint], 'codepoint 记源码位，不记镜像');
+        self::assertSame(500 / $ttf->unitsPerEm() * 20.0, $glyphs[0]->advance);
+    }
+
     public function testNonTtfFaceNeverCallsPort(): void
     {
         $port = new FakeShapingPort([new ShapedGlyph(1, 0, 100)]);
@@ -193,7 +219,7 @@ final class TextShapingTest extends TestCase
 /** @internal 测试替身：记录调用并返回预设字形序列 */
 final class FakeShapingPort implements TextShapingPort
 {
-    /** @var list<array{string, string, int, int}> */
+    /** @var list<array{string, string, int, int, int}> */
     public array $calls = [];
 
     /** @param list<ShapedGlyph> $result */
@@ -203,7 +229,7 @@ final class FakeShapingPort implements TextShapingPort
 
     public function shape(string $fontKey, string $text, int $start, int $length, \Drift\Geometry\TextDirection $direction): array
     {
-        $this->calls[] = [$fontKey, $text, $start, $length];
+        $this->calls[] = [$fontKey, $text, $start, $length, $direction->isRtl() ? 1 : 0];
         return $this->result;
     }
 }

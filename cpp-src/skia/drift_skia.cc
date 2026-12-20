@@ -51,6 +51,7 @@
 #include "include/core/SkPixmap.h"
 #include "include/core/SkRRect.h"
 #include "include/core/SkRect.h"
+#include "include/core/SkRegion.h"
 #include "include/core/SkSurface.h"
 #include "include/core/SkTextBlob.h"
 #include "include/core/SkTileMode.h"
@@ -277,6 +278,42 @@ void php_drift_skia_pop_clip(Int canvas) {
     if (c != NULL) {
         c->restore();
     }
+}
+
+/** 读 little-endian uint32（桥字节流约定：PHP `pack('V4', ...)`） */
+static uint32_t readU32Le(const unsigned char *p) {
+    return (uint32_t)p[0]
+        | ((uint32_t)p[1] << 8)
+        | ((uint32_t)p[2] << 16)
+        | ((uint32_t)p[3] << 24);
+}
+
+/**
+ * 压入矩形并集裁剪（物理像素，与当前裁剪求交，`SkRegion` 设备坐标）。
+ * 与 `pop_clip()` 配对；`count = 0` ⇒ 空区域（裁光）。
+ */
+void php_drift_skia_push_clip_region(Int canvas, Int count, String rects) {
+    SkCanvas *c = canvasFor(canvas);
+    if (c == NULL) {
+        return;
+    }
+    const int n = (int)count;
+    const unsigned char *p = (const unsigned char *)rects.data();
+    SkRegion region;
+    if (n > 0 && (int)rects.length() >= n * 16) {
+        for (int i = 0; i < n; i++) {
+            const unsigned char *r = p + (size_t)i * 16u;
+            const int x0 = (int)readU32Le(r);
+            const int y0 = (int)readU32Le(r + 4u);
+            const int x1 = (int)readU32Le(r + 8u);
+            const int y1 = (int)readU32Le(r + 12u);
+            if (x1 > x0 && y1 > y0) {
+                region.op(SkIRect::MakeLTRB(x0, y0, x1, y1), SkRegion::kUnion_Op);
+            }
+        }
+    }
+    c->save();
+    c->clipRegion(region, SkClipOp::kIntersect);
 }
 
 // ════════════════════════════════════════════════════════════ 变换（A1c）══

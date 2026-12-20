@@ -324,8 +324,16 @@ final class Frame
 
             // ③ afterPaint：树与浮层画完、endFrame 之前，给应用级叠加一个口子
             // （焦点环：不侵入控件，一次覆盖全仓可聚焦点；调试叠加只上屏）。
+            // 局部帧按损伤裁剪：叠加不参与损伤登记（变更由壳举手走整帧），
+            // 稳态只需在损伤区内重画 —— 否则半透明描边会在旧像素上反复叠加。
             if ($afterPaint !== null) {
-                $afterPaint($canvas);
+                if ($region->isFull()) {
+                    $afterPaint($canvas);
+                } else {
+                    $canvas->pushClipRegion($region);
+                    $afterPaint($canvas);
+                    $canvas->popClip();
+                }
             }
 
             // 帧末自证：直接画路径没有录制侧的深度计数兜底。

@@ -50,6 +50,11 @@ if (!function_exists('drift_skia_canvas_create')) {
         $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['pop_clip'];
     }
 
+    function drift_skia_push_clip_region(int $canvas, int $count, string $rects): void
+    {
+        $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['push_clip_region', $count, $rects];
+    }
+
     // 变换 / 保存栈：真桥只存在于 AOT，但 `restore()` 的差额退回与
     // `enterDeviceMode()` 的锚点层要在解释器面可断言，所以这里也记调用。
     // 签名逐字对齐 `drift_skia.stub.php`，由 abi-check 兜住。

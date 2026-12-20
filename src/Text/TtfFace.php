@@ -21,9 +21,10 @@ use Drift\Errors;
  *
  * ## 只做度量，不做光栅
  *
- * `rasterize()` **委托**给构造时给的字形源（`soft` 后端用 `BitmapFontFace`）；
- * 没给 ⇒ `null`（不静默画方框，与 `NotdefFontFace` 同一条纪律）。Skia 后端
- * 根本不走这条路 —— 它按 `codepoint` 直接画，不经过 `FontFace::rasterize()`。
+ * `rasterizeGlyph()` **委托**给构造时给的字形源（`soft` 后端用 `BitmapFontFace`）：
+ * 位图源按码位索引，本类用反查 cmap 把 TTF 字形号换回代表码位再委托；没有码位
+ * 映射的 GSUB 专用字形 ⇒ `null`（不画错字）。Skia 后端不走这条路 —— 它按
+ * `fontKey + glyphId` 直接画，不经过 `FontFace::rasterizeGlyph()`。
  *
  * ## 两张表的取舍：行度量用 `sTypo`，不用 `hhea`
  *
@@ -152,7 +153,7 @@ final class TtfFace implements FontFace
      * ★ 必须缓存：整份 10MB 读进内存 + 解析约 3–4ms，而字体文件在进程生命周期内不变。
      *   每个 `AppScope` 重来一遍 = 每开一个窗口付一次，还多占 11MB。
      * ★ 键带 mtime / size：文件被重新生成时自然失效，不需要手工清。
-     * ★ 键带字形源：`rasterize()` 委托给它，两个调用方给不同字形源就不能共用实例。
+     * ★ 键带字形源：`rasterizeGlyph()` 委托给它，两个调用方给不同字形源就不能共用实例。
      *
      * @var array<string, self|false>
      */
@@ -273,16 +274,91 @@ final class TtfFace implements FontFace
         return $advance;
     }
 
-    public function rasterize(int $codepoint, float $pixelSize): ?GlyphBitmap
+    public function rasterizeGlyph(int $glyphId, float $pixelSize): ?GlyphBitmap
     {
+        $codepoint = $this->codepointForGlyph($glyphId);
+        if ($codepoint === 0) {
+            return null;
+        }
         foreach ($this->glyphs as $face) {
             if ($face->hasGlyph($codepoint)) {
-                return $face->rasterize($codepoint, $pixelSize);
+                return $face->rasterizeGlyph($face->glyphId($codepoint), $pixelSize);
             }
         }
 
         // 字形源没有这个字（`skia` 后端本来就不该走到这里）⇒ 不画，不画方框
         return null;
+    }
+
+    /**
+     * 字形号 → 代表码位（反查 cmap，结果记忆化）。
+     *
+     * 位图字形源按码位索引；GSUB 替换出的纯字形没有码位映射 ⇒ `0`。
+     *
+     * @var array<int, int> `-1` = 无映射
+     */
+    private array $codepointCache = [];
+
+    private function codepointForGlyph(int $glyphId): int
+    {
+        if ($glyphId <= 0) {
+            return 0;
+        }
+        $cached = $this->codepointCache[$glyphId] ?? 0;
+        if ($cached !== 0) {
+            return $cached > 0 ? $cached : 0;
+        }
+
+        $codepoint = $this->cmapFormat === 12
+            ? $this->codepointFormat12($glyphId)
+            : $this->codepointFormat4($glyphId);
+        if (\count($this->codepointCache) >= self::GID_CACHE_MAX) {
+            $this->codepointCache = [];
+        }
+        $this->codepointCache[$glyphId] = $codepoint > 0 ? $codepoint : -1;
+
+        return $codepoint;
+    }
+
+    /** format 12 反查：扫组区间（组数 ~1k，结果按字形号缓存） */
+    private function codepointFormat12(int $glyphId): int
+    {
+        foreach ($this->g12Glyph as $i => $first) {
+            $span = $this->g12End[$i] - $this->g12Start[$i];
+            if ($glyphId >= $first && $glyphId <= $first + $span) {
+                return $this->g12Start[$i] + ($glyphId - $first);
+            }
+        }
+
+        return 0;
+    }
+
+    /** format 4 反查：无间接跳转的段 O(1)，有跳转的段按段内码位扫 */
+    private function codepointFormat4(int $glyphId): int
+    {
+        $segments = \count($this->s4Start);
+        for ($i = 0; $i < $segments; $i++) {
+            $start = $this->s4Start[$i];
+            $end = $this->s4End[$i];
+            if ($start > $end) {
+                continue;
+            }
+            $delta = $this->s4Delta[$i];
+            if ($this->s4Range[$i] === 0) {
+                $codepoint = ($glyphId - $delta) & 0xFFFF;
+                if ($codepoint >= $start && $codepoint <= $end) {
+                    return $codepoint;
+                }
+                continue;
+            }
+            for ($codepoint = $start; $codepoint <= $end; $codepoint++) {
+                if ($this->glyphIdFormat4($codepoint) === $glyphId) {
+                    return $codepoint;
+                }
+            }
+        }
+
+        return 0;
     }
 
     // ─────────────────────────────── 解析 ───────────────────────────────

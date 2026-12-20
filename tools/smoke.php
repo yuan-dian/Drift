@@ -719,7 +719,7 @@ function skiaExpectedGlyphs(Paragraph $paragraph, float $originX, float $originY
  *   U+48 @14px 位图 14 行但实际墨 13 行（底部 1 行全透明）、
  *   @28px 位图 28 行但实际墨 26 行 ⇒ 纵向 maxY 系统性差 1（dpr=2 差 3），
  *   4 条对照全线 FAIL。横向无透明边列（bearingX ≡ 0）故 penX 互比不受影响。
- * 位图在**回放时**才由 `face->rasterize(codepoint, pixelSize)` 产生（确定性）⇒
+ * 位图在**回放时**才由 `face->rasterizeGlyph(glyphId, pixelSize)` 产生（确定性）⇒
  * 夹具里再调一次拿到的是同一张；bearingY = −ascent×pixelSize（"位图即 em 盒"）。
  */
 function skiaExpectedInkBounds(Paragraph $paragraph, float $originX, float $originY, Scale $scale): ?array
@@ -736,7 +736,7 @@ function skiaExpectedInkBounds(Paragraph $paragraph, float $originX, float $orig
         $pen = $originX + $line->offsetX;
         foreach ($line->runs as $run) {
             foreach ($run->glyphs as $glyph) {
-                $bitmap = $run->face->rasterize($glyph->codepoint, $pixelSize);
+                $bitmap = $run->face->rasterizeGlyph($glyph->glyphId, $pixelSize);
                 if ($bitmap !== null && !$bitmap->isEmpty()) {
                     // 扫描位图实际墨区（coverage > 0 即墨，与 deviceInkBounds 同口径）
                     $inkTop = null;
@@ -1566,7 +1566,7 @@ check(
         ? '桥 penX=' . $glyphsP1[0][3] . ' baselineY=' . $glyphsP1[0][4] . ' fontSize=' . $glyphsP1[0][2]
         : '次数=' . count($glyphsP1)
 );
-$p1Bitmap = $p1Face->rasterize(0x41, 14.0);
+$p1Bitmap = $p1Face->rasterizeGlyph($p1Face->glyphId(0x41), 14.0);
 check(
     'Skia conformance · P1 前置条件：位图字体 bearingX ≡ 0（字形原点 = 墨迹左沿，跨后端才可直接互比）',
     $p1Bitmap !== null && $p1Bitmap->bearingX === 0,
@@ -2599,7 +2599,7 @@ check('Text · 显式家族名找不到就是没有', $registry->resolve(FontFam
 check('Text · 回退链按能力选 face：拉丁', $registry->faceFor(0x41, FontFamily::sans(), FontWeight::Regular, FontSlant::Normal) === $latinFace);
 check('Text · 回退链按能力选 face：CJK', $registry->faceFor(0x4E2D, FontFamily::sans(), FontWeight::Regular, FontSlant::Normal) === $cjkFace);
 $notdef = $registry->faceFor(0x1F600, FontFamily::sans(), FontWeight::Regular, FontSlant::Normal);
-check('Text · 链上都不含 ⇒ 兜底 face（布局不塌、但不画方框）', !$notdef->hasGlyph(0x1F600) && $notdef->glyphAdvance(0x1F600) === 1.0 && $notdef->rasterize(0x1F600, 16.0) === null);
+check('Text · 链上都不含 ⇒ 兜底 face（布局不塌、但不画方框）', !$notdef->hasGlyph(0x1F600) && $notdef->glyphAdvance(0x1F600) === 1.0 && $notdef->rasterizeGlyph(0, 16.0) === null);
 
 // 行高（§8.2 坑 3）
 $hello = $textMetrics->layout('Hello', $body, INF);
@@ -2664,7 +2664,7 @@ check('Text · indexAt 落在正确的码位', $hello->indexAt(12.0, 8.0) === 1)
 check('Text · advance() 与单行 layout 宽度一致', abs($textMetrics->advance('Hello', $body) - $hello->width) < 1e-9);
 
 // 光栅：位图即 em 盒，未覆盖不画方框
-$bitmap = $latinFace->rasterize(0x41, 14.0);
+$bitmap = $latinFace->rasterizeGlyph($latinFace->glyphId(0x41), 14.0);
 $ink = 0;
 for ($y = 0; $y < $bitmap->height; $y++) {
     for ($x = 0; $x < $bitmap->width; $x++) {
@@ -2677,14 +2677,14 @@ for ($y = 0; $y < $bitmap->height; $y++) {
 check('Text · 位图尺寸随 pixelSize 缩放', $bitmap->width === 8 && $bitmap->height === 14, $bitmap->width . 'x' . $bitmap->height);
 check('Text · 基线上方 = ascent × pixelSize（位图即 em 盒）', $bitmap->bearingY === -12, (string) $bitmap->bearingY);
 check('Text · 位图有墨', $ink > 0);
-check('Text · 未覆盖码位不画方框', $latinFace->rasterize(0x4E2D, 14.0) === null);
+check('Text · 未覆盖码位不画方框', $latinFace->rasterizeGlyph($latinFace->glyphId(0x4E2D), 14.0) === null);
 
 // ── 降采样灰度（§24.2 #17）：小字抗锯齿不倒在函数出口 ──
 // pixelSize < unitsPerEm(16) ⇒ 降采样路径。判据：coverage 值域必须**超出** {0,255}
 // ——0<v<255 的中间值就是 blend() 的 alpha。反例自检天然：本修复前全页 0/255 两值，
 // 这两条 FAIL（去阈值化即绿）。灰阶像素数作诊断串。
 $grayFace = $registry->faceFor(0x4E2D, FontFamily::sans(), FontWeight::Regular, FontSlant::Normal);
-$grayBmp = $grayFace->rasterize(0x4E2D, 13.0);
+$grayBmp = $grayFace->rasterizeGlyph($grayFace->glyphId(0x4E2D), 13.0);
 $grayValues = [];
 for ($i = 0; $i < strlen($grayBmp->coverage); $i++) {
     $grayValues[ord($grayBmp->coverage[$i])] = true;

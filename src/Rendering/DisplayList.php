@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Rendering;
 
 use Drift\Errors;
+use Drift\Geometry\DamageRegion;
 use Drift\Geometry\Matrix2D;
 use Drift\Geometry\Rect;
 use Drift\Text\Paragraph;
@@ -61,6 +62,8 @@ final class DisplayList
      * 不重录命令流，回放时读当前值。
      */
     public const int OP_DRAW_LAYER = 19;  // [layer]
+    /** 矩形并集裁剪：`[DamageRegion]`（与当前裁剪求交，与 `OP_PUSH_CLIP` 共用弹栈） */
+    public const int OP_PUSH_CLIP_REGION = 20;  // [region]
 
     /**
      * 每条命令占的槽位数：`[op, a, b, c, d, ref]`。
@@ -72,6 +75,9 @@ final class DisplayList
 
     /** 内容身份（每 new 一张换号）：光栅缓存的键靠它判"内容变没变"。 */
     private static int $nextId = 1;
+
+    /** 回放嵌套深度（`OP_DRAW_LIST` 经画布 `drawPicture()` 重入 replay，只能静态计数） */
+    private static int $replayDepth = 0;
 
     private readonly int $id;
 
@@ -132,9 +138,9 @@ final class DisplayList
      */
     public function record(int $op, $a = null, $b = null, $c = null, $d = null, $ref = null): void
     {
-        // OP_* 必须连续（1..OP_DRAW_LAYER）；新增时追加常量并同步 replay() 分支，
+        // OP_* 必须连续（1..OP_PUSH_CLIP_REGION）；新增时追加常量并同步 replay() 分支，
         // 判据见 DisplayListOpCoverageTest。未知 op 会让 replay() 静默丢像素。
-        if ($op < self::OP_SAVE || $op > self::OP_DRAW_LAYER) {
+        if ($op < self::OP_SAVE || $op > self::OP_PUSH_CLIP_REGION) {
             Errors::report(sprintf(
                 'DisplayList::record() 收到未知 op %d —— 新增 OP_* 后必须同步 record() 白名单与 replay() 分支',
                 $op,
@@ -156,10 +162,10 @@ final class DisplayList
             $this->saveDepth++;
         } elseif ($op === self::OP_RESTORE) {
             $this->saveDepth--;
-        } elseif ($op === self::OP_PUSH_CLIP) {
-            $this->clipDepth++;
-        } elseif ($op === self::OP_PUSH_CLIP_PATH) {
-            // pushClipPath 与 pushClip 共用裁剪栈，弹栈都用 popClip() ⇒ 必须同口径计深，
+        } elseif ($op === self::OP_PUSH_CLIP || $op === self::OP_PUSH_CLIP_PATH
+            || $op === self::OP_PUSH_CLIP_REGION
+        ) {
+            // 三种压裁剪共用一条裁剪栈，弹栈都用 popClip() ⇒ 同口径计深，
             // 否则漏 popClip 时 assertBalanced() 抓不到，后续全被裁而无人知晓。
             $this->clipDepth++;
         } elseif ($op === self::OP_POP_CLIP) {
@@ -586,22 +592,33 @@ final class DisplayList
      *
      * ★ 目标是 `RecordingCanvas`（父边界正在录制）时，整张作为一条 `OP_DRAW_LIST`
      *   嵌入，不逐条拷贝；目标是真画布时递归展开到它。这条分流就是 P2 的收益点。
-     * ★ `$depth` 只防病态自引用成环，正常边界嵌套远达不到上限。
+     * ★ 嵌套深度用静态计数守卫：`OP_DRAW_LIST` 经 `$canvas->drawPicture()` 回放，
+     *   调用链会重新进本方法，参数传不进（第三方画布也不会转发）。
      */
-    public function replay(Canvas $canvas, int $depth = 0): void
+    public function replay(Canvas $canvas): void
     {
         if ($canvas instanceof RecordingCanvas) {
             $canvas->drawList($this);
 
             return;
         }
-        if ($depth > 32) {
+        if (self::$replayDepth >= 32) {
             Errors::report('DisplayList::replay() 嵌套超过 32 层，疑似自引用环');
 
             return;
         }
 
-        for ($i = 0; $i < $this->length; $i++) {
+        ++self::$replayDepth;
+        try {
+            $this->replayOps($canvas);
+        } finally {
+            --self::$replayDepth;
+        }
+    }
+
+    private function replayOps(Canvas $canvas): void
+    {
+        for ($i = 0, $n = $this->length; $i < $n; $i++) {
             $base = $i * self::SLOTS;
             $op = $this->buffer[$base];
 
@@ -613,6 +630,11 @@ final class DisplayList
                 $canvas->translate((float) $this->buffer[$base + 1], (float) $this->buffer[$base + 2]);
             } elseif ($op === self::OP_PUSH_CLIP) {
                 $canvas->pushClip($this->buffer[$base + 1]);
+            } elseif ($op === self::OP_PUSH_CLIP_REGION) {
+                $region = $this->buffer[$base + 1];
+                if ($region instanceof DamageRegion) {
+                    $canvas->pushClipRegion($region);
+                }
             } elseif ($op === self::OP_POP_CLIP) {
                 $canvas->popClip();
             } elseif ($op === self::OP_DRAW_RECT) {

@@ -150,7 +150,7 @@ php tools/font-scan-chars.php && python tools/font-gen-glyphs.py
 
 ## 缺字与回退
 
-`DeterministicFontCollection` 按链回退：`TtfFace` 有真实字形时用真字形；没有时用位图面；链尾是 `NotdefFontFace`，缺字不崩、画占位。`BitmapFontFace` 的契约是"没有这个字形就交回缺字"，而不是画一个自己编的方框。`TtfFace::rasterize()` 委托给构造时给的字形源，没给就返回 null——不静默画方框。
+`DeterministicFontCollection` 按链回退：`TtfFace` 有真实字形时用真字形；没有时用位图面；链尾是 `NotdefFontFace`，缺字不崩、画占位。`BitmapFontFace` 的契约是"没有这个字形就交回缺字"，而不是画一个自己编的方框。`TtfFace::rasterizeGlyph()` 按字形号反查 cmap 后委托给构造时给的字形源，没给或没有码位映射（纯 GSUB 字形）就返回 null——不静默画方框。
 
 所以"页面上有字没显示出来"先查两件事：字面量有没有被扫进字模生成物；字体链里有没有能 rasterize 该码位的面。`Notdef` 不报错正是它的设计，别指望异常帮你发现。
 

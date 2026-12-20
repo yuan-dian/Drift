@@ -153,7 +153,7 @@ final class CoverageFace implements FontFace
     public function fontKey(): string { return $this->key; }
     public function glyphId(int $codepoint): int { return $this->glyphs[$codepoint] ?? 0; }
     public function glyphAdvance(int $codepoint): float { return 0.5; }
-    public function rasterize(int $codepoint, float $pixelSize): ?GlyphBitmap { return null; }
+    public function rasterizeGlyph(int $glyphId, float $pixelSize): ?GlyphBitmap { return null; }
 }
 
 /** @internal 记录端口调用，返回预设字形序列 */

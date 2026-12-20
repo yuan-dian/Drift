@@ -32,7 +32,7 @@ use Drift\Text\TextStyle;
  * 设备资源表：字形掩码 / 图像 / 路径缓存与层瓦片共享预算与 LRU。
  *
  * 像素判据全部与无缓存直画逐字节比对；缓存命中由资源表计数与可控字形面的
- * `rasterize()` 次数双侧确认，避免只测「存进去了」而没测「真的省了」。
+ * `rasterizeGlyph()` 次数双侧确认，避免只测「存进去了」而没测「真的省了」。
  */
 final class DeviceResourcesTest extends SmokeTestCase
 {
@@ -380,7 +380,7 @@ final class DeviceResourcesTest extends SmokeTestCase
     }
 }
 
-/** @internal 计数字形面：只给设备资源表测试数 `rasterize()` 次数 */
+/** @internal 计数字形面：只给设备资源表测试数 `rasterizeGlyph()` 次数 */
 final class ResourceCountFace implements FontFace
 {
     public int $rasterizeCalls = 0;
@@ -436,10 +436,10 @@ final class ResourceCountFace implements FontFace
         return $this->inner->glyphAdvance($codepoint);
     }
 
-    public function rasterize(int $codepoint, float $pixelSize): ?GlyphBitmap
+    public function rasterizeGlyph(int $glyphId, float $pixelSize): ?GlyphBitmap
     {
         ++$this->rasterizeCalls;
 
-        return $this->inner->rasterize($codepoint, $pixelSize);
+        return $this->inner->rasterizeGlyph($glyphId, $pixelSize);
     }
 }

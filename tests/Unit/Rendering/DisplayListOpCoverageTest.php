@@ -29,8 +29,8 @@ final class DisplayListOpCoverageTest extends SmokeTestCase
             'values=' . implode(',', $values),
         );
         check(
-            'DisplayList · 值域上界 == OP_DRAW_LAYER（record 白名单边界）',
-            max($values) === DisplayList::OP_DRAW_LAYER,
+            'DisplayList · 值域上界 == OP_PUSH_CLIP_REGION（record 白名单边界）',
+            max($values) === DisplayList::OP_PUSH_CLIP_REGION,
             'max=' . max($values),
         );
 
@@ -64,7 +64,7 @@ final class DisplayListOpCoverageTest extends SmokeTestCase
         // 期望集合在这里按定义列出，不从被测实现反推：新增栈 op 漏补计数 ⇒ 红。
         $expected = [
             'OP_LAYER_POP', 'OP_LAYER_PUSH', 'OP_POP_CLIP', 'OP_PUSH_CLIP',
-            'OP_PUSH_CLIP_PATH', 'OP_RESTORE', 'OP_SAVE',
+            'OP_PUSH_CLIP_PATH', 'OP_PUSH_CLIP_REGION', 'OP_RESTORE', 'OP_SAVE',
         ];
         $counted = $pos === false ? [] : $this->opsIn(substr($body, $pos));
         sort($counted);
@@ -94,6 +94,7 @@ final class DisplayListOpCoverageTest extends SmokeTestCase
             'save'         => 'OP_SAVE',
             'restore'      => 'OP_RESTORE',
             'pushClip'     => 'OP_PUSH_CLIP',
+            'pushClipRegion' => 'OP_PUSH_CLIP_REGION',
             'popClip'      => 'OP_POP_CLIP',
             'pushLayer'    => 'OP_LAYER_PUSH',
             'popLayer'     => 'OP_LAYER_POP',
@@ -113,7 +114,7 @@ final class DisplayListOpCoverageTest extends SmokeTestCase
         sort($declared);
 
         check(
-            'Canvas · 栈方法集合恰好是登记的 7 个（新增 push*/pop* 必须同步 op）',
+            'Canvas · 栈方法集合恰好是登记的 8 个（新增 push*/pop* 必须同步 op）',
             $methods === $declared,
             'actual=' . implode(',', $methods),
         );
@@ -203,13 +204,13 @@ PHP;
         return $ops;
     }
 
-    /** @return list<string> replay() 方法体里引用的 OP_* 名字 */
+    /** @return list<string> replayOps() 方法体里引用的 OP_* 名字 */
     private function replayOps(): array
     {
         $ref = new \ReflectionClass(DisplayList::class);
         $src = (string) file_get_contents((string) $ref->getFileName());
 
-        return $this->opsIn($this->methodBody($src, 'public function replay('));
+        return $this->opsIn($this->methodBody($src, 'private function replayOps('));
     }
 
     /**

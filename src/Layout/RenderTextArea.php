@@ -313,7 +313,7 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
             return 0;
         }
 
-        return $this->paragraph->indexAt(
+        return $this->paragraph->hitTestIndexAt(
             max(0.0, $x - $this->chrome->insets->left),
             $y - $this->chrome->insets->top + $this->applied(),
         );

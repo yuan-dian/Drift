@@ -27,7 +27,7 @@ use Drift\Text\TextStyle;
 /**
  * 层内容光栅缓存：内容只光栅一次，之后的帧只按位图合成（动画只重合成不重光栅）。
  *
- * ★ 判据用**可控字形面**数 `rasterize()` 次数（不赌缓存自己的计数）：位图缓存命中
+ * ★ 判据用**可控字形面**数 `rasterizeGlyph()` 次数（不赌缓存自己的计数）：位图缓存命中
  *   但还重放命令时，`rasterizeCalls` 会继续涨 —— 只看 `RasterCache::hits()` 抓不到。
  * ★ 像素侧同时验：缓存路径与直画路径逐字节相同（整像素平移下）。
  */
@@ -346,7 +346,7 @@ final class LayerRasterCacheTest extends SmokeTestCase
     }
 }
 
-/** @internal 计数面：转发到内置位图面，只多记 `rasterize()` 次数 */
+/** @internal 计数面：转发到内置位图面，只多记 `rasterizeGlyph()` 次数 */
 final class CountingFace implements FontFace
 {
     public int $rasterizeCalls = 0;
@@ -402,10 +402,10 @@ final class CountingFace implements FontFace
         return $this->inner->glyphAdvance($codepoint);
     }
 
-    public function rasterize(int $codepoint, float $pixelSize): ?GlyphBitmap
+    public function rasterizeGlyph(int $glyphId, float $pixelSize): ?GlyphBitmap
     {
         ++$this->rasterizeCalls;
 
-        return $this->inner->rasterize($codepoint, $pixelSize);
+        return $this->inner->rasterizeGlyph($glyphId, $pixelSize);
     }
 }

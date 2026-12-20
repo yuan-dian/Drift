@@ -38,6 +38,9 @@ interface FontFace
     /** 步进宽度，**em 的倍数** */
     public function glyphAdvance(int $codepoint): float;
 
-    /** 光栅成覆盖位图；无此字形 ⇒ null（不静默画方框） */
-    public function rasterize(int $codepoint, float $pixelSize): ?GlyphBitmap;
+    /**
+     * 按字形号光栅成覆盖位图（`$glyphId` 来自本面 `glyphId()` / 整形输出；
+     * `0` 或缺位图 ⇒ null，不静默画方框）。后端只按字形号取字形，不再猜码位。
+     */
+    public function rasterizeGlyph(int $glyphId, float $pixelSize): ?GlyphBitmap;
 }

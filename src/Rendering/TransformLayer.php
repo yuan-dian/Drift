@@ -30,14 +30,15 @@ final class TransformLayer extends Layer
         if ($b === null) {
             return null;
         }
-        $dx = $this->offsetX + $this->dx;
-        $dy = $this->offsetY + $this->dy;
-        if ($dx !== 0.0 || $dy !== 0.0) {
-            $b = $b->translate($dx, $dy);
+        // 与 replay() 同序：先父坐标偏移，再矩阵，最后合成平移
+        if ($this->offsetX !== 0.0 || $this->offsetY !== 0.0) {
+            $b = $b->translate($this->offsetX, $this->offsetY);
         }
-        $m = $this->matrix;
-        if ($m !== null) {
-            $b = $m->applyRect($b);
+        if ($this->matrix !== null) {
+            $b = $this->matrix->applyRect($b);
+        }
+        if ($this->dx !== 0.0 || $this->dy !== 0.0) {
+            $b = $b->translate($this->dx, $this->dy);
         }
 
         return $b;

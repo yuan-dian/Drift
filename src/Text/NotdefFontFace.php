@@ -8,7 +8,7 @@ namespace Drift\Text;
  *
  * ★ 它存在的原因是 §8.2 坑 5 的回退链需要一个终点：链上都不含某个码位时，
  *   `FontCollection::faceFor()` 返回它 ⇒ **布局不会因为缺字体而塌成零宽**，
- *   但 `rasterize()` 返回 `null` ⇒ 画不出墨（不静默画方框）。
+ *   但 `rasterizeGlyph()` 返回 `null` ⇒ 画不出墨（不静默画方框）。
  *   "缺字形"与"没有位图"因此是两件事，各自有确定答案。
  *
  * ★ 步进按**宽度类**给：CJK / 全角 / emoji 一个 em，其余半个 em，控制字符零宽。
@@ -72,7 +72,7 @@ final class NotdefFontFace implements FontFace
         return Utf8::isWide($codepoint) ? 1.0 : 0.5;
     }
 
-    public function rasterize(int $codepoint, float $pixelSize): ?GlyphBitmap
+    public function rasterizeGlyph(int $glyphId, float $pixelSize): ?GlyphBitmap
     {
         return null;
     }
