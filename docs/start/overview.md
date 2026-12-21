@@ -49,7 +49,7 @@ Drift 是**声明式 + 自绘 + 单语言 AOT** 的桌面 GUI 框架：用 PHP �
 | 要开箱即用的工程配套 | 无统一 `create` 脚手架、无安装器、签名与自动更新 |
 | 要完整平台对等 | Linux X11 缺 Wayland / AT-SPI / 框架侧预编辑串 / per-monitor DPI / 系统色回读（IME 走 XIM）；macOS 缺完整 IME / `NSAccessibility` / 材质 / Wait 光标，且未做人工真机验收 |
 
-细节跟[平台端口](../guides/platform-ports.md)、[文本与主题](../guides/text-and-theme.md)与[调试器成熟度路线](../concepts/debugger-roadmap.md)走。架构上 `Application` 仍是门面式的上帝类，无增量布局与 damage rect；环境值由 `EnvironmentScope` 沿树下行，控件从 `BuildContext` 取 `env()` / `locale()` / `messages()`，不逐层手传。
+细节跟[平台端口](../guides/platform-ports.md)、[文本与主题](../guides/text-and-theme.md)与[调试器成熟度路线](../concepts/debugger-roadmap.md)走。架构上 `Application` 是门面，每窗口根树、帧循环、焦点、输入与浮层住 `AppShell`；自动重排边界与损伤区已落地（局部布局与局部重绘），环境值由 `EnvironmentScope` 沿树下行，控件从 `BuildContext` 取 `env()` / `locale()` / `messages()`，不逐层手传。
 
 ## 下一步
 

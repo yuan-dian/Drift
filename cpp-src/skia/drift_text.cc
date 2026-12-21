@@ -82,6 +82,7 @@ typedef struct hb_feature_t {
 } hb_feature_t;
 
 hb_blob_t *hb_blob_create_from_file_or_fail(const char *file_name);
+unsigned int hb_blob_get_length(hb_blob_t *blob);
 void hb_blob_destroy(hb_blob_t *blob);
 hb_face_t *hb_face_create(hb_blob_t *blob, unsigned int index);
 void hb_face_destroy(hb_face_t *face);
@@ -194,37 +195,86 @@ struct TextFaceSlot {
     hb_face_t *face = nullptr;
     hb_font_t *font = nullptr;
     unsigned int upem = 1000;
+    size_t bytes = 0;
+    uint64_t lastUse = 0;
 };
 
-// ★ 进程生命周期不释放（与 `g_typefaces` 同）：静态析构顺序不可控，而字体缓存
-//   是常驻资源。整形在 UI 线程单线程调用，`hb_font_t` 不做跨线程共享。
+// 字体面跨窗口共享（进程级），按字体文件字节预算 + 条数上限做 LRU：
+// 一个 `hb_face_t` 持有整份字体文件，系统字体与可变轴实例不能无限累积。
+// 整形在 UI 线程单线程调用，`hb_font_t` 不做跨线程共享。
 std::unordered_map<std::string, TextFaceSlot> g_textFaces;
+size_t g_textFaceBytes = 0;
+uint64_t g_textFaceTick = 0;
+const size_t kTextFaceBytesMax = 64u * 1024u * 1024u;
+const size_t kTextFaceEntriesMax = 32u;
+
+static void destroyTextFaceSlot(TextFaceSlot &slot) {
+    if (slot.font != nullptr) {
+        hb_font_destroy(slot.font);
+        slot.font = nullptr;
+    }
+    if (slot.face != nullptr) {
+        hb_face_destroy(slot.face);
+        slot.face = nullptr;
+    }
+}
+
+static void evictTextFaces(size_t incoming) {
+    while (!g_textFaces.empty()
+           && (g_textFaceBytes + incoming > kTextFaceBytesMax
+               || g_textFaces.size() >= kTextFaceEntriesMax)) {
+        std::unordered_map<std::string, TextFaceSlot>::iterator victim = g_textFaces.end();
+        for (std::unordered_map<std::string, TextFaceSlot>::iterator it = g_textFaces.begin();
+             it != g_textFaces.end(); ++it) {
+            if (victim == g_textFaces.end() || it->second.lastUse < victim->second.lastUse) {
+                victim = it;
+            }
+        }
+        if (victim == g_textFaces.end()) {
+            break;
+        }
+        g_textFaceBytes -= victim->second.bytes;
+        destroyTextFaceSlot(victim->second);
+        g_textFaces.erase(victim);
+    }
+}
+
+static TextFaceSlot *insertSlot(const std::string &key, TextFaceSlot slot) {
+    evictTextFaces(slot.bytes);
+    slot.lastUse = ++g_textFaceTick;
+    g_textFaceBytes += slot.bytes;
+    std::unordered_map<std::string, TextFaceSlot>::iterator it =
+        g_textFaces.emplace(key, slot).first;
+    return &it->second;
+}
 
 TextFaceSlot *slotForKey(const std::string &key) {
     std::unordered_map<std::string, TextFaceSlot>::iterator found = g_textFaces.find(key);
     if (found != g_textFaces.end()) {
+        found->second.lastUse = ++g_textFaceTick;
         return &found->second;
     }
 
-    TextFaceSlot &slot = g_textFaces[key];
+    TextFaceSlot slot;
     slot.tried = true;
 
     const TextFaceKey parsed = parseTextFaceKey(key);
     if (parsed.path.empty()) {
         fprintf(stderr, "drift_text_shape: 无法解析 fontKey=%s —— 退回逐码点\n", key.c_str());
-        return &slot;
+        return insertSlot(key, slot);
     }
     const char *path = parsed.path.c_str();
     hb_blob_t *blob = hb_blob_create_from_file_or_fail(path);
     if (blob == nullptr) {
         fprintf(stderr, "drift_text_shape: 打不开字体 %s —— 退回逐码点\n", path);
-        return &slot;
+        return insertSlot(key, slot);
     }
+    const size_t blobBytes = (size_t)hb_blob_get_length(blob);
     hb_face_t *face = hb_face_create(blob, (unsigned int)parsed.index);
     if (face == nullptr) {
         hb_blob_destroy(blob);
         fprintf(stderr, "drift_text_shape: 建不出 hb_face %s —— 退回逐码点\n", path);
-        return &slot;
+        return insertSlot(key, slot);
     }
     unsigned int upem = hb_face_get_upem(face);
     if (upem == 0u) {
@@ -235,7 +285,7 @@ TextFaceSlot *slotForKey(const std::string &key) {
         hb_face_destroy(face);
         hb_blob_destroy(blob);
         fprintf(stderr, "drift_text_shape: 建不出 hb_font %s —— 退回逐码点\n", path);
-        return &slot;
+        return insertSlot(key, slot);
     }
     hb_ot_font_set_funcs(font);
     hb_font_set_scale(font, (int)upem, (int)upem);
@@ -249,10 +299,11 @@ TextFaceSlot *slotForKey(const std::string &key) {
 
     // face 持有 blob 引用 ⇒ 本地这份可以放掉；slot 只留 face / font。
     hb_blob_destroy(blob);
+    slot.bytes = blobBytes;
     slot.face = face;
     slot.font = font;
     slot.upem = upem;
-    return &slot;
+    return insertSlot(key, slot);
 }
 
 }   // namespace

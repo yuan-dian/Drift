@@ -140,7 +140,14 @@ bool envDisabled(const char *name) {
 // ★ 本桥不做字体发现 / 回退 / 码位→字形映射（A50）：文件由 PHP 的 `FontLocator`
 //   定位，选面、集合下标、轴坐标与字形号由文本系统给出；这里只负责按路径打开并缓存。
 // ★ 打开失败也缓存（空 `sk_sp`）：同一坏键不会每帧重试打开 + 刷 stderr。
-static std::unordered_map<std::string, sk_sp<SkTypeface>> g_typefaces;
+// ★ 字体面跨窗口共享（进程级），按最近使用封顶：动态可变字体轴不应无限累积。
+struct TypefaceSlot {
+    sk_sp<SkTypeface> face;
+    uint64_t lastUse = 0;
+};
+static std::unordered_map<std::string, TypefaceSlot> g_typefaces;
+static uint64_t g_typefaceTick = 0;
+const size_t kTypefaceEntriesMax = 64u;
 
 static uint32_t skiaTagOf(const char *s) {
     return ((uint32_t)(unsigned char)s[0] << 24)
@@ -197,9 +204,10 @@ static SkiaFaceKey parseSkiaFaceKey(const std::string &key) {
 }
 
 static sk_sp<SkTypeface> typefaceForKey(const std::string &key) {
-    std::unordered_map<std::string, sk_sp<SkTypeface>>::iterator found = g_typefaces.find(key);
+    std::unordered_map<std::string, TypefaceSlot>::iterator found = g_typefaces.find(key);
     if (found != g_typefaces.end()) {
-        return found->second;
+        found->second.lastUse = ++g_typefaceTick;
+        return found->second.face;
     }
 
     sk_sp<SkTypeface> face;
@@ -235,7 +243,22 @@ static sk_sp<SkTypeface> typefaceForKey(const std::string &key) {
             key.c_str()
         );
     }
-    g_typefaces[key] = face;
+    if (g_typefaces.size() >= kTypefaceEntriesMax) {
+        std::unordered_map<std::string, TypefaceSlot>::iterator victim = g_typefaces.end();
+        for (std::unordered_map<std::string, TypefaceSlot>::iterator it = g_typefaces.begin();
+             it != g_typefaces.end(); ++it) {
+            if (victim == g_typefaces.end() || it->second.lastUse < victim->second.lastUse) {
+                victim = it;
+            }
+        }
+        if (victim != g_typefaces.end()) {
+            g_typefaces.erase(victim);
+        }
+    }
+    TypefaceSlot slot;
+    slot.face = face;
+    slot.lastUse = ++g_typefaceTick;
+    g_typefaces[key] = slot;
     return face;
 }
 

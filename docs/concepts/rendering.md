@@ -52,7 +52,7 @@ $canvas->assertFrameBalanced();
 
 ## 能力表与 Optional 显式失败
 
-`CanvasCapabilities::PROFILES` 是唯一事实源：每个后端 profile（`soft-raster` / `skia-cpu` / `skia-gpu`）逐 op 登记档位，`capabilities()` 返回对应的 `CapabilityTable`，调用方查一次即可，不在每次绘制时查。`RECT` / `TEXT` / `SAVE` / `CLIP_RECT` 等原语无条件支持，不进表。`skia-gpu` 只声明能力档位，尚未启用（deps 未开 Ganesh）。
+`CanvasCapabilities::PROFILES` 是唯一事实源：每个后端 profile（`soft-raster` / `skia-cpu` / `skia-gpu`）逐 op 登记档位，`capabilities()` 返回对应的 `CapabilityTable`，调用方查一次即可，不在每次绘制时查。`RECT` / `TEXT` / `SAVE` / `CLIP_RECT` 等原语无条件支持，不进表。`skia-gpu` 只声明能力档位，尚未启用（deps 未开 Ganesh；GPU 主路径按 A287 延后）。
 
 档位相对参考语义（Skia CPU）判定，三档：
 
