@@ -561,6 +561,8 @@ foreach (['Linux' => $between, 'Windows' => $winBlock] as $branchName => $branch
 //   skshaper / skunicode / icu / perfetto / piex / dng_sdk，也零 GPU 后端。
 //   十个开关（含 Ganesh）必须写在平台分支之前（两平台都吃到），且不能只在
 //   注释里。任何一条漏出共用区 = 某平台又白编死库。
+//   ★ deps-v4 起 harfbuzz 单独构建并链接：PDF/skshaper 都裁掉后 hb_* 不再
+//   作为 skia.lib 的副作用出现，drift_text.cc 必须显式链 harfbuzz.lib/.a。
 $sharedTrimFlags = [
     'skia_enable_pdf = false',
     'skia_enable_skottie = false',
@@ -686,11 +688,18 @@ if ((int) $mm[1] !== $winLinkedCount) {
     fail('Platforms.php 的 win minLibs=' . $mm[1] . ' 与 build/base.yml 实际链接的 '
         . $winLinkedCount . ' 个 skia .lib 不一致 —— 写死的下界会随裁剪漂移，卡死 deps 发布');
 }
-// ★ deps-v2 不再产出独立 harfbuzz.lib / jsonreader.lib，再列就是 LNK1181（踩过）。
-foreach (['harfbuzz.lib', 'jsonreader.lib'] as $ghostLib) {
+// ★ deps-v2 不产出独立 jsonreader.lib（fuzz 才用）；harfbuzz.lib 自 deps-v4 起
+//   随包产出并显式链接 —— PDF/skshaper 裁掉后它是 drift_text.cc 的 hb_* 唯一来源。
+foreach (['jsonreader'] as $ghostLib) {
     if (in_array($ghostLib, $linkedLibs[1] ?? [], true)) {
-        fail('build/base.yml 又链接了 ' . $ghostLib . ' —— deps-v2 不产出该独立库，会 LNK1181');
+        fail('build/base.yml 又链接了 ' . $ghostLib . '.lib —— deps-v2 不产出该独立库，会 LNK1181');
     }
+}
+if (!\in_array('harfbuzz', $linkedLibs[1] ?? [], true)) {
+    fail('build/base.yml 缺 harfbuzz.lib —— PDF/skshaper 裁掉后 drift_text.cc 的 hb_* 没人提供');
+}
+if (!str_contains($skiaScript, 'skia modules harfbuzz')) {
+    fail('build-skia.sh 没显式 ninja harfbuzz 目标 —— deps 包里不会有 harfbuzz.lib/.a');
 }
 // ★ 库名与目录是两半，drift-build 必须真的把 Skia 根传下去。
 $driftBuildPhp = (string) @file_get_contents($root . '/tools/drift-build.php');
@@ -971,6 +980,7 @@ $x11SkiaAnchors = [
     [$fontLocatorPhp, 'public static function fontFiles(', 'FontLocator 必须保留字体发现入口'],
     [$linuxProjYml, '- -Icpp/skia-linux', 'Linux 工程必须把 Skia artifact 根作为 include 根'],
     [$linuxProjYml, '- -lskia', 'Linux 工程必须链 libskia.a'],
+    [$linuxProjYml, '- -lharfbuzz', 'Linux 工程必须链 libharfbuzz.a（drift_text.cc 的 hb_*）'],
     [$linuxProjYml, '- -lfontconfig', 'libskia.a 引用 Fc*，必须链 fontconfig'],
     [$linuxProjYml, '- -Wl,--start-group', '13 个静态库必须成组链接，避开手写顺序的反向依赖'],
     [$linuxProjYml, '- -Wl,--end-group', '静态库组必须闭合'],
@@ -1000,7 +1010,7 @@ foreach (['#include <windows.h>' => 'Windows 专属头混进共享 Skia 桥',
 }
 // 这些库是裁剪时被判定为零引用的；一旦有人把它们写回 Linux 链接清单，
 // 就是在给不需要的模块重新付体积，且会绕开 13 个 .a 的产物契约。
-foreach (['- -lharfbuzz', '- -licu', '- -lskottie', '- -lsksg', '- -lskparagraph', '- -lskshaper'] as $needle) {
+foreach (['- -licu', '- -lskottie', '- -lsksg', '- -lskparagraph', '- -lskshaper'] as $needle) {
     if (str_contains($linuxProjYml, $needle)) {
         fail('Linux project.yml 又链回已裁剪的库 ' . $needle . ' —— 与 base.yml 的零引用裁决冲突');
     }

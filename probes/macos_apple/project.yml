@@ -41,6 +41,7 @@ ld-flags:
   # 不能用 `-all_load` —— libskia.a 内联了一份 freetype，与 libfreetype2.a 强制
   # 全量会撞重复符号（run 48237489126 报了 877 个）。
   - -lskia
+  - -lharfbuzz
   - -lskcms
   - -lexpat
   - -lfreetype2
@@ -52,6 +53,7 @@ ld-flags:
   - -lbentleyottmann
   # 第二遍：补 libskia.a 对上面这些库的反向引用
   - -lskia
+  - -lharfbuzz
   - -lskcms
   - -lexpat
   - -lfreetype2

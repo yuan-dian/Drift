@@ -120,6 +120,8 @@ build_gn_args() {
   #   src/gpu/ganesh/gl/ 属于白编；关掉后 Skia 官方 gn 自动把 skia_use_gl 置 false。
   #   Linux 已实测（Ganesh 单独关 2008→1731，叠加 9 开关 1731→907 目标、
   #   26→13 库、44.3→9.7MB），raster / codec / freetype 全部不受影响。
+  #   ★ deps-v4 起显式构建并随包 harfbuzz：drift_text.cc 直接调 hb_*，PDF 与
+  #   skshaper 都裁掉后它不再作为 skia.lib 的副作用出现，必须单独产出并链接。
   #   ★ harfbuzz / expat / jsonreader 不在此列：Windows 链接清单仍用它们（文本栈/SVG）。
   for flag in \
     'skia_enable_pdf = false' \
@@ -183,7 +185,7 @@ if [[ "$dry_run" -eq 1 ]]; then
   printf '==> DRY-RUN: would git-sync-deps\n'
   printf '==> DRY-RUN (cd %s && gn gen %s --args=<below>)\n' "$skia_dir" "$out_dir"
   printf '%s\n' "$gn_args"
-  printf '==> DRY-RUN: would ninja -C %s skia modules, copy headers + *.%s\n' "$out_dir" "$lib_ext"
+  printf '==> DRY-RUN: would ninja -C %s skia modules harfbuzz, copy headers + *.%s\n' "$out_dir" "$lib_ext"
   exit 0
 fi
 
@@ -238,10 +240,12 @@ export GIT_SYNC_DEPS_SKIP_EMSDK=1
 printf '==> gn gen\n'
 (cd "$skia_dir" && "$GN" gen "$out_dir" --args="$gn_args") || die "gn gen failed"
 printf '==> ninja (%s)\n' "$NINJA"
+# ★ harfbuzz 必须显式列入 ninja 目标：关闭 PDF/skshaper 后默认 skia 目标不再
+#   拉它，而 drift_text.cc 的 hb_* 需要随包产出（deps-v4）。
 if [[ -n "$jobs" ]]; then
-  (cd "$skia_dir" && "$NINJA" -C "$out_dir" -j "$jobs" skia modules) || die "ninja failed"
+  (cd "$skia_dir" && "$NINJA" -C "$out_dir" -j "$jobs" skia modules harfbuzz) || die "ninja failed"
 else
-  (cd "$skia_dir" && "$NINJA" -C "$out_dir" skia modules) || die "ninja failed"
+  (cd "$skia_dir" && "$NINJA" -C "$out_dir" skia modules harfbuzz) || die "ninja failed"
 fi
 
 if [[ -d "$out" ]] && [[ -n "$(ls -A "$out" 2>/dev/null)" ]]; then

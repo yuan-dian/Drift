@@ -27,6 +27,7 @@ ld-flags:
   - -lfontconfig
   - -Wl,--start-group
   - -lskia
+  - -lharfbuzz
   - -lskcms
   - -lexpat
   - -lfreetype2

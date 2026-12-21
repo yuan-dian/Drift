@@ -18,7 +18,7 @@ final class Version
     public const string BASE = '0.2.0';
     public const int PREVIEW = 0;
     public const string TAG = 'v0.2.0';
-    public const string DEPS_TAG = 'deps-v3';
+    public const string DEPS_TAG = 'deps-v4';
 
     private function __construct()
     {
