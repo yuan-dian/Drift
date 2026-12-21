@@ -185,7 +185,7 @@ if [[ "$dry_run" -eq 1 ]]; then
   printf '==> DRY-RUN: would git-sync-deps\n'
   printf '==> DRY-RUN (cd %s && gn gen %s --args=<below>)\n' "$skia_dir" "$out_dir"
   printf '%s\n' "$gn_args"
-  printf '==> DRY-RUN: would ninja -C %s skia modules third_party/harfbuzz:harfbuzz, copy headers + *.%s\n' "$out_dir" "$lib_ext"
+  printf '==> DRY-RUN: would inject group(drift_harfbuzz) -> //third_party/harfbuzz and ninja -C %s skia modules drift_harfbuzz, copy headers + *.%s\n' "$out_dir" "$lib_ext"
   exit 0
 fi
 
@@ -237,20 +237,24 @@ export GIT_SYNC_DEPS_SKIP_EMSDK=1
 #   compile_fn 里 `with api.context(cwd=skia_dir)` 包住 gn gen 与 ninja。
 #   不要吞 gn 的输出：参数不对（比如 SDK 版本写成 wdf）时报错全在这里，
 #   吞掉之后剩下的只有一个无信息的 exit 1。
+# ★ 裁剪后 GN 图里没有 harfbuzz 目标：关闭 pdf/skshaper/skparagraph 后，唯一
+#   引用 //third_party/harfbuzz 的 pdf 目标被 optional() 关掉，GN 根本不会加载
+#   third_party/harfbuzz/BUILD.gn（v1 未裁剪时靠 pdf 依赖自动带出）。传
+#   `ninja third_party/harfbuzz:harfbuzz` 必然 unknown target，且与 `//` 前缀
+#   或 shell 路径转换无关。这里在根 BUILD.gn 临时追加一个只做依赖转发的 group，
+#   让 GN 用 Skia 自己的工具链编出 harfbuzz，ninja 跑完立刻还原根 BUILD.gn。
+(cd "$skia_dir" && git checkout -- BUILD.gn) || die "failed to reset Skia BUILD.gn"
+printf '\n# drift-deps-v4: expose harfbuzz without re-enabling pdf/skshaper\ngroup("drift_harfbuzz") {\n  deps = [ "//third_party/harfbuzz" ]\n}\n' >> "$skia_dir/BUILD.gn" \
+  || die "failed to inject drift_harfbuzz group into Skia BUILD.gn"
 printf '==> gn gen\n'
 (cd "$skia_dir" && "$GN" gen "$out_dir" --args="$gn_args") || die "gn gen failed"
 printf '==> ninja (%s)\n' "$NINJA"
-# ★ harfbuzz 必须显式列入 ninja 目标：关闭 PDF/skshaper 后默认 skia 目标不再
-#   拉它，而 drift_text.cc 的 hb_* 需要随包产出（deps-v4）。
-# ★ 目标名不是 GN 标签字面量：GN 写进 build.ninja 的 phony 别名去掉了前导 `//`
-#   （`foo/bar:baz`，见 gn/ninja_build_writer.cc 的 long name），传 `//...` 时
-#   POSIX ninja 会把 `//` 规范成 `/`、MSYS 也会米路径，三平台都报 unknown target。
-#   必须用 `third_party/harfbuzz:harfbuzz`，且不依赖任何 shell 路径转换开关。
 if [[ -n "$jobs" ]]; then
-  (cd "$skia_dir" && "$NINJA" -C "$out_dir" -j "$jobs" skia modules third_party/harfbuzz:harfbuzz) || die "ninja failed"
+  (cd "$skia_dir" && "$NINJA" -C "$out_dir" -j "$jobs" skia modules drift_harfbuzz) || die "ninja failed"
 else
-  (cd "$skia_dir" && "$NINJA" -C "$out_dir" skia modules third_party/harfbuzz:harfbuzz) || die "ninja failed"
+  (cd "$skia_dir" && "$NINJA" -C "$out_dir" skia modules drift_harfbuzz) || die "ninja failed"
 fi
+(cd "$skia_dir" && git checkout -- BUILD.gn) || die "failed to restore Skia BUILD.gn"
 
 if [[ -d "$out" ]] && [[ -n "$(ls -A "$out" 2>/dev/null)" ]]; then
   [[ "$replace" -eq 1 ]] || die "$out is not empty; pass --replace to overwrite"

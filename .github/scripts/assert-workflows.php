@@ -705,11 +705,14 @@ foreach (['jsonreader'] as $ghostLib) {
 if (!\in_array('harfbuzz', $linkedLibs[1] ?? [], true)) {
     fail('build/base.yml 缺 harfbuzz.lib —— PDF/skshaper 裁掉后 drift_text.cc 的 hb_* 没人提供');
 }
-if (!str_contains($skiaScript, 'skia modules third_party/harfbuzz:harfbuzz')) {
-    fail('build-skia.sh 没显式 ninja harfbuzz 目标（GN 写进 build.ninja 的名字无前导 //）—— deps 包里不会有 harfbuzz.lib/.a');
+if (!str_contains($skiaScript, 'skia modules drift_harfbuzz')) {
+    fail('build-skia.sh 没 ninja 注入的 drift_harfbuzz 目标 —— 裁剪后 GN 图里没有 harfbuzz，deps 包里不会有 harfbuzz.lib/.a');
 }
-if (str_contains($skiaScript, '//third_party/harfbuzz')) {
-    fail('build-skia.sh 又用了 // 前缀的 GN 标签字面量 —— ninja 侧目标名是 third_party/harfbuzz:harfbuzz，三平台都会 unknown target');
+if (!str_contains($skiaScript, 'group("drift_harfbuzz")')) {
+    fail('build-skia.sh 缺 drift_harfbuzz 注入 group —— 裁剪后 //third_party/harfbuzz 不会进 GN 图');
+}
+if (str_contains($skiaScript, 'modules third_party/harfbuzz:harfbuzz')) {
+    fail('build-skia.sh 又把 harfbuzz 当现成 ninja 目标传了 —— 裁剪后该目标不在 GN 图里，必报 unknown target');
 }
 // ★ 库名与目录是两半，drift-build 必须真的把 Skia 根传下去。
 $driftBuildPhp = (string) @file_get_contents($root . '/tools/drift-build.php');
