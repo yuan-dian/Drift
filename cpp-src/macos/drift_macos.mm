@@ -70,8 +70,9 @@ struct MacEvent
     int h = 0;
     std::string action;
     int id = -1;
-    // ime：phase = "preedit" / "commit"；caret / selection 是 UTF-8 字节偏移
-    std::string phase;
+    // ime：imePhase = "preedit" / "commit"；caret / selection 是 UTF-8 字节偏移
+    // ★ 不能叫 phase：上面指针事件的 int phase 已占这个名字（clang 报 duplicate member）
+    std::string imePhase;
     int caret = 0;
     int selection = 0;
 };
@@ -260,7 +261,7 @@ static Array popEvent()
         out.set("x", (Int)(int)event.x);
         out.set("y", (Int)(int)event.y);
     } else if (event.type == "ime") {
-        out.set("phase", String(event.phase.c_str()));
+        out.set("phase", String(event.imePhase.c_str()));
         out.set("text", String(event.text.c_str()));
         out.set("caret", (Int)event.caret);
         out.set("selection", (Int)event.selection);
@@ -274,7 +275,7 @@ static void pushImeEvent(int winId, const char *phase, NSString *text, int caret
     MacEvent out;
     out.type = "ime";
     out.hwnd = winId;
-    out.phase = phase;
+    out.imePhase = phase;
     out.text = text.UTF8String != nullptr ? text.UTF8String : "";
     out.caret = caret;
     out.selection = selection;

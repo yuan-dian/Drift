@@ -42,6 +42,7 @@ extern "C" {
     typedef unsigned long Time;
     typedef unsigned long KeySym;
     typedef int Bool_;
+    typedef char *XPointer;   // Xlib.h: XIM 回调的 clientData / callData 类型
 
     struct XErrorEvent {
         int type;
