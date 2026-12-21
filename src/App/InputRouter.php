@@ -9,6 +9,7 @@ use Drift\Input\CursorShape;
 use Drift\Input\FilesDroppedEvent;
 use Drift\Input\GestureArena;
 use Drift\Input\GestureRecognizer;
+use Drift\Input\ImeEvent;
 use Drift\Input\InputEvent;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
@@ -66,6 +67,12 @@ final class InputRouter
      */
     public function dispatch(InputEvent $event, Element $root, FocusManager $focus): ?CursorShape
     {
+        if ($event instanceof ImeEvent) {
+            $this->textEditing->dispatchIme($event);
+
+            return null;
+        }
+
         if ($event instanceof KeyEvent) {
             // ESC 必须在 `dispatchKey` 之前拦，否则被焦点控件（输入框）吃掉。
             if ($event->chord->is(KeyChord::escape())) {

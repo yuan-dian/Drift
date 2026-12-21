@@ -134,6 +134,7 @@ enum EventKind {
     kEvCloseRequested,
     kEvTray,
     kEvTrayMenu,
+    kEvIme,
 };
 
 struct PendingEvent {
@@ -151,7 +152,7 @@ struct PendingEvent {
     //   输入通道；Win32 的鼠标消息 wParam 里只有 MK_CONTROL/MK_SHIFT，Alt 不在其中
     //   ⇒ 三个都走 `GetKeyState`（同一处读、同一套编码，见 `modifierMask()`）。
     int e;   // pointer: modifier 位 ／ wheel: 轴（0=纵向 1=横向）／ —
-    std::string text;   // key: 键名 ／ char: UTF-8 文本
+    std::string text;   // key: 键名 ／ char: UTF-8 文本 ／ ime: 预编辑／提交串
 };
 
 // ─────────────────────────────────────────────────────────────── 状态 ──
@@ -343,6 +344,29 @@ int modifierBits() {
 }
 
 // ──────────────────────────────────────────────────────────── 队列 ──
+
+/** UTF-16 码元下标 → UTF-8 字节偏移（IME 光标 / 选区的单位换算，代理对按 4 字节计） */
+static int utf8OffsetForUtf16(const wchar_t *text, int length, int index) {
+    if (text == NULL || length <= 0 || index <= 0) {
+        return 0;
+    }
+    if (index > length) {
+        index = length;
+    }
+    int bytes = WideCharToMultiByte(CP_UTF8, 0, text, index, NULL, 0, NULL, NULL);
+    return bytes > 0 ? bytes : 0;
+}
+
+/** 输入法定位锚点：透明 2×2 caret（Qt 同款），只为让 GetCaretPos 有位置，不再画第二根竖线 */
+static HBITMAP imeAnchorBitmap()
+{
+    static HBITMAP bitmap = nullptr;
+    if (bitmap == nullptr) {
+        const DWORD bits[2] = {0, 0};   // 2×2 1bpp 全 0（每行按 DWORD 对齐）
+        bitmap = CreateBitmap(2, 2, 1, 1, bits);
+    }
+    return bitmap;
+}
 
 /**
  * 叫醒阻塞在 `GetMessageW` 的泵 —— **合并成"至多一条在飞"**（2026-10-30 P2）。
@@ -1268,11 +1292,8 @@ LRESULT CALLBACK driftWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             // 候选窗不硬塞，"建议位置"的语义系统可调）。
             // ★ ClientToScreen 是必须的：ImmSetCompositionWindow 吃屏幕坐标，
             //   而 win.imeX/Y 是设备像素的客户区坐标。
-            // ★ 2026-10-19 补三件（真机候选框贴屏幕左上角的修复）：
-            //   ① 创建 1×1 **可见**系统 caret —— 不少输入法（含部分 TSF 系）
-            //      通过 GetCaretPos 定位候选框；caret 不存在时查询失败返回
-            //      (0,0)，候选框就落到屏幕左上角。只 SetCaretPos 不建 caret
-            //      对这一类输入法无效。
+            // ★ ① 透明 2×2 系统 caret（Qt 同款）：输入法靠 GetCaretPos 定位候选窗，
+            //      但框架已自绘预编辑串与插入符 —— 可见系统 caret 会在组字起点多画一根竖线。
             //   ② ImmSetCandidateWindow（默认候选窗，同点）—— IMM32 输入法
             //      （搜鱼/QQ 类）的**候选框**位置由它决定，不设就默认位置。
             //   ③ 见 WM_IME_ENDCOMPOSITION 的清理。
@@ -1281,9 +1302,12 @@ LRESULT CALLBACK driftWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 LONG cx = (LONG)((double)win.imeX / imeScale);
                 LONG cy = (LONG)((double)win.imeY / imeScale);
                 if (!win.caretVisible) {
-                    CreateCaret(hwnd, nullptr, 1, (int)(win.imeH / imeScale) > 0 ? (int)(win.imeH / imeScale) : 1);
-                    ShowCaret(hwnd);
-                    win.caretVisible = true;
+                    HBITMAP anchor = imeAnchorBitmap();
+                    if (anchor != NULL) {
+                        CreateCaret(hwnd, anchor, 0, 0);
+                        ShowCaret(hwnd);
+                        win.caretVisible = true;
+                    }
                 }
                 SetCaretPos(cx, cy);
 
@@ -1313,29 +1337,57 @@ LRESULT CALLBACK driftWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 DestroyCaret();
                 win.caretVisible = false;
             }
-            return 0;
+            // 提交路径已经发过 commit（框架已清组字）；取消路径没有 commit，
+            // 这条空 preedit 负责让框架还原组字前快照（无组字时是 no-op）。
+            PendingEvent event = {};
+            event.kind = kEvIme;
+            event.a = 0;
+            enqueue(hwnd, event);
+            return 0;   // ⚠ ENDCOMPOSITION 之后 DefWindowProc 还要拆系统组字窗
         }
 
         case WM_IME_COMPOSITION: {
-            // 只取 GCS_RESULTSTR（提交串）—— 走既有 kEvChar 路径，TextField 零改动。
-            // ⚠ GCS_COMPSTR（组字串）**不读**：那条是自绘路线，GUI 战史结论是
-            //   交给系统绘制（litehtml-lab 自绘路线明写"不照抄"）。
-            if (lp & GCS_RESULTSTR) {
-                HIMC imc = ImmGetContext(hwnd);
-                if (imc != NULL) {
-                    LONG bytes = ImmGetCompositionStringW(imc, GCS_RESULTSTR, NULL, 0);
-                    if (bytes > 0) {
-                        int wchars = bytes / (LONG)sizeof(wchar_t);
-                        std::vector<wchar_t> buf((size_t)wchars);
-                        ImmGetCompositionStringW(imc, GCS_RESULTSTR, buf.data(), bytes);
-                        PendingEvent event = {};
-                        event.kind = kEvChar;
-                        event.text = toUtf8(buf.data(), (int)wchars);
-                        enqueue(hwnd, event);
-                    }
-                    ImmReleaseContext(hwnd, imc);
-                }
+            HIMC imc = ImmGetContext(hwnd);
+            if (imc == NULL) {
+                return 0;
             }
+            // 先取结果串（提交）；没有结果才当预编辑串更新。同时带 GCS_COMPSTR 时
+            // 结果串会整段替换组字区间，不必先发一次 preedit。
+            PendingEvent event = {};
+            event.kind = kEvIme;
+            if ((lp & GCS_RESULTSTR) != 0) {
+                LONG bytes = ImmGetCompositionStringW(imc, GCS_RESULTSTR, NULL, 0);
+                if (bytes > 0) {
+                    int wchars = (int)(bytes / (LONG)sizeof(wchar_t));
+                    std::vector<wchar_t> buf((size_t)wchars);
+                    ImmGetCompositionStringW(imc, GCS_RESULTSTR, buf.data(), bytes);
+                    event.a = 1;
+                    event.text = toUtf8(buf.data(), wchars);
+                    event.b = utf8OffsetForUtf16(buf.data(), wchars, wchars);
+                    enqueue(hwnd, event);
+                }
+            } else if ((lp & GCS_COMPSTR) != 0) {
+                LONG bytes = ImmGetCompositionStringW(imc, GCS_COMPSTR, NULL, 0);
+                int wchars = bytes > 0 ? (int)(bytes / (LONG)sizeof(wchar_t)) : 0;
+                std::vector<wchar_t> buf((size_t)wchars);
+                if (wchars > 0) {
+                    ImmGetCompositionStringW(imc, GCS_COMPSTR, buf.data(), bytes);
+                }
+                int caret16 = wchars;
+                if ((lp & GCS_CURSORPOS) != 0) {
+                    LONG pos = ImmGetCompositionStringW(imc, GCS_CURSORPOS, NULL, 0);
+                    if (pos >= 0) {
+                        caret16 = (int)pos;
+                    }
+                }
+                event.a = 0;
+                if (wchars > 0) {
+                    event.text = toUtf8(buf.data(), wchars);
+                    event.b = utf8OffsetForUtf16(buf.data(), wchars, caret16);
+                }
+                enqueue(hwnd, event);
+            }
+            ImmReleaseContext(hwnd, imc);
             return 0;   // ⚠ 同理：ENDCOMPOSITION 之后 DefWindowProc 还要拆窗
         }
 
@@ -1505,6 +1557,15 @@ Array toArray(const PendingEvent &event) {
         case kEvTrayMenu:
             out.set("type", "tray-menu");
             out.set("id", (Int)event.a);
+            break;
+
+        case kEvIme:
+            // phase：0=preedit 1=commit；caret / selection 已是 UTF-8 字节偏移
+            out.set("type", "ime");
+            out.set("phase", String(event.a == 1 ? "commit" : "preedit"));
+            out.set("text", String(event.text));
+            out.set("caret", (Int)event.b);
+            out.set("selection", (Int)event.c);
             break;
 
         default:

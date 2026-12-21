@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace Drift\DevTools\Debug;
 
 use Drift\Geometry\Axis;
+use Drift\Input\ImeEvent;
+use Drift\Input\ImePhase;
 use Drift\Input\InputEvent;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
@@ -71,6 +73,15 @@ final class InputScript
             ]);
         }
 
+        if ($event instanceof ImeEvent) {
+            return new Step(Step::IME, $t, [
+                'phase' => $event->phase->value,
+                'text' => $event->text,
+                'caret' => $event->caret,
+                'selection' => $event->selectionLength,
+            ]);
+        }
+
         return Step::opaque($event::class, $t);
     }
 
@@ -83,6 +94,7 @@ final class InputScript
             Step::KEY => self::key($step),
             Step::POINTER => self::pointer($step),
             Step::SCROLL => self::scroll($step),
+            Step::IME => self::ime($step),
             Step::OPAQUE => throw new \InvalidArgumentException(
                 '这条输入没有往返编码，无法重放：' . (string) ($step->data['class'] ?? '未知类'),
             ),
@@ -144,6 +156,20 @@ final class InputScript
             self::num($step, 'delta'),
             self::str($step, 'axis') === 'h' ? Axis::Horizontal : Axis::Vertical,
         );
+    }
+
+    private static function ime(Step $step): ImeEvent
+    {
+        $phase = self::str($step, 'phase');
+        $text = self::str($step, 'text');
+        if ($phase === ImePhase::Commit->value) {
+            return ImeEvent::commit($text);
+        }
+        if ($phase !== ImePhase::Preedit->value) {
+            throw new \InvalidArgumentException("IME 相位不认识：{$phase}");
+        }
+
+        return ImeEvent::preedit($text, (int) self::num($step, 'caret'), (int) self::num($step, 'selection'));
     }
 
     private static function num(Step $step, string $key): float

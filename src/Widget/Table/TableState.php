@@ -7,6 +7,7 @@ use Drift\Errors;
 use Drift\Geometry\Axis;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Size;
+use Drift\Input\ImeEvent;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
 use Drift\Input\PointerEvent;
@@ -1083,6 +1084,8 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
             'caret' => $draft->caretOffset(),
             'selectionStart' => $draft->selectionStart(),
             'selectionEnd' => $draft->selectionEnd(),
+            'composingStart' => $draft->composingStart(),
+            'composingEnd' => $draft->composingEnd(),
         ];
     }
 
@@ -1143,6 +1146,7 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
      */
     private function commitEditing(): void
     {
+        $this->commitIme();
         $pending = $this->editSession->pending();
         if ($pending === null) {
             return;
@@ -1176,6 +1180,15 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
         $this->markDirty();
     }
 
+    /** 草稿在组字中有别的动作 / 提交会话 ⇒ 先把预编辑串原样提交 */
+    private function commitIme(): void
+    {
+        $draft = $this->editSession->draft();
+        if ($draft !== null && $draft->isComposing()) {
+            $this->settleDraft($draft->commitComposing());
+        }
+    }
+
     /** 草稿变了 ⇒ 只重画（草稿不是应用数据，提交时才通知） */
     private function settleDraft(TextChange $change): void
     {
@@ -1195,6 +1208,7 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
     {
         $draft = $this->editSession->draft();
         if ($draft !== null) {
+            $this->commitIme();
             $this->settleDraft($op($draft));
         }
     }
@@ -1221,6 +1235,8 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
         if ($draft === null) {
             return false;
         }
+
+        $this->commitIme();
 
         $chord = $event->chord;
 
@@ -1317,6 +1333,15 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
     public function handleKey(KeyEvent $event): bool
     {
         return $this->editKey($event);
+    }
+
+    /** 编辑格内的 IME 组字（`TextEditingBridge::dispatchIme()` 投递） */
+    public function applyIme(ImeEvent $event): void
+    {
+        $draft = $this->editSession->draft();
+        if ($draft !== null) {
+            $this->settleDraft(TextKeymap::applyIme($draft, $event));
+        }
     }
 
     public function moveCaret(int $offset): void

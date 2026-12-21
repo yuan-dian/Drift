@@ -41,7 +41,7 @@
 | 字体 | 系统枚举（含 ttc）+ 样式匹配 + 彩色 emoji + 可变字体 + OpenType 特性 | 系统枚举与样式匹配、TTC/可变字体、script 分段/特性（A281）、彩色 emoji（A282）已落地；`FontLocator::faceFiles()` 扫全部 face、`ColorGlyphFace` 给软光栅 COLR 图层，Skia 原生画彩色 | 路线图「字体资产补齐」 | **已落地**：彩色字形按 `glyphId` 交给后端，软光栅只解析 COLR v0 并对 CBDT/sbix 诊断降级 |
 | 布局边界 | 自动 relayout boundary | 整树走查（A6 实测 10.6k 盒越线） | A6「不做显式边界」 | **部分对**：不做显式边界对，自动边界（Flutter 式）是终态且与图层树配套 |
 | 线程/帧节奏 | UI 产场景，光栅/合成异步，vsync | 单线程同帧 settle→layout→paint→present | 单线程亲和 | **可后置**：先做不可变场景/损伤/异步 present，线程分离受 AOT 约束后置 |
-| 平台完整 | 三平台语义树 + IME marked text/preedit | Win32 UIA 部分；X11/macOS 无语义树；macOS 无 `NSTextInputClient` | A261/A188 延后 | **终态必补**：属平台层，与渲染栈并行 |
+| 平台完整 | 三平台语义树 + IME marked text/preedit | Win32 UIA 部分；X11/macOS 无语义树；IME 框架自绘预编辑串三端桥已接（A289），Windows 输入法用户已验、macOS/X11 未验 | A261 延后（语义树）；A289 | **终态必补**：语义树属平台层，与渲染栈并行 |
 
 ## 修正后的路线
 

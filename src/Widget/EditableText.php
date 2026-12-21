@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Widget;
 
 use Drift\Geometry\Rect;
+use Drift\Input\ImeEvent;
 use Drift\Input\KeyEvent;
 
 /**
@@ -32,6 +33,14 @@ interface EditableText
      *   调用方（加速键环）原样继续。
      */
     public function handleKey(KeyEvent $event): bool;
+
+    /**
+     * 应用一条 IME 组字事件（预编辑串更新 / 提交）。
+     *
+     * 只有编辑态有落点（`TextEditingBridge` 先按 `isEditing()` 筛过）；
+     * 非编辑态收到是平台 / 路由的错，编辑器直接丢弃，不要崩。
+     */
+    public function applyIme(ImeEvent $event): void;
 
     /**
      * 插入符矩形（**窗口逻辑坐标**；IME 候选窗定位的几何来源）。

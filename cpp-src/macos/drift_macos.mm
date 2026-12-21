@@ -70,6 +70,10 @@ struct MacEvent
     int h = 0;
     std::string action;
     int id = -1;
+    // ime：phase = "preedit" / "commit"；caret / selection 是 UTF-8 字节偏移
+    std::string phase;
+    int caret = 0;
+    int selection = 0;
 };
 
 static std::deque<MacEvent> g_events;
@@ -255,9 +259,26 @@ static Array popEvent()
         out.set("paths", String(event.paths.c_str()));
         out.set("x", (Int)(int)event.x);
         out.set("y", (Int)(int)event.y);
+    } else if (event.type == "ime") {
+        out.set("phase", String(event.phase.c_str()));
+        out.set("text", String(event.text.c_str()));
+        out.set("caret", (Int)event.caret);
+        out.set("selection", (Int)event.selection);
     }
 
     return out;
+}
+
+static void pushImeEvent(int winId, const char *phase, NSString *text, int caret, int selection)
+{
+    MacEvent out;
+    out.type = "ime";
+    out.hwnd = winId;
+    out.phase = phase;
+    out.text = text.UTF8String != nullptr ? text.UTF8String : "";
+    out.caret = caret;
+    out.selection = selection;
+    pushEvent(out);
 }
 
 // ── 键名（与 Win32 / X11 同一套可读名） ────────────────────────────────────
@@ -316,11 +337,19 @@ static const char *keyNameFromEvent(NSEvent *event)
 
 // ── 视图：绘制 + 输入 ──────────────────────────────────────────────────────
 
-@interface DriftView : NSView
+@interface DriftView : NSView <NSTextInputClient>
 @property(nonatomic) int winId;
 @property(nonatomic) CGImageRef image;
 /** 命中链选中的光标：cursor rect 每次重建都要用它，否则 AppKit 会退回箭头 */
 @property(nonatomic, strong) NSCursor *cursorShape;
+/** IME 插入符（窗口逻辑点，y 向下）；`firstRectForCharacterRange:` 转屏幕坐标定位候选窗 */
+@property(nonatomic) BOOL imeCaretVisible;
+@property(nonatomic) CGFloat imeCaretX;
+@property(nonatomic) CGFloat imeCaretY;
+@property(nonatomic) CGFloat imeCaretH;
+/** 输入法当前组字串（非空 = 组字中） */
+@property(nonatomic, copy) NSString *markedText;
+@property(nonatomic) BOOL composing;
 @end
 
 @implementation DriftView
@@ -441,31 +470,148 @@ static const char *keyNameFromEvent(NSEvent *event)
     }
 
     if (ctrl) {
-        // ⌘ 是命令修饰键，不产生文本；⌥ 是输入修饰键（`⌥8` = •），继续走 characters。
+        // ⌘ 是命令修饰键，不产生文本；⌥ 是输入修饰键（`⌥8` = •），继续走输入法链。
         return;
     }
 
-    NSString *text = event.characters;
+    // 输入法链：普通字符经 insertText 回来，组字走 setMarkedText / unmarkText。
+    [self interpretKeyEvents:@[event]];
+}
+
+// ── NSTextInputClient（组字 + 候选窗定位） ──────────────────────────────
+
+static int utf8ByteOffset(NSString *text, NSUInteger utf16Index)
+{
+    if (text == nil || utf16Index == 0) {
+        return 0;
+    }
+    if (utf16Index > text.length) {
+        utf16Index = text.length;
+    }
+    return (int)[[text substringToIndex:utf16Index] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+}
+
+- (BOOL)hasMarkedText
+{
+    return self.markedText.length > 0;
+}
+
+- (NSRange)markedRange
+{
+    return self.markedText.length > 0
+        ? NSMakeRange(0, self.markedText.length)
+        : NSMakeRange(NSNotFound, 0);
+}
+
+- (NSRange)selectedRange
+{
+    // 选区的真值在框架草稿里；这里只服务输入法对组字内光标的查询。
+    return NSMakeRange(0, 0);
+}
+
+- (NSAttributedString *)attributedSubstringForProposedRange:(NSRange)range
+                                                 actualRange:(NSRangePointer)actualRange
+{
+    (void)range;
+    if (actualRange != nullptr) {
+        *actualRange = NSMakeRange(NSNotFound, 0);
+    }
+    return nil;
+}
+
+- (void)setMarkedText:(id)string
+        selectedRange:(NSRange)selectedRange
+     replacementRange:(NSRange)replacementRange
+{
+    (void)replacementRange;
+    NSString *text = [string isKindOfClass:[NSAttributedString class]]
+        ? [(NSAttributedString *)string string]
+        : ([string isKindOfClass:[NSString class]] ? (NSString *)string : @"");
+    self.markedText = text;
+    self.composing = text.length > 0;
+
+    const NSUInteger selStart = MIN(selectedRange.location, text.length);
+    const NSUInteger selEnd = MIN(selStart + selectedRange.length, text.length);
+    const int caret = utf8ByteOffset(text, selStart);
+    const int selection = (int)[[text substringWithRange:NSMakeRange(selStart, selEnd - selStart)]
+        lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    pushImeEvent(self.winId, "preedit", text, caret, selection);
+}
+
+- (void)unmarkText
+{
+    if (self.composing || self.markedText.length > 0) {
+        pushImeEvent(self.winId, "preedit", @"", 0, 0);
+    }
+    self.markedText = @"";
+    self.composing = NO;
+}
+
+- (void)insertText:(id)string replacementRange:(NSRange)replacementRange
+{
+    (void)replacementRange;
+    NSString *text = [string isKindOfClass:[NSAttributedString class]]
+        ? [(NSAttributedString *)string string]
+        : ([string isKindOfClass:[NSString class]] ? (NSString *)string : @"");
+    const BOOL wasComposing = self.composing || self.markedText.length > 0;
+    self.markedText = @"";
+    self.composing = NO;
     if (text.length == 0) {
         return;
     }
 
     const unichar first = [text characterAtIndex:0];
-    // 功能键在 0xF700..0xF8FF 私有区；控制字符不产生文本事件。
+    // 功能键在 0xF700..0xF8FF 私有区；控制字符不产生文本事件（与 Win32 WM_CHAR 同口径）。
     if (first < 0x20 || first == 0x7F || (first >= 0xF700 && first <= 0xF8FF)) {
         return;
     }
 
-    const char *utf8 = text.UTF8String;
-    if (utf8 == nullptr || utf8[0] == '\0') {
+    if (wasComposing) {
+        pushImeEvent(self.winId, "commit", text, 0, 0);
         return;
     }
 
     MacEvent out;
     out.type = "char";
     out.hwnd = self.winId;
-    out.text = utf8;
+    out.text = text.UTF8String != nullptr ? text.UTF8String : "";
     pushEvent(out);
+}
+
+- (NSArray<NSAttributedStringKey> *)validAttributesForMarkedText
+{
+    return @[];
+}
+
+- (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actualRange
+{
+    if (actualRange != nullptr) {
+        *actualRange = range;
+    }
+    if (!self.imeCaretVisible || self.window == nil) {
+        return NSZeroRect;
+    }
+    // Drift 插入符是窗口逻辑点、y 向下；AppKit 视图坐标 y 向上、屏幕原点左下。
+    const NSRect viewRect = NSMakeRect(
+        self.imeCaretX,
+        self.bounds.size.height - self.imeCaretY - self.imeCaretH,
+        MAX(1.0, self.imeCaretH * 0.5),
+        self.imeCaretH
+    );
+    const NSRect windowRect = [self convertRect:viewRect toView:nil];
+    return [self.window convertRectToScreen:windowRect];
+}
+
+- (NSUInteger)characterIndexForPoint:(NSPoint)point
+{
+    (void)point;
+    return 0;
+}
+
+- (void)doCommandBySelector:(SEL)selector
+{
+    // 方向 / 回车 / 删除已由 keyDown 先发 key 事件给框架，这里不二次处理。
+    (void)selector;
 }
 
 static NSArray<NSString *> *draggedFilePaths(id<NSDraggingInfo> info)
@@ -1438,6 +1584,24 @@ Int php_drift_macos_system_color(Int slot)
         const int g = (int)lround(rgb.greenComponent * 255.0);
         const int b = (int)lround(rgb.blueComponent * 255.0);
         return (Int)((r << 16) | (g << 8) | b);
+    }
+}
+
+void php_drift_macos_ime_set_caret(Int hwnd, Bool visible, Float x, Float y, Float h)
+{
+    @autoreleasepool {
+        NSWindow *window = g_windows[@(hwnd)];
+        if (window == nil) {
+            return;
+        }
+        DriftView *view = (DriftView *)window.contentView;
+        if (![view isKindOfClass:[DriftView class]]) {
+            return;
+        }
+        view.imeCaretVisible = visible != 0;
+        view.imeCaretX = (CGFloat)x;
+        view.imeCaretY = (CGFloat)y;
+        view.imeCaretH = (CGFloat)h;
     }
 }
 

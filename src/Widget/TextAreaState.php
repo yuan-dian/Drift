@@ -515,6 +515,8 @@ final class TextAreaState extends EditableTextState implements Scrollable, Scrol
             $this->lane()->offset(),
             $this->lane()->fade()->opacity(),
             $this->caretRevealOffset(),
+            $this->draft()->composingStart(),
+            $this->draft()->composingEnd(),
         );
 
         $label = $area->labelText();

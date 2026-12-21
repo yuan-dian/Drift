@@ -116,6 +116,12 @@ function drift_macos_system_color(int $slot): int {}
 /** 光标形状：`Drift\Input\CursorShape` 的 value。 */
 function drift_macos_set_cursor(int $hwnd, int $shape): void {}
 
+/**
+ * IME 插入符矩形（窗口**逻辑点**坐标：`(x, y, h)`，y 向下）；`visible=false` 收掉。
+ * 组字期内由 `firstRectForCharacterRange:` 转屏幕坐标给输入法定位候选窗。
+ */
+function drift_macos_ime_set_caret(int $hwnd, bool $visible, float $x, float $y, float $h): void {}
+
 /** 无边框（M1：去标题栏；拖动区按整窗）。 */
 function drift_macos_set_frameless(int $hwnd, int $drag_height): void {}
 

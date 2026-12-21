@@ -3,9 +3,12 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Debug;
 
+use Drift\DevTools\Debug\InputScript;
 use Drift\DevTools\Debug\Script;
 use Drift\DevTools\Debug\Step;
 use Drift\Dev\Tests\Support\SmokeTestCase;
+use Drift\Input\ImeEvent;
+use Drift\Input\ImePhase;
 
 /**
  * 脚本的往返与边界。
@@ -145,5 +148,29 @@ final class ScriptTest extends SmokeTestCase
         check('分叉同环境', $fork->metaValue('rows') === 3);
         check('分叉不带步骤', $fork->count() === 0, (string) $fork->count());
         check('原脚本没被改动', $script->count() === 1, (string) $script->count());
+    }
+
+    public function testImeEventRoundTripsThroughScript(): void
+    {
+        $preedit = InputScript::pack(ImeEvent::preedit('ni', 2, 0), 16.0);
+        $commit = InputScript::pack(ImeEvent::commit('你好'), 32.0);
+        $script = new Script('ime', 320.0, 240.0);
+        $script->add($preedit);
+        $script->add($commit);
+
+        $back = Script::fromJson($script->json());
+        $first = InputScript::unpack($back->steps()[0]);
+        $second = InputScript::unpack($back->steps()[1]);
+
+        check(
+            'IME · preedit 往返成 ImeEvent（相位 / 文本 / 光标）',
+            $first instanceof ImeEvent && $first->phase === ImePhase::Preedit
+                && $first->text === 'ni' && $first->caret === 2 && $first->selectionLength === 0,
+        );
+        check(
+            'IME · commit 往返成 ImeEvent',
+            $second instanceof ImeEvent && $second->phase === ImePhase::Commit && $second->text === '你好',
+        );
+        check('IME · 往返逐值相同（不再落 OPAQUE）', $back->toArray() === $script->toArray());
     }
 }

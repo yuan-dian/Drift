@@ -158,14 +158,15 @@ php tools/font-scan-chars.php && python tools/font-gen-glyphs.py
 
 ## IME 接入点
 
-**组字交给系统画，框架只管两件事：候选窗放哪、接住提交串。** 这是有意的取舍 —— 自绘组字（框架自己画预编辑串与下划线）要接管 `WM_IME_COMPOSITION` / `NSTextInputClient` 全套回调，而系统绘制的组字窗在第三方输入法（搜狗 / QQ 拼音）下更稳。所以没有"编辑器实现一个 IME 接口"这层：`Drift\Text` 里曾有的 `TextInputClient` 是旧设计的残留，零实现零调用，已删。
+**框架自绘预编辑串（带下划线），候选窗仍归系统输入法。** 三端桥把原生回调译成同一种 `Drift\Input\ImeEvent`（`preedit` / `commit`，偏移已是 UTF-8 字节），框架统一维护组字区间与渲染（A289 改判 A188 的「系统绘制」取舍：macOS `NSTextInputClient` 的 marked text 只能由应用画，三端再各写一套会漂）。
 
-两条真实路径：
+三条真实路径：
 
 - **候选窗定位**：`TextEditingBridge::imeCaretRect()` 算逻辑像素的 `[x, y, h]`，经 `Application::imeCaretRect()` 交给 `EventLoop`，再由 `Platform::imeCaret($windowHandle, $rect)` 按各平台设备像素比落进壳里。第三方输入法靠取插入符矩形定位候选窗，自绘窗口不登记候选框就永远不出现，所以这条不是可选项。焦点判据是"焦点 state 是 `EditableText` 且 `isEditing()`"，只在 `TextEditingBridge::editingText()` 一处；取矩形由编辑面自己给**窗口坐标**（`EditableText::caretRect()`）：实现穿过包装层找真正的字段盒（`findBox()`），用 `RenderBox::absoluteOrigin()` 加绝对原点，`TextEditingBridge` 只投影成 `[x, y, h]` —— 不按焦点元素的 `effectiveBox()` 猜锚盒（带 label 时那是包装 Column 的盒，会偏一个 label 高）。`CoordinateChainTest` 把带 label 的单行 / 多行字段坐标写死。
-- **提交串**：Win32 壳读 `GCS_RESULTSTR`；X11 在有 XIC 时经 `Xutf8LookupString` 取 XIM 提交串（无输入法服务器时退回键位表），预编辑串与候选窗由 XIM 输入法自绘；两者都把提交结果当普通字符事件（`kEvChar`）投递，`TextField` 走既有输入路径、零改动。
+- **组字与提交**：`TextEditingBridge::dispatchIme()` 只投给焦点里正在编辑的 `EditableText`（`applyIme(ImeEvent)`）；`TextDraft` 的组字区间在 `buffer` 里但 `committedText()` 去掉它，不进 `onChanged`、不进撤销栈；`TextChange::Compose` 表示"只有预编辑串变了"（重画不通知），`commitComposing()` 还原组字前状态后走一次普通输入（长度上限 / 格式化 / 一步撤销）。组字中按撤销只取消组字；非 IME 编辑动作先取消未提交组字；失焦时按原样提交（不丢输入）。`TextFieldBox` / `TextAreaBox` / `InlineEditorBox` 把组字区间传给 `RenderTextField` / `RenderTextArea` 画 1px 底线。
+- **三端桥**：Win32 读 `GCS_COMPSTR` + `GCS_CURSORPOS`（预编辑）与 `GCS_RESULTSTR`（提交），`WM_IME_ENDCOMPOSITION` 发空 preedit；输入法锚点用透明 2×2 系统 caret（`GetCaretPos` 仍需位置给候选窗，可见竖线只由框架画一根）；macOS `DriftView` 实现 `NSTextInputClient`（`setMarkedText` / `insertText` / `unmarkText` / `firstRectForCharacterRange`），`keyDown` 先发 key 再 `interpretKeyEvents:`；X11 优先 XIM `XIMPreeditCallbacks` 回调（不支持该风格的输入法回退 `XIMPreeditPosition`：系统自绘、框架不画下划线，提交仍走 `ime commit`）。
 
-**未接**：预编辑串的框架侧渲染（组字过程中带下划线那段），以及 macOS 的组字路径（Win32 / X11 已通）。X11 的预编辑串与候选窗由 XIM 输入法自绘；要框架自绘时按当时的平台回调形状重新设计，不要照旧接口的形状加回来。
+**真机验收**：Windows 输入法已由用户真机验证可用（2026-12-21）；macOS 中文输入法与 Linux ibus / fcitx5 人工门未跑。X11 位置回退下预编辑串由系统自绘（框架不画下划线）。
 
 ## 多语言：语境值与消息表
 

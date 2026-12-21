@@ -7,6 +7,8 @@ use Drift\Errors;
 use Drift\Geometry\Axis;
 use Drift\Input\CloseRequestedEvent;
 use Drift\Input\FilesDroppedEvent;
+use Drift\Input\ImeEvent;
+use Drift\Input\ImePhase;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
 use Drift\Input\PointerEvent;
@@ -349,6 +351,22 @@ final class X11Platform implements Platform
 
                 return 1;
             }
+        }
+
+        if ($type === 'ime') {
+            // 偏移已是 UTF-8 字节（桥内把 XIM 的字符下标换完）。
+            $phase = \is_string($event['phase'] ?? null) ? ImePhase::tryFrom($event['phase']) : null;
+            if ($phase === null) {
+                Errors::report('未知 IME phase（桥与 ImePhase 不同步）', Errors::DIAGNOSTIC);
+
+                return 0;
+            }
+            $text = (string) ($event['text'] ?? '');
+            $this->inputOf($handle)->push($phase === ImePhase::Commit
+                ? ImeEvent::commit($text)
+                : ImeEvent::preedit($text, (int) ($event['caret'] ?? 0), (int) ($event['selection'] ?? 0)));
+
+            return 1;
         }
 
         if ($type === 'char') {

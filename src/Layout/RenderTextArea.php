@@ -69,6 +69,9 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
          *   决定权在 build、执行权在 layout：State 知道插入符变没变，盒在 layout 完对齐。
          */
         private readonly ?int $revealCaret = null,
+        /** 未提交组字区间（字节偏移）；`null` = 无组字 */
+        private readonly ?int $composingStart = null,
+        private readonly ?int $composingEnd = null,
     ) {
     }
 
@@ -304,6 +307,30 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
     }
 
     /**
+     * 预编辑串下划线：按行拆成 1px 底线矩形（盒内坐标，已含内边距与滚动偏移）。
+     * @return list<Rect>
+     */
+    private function composingRects(): array
+    {
+        if ($this->paragraph === null || $this->composingStart === null || $this->composingEnd === null
+            || $this->composingEnd <= $this->composingStart) {
+            return [];
+        }
+
+        $rects = [];
+        foreach ($this->paragraph->selectionRects($this->composingStart, $this->composingEnd) as $rect) {
+            $rects[] = new Rect(
+                $this->chrome->insets->left + $rect->left,
+                $this->chrome->insets->top + $rect->top - $this->applied() + $rect->height - 1.0,
+                \max(1.0, $rect->width),
+                1.0,
+            );
+        }
+
+        return $rects;
+    }
+
+    /**
      * 盒内 `(x, y)` ⇒ 最近的插入点（字节偏移，恒字符边界）。
      * `y` 要**加上滚动偏移**才回到内容坐标 —— 少了这步的现象是"滚动后点哪儿都落错行"。
      */
@@ -376,6 +403,10 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
                 $this->chrome->insets->left,
                 $this->chrome->insets->top - $this->applied(),
             );
+        }
+
+        foreach ($this->composingRects() as $underline) {
+            $canvas->drawRect($underline, Paint::fill($this->chrome->caretColor));
         }
 
         if ($this->caretOffset !== null) {

@@ -51,6 +51,9 @@ final class RenderTextField extends RenderBox implements TextInputBox
         private readonly int $selectionEnd,
         private readonly TextMetricsProvider $metrics,
         private readonly bool $obscure = false,
+        /** 未提交组字区间（字节偏移，原文口径）；`null` = 无组字 */
+        private readonly ?int $composingStart = null,
+        private readonly ?int $composingEnd = null,
     ) {
     }
 
@@ -214,6 +217,28 @@ final class RenderTextField extends RenderBox implements TextInputBox
     }
 
     /**
+     * 预编辑串下划线（盒内坐标，已含内边距）：把组字的字节区间画成一条 1px 底线。
+     * 无组字 / 空区间 ⇒ null。
+     */
+    private function composingUnderline(): ?Rect
+    {
+        if ($this->composingStart === null || $this->composingEnd === null
+            || $this->composingEnd <= $this->composingStart) {
+            return null;
+        }
+
+        $left = $this->caretXAt($this->composingStart);
+        $right = $this->caretXAt($this->composingEnd);
+
+        return new Rect(
+            $this->chrome->insets->left + \min($left, $right),
+            $this->chrome->insets->top + $this->chrome->lineHeight() - 1.0,
+            \max(1.0, \abs($right - $left)),
+            1.0,
+        );
+    }
+
+    /**
      * 盒内 x ⇒ 最近的插入点（字节偏移，恒字符边界）。
      *
      * ★ 换算只在 `offsetAtX()` 里写一次：表格的"双击落插入符"没有盒可问
@@ -336,6 +361,19 @@ final class RenderTextField extends RenderBox implements TextInputBox
                     $selection->height,
                 ),
                 Paint::fill($this->chrome->selectionColor),
+            );
+        }
+
+        $composition = $this->composingUnderline();
+        if ($composition !== null) {
+            $canvas->drawRect(
+                new Rect(
+                    $composition->left - $this->chrome->insets->left,
+                    $composition->top - $this->chrome->insets->top,
+                    $composition->width,
+                    $composition->height,
+                ),
+                Paint::fill($this->chrome->caretColor),
             );
         }
 

@@ -18,6 +18,11 @@ namespace Drift\Text;
  *
  * 不通知、不重画、不认识焦点 / 键位；每个动作返回 {@see TextChange}。
  *
+ * 组字（IME 预编辑）：区间内的文本在 `$buffer` 里（渲染 / 光标 / 命中单源），
+ *   但不属于已提交值 —— `committedText()` 去掉它，`setText()` 回灌该值时保留组字；
+ *   组字期间的修改不进撤销栈，`commitComposing()` 等价于"从组字前状态做一次普通输入"，
+ *   `cancelComposing()` 还原组字前快照。非 IME 修改动作会先取消未提交组字。
+ *
  * @api
  */
 final class TextDraft
@@ -45,6 +50,20 @@ final class TextDraft
 
     /** @var list<array{0: string, 1: int, 2: int, 3: int}> 重做栈（结构同 $undo） */
     private array $redo = [];
+
+    /** 未提交组字区间起点（字节偏移）；`null` = 不在组字 */
+    private ?int $composeStart = null;
+
+    /** 未提交组字区间长度（字节） */
+    private int $composeLength = 0;
+
+    /**
+     * 组字开始前的状态快照（取消时还原；提交时作为普通输入前的基准）。
+     * 非 `null` ⇔ `$composeStart !== null`。
+     *
+     * @var array{0: string, 1: int, 2: int, 3: int}|null
+     */
+    private ?array $composeBase = null;
 
     /**
      * 上一次入栈的动作类别，只用于合并连续同类动作：`'type'` / `'delete'` / `null`。
@@ -146,6 +165,18 @@ final class TextDraft
      */
     public function setText(string $text): TextChange
     {
+        if ($this->composeBase !== null) {
+            // 受控组件每帧回灌的是上次提交值（不含组字）：同值 ⇒ 保留组字。
+            if ($text === $this->committedText()) {
+                return TextChange::None;
+            }
+
+            $this->cancelComposing();
+            if ($text === $this->buffer) {
+                return TextChange::Compose;   // 取消组字已落成外部想要的状态，只需重画
+            }
+        }
+
         if ($text === $this->buffer) {
             return TextChange::None;
         }
@@ -158,35 +189,187 @@ final class TextDraft
         return TextChange::Text;
     }
 
+    // ── IME 组字 ────────────────────────────────────────────────────────
+
+    public function isComposing(): bool
+    {
+        return $this->composeBase !== null;
+    }
+
+    public function composingStart(): ?int
+    {
+        return $this->composeStart;
+    }
+
+    public function composingEnd(): ?int
+    {
+        return $this->composeStart === null ? null : $this->composeStart + $this->composeLength;
+    }
+
+    /** 当前未提交的预编辑串（无组字 ⇒ 空串） */
+    public function preeditText(): string
+    {
+        if ($this->composeStart === null) {
+            return '';
+        }
+
+        return \substr($this->buffer, $this->composeStart, $this->composeLength);
+    }
+
+    /** 去掉未提交组字后的文本（与外部受控值同一口径） */
+    public function committedText(): string
+    {
+        if ($this->composeStart === null) {
+            return $this->buffer;
+        }
+
+        return \substr($this->buffer, 0, $this->composeStart)
+            . \substr($this->buffer, $this->composeStart + $this->composeLength);
+    }
+
+    /**
+     * 设预编辑串（替换当前组字区间；无组字时替换选区或在光标处插入）。
+     * `$text` 为空 ⇒ 取消组字。
+     *
+     * `$caret` 是 `$text` 内的字节偏移（`-1` = 末尾），`$selectionLength` 是
+     * 活动端左侧的选区字节长度；按字素簇吸附。不进撤销栈：整段组字在
+     * `commitComposing()` 时合成一次普通输入。
+     */
+    public function setComposing(string $text, int $caret = -1, int $selectionLength = 0): TextChange
+    {
+        if ($text === '') {
+            return $this->cancelComposing();
+        }
+
+        if ($this->composeBase === null) {
+            $this->composeBase = $this->capture();
+            $start = $this->selectionStart();
+            $length = $this->selectionEnd() - $start;
+        } else {
+            $start = $this->composeStart;
+            $length = $this->composeLength;
+        }
+
+        $textLength = \strlen($text);
+        $offset = $caret < 0 ? $textLength : \min($textLength, $caret);
+        $selected = \max(0, \min($selectionLength, $offset));
+
+        $next = \substr($this->buffer, 0, $start)
+            . $text
+            . \substr($this->buffer, $start + $length);
+
+        $caretAbs = \max($start, Grapheme::before($next, $start + $offset));
+        $anchorAbs = $selected > 0
+            ? \max($start, Grapheme::before($next, $start + $offset - $selected))
+            : $caretAbs;
+        if ($anchorAbs > $caretAbs) {
+            $anchorAbs = $caretAbs;
+        }
+
+        $unchanged = $this->buffer === $next
+            && $this->composeStart === $start
+            && $this->composeLength === $textLength
+            && $this->caret === $caretAbs
+            && $this->anchor === $anchorAbs;
+
+        $this->buffer = $next;
+        $this->composeStart = $start;
+        $this->composeLength = $textLength;
+        $this->caret = $caretAbs;
+        $this->anchor = $anchorAbs;
+        $this->extent = $caretAbs;
+
+        return $unchanged ? TextChange::None : TextChange::Compose;
+    }
+
+    /**
+     * 提交组字：`$text` 缺省 = 当前预编辑串原样上屏。
+     *
+     * 还原到组字前状态后走一次普通输入（格式化 / 长度上限 / 撤销合并同一套）；
+     * `$text` 为空串等价于取消。没有组字时退化成 `insert($text)`。
+     */
+    public function commitComposing(?string $text = null): TextChange
+    {
+        if ($this->composeBase === null) {
+            if ($text === null || $text === '') {
+                return TextChange::None;
+            }
+
+            return $this->insert($text);
+        }
+
+        $commit = $text ?? $this->preeditText();
+        $base = $this->composeBase;
+        $this->composeBase = null;
+        $this->composeStart = null;
+        $this->composeLength = 0;
+        $this->buffer = $base[0];
+        $this->caret = $base[1];
+        $this->anchor = $base[2];
+        $this->extent = $base[3];
+
+        if ($commit === '') {
+            return TextChange::Compose;
+        }
+
+        // 提交被长度上限 / 格式化拒成空串时，组字区间已从缓冲消失，仍要重画
+        $change = $this->insert($commit);
+
+        return $change === TextChange::None ? TextChange::Compose : $change;
+    }
+
+    /** 取消组字：还原组字前快照（文本 / 插入符 / 选区），不进撤销栈 */
+    public function cancelComposing(): TextChange
+    {
+        if ($this->composeBase === null) {
+            return TextChange::None;
+        }
+
+        $base = $this->composeBase;
+        $this->composeBase = null;
+        $this->composeStart = null;
+        $this->composeLength = 0;
+        $this->buffer = $base[0];
+        $this->caret = $base[1];
+        $this->anchor = $base[2];
+        $this->extent = $base[3];
+
+        return TextChange::Compose;
+    }
+
     // ── 编辑动作（每个都返回"改到了什么"）────────────────────────────────
 
     /** 在插入符处插入；有选区 ⇒ 整段替换（覆盖选中文本） */
     public function insert(string $text): TextChange
     {
+        $had = $this->endComposition();
+
         if ($text === '') {
-            return TextChange::None;
+            return $had ? TextChange::Compose : TextChange::None;
         }
 
         if ($this->hasSelection()) {
-            return $this->replaceSelection($text);
+            return $this->afterComposition($this->replaceSelection($text), $had);
         }
 
         $text = $this->clampInput($text);
         if ($text === '') {
-            return TextChange::None;
+            return $had ? TextChange::Compose : TextChange::None;
         }
 
-        return $this->commitInput(
+        return $this->afterComposition($this->commitInput(
             \substr($this->buffer, 0, $this->caret) . $text . \substr($this->buffer, $this->caret),
             $this->caret + \strlen($text),
             'type',
-        );
+        ), $had);
     }
 
     /** 退格：有选区 ⇒ 删整段；否则删插入符前一个字素簇 */
     public function deleteBackward(): TextChange
     {
-        return $this->deleteBackwardTo($this->previousBoundary());
+        $had = $this->endComposition();
+
+        return $this->afterComposition($this->deleteBackwardTo($this->previousBoundary()), $had);
     }
 
     /**
@@ -196,26 +379,30 @@ final class TextDraft
      */
     public function deleteBackwardTo(int $start): TextChange
     {
+        $had = $this->endComposition();
+
         if ($this->hasSelection()) {
-            return $this->deleteSelection();
+            return $this->afterComposition($this->deleteSelection(), $had);
         }
 
         $start = $this->snap($start);
         if ($start >= $this->caret) {
-            return TextChange::None;   // 已在最前 / 落点就在插入符处 ⇒ 无字符可删
+            return $had ? TextChange::Compose : TextChange::None;   // 已在最前 / 落点就在插入符处 ⇒ 无字符可删
         }
 
-        return $this->applyText(
+        return $this->afterComposition($this->applyText(
             \substr($this->buffer, 0, $start) . \substr($this->buffer, $this->caret),
             $start,
             'delete',
-        );
+        ), $had);
     }
 
     /** Delete：有选区 ⇒ 删整段；否则删插入符后一个字符 */
     public function deleteForward(): TextChange
     {
-        return $this->deleteForwardTo($this->nextBoundary());
+        $had = $this->endComposition();
+
+        return $this->afterComposition($this->deleteForwardTo($this->nextBoundary()), $had);
     }
 
     /**
@@ -225,20 +412,22 @@ final class TextDraft
      */
     public function deleteForwardTo(int $end): TextChange
     {
+        $had = $this->endComposition();
+
         if ($this->hasSelection()) {
-            return $this->deleteSelection();
+            return $this->afterComposition($this->deleteSelection(), $had);
         }
 
         $end = $this->snap($end);
         if ($end <= $this->caret) {
-            return TextChange::None;   // 已在最后 / 落点就在插入符处 ⇒ 无字符可删
+            return $had ? TextChange::Compose : TextChange::None;   // 已在最后 / 落点就在插入符处 ⇒ 无字符可删
         }
 
-        return $this->applyText(
+        return $this->afterComposition($this->applyText(
             \substr($this->buffer, 0, $this->caret) . \substr($this->buffer, $end),
             $this->caret,
             'delete',
-        );
+        ), $had);
     }
 
     /**
@@ -248,11 +437,12 @@ final class TextDraft
      */
     public function moveCaret(int $offset): TextChange
     {
+        $had = $this->endComposition();
         $snapped = $this->snap($offset);
 
         // 早退要带着选区看：偏移没变但有选区时也得走（再点一下取消选择是可见变化）。
         if ($snapped === $this->caret && !$this->hasSelection()) {
-            return TextChange::None;
+            return $had ? TextChange::Compose : TextChange::None;
         }
 
         $this->caret = $snapped;
@@ -264,19 +454,22 @@ final class TextDraft
 
     public function moveCaretToEnd(): TextChange
     {
-        return $this->moveCaret(\strlen($this->buffer));
+        $had = $this->endComposition();
+
+        return $this->afterComposition($this->moveCaret(\strlen($this->buffer)), $had);
     }
 
     /** 全选（Ctrl+A）；空文本没有全选 */
     public function selectAll(): TextChange
     {
+        $had = $this->endComposition();
         $end = \strlen($this->buffer);
         if ($end === 0) {
-            return TextChange::None;
+            return $had ? TextChange::Compose : TextChange::None;
         }
 
         if ($this->selectionStart() === 0 && $this->selectionEnd() === $end && $this->caret === $end) {
-            return TextChange::None;   // 已经全选 ⇒ 无变化不重画（G2：宁可少报）
+            return $had ? TextChange::Compose : TextChange::None;   // 已经全选 ⇒ 无变化不重画（G2：宁可少报）
         }
 
         $this->anchor = 0;
@@ -290,8 +483,10 @@ final class TextDraft
     /** 折叠选区（两端归位插入符）；无选区 ⇒ 无事发生 */
     public function clearSelection(): TextChange
     {
+        $had = $this->endComposition();
+
         if (!$this->hasSelection()) {
-            return TextChange::None;
+            return $had ? TextChange::Compose : TextChange::None;
         }
 
         $this->collapse();
@@ -307,11 +502,12 @@ final class TextDraft
      */
     public function extendSelectionTo(int $offset): TextChange
     {
+        $had = $this->endComposition();
         $snapped = $this->snap($offset);
 
         // 活动端没动、且本来就没选区 ⇒ 真的无事发生。
         if ($snapped === $this->extent && !$this->hasSelection()) {
-            return TextChange::None;
+            return $had ? TextChange::Compose : TextChange::None;
         }
 
         $this->caret = $snapped;
@@ -334,11 +530,12 @@ final class TextDraft
      */
     public function selectRange(int $start, int $end): TextChange
     {
+        $had = $this->endComposition();
         $from = $this->snap(\min($start, $end));
         $to = $start === $end ? $from : $this->snapCeil(\max($start, $end));
 
         if ($this->anchor === $from && $this->extent === $to) {
-            return TextChange::None;
+            return $had ? TextChange::Compose : TextChange::None;
         }
 
         $this->anchor = $from;
@@ -352,17 +549,19 @@ final class TextDraft
     /** 选中插入符处的词（双击）；边界算法在 TextBoundary（纯函数），这里只做转换 */
     public function selectWordAt(int $offset): TextChange
     {
+        $had = $this->endComposition();
         $range = TextBoundary::wordAt($this->buffer, $this->snap($offset));
 
-        return $this->selectRange($range[0], $range[1]);
+        return $this->afterComposition($this->selectRange($range[0], $range[1]), $had);
     }
 
     /** 选中插入符处的段（三击；单行编辑器里就是整串） */
     public function selectParagraphAt(int $offset): TextChange
     {
+        $had = $this->endComposition();
         $range = TextBoundary::paragraphAt($this->buffer, $this->snap($offset));
 
-        return $this->selectRange($range[0], $range[1]);
+        return $this->afterComposition($this->selectRange($range[0], $range[1]), $had);
     }
 
     /**
@@ -372,8 +571,10 @@ final class TextDraft
      */
     public function replaceSelection(string $text): TextChange
     {
+        $had = $this->endComposition();
+
         if (!$this->hasSelection()) {
-            return $this->insert($text);
+            return $this->afterComposition($this->insert($text), $had);
         }
 
         $start = $this->selectionStart();
@@ -382,14 +583,19 @@ final class TextDraft
 
         // $text === '' 归 'delete'：语义上替换成空串就是删除；kind 不给默认值，
         // 每个调用点必须表态。
-        return $this->commitInput($next, $start + \strlen($text), $text === '' ? 'delete' : 'type');
+        return $this->afterComposition(
+            $this->commitInput($next, $start + \strlen($text), $text === '' ? 'delete' : 'type'),
+            $had,
+        );
     }
 
     /** 删掉选区（无选区 ⇒ 无事发生） */
     public function deleteSelection(): TextChange
     {
+        $had = $this->endComposition();
+
         if (!$this->hasSelection()) {
-            return TextChange::None;
+            return $had ? TextChange::Compose : TextChange::None;
         }
 
         return $this->replaceSelection('');
@@ -402,9 +608,14 @@ final class TextDraft
      *
      * 返回 null 而非 TextChange::None：前者"这一步不存在"（栈空），后者"撤了但文本没变"
      * （不可能发生，快照不变量保证每次撤销都改文本）。撤销也恢复选区，不只文本。
+     * 组字中按撤销 ⇒ 只取消未提交的组字（整段组字还没进撤销栈）。
      */
     public function undo(): ?TextChange
     {
+        if ($this->composeBase !== null) {
+            return $this->cancelComposing();
+        }
+
         $snapshot = \array_pop($this->undo);
         if ($snapshot === null) {
             return null;
@@ -419,6 +630,10 @@ final class TextDraft
     /** 重做一步（Ctrl+Y / Ctrl+Shift+Z）；没有可重做的 ⇒ null。 */
     public function redo(): ?TextChange
     {
+        if ($this->composeBase !== null) {
+            return $this->cancelComposing();
+        }
+
         $snapshot = \array_pop($this->redo);
         if ($snapshot === null) {
             return null;
@@ -595,6 +810,27 @@ final class TextDraft
         }
 
         $this->lastKind = $kind;
+    }
+
+    /**
+     * 非 IME 修改前收口组字：取消未提交预编辑串。
+     * 返回 `true` = 确实取消了（显示已变，调用方需保底重画）。
+     */
+    private function endComposition(): bool
+    {
+        if ($this->composeBase === null) {
+            return false;
+        }
+
+        $this->cancelComposing();
+
+        return true;
+    }
+
+    /** 取消过组字但本次动作返回 `None` ⇒ 预编辑串已消失，仍需一次重画 */
+    private function afterComposition(TextChange $change, bool $hadComposition): TextChange
+    {
+        return ($hadComposition && $change === TextChange::None) ? TextChange::Compose : $change;
     }
 
     /** @return array{0: string, 1: int, 2: int, 3: int} */

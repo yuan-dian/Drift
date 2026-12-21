@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\App;
 
 use Drift\Geometry\Rect;
+use Drift\Input\ImeEvent;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
 use Drift\Layout\RenderBox;
@@ -48,6 +49,18 @@ final class TextEditingBridge
         }
 
         return [$rect->left, $rect->top, $rect->height];
+    }
+
+    /**
+     * IME 组字事件：只投给**焦点里在编辑**的输入框（与 `imeCaretRect()` 同一门控）。
+     * 没有编辑面时丢弃 —— 平台不该在没有插入符时组字，但别崩。
+     */
+    public function dispatchIme(ImeEvent $event): void
+    {
+        $state = $this->editingText();
+        if ($state !== null) {
+            $state->applyIme($event);
+        }
     }
 
     /**

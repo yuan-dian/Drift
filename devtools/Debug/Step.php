@@ -48,6 +48,9 @@ final readonly class Step
     /** 滚轮（`x` / `y` / `delta` / `axis`） */
     public const string SCROLL = 'scroll';
 
+    /** 输入法组字（`phase` / `text` / `caret` / `selection`，偏移为 UTF-8 字节） */
+    public const string IME = 'ime';
+
     /** 驱动方注册的具名副作用（异步结算、换页……），`name` + 扁平参数 */
     public const string EFFECT = 'effect';
 
@@ -67,6 +70,7 @@ final readonly class Step
         self::KEY,
         self::POINTER,
         self::SCROLL,
+        self::IME,
         self::EFFECT,
         self::HIGHLIGHT,
         self::OPAQUE,

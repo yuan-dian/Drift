@@ -42,6 +42,8 @@ final class InlineEditorBox extends RenderBoxWidget
         private readonly int $caretOffset,
         private readonly int $selectionStart,
         private readonly int $selectionEnd,
+        private readonly ?int $composingStart = null,
+        private readonly ?int $composingEnd = null,
     ) {
         parent::__construct();
         // 编辑中的格子给 I 形光标（"这里能改字"的唯一提示）。声明在**自己产盒**的
@@ -51,9 +53,15 @@ final class InlineEditorBox extends RenderBoxWidget
     }
 
     /** @internal */
-    public static function make(string $text, int $caretOffset, int $selectionStart, int $selectionEnd): self
-    {
-        return new self($text, $caretOffset, $selectionStart, $selectionEnd);
+    public static function make(
+        string $text,
+        int $caretOffset,
+        int $selectionStart,
+        int $selectionEnd,
+        ?int $composingStart = null,
+        ?int $composingEnd = null,
+    ): self {
+        return new self($text, $caretOffset, $selectionStart, $selectionEnd, $composingStart, $composingEnd);
     }
 
     /**
@@ -94,6 +102,9 @@ final class InlineEditorBox extends RenderBoxWidget
             $this->selectionStart,
             $this->selectionEnd,
             $context->metrics(),
+            false,
+            $this->composingStart,
+            $this->composingEnd,
         );
     }
 }

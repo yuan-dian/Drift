@@ -5,8 +5,10 @@ namespace Drift\Widget;
 
 use Drift\Geometry\Rect;
 use Drift\Geometry\TextDirection;
+use Drift\Input\ImeEvent;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
+use Drift\Input\TextIntent;
 use Drift\Input\TextKeymap;
 use Drift\Layout\RenderBox;
 use Drift\Text\TextChange;
@@ -145,6 +147,9 @@ abstract class EditableTextState extends State implements EditableText
     /** 退出编辑态 ⇒ 插入符消失；文本保留（不回滚 —— 回滚是调用方的事） */
     public function endEditing(): void
     {
+        // 失焦时未提交的组字按原样提交（Qt / 浏览器同口径），不让输入作废
+        $this->commitIme();
+
         // 选区是编辑态的一部分 ⇒ 不管当前在不在编辑都收口，否则「不在编辑却有
         // 选区」的状态会残留（屏幕上留下路不明的蓝，下次进入编辑时还在）。
         $hadSelection = $this->draft()->hasSelection();
@@ -163,29 +168,34 @@ abstract class EditableTextState extends State implements EditableText
     /** 在插入符处插入文本（有选区 ⇒ 整段替换，见 `TextDraft::insert()`） */
     public function insert(string $text): void
     {
+        $this->commitIme();
         $this->settle($this->draft()->insert($text));
     }
 
     /** 退格：有选区删整段，否则按码位删前一个字符 */
     public function deleteBackward(): void
     {
+        $this->commitIme();
         $this->settle($this->draft()->deleteBackward());
     }
 
     /** Delete：有选区删整段，否则按码位删后一个字符 */
     public function deleteForward(): void
     {
+        $this->commitIme();
         $this->settle($this->draft()->deleteForward());
     }
 
     /** 移动插入符（字节偏移，吸附到字符边界）；折叠选区 */
     public function moveCaret(int $offset): void
     {
+        $this->commitIme();
         $this->settle($this->draft()->moveCaret($offset));
     }
 
     public function moveCaretToEnd(): void
     {
+        $this->commitIme();
         $this->settle($this->draft()->moveCaretToEnd());
     }
 
@@ -215,42 +225,49 @@ abstract class EditableTextState extends State implements EditableText
     /** 全选（`Ctrl+A`）；空文本没有"全选"这回事 */
     public function selectAll(): void
     {
+        $this->commitIme();
         $this->settle($this->draft()->selectAll());
     }
 
     /** 折叠选区（两端都归位到插入符）；无选区 ⇒ 无事发生 */
     public function clearSelection(): void
     {
+        $this->commitIme();
         $this->settle($this->draft()->clearSelection());
     }
 
     /** 扩展选区到 `$offset`（只挪活动端，锚点不动） */
     public function extendSelectionTo(int $offset): void
     {
+        $this->commitIme();
         $this->settle($this->draft()->extendSelectionTo($offset));
     }
 
     /** 选中 `$offset` 所在的词（双击）—— 边界算法在 `TextBoundary`，这里只做通知 + 重画 */
     public function selectWordAt(int $offset): void
     {
+        $this->commitIme();
         $this->settle($this->draft()->selectWordAt($offset));
     }
 
     /** 选中 `$offset` 所在的段（三击；单行框里就是整串） */
     public function selectParagraphAt(int $offset): void
     {
+        $this->commitIme();
         $this->settle($this->draft()->selectParagraphAt($offset));
     }
 
     /** 用 `$text` 整段替换选区；无选区 ⇒ 退化成在插入符处插入 */
     public function replaceSelection(string $text): void
     {
+        $this->commitIme();
         $this->settle($this->draft()->replaceSelection($text));
     }
 
     /** 删掉选区（无选区 ⇒ 无事发生） */
     public function deleteSelection(): void
     {
+        $this->commitIme();
         $this->settle($this->draft()->deleteSelection());
     }
 
@@ -270,6 +287,17 @@ abstract class EditableTextState extends State implements EditableText
      */
     public function handleKey(KeyEvent $event): bool
     {
+        if ($this->draft()->isComposing()) {
+            $intent = TextKeymap::intentOf($event->chord);
+            if ($intent === TextIntent::Undo || $intent === TextIntent::Redo) {
+                $this->settle($this->draft()->cancelComposing());
+
+                return true;
+            }
+
+            $this->commitIme();
+        }
+
         if ($this->interceptKey($event)) {
             return true;
         }
@@ -291,6 +319,16 @@ abstract class EditableTextState extends State implements EditableText
         return false;
     }
 
+    /** 应用 IME 组字事件（由 `TextEditingBridge::dispatchIme()` 投递，只投给编辑中的控件） */
+    public function applyIme(ImeEvent $event): void
+    {
+        if (!$this->editing) {
+            return;
+        }
+
+        $this->settle(TextKeymap::applyIme($this->draft(), $event));
+    }
+
     /**
      * 编辑键**之前**的拦截：子类用行级语义覆盖 `TextKeymap` 的默认答案。
      *
@@ -305,11 +343,22 @@ abstract class EditableTextState extends State implements EditableText
     // ── 渲染 ────────────────────────────────────────────────────────────
 
     /**
+     * 组字中有别的编辑动作 / 失焦 ⇒ 先把预编辑串原样提交（普通输入路径，会通知）。
+     */
+    private function commitIme(): void
+    {
+        if ($this->draft()->isComposing()) {
+            $this->settle($this->draft()->commitComposing());
+        }
+    }
+
+    /**
      * 收口一次编辑动作：**文本真变了才通知**，任何可见变化都重画。
      *
      * ★ 先 `notifyChanged` 再标脏 —— 调用方在回调里读 `text()` 拿到的是新值，
      *   顺序反了会读到改之前的值。
-     * `TextChange::None` 直接早退，否则会发假通知让调用方以为用户改了东西。
+     * `TextChange::None` 直接早退，否则会发假通知让调用方以为用户改了东西；
+     * `Compose`（只改组字）不通知，但仍重画。
      */
     final protected function settle(TextChange $change): void
     {

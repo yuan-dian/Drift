@@ -153,6 +153,28 @@ extern "C" {
     int Xutf8LookupString(XIC ic, const XEvent *event, char *buffer_return, int bytes_buffer,
                           KeySym *keysym_return, Status *status_return);
 
+    // XIM 回调风格（客户端自绘预编辑串）：结构布局取自 Xlib.h（x86_64 下固定 ABI）。
+    typedef void (*XIMProc)(XIM, void *, void *);
+    typedef struct { void *client_data; XIMProc callback; } XIMCallback;
+    typedef struct _XIMText {
+        unsigned short length;
+        void *feedback;
+        int encoding_is_wchar;
+        union { char *multi_byte; wchar_t *wide_char; } string;
+    } XIMText;
+    typedef struct {
+        int caret;
+        int chg_first;
+        int chg_length;
+        XIMText *text;
+    } XIMPreeditDrawCallbackStruct;
+    typedef struct {
+        int position;
+        int direction;
+        int style;
+    } XIMPreeditCaretCallbackStruct;
+    typedef struct { int caret_position; } XIMPreeditStartCallbackStruct;
+
     // X resource manager：Xft.dpi 是 X11 事实上的缩放比例来源（XSETTINGS 会同步写它）。
     char *XGetDefault(Display *d, const char *program, const char *option);
     // 标准 cursor font：XC_* 是字形编号，XCreateFontCursor 从默认光标字体加载。
@@ -212,13 +234,19 @@ static const char *const XNInputStyle = "inputStyle";
 static const char *const XNClientWindow = "clientWindow";
 static const char *const XNFocusWindow = "focusWindow";
 static const char *const XNPreeditAttributes = "preeditAttributes";
+static const char *const XNPreeditStartCallback = "preeditStartCallback";
+static const char *const XNPreeditDoneCallback = "preeditDoneCallback";
+static const char *const XNPreeditDrawCallback = "preeditDrawCallback";
+static const char *const XNPreeditCaretCallback = "preeditCaretCallback";
 static const char *const XNArea = "area";
 static const char *const XNSpotLocation = "spotLocation";
 static const XIMStyle XIM_PREEDIT_POSITION = 0x0004L;
+static const XIMStyle XIM_PREEDIT_CALLBACKS = 0x0002L;
 static const XIMStyle XIM_STATUS_NOTHING = 0x0400L;
 
-// Xutf8LookupString 状态（XBufferOverflow / XLookupKeySym / XLookupBoth 的稳定数值）。
+// Xutf8LookupString 状态（XBufferOverflow / XLookupChars / XLookupKeySym / XLookupBoth 的稳定数值）。
 static const int LOOKUP_OVERFLOW = -1;
+static const int LOOKUP_CHARS = 2;
 static const int LOOKUP_KEYSYM = 3;
 static const int LOOKUP_BOTH = 4;
 
@@ -234,8 +262,202 @@ struct XicSlot
     float x = 0.0f;
     float y = 0.0f;
     float h = 0.0f;
+    // 回调风格（XIMPreeditCallbacks）：预编辑串由框架画下划线；位置风格时以下字段不用
+    bool callbacks = false;
+    std::string preedit;         // 当前预编辑串（UTF-8，按 codepoint 增删）
+    int caret = 0;               // 组字内光标（codepoint 下标）
+    bool preeditDirty = false;   // wait() 要吐一条 ime preedit
+    bool wasComposing = false;   // Done 前组字过：下一 KeyPress 带 XLookupChars = 提交
 };
 static std::unordered_map<Window, XicSlot> g_ics;
+
+static std::string utf8EncodeCodepoint(unsigned long cp)
+{
+    std::string s;
+    if (cp < 0x80) {
+        s += (char)cp;
+    } else if (cp < 0x800) {
+        s += (char)(0xc0 | (cp >> 6));
+        s += (char)(0x80 | (cp & 0x3f));
+    } else if (cp < 0x10000) {
+        s += (char)(0xe0 | (cp >> 12));
+        s += (char)(0x80 | ((cp >> 6) & 0x3f));
+        s += (char)(0x80 | (cp & 0x3f));
+    } else {
+        s += (char)(0xf0 | (cp >> 18));
+        s += (char)(0x80 | ((cp >> 12) & 0x3f));
+        s += (char)(0x80 | ((cp >> 6) & 0x3f));
+        s += (char)(0x80 | (cp & 0x3f));
+    }
+    return s;
+}
+
+static int utf8LeadLength(unsigned char lead)
+{
+    if (lead >= 0xf0) return 4;
+    if (lead >= 0xe0) return 3;
+    if (lead >= 0xc0) return 2;
+    return 1;
+}
+
+static std::vector<std::string> utf8SplitCodepoints(const std::string &s)
+{
+    std::vector<std::string> out;
+    size_t i = 0;
+    while (i < s.size()) {
+        int n = utf8LeadLength((unsigned char)s[i]);
+        if (i + (size_t)n > s.size()) {
+            n = (int)(s.size() - i);
+        }
+        out.push_back(s.substr(i, (size_t)n));
+        i += (size_t)n;
+    }
+    return out;
+}
+
+/** codepoint 下标 → UTF-8 字节偏移（ImeEvent 的偏移口径） */
+static int utf8ByteOffsetForCodepoint(const std::string &s, int index)
+{
+    if (index <= 0) {
+        return 0;
+    }
+    int count = 0;
+    size_t i = 0;
+    while (i < s.size() && count < index) {
+        int n = utf8LeadLength((unsigned char)s[i]);
+        if (i + (size_t)n > s.size()) {
+            n = (int)(s.size() - i);
+        }
+        i += (size_t)n;
+        count++;
+    }
+    return (int)i;
+}
+
+static Array imeEventArray(Window win, const char *phase, const std::string &text, int caret, int selection)
+{
+    Array out;
+    out.set("hwnd", (Int)(uintptr_t)win);
+    out.set("type", "ime");
+    out.set("phase", String(phase));
+    out.set("text", String(text));
+    out.set("caret", (Int)caret);
+    out.set("selection", (Int)selection);
+    return out;
+}
+
+// XIM 回调只更新槽、发事件留给 wait()：回调在 XFilterEvent 内部同步跑，不能回调 PHP。
+static int imePreeditStart(XIM im, XPointer clientData, XPointer callData)
+{
+    (void)im;
+    (void)callData;
+    const auto it = g_ics.find((Window)(uintptr_t)clientData);
+    if (it == g_ics.end()) {
+        return 0;
+    }
+    XicSlot &slot = it->second;
+    slot.preedit.clear();
+    slot.caret = 0;
+    slot.wasComposing = true;
+    return 0;
+}
+
+static void imePreeditDone(XIM im, XPointer clientData, XPointer callData)
+{
+    (void)im;
+    (void)callData;
+    const auto it = g_ics.find((Window)(uintptr_t)clientData);
+    if (it == g_ics.end()) {
+        return;
+    }
+    XicSlot &slot = it->second;
+    slot.preedit.clear();
+    slot.caret = 0;
+    slot.preeditDirty = true;   // 非提交路径（如 ESC 取消）由 wait 吐空 preedit
+    slot.wasComposing = true;   // 提交路径：紧随的 KeyPress 带文本时转为 ime commit
+}
+
+static void imePreeditDraw(XIM im, XPointer clientData, XPointer callData)
+{
+    (void)im;
+    const auto it = g_ics.find((Window)(uintptr_t)clientData);
+    if (it == g_ics.end() || callData == nullptr) {
+        return;
+    }
+    const XIMPreeditDrawCallbackStruct *draw = (const XIMPreeditDrawCallbackStruct *)callData;
+    XicSlot &slot = it->second;
+
+    std::vector<std::string> cps = utf8SplitCodepoints(slot.preedit);
+    int first = draw->chg_first < 0 ? 0 : draw->chg_first;
+    if (first > (int)cps.size()) {
+        first = (int)cps.size();
+    }
+    int last = first + (draw->chg_length > 0 ? draw->chg_length : 0);
+    if (last > (int)cps.size()) {
+        last = (int)cps.size();
+    }
+
+    std::vector<std::string> added;
+    if (draw->text != nullptr && draw->text->length > 0) {
+        std::string raw;
+        if (draw->text->encoding_is_wchar != 0) {
+            const wchar_t *w = draw->text->string.wide_char;
+            if (w != nullptr) {
+                for (int i = 0; i < (int)draw->text->length; i++) {
+                    raw += utf8EncodeCodepoint((unsigned long)w[i]);
+                }
+            }
+        } else if (draw->text->string.multi_byte != nullptr) {
+            raw.assign(draw->text->string.multi_byte, (size_t)draw->text->length);
+        }
+        added = utf8SplitCodepoints(raw);
+    }
+
+    cps.erase(cps.begin() + first, cps.begin() + last);
+    cps.insert(cps.begin() + first, added.begin(), added.end());
+    slot.preedit.clear();
+    for (const std::string &cp : cps) {
+        slot.preedit += cp;
+    }
+    slot.caret = draw->caret < 0 ? 0 : draw->caret;
+    if (slot.caret > (int)cps.size()) {
+        slot.caret = (int)cps.size();
+    }
+    slot.preeditDirty = true;
+    slot.wasComposing = true;
+}
+
+static void imePreeditCaret(XIM im, XPointer clientData, XPointer callData)
+{
+    (void)im;
+    const auto it = g_ics.find((Window)(uintptr_t)clientData);
+    if (it == g_ics.end() || callData == nullptr) {
+        return;
+    }
+    const XIMPreeditCaretCallbackStruct *caret = (const XIMPreeditCaretCallbackStruct *)callData;
+    XicSlot &slot = it->second;
+    slot.caret = caret->position < 0 ? 0 : caret->position;
+    slot.preeditDirty = true;
+}
+
+/** 取一条待吐的预编辑串更新；空串 = Done 后无提交（取消）。调用点：wait() 顶部与 XFilterEvent 之后 */
+static bool popImePreedit(Array &out)
+{
+    for (auto &entry : g_ics) {
+        XicSlot &slot = entry.second;
+        if (!slot.callbacks || !slot.preeditDirty) {
+            continue;
+        }
+        slot.preeditDirty = false;
+        if (slot.preedit.empty()) {
+            slot.wasComposing = false;
+        }
+        const int caret = utf8ByteOffsetForCodepoint(slot.preedit, slot.caret);
+        out = imeEventArray(entry.first, "preedit", slot.preedit, caret, 0);
+        return true;
+    }
+    return false;
+}
 
 // KeyPress 一次要吐两条事件（key 给加速键 / char 给文本），而 XNextEvent
 // 一次只返回一条 ⇒ 文本暂存到下一次 wait()。与 Win32 的 WM_KEYDOWN→WM_CHAR
@@ -758,13 +980,13 @@ static Array eventToArray(const XEvent &ev)
             const Bool_ shift = (ev.key.state & 1) != 0;
 
             KeySym sym = 0;
+            Status status = 0;
             std::string text;
-            const auto slot = g_ics.find(ev.key.window);
+            auto slot = g_ics.find(ev.key.window);
             if (slot != g_ics.end()) {
                 // 有 XIC：键先归输入法（组字中的键已被 XFilterEvent 吞掉）。提交串和
                 // 键名都经 Xutf8LookupString 取；XLookupChars 只带文本、不带 keysym。
                 char buf[128];
-                Status status = 0;
                 int n = Xutf8LookupString(slot->second.ic, &ev, buf, (int)sizeof buf, &sym, &status);
                 if (status == LOOKUP_OVERFLOW && n > 0) {
                     std::vector<char> big((size_t)n);
@@ -794,6 +1016,21 @@ static Array eventToArray(const XEvent &ev)
             // 不该顺手往输入框里插一个 'a'。
             if (ctrl || alt) {
                 text.clear();
+            }
+            // 回调风格下 XIM 组字结束（Done）后的 KeyPress 若带回文本（提交串）⇒
+            // 转成 ime commit 事件（XLookupChars 无 keysym；个别 IM 提交返回 Both）。
+            if (slot != g_ics.end() && slot->second.callbacks && slot->second.wasComposing
+                && (status == LOOKUP_CHARS || status == LOOKUP_BOTH) && !text.empty()) {
+                slot->second.wasComposing = false;
+                slot->second.preeditDirty = false;
+                slot->second.preedit.clear();
+                slot->second.caret = 0;
+                out.set("type", "ime");
+                out.set("phase", "commit");
+                out.set("text", String(text));
+                out.set("caret", (Int)0);
+                out.set("selection", (Int)0);
+                break;
             }
             const char *name = sym != 0 ? keyName(sym) : "";
             if (text.empty() && name[0] == '\0') {
@@ -1654,6 +1891,15 @@ Array php_drift_x11_wait(Float timeoutMs)
     }
 
     for (;;) {
+        // IME 预编辑串更新 / Done 后清空（取消）：排在按键事件之前吐
+        // （XFilterEvent 触发的回调在下一轮循环顶被取走）。
+        {
+            Array imeOut;
+            if (popImePreedit(imeOut)) {
+                return imeOut;
+            }
+        }
+
         drainTrayFifo();
         if (popTrayLine(trayOut)) {
             return trayOut;
@@ -2102,16 +2348,44 @@ void php_drift_x11_ime_set_caret(Int hwnd, Bool visible, Float x, Float y, Float
     }
     XicSlot *slot = nullptr;
     if (it == g_ics.end()) {
-        XIC ic = XCreateIC(im,
+        // 先要回调风格（预编辑串由框架画下划线）；输入法不支持就退回位置风格
+        // （系统自绘预编辑串），不假装已接。
+        XIMCallback startCb = { (XPointer)(uintptr_t)win, reinterpret_cast<XIMProc>(imePreeditStart) };
+        XIMCallback doneCb = { (XPointer)(uintptr_t)win, reinterpret_cast<XIMProc>(imePreeditDone) };
+        XIMCallback drawCb = { (XPointer)(uintptr_t)win, reinterpret_cast<XIMProc>(imePreeditDraw) };
+        XIMCallback caretCb = { (XPointer)(uintptr_t)win, reinterpret_cast<XIMProc>(imePreeditCaret) };
+        XIC ic = nullptr;
+        bool callbacks = false;
+        XVaNestedList cbAttrs = XVaCreateNestedList(
+            0,
+            XNPreeditStartCallback, &startCb,
+            XNPreeditDoneCallback, &doneCb,
+            XNPreeditDrawCallback, &drawCb,
+            XNPreeditCaretCallback, &caretCb,
+            nullptr);
+        if (cbAttrs != nullptr) {
+            ic = XCreateIC(im,
+                           XNInputStyle, (XIMStyle)(XIM_PREEDIT_CALLBACKS | XIM_STATUS_NOTHING),
+                           XNClientWindow, win,
+                           XNFocusWindow, win,
+                           XNPreeditAttributes, cbAttrs,
+                           nullptr);
+            XFree(cbAttrs);
+            callbacks = ic != nullptr;
+        }
+        if (ic == nullptr) {
+            ic = XCreateIC(im,
                            XNInputStyle, (XIMStyle)(XIM_PREEDIT_POSITION | XIM_STATUS_NOTHING),
                            XNClientWindow, win,
                            XNFocusWindow, win,
                            nullptr);
+        }
         if (ic == nullptr) {
-            return;   // 这个 IM 不支持 position 风格，留空比乱贴候选窗好
+            return;   // 两种风格都不支持，留空比乱贴候选窗好
         }
         auto ins = g_ics.emplace(win, XicSlot{});
         ins.first->second.ic = ic;
+        ins.first->second.callbacks = callbacks;
         slot = &ins.first->second;
         XSetICFocus(slot->ic);
     } else {

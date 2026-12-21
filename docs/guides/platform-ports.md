@@ -72,7 +72,7 @@ PlatformFactory::create(RenderBackend::Skia);  // 强制 Skia；无桥时降级 
 
 窗口级能力的两条通用纪律：
 
-- IME 光标由 `EventLoop` 调 `imeCaret($windowHandle, $rect)` 上报，`null` 表示无插入符；框架永远给逻辑像素，量化（× DPI）在平台侧做（Win32 / X11 都已接）。插入符是线程级资源，"贴哪个窗口"必须由调用方指定。
+- IME 光标由 `EventLoop` 调 `imeCaret($windowHandle, $rect)` 上报，`null` 表示无插入符；框架永远给逻辑像素，量化（× DPI / 转屏幕坐标）在平台侧做（Win32 / X11 / macOS 三端都随 IME 组字接入，A289；macOS 用逻辑点并由 `firstRectForCharacterRange:` 转屏幕坐标）。插入符是线程级资源，"贴哪个窗口"必须由调用方指定。
 - `applyMaterial()` 可 `no-op`：不支持的旋钮不报错，要问走 `materialCapabilities()` 的能力位，应用据此自适应（例如亚克力不支持就退回模糊）。X11 材质恒空、能力位为 0；Win32 / X11 两端的 `setFrameless()` / `beginDrag()` / `setCursor()` 都已真接，不是空实现。能力位是 ABI，改位值必须与 C++ 实现同步。
 
 ## 表面与 surface 选择
@@ -99,7 +99,7 @@ Win32 启动阶段的 DPI 感知级别必须是 `PER_MONITOR_AWARE_V2`：旧式�
 
 壳服务按平台不同：Win32 的剪贴板 / 对话框 / 托盘（`Shell_NotifyIconW`）懒建具体实现，系统通知走同一枚图标的 `NIF_INFO` 气泡（未装托盘时自动补默认图标）；X11 的剪贴板由 `xclip` 子进程实现 UTF-8 纯文本（`hasText()` 先问 `TARGETS`），对话框走 zenity / yad，托盘走 yad `--notification`，系统通知走独立进程 `notify-send`。X11 助手或托盘宿主不在时对应端口返回 `null`——"没有剪贴板/对话框"不是"空串/空操作"，静默吞掉只会让用户以为操作成功了。托盘激活事件（`click` / `double-click` / `context`）与窗口级系统事件同路：WndProc 入队 → `Input\TrayActivatedEvent` → `Application::onTrayActivated()`。托盘右键菜单由 `Environment::setTrayMenu()` 下发（系统原生菜单、非窗口内浮层；X11 经 yad 菜单，缺 yad / 托盘宿主时返回 `false`）；选中项回灌 `Input\TrayMenuItemActivatedEvent`（带 `id`，框架分配，不依赖列表下标），由 `AppShell` 查应用侧回调表调用，设了菜单时右键不再发 `context`。macOS 的托盘与菜单同走原生：`NSStatusItem` 进程级存活，`NSMenu` 由 AppKit 管跟踪（不在 PHP 泵里造嵌套 RunLoop）；系统通知走 `UNUserNotificationCenter`（无 bundle id 的裸可执行文件返回 `false`）。
 
-三个平台的原生对话框都阻塞调用线程，`consumeModalBlockedMs()` 负责把这段时间从卡顿统计里剔除（Win32 / macOS 同线程原生模态，X11 由外部助手进程跑内层循环、不占宿主 X connection）。IME 组字交给系统输入法：Win32 走 `IMM`（`GCS_RESULTSTR`）、X11 走 XIM（`XFilterEvent` + `Xutf8LookupString` + `spotLocation`），提交串都走普通 `char` 事件；框架侧预编辑串 / 组合区间仍没有（`TextDraft` 无 composing 字段），macOS 组字未接（`NSTextInputClient`），不能因为候选窗会跟随或 XIM 提交串能进输入框就宣称 IME 完整。
+三个平台的原生对话框都阻塞调用线程，`consumeModalBlockedMs()` 负责把这段时间从卡顿统计里剔除（Win32 / macOS 同线程原生模态，X11 由外部助手进程跑内层循环、不占宿主 X connection）。IME 组字走框架自绘预编辑串（A289）：三端桥把原生事件译成 `type=ime`（`preedit` / `commit`，偏移 UTF-8 字节）→ `Drift\Input\ImeEvent`；Win32 读 `IMM` 的 `GCS_COMPSTR` / `GCS_CURSORPOS` / `GCS_RESULTSTR`，X11 优先 XIM `XIMPreeditCallbacks`（不支持则回退 `XIMPreeditPosition` 系统自绘），macOS 用 `NSTextInputClient` + `firstRectForCharacterRange:`。预编辑串渲染、提交、撤销与失焦收口由框架统一处理；**真机验收**：Windows 输入法已由用户验证可用（2026-12-21）；macOS / Linux 输入法人工门未跑，不能因为单测与探针绿就宣称三端 IME 完整。
 
 窗口位置持久化用客户区左上角屏幕坐标，窗口销毁后 `position()` 返回**最后已知几何**（非 `null`），否则退出路径上写不回"记住窗口位置"；`place()` 一次原子还原几何与最大化态。
 

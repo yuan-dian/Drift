@@ -225,6 +225,13 @@ if (!function_exists('drift_macos_set_cursor')) {
     }
 }
 
+if (!function_exists('drift_macos_ime_set_caret')) {
+    function drift_macos_ime_set_caret(int $hwnd, bool $visible, float $x, float $y, float $h): void
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_IME_CARET'][] = [$hwnd, $visible, $x, $y, $h];
+    }
+}
+
 if (!function_exists('drift_macos_set_frameless')) {
     function drift_macos_set_frameless(int $hwnd, int $drag_height): void
     {
@@ -318,6 +325,12 @@ function macosCursorCalls(): array
     return $GLOBALS['DRIFT_FAKE_MACOS_CURSOR'] ?? [];
 }
 
+/** @return list<array{int, bool, float, float, float}> */
+function macosImeCaretCalls(): array
+{
+    return $GLOBALS['DRIFT_FAKE_MACOS_IME_CARET'] ?? [];
+}
+
 /** @return list<array{int, int}> */
 function macosFramelessCalls(): array
 {
@@ -337,6 +350,7 @@ function macosFakeReset(): void
         $GLOBALS['DRIFT_FAKE_MACOS_PLACE'],
         $GLOBALS['DRIFT_FAKE_MACOS_PRESENT'],
         $GLOBALS['DRIFT_FAKE_MACOS_CURSOR'],
+        $GLOBALS['DRIFT_FAKE_MACOS_IME_CARET'],
         $GLOBALS['DRIFT_FAKE_MACOS_FRAMELESS'],
         $GLOBALS['DRIFT_FAKE_MACOS_DRAG'],
         $GLOBALS['DRIFT_FAKE_MACOS_FATAL'],

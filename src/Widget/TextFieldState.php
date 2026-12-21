@@ -110,6 +110,8 @@ final class TextFieldState extends EditableTextState
             $this->selectionEnd(),
             $invalid,
             $field->obscureValue(),
+            $this->draft()->composingStart(),
+            $this->draft()->composingEnd(),
         );
 
         // 标签 / 提示行 / 计数的排版唯一来源是 `Field::layout()` —— 这里只备料。

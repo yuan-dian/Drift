@@ -46,6 +46,8 @@ final class TextAreaBox extends RenderBoxWidget
          *   见 `RenderTextArea` 构造参数的同名注。
          */
         private readonly ?int $revealCaret = null,
+        private readonly ?int $composingStart = null,
+        private readonly ?int $composingEnd = null,
     ) {
         parent::__construct();
         $this->cursor(CursorShape::IBeam);
@@ -63,6 +65,8 @@ final class TextAreaBox extends RenderBoxWidget
         float $scrollOffset,
         float $barOpacity = 1.0,
         ?int $revealCaret = null,
+        ?int $composingStart = null,
+        ?int $composingEnd = null,
     ): self {
         return new self(
             $text,
@@ -75,6 +79,8 @@ final class TextAreaBox extends RenderBoxWidget
             $scrollOffset,
             $barOpacity,
             $revealCaret,
+            $composingStart,
+            $composingEnd,
         );
     }
 
@@ -139,6 +145,8 @@ final class TextAreaBox extends RenderBoxWidget
             $context->color(ColorToken::Muted),
             $this->barOpacity,
             $this->revealCaret,
+            $this->composingStart,
+            $this->composingEnd,
         );
 
         $render->setInteraction(

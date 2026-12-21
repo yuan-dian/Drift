@@ -193,4 +193,18 @@ final class TextKeymap
 
         return null;
     }
+
+    /**
+     * IME 组字事件 → 草稿动作（与 `apply()` 并列的入口；不经键位表 / 加速键）。
+     *
+     * 预编辑串更新只重画不通知；提交走一次普通输入（进撤销栈、受长度与格式化约束）。
+     */
+    public static function applyIme(TextDraft $draft, ImeEvent $event): TextChange
+    {
+        if ($event->phase === ImePhase::Preedit) {
+            return $draft->setComposing($event->text, $event->caret, $event->selectionLength);
+        }
+
+        return $draft->commitComposing($event->text);
+    }
 }

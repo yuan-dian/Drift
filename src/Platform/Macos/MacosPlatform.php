@@ -7,6 +7,8 @@ use Drift\Errors;
 use Drift\Geometry\Axis;
 use Drift\Input\CloseRequestedEvent;
 use Drift\Input\FilesDroppedEvent;
+use Drift\Input\ImeEvent;
+use Drift\Input\ImePhase;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
 use Drift\Input\PointerEvent;
@@ -35,6 +37,7 @@ use Drift\Rendering\RenderBackend;
 
 use function drift_macos_config_dir;
 use function drift_macos_fatal_box;
+use function drift_macos_ime_set_caret;
 use function drift_macos_now_ms;
 use function drift_macos_ui_languages;
 use function drift_macos_instance_activate;
@@ -374,6 +377,22 @@ final class MacosPlatform implements Platform
             return 1;
         }
 
+        if ($type === 'ime') {
+            // 偏移已是 UTF-8 字节（桥内把 NSRange 的 UTF-16 下标换完）。
+            $phase = \is_string($event['phase'] ?? null) ? ImePhase::tryFrom($event['phase']) : null;
+            if ($phase === null) {
+                Errors::report('未知 IME phase（桥与 ImePhase 不同步）', Errors::DIAGNOSTIC);
+
+                return 0;
+            }
+            $text = (string) ($event['text'] ?? '');
+            $this->inputOf($handle)->push($phase === ImePhase::Commit
+                ? ImeEvent::commit($text)
+                : ImeEvent::preedit($text, (int) ($event['caret'] ?? 0), (int) ($event['selection'] ?? 0)));
+
+            return 1;
+        }
+
         if ($type === 'char') {
             // 文本输入走 character()：KeyEvent::character 用首字符做 chord、
             // 原文做 text —— TextField 的 TextKeymap 只看 isText()，加速键不看。
@@ -390,9 +409,23 @@ final class MacosPlatform implements Platform
 
     public function imeCaret(int $windowHandle, ?array $rect): void
     {
-        // 候选窗定位要 `NSTextInputClient` 全套（marked text / firstRectForCharacterRange /
-        // doCommandBySelector），M1 不接；不声明一个"收了参数但什么也不做"的桥函数
-        // 去冒充已接 —— 那正是静默降级。
+        // 候选窗位置交给 `DriftView` 的 `firstRectForCharacterRange:`；无插入符 = 不收候选窗。
+        if (!\function_exists('drift_macos_ime_set_caret')) {
+            return;
+        }
+        if ($rect === null) {
+            drift_macos_ime_set_caret($windowHandle, false, 0.0, 0.0, 0.0);
+
+            return;
+        }
+        // 框架给逻辑像素（点），macOS 的 AppKit 同样用点 —— 不再乘 dpr。
+        drift_macos_ime_set_caret(
+            $windowHandle,
+            true,
+            (float) ($rect[0] ?? 0.0),
+            (float) ($rect[1] ?? 0.0),
+            (float) ($rect[2] ?? 0.0),
+        );
     }
 
     public function now(): float

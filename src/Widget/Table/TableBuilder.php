@@ -436,6 +436,8 @@ final class TableBuilder
                 $draft['caret'],
                 $draft['selectionStart'],
                 $draft['selectionEnd'],
+                $draft['composingStart'] ?? null,
+                $draft['composingEnd'] ?? null,
             );
         }
 

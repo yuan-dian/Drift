@@ -29,6 +29,8 @@ final class TextFieldBox extends RenderBoxWidget
         private readonly int $selectionEnd,
         private readonly bool $invalid,
         private readonly bool $obscure = false,
+        private readonly ?int $composingStart = null,
+        private readonly ?int $composingEnd = null,
     ) {
         parent::__construct();
         // IBeam 声明在这里而非 `TextField`：`Element::syncBox()` 只把光标
@@ -45,8 +47,20 @@ final class TextFieldBox extends RenderBoxWidget
         int $selectionEnd,
         bool $invalid = false,
         bool $obscure = false,
+        ?int $composingStart = null,
+        ?int $composingEnd = null,
     ): self {
-        return new self($text, $placeholder, $caretOffset, $selectionStart, $selectionEnd, $invalid, $obscure);
+        return new self(
+            $text,
+            $placeholder,
+            $caretOffset,
+            $selectionStart,
+            $selectionEnd,
+            $invalid,
+            $obscure,
+            $composingStart,
+            $composingEnd,
+        );
     }
 
     public function text(): string
@@ -88,6 +102,8 @@ final class TextFieldBox extends RenderBoxWidget
             $this->selectionEnd,
             $context->metrics(),
             $this->obscure,
+            $this->composingStart,
+            $this->composingEnd,
         );
 
         // 反馈 = 边框朝文字色递进两档（亮主题变深、暗主题变亮，方向由主题自己给）。
