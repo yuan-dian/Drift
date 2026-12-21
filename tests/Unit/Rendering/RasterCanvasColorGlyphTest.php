@@ -42,7 +42,7 @@ final class RasterCanvasColorGlyphTest extends TestCase
     {
         $face = new ColorTestFace([[
             'argb' => 0xFFFF0000,
-            'contours' => [[[0.0, 0.0], [0.5, 0.0], [0.5, 0.5], [0.0, 0.5]]],
+            'contours' => [[[0.0, 0.0, true], [0.5, 0.0, true], [0.5, 0.5, true], [0.0, 0.5, true]]],
         ]]);
         $paragraph = $this->paragraph($face);
         $canvas = new RasterCanvas(40, 40, Color::white(), Scale::identity(), new RasterCache());
@@ -64,7 +64,7 @@ final class RasterCanvasColorGlyphTest extends TestCase
     {
         $face = new ColorTestFace([[
             'argb' => -1,
-            'contours' => [[[0.0, 0.0], [0.5, 0.0], [0.5, 0.5], [0.0, 0.5]]],
+            'contours' => [[[0.0, 0.0, true], [0.5, 0.0, true], [0.5, 0.5, true], [0.0, 0.5, true]]],
         ]]);
         $paragraph = $this->paragraph($face);
         $canvas = new RasterCanvas(40, 40, Color::white(), Scale::identity());
@@ -72,6 +72,22 @@ final class RasterCanvasColorGlyphTest extends TestCase
 
         $pixel = $canvas->pixelAt(4, 12);
         self::assertSame([0, 0, 255, 255], [$pixel->r, $pixel->g, $pixel->b, $pixel->a], '前景层用 Paint 颜色');
+    }
+
+    public function testQuadraticContourIsFilledThroughPathCurves(): void
+    {
+        $face = new ColorTestFace([[
+            'argb' => 0xFFFF0000,
+            'contours' => [[[0.0, 0.0, true], [0.5, 0.5, false], [1.0, 0.0, true]]],
+        ]]);
+        $paragraph = $this->paragraph($face);
+        $canvas = new RasterCanvas(40, 40, Color::white(), Scale::identity());
+        $canvas->drawParagraph($paragraph, Paint::fill(Color::black()), 0.0, 0.0);
+
+        $inside = $canvas->pixelAt(10, 13);
+        self::assertSame([255, 0, 0, 255], [$inside->r, $inside->g, $inside->b, $inside->a], '二次曲线弧下区域被填充');
+        $above = $canvas->pixelAt(10, 8);
+        self::assertSame([255, 255, 255, 255], [$above->r, $above->g, $above->b, $above->a], '弧顶之上不填');
     }
 
     public function testNonColrColorFaceFallsBackToCoverageBitmap(): void
@@ -91,7 +107,7 @@ final class ColorTestFace implements ColorGlyphFace
     public int $rasterizeCalls = 0;
 
     /**
-     * @param list<array{argb: int, contours: list<list<array{float, float}>>}> $layers
+     * @param list<array{argb: int, contours: list<list<array{float, float, bool}>>}> $layers
      */
     public function __construct(
         private readonly array $layers,

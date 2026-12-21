@@ -169,6 +169,51 @@ final class FontCollectionTest extends TestCase
             '显式轴坐标是缓存键的一部分',
         );
     }
+
+    public function testMatchingFollowsCssFontsOrder(): void
+    {
+        $glyphs = DeterministicFontData::latin();
+        $make = static fn (FontWeight $w, FontSlant $s, FontWidth $wd = FontWidth::Normal): BitmapFontFace =>
+            BitmapFontFace::fromGlyphs('sans', $w, $s, 32, 28, 4, 0, $glyphs, $wd);
+
+        // 字宽优先于倾斜：请求 Condensed + Italic 时宁可换倾斜也不换字宽
+        $italic = $make(FontWeight::Regular, FontSlant::Italic);
+        $condensed = $make(FontWeight::Regular, FontSlant::Normal, FontWidth::Condensed);
+        $collection = new DeterministicFontCollection(['sans' => [$italic, $condensed]], new NotdefFontFace());
+        self::assertSame(
+            $condensed,
+            $collection->resolve(FontFamily::sans(), FontWeight::Regular, FontSlant::Italic, FontWidth::Condensed)[0],
+            '字宽匹配优先于倾斜',
+        );
+
+        // 字重：请求 400 时 500 先于 300；请求 500 时 400 先于 600
+        $light = $make(FontWeight::Light, FontSlant::Normal);
+        $medium = $make(FontWeight::Medium, FontSlant::Normal);
+        $collection = new DeterministicFontCollection(['sans' => [$light, $medium]], new NotdefFontFace());
+        self::assertSame(
+            $medium,
+            $collection->resolve(FontFamily::sans(), FontWeight::Regular, FontSlant::Normal)[0],
+            '400 缺时 500 先于 300',
+        );
+        $regular = $make(FontWeight::Regular, FontSlant::Normal);
+        $semiBold = $make(FontWeight::SemiBold, FontSlant::Normal);
+        $collection = new DeterministicFontCollection(['sans' => [$semiBold, $regular]], new NotdefFontFace());
+        self::assertSame(
+            $regular,
+            $collection->resolve(FontFamily::sans(), FontWeight::Medium, FontSlant::Normal)[0],
+            '500 缺时 400 先于 600',
+        );
+
+        // 倾斜：斜体缺时 Oblique 先于 Normal
+        $normal = $make(FontWeight::Regular, FontSlant::Normal);
+        $oblique = $make(FontWeight::Regular, FontSlant::Oblique);
+        $collection = new DeterministicFontCollection(['sans' => [$normal, $oblique]], new NotdefFontFace());
+        self::assertSame(
+            $oblique,
+            $collection->resolve(FontFamily::sans(), FontWeight::Regular, FontSlant::Italic)[0],
+            '斜体缺时 Oblique 先于 Normal',
+        );
+    }
 }
 
 /** @internal 可变面替身：wght / wdth 两轴 */

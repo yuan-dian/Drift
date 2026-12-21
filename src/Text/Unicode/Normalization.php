@@ -65,7 +65,7 @@ final class Normalization
     /** 规范化等价（NFC 后逐字节相同） */
     public static function equals(string $a, string $b): bool
     {
-        return self::nfc($a) === self::nfc($b);
+        return $a === $b || self::nfc($a) === self::nfc($b);
     }
 
     /** 已是该形式：规范化后逐字节不变 */
@@ -181,9 +181,6 @@ final class Normalization
 
     private static function composePair(int $starter, int $combining): ?int
     {
-        if (\count(self::$compose ?? []) === 0) {
-            return null;
-        }
         if ($starter >= self::SBASE && $starter < self::SBASE + self::SCOUNT) {
             $index = $starter - self::SBASE;
             $l = \intdiv($index, self::NCOUNT);
@@ -269,12 +266,15 @@ final class Normalization
         $value = 0;
         $shift = 0;
         $len = \strlen($data);
-        do {
+        while ($pos < $len) {
             $byte = \ord($data[$pos]);
             ++$pos;
             $value |= ($byte & 0x7F) << $shift;
             $shift += 7;
-        } while (($byte & 0x80) !== 0 && $pos < $len);
+            if (($byte & 0x80) === 0) {
+                break;
+            }
+        }
 
         return [$value, $pos];
     }

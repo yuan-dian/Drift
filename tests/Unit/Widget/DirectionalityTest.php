@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Unit\Widget;
 
 use Drift\Geometry\AlignmentDirectional;
+use Drift\Geometry\Axis;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\EdgeInsetsDirectional;
 use Drift\Geometry\Size;
@@ -162,6 +163,45 @@ final class DirectionalityTest extends TestCase
         $children = childBoxes($rtlBox);
         self::assertSame(80.0, $children[0]->offsetX());
         self::assertSame(45.0, $children[1]->offsetX());
+    }
+
+    public function testWrapRtlMirrorsVerticalRunsAndCrossAlignment(): void
+    {
+        $wrap = Wrap::make([
+            SizedBox::make()->width(10.0)->height(10.0),
+            SizedBox::make()->width(20.0)->height(10.0),
+            SizedBox::make()->width(20.0)->height(30.0),
+        ], 5.0)->runSpacing(5.0)->direction(Axis::Vertical);
+
+        $rtlRoot = $this->mount($wrap, TextDirection::Rtl);
+        $rtlBox = $this->findBox($rtlRoot, RenderWrap::class);
+        $rtlBox->layout(BoxConstraints::tight(new Size(100.0, 40.0)));
+        $children = childBoxes($rtlBox);
+        self::assertSame(90.0, $children[0]->offsetX(), '第一列在最右，窄子项右缘对齐');
+        self::assertSame(80.0, $children[1]->offsetX());
+        self::assertSame(55.0, $children[2]->offsetX(), '第二列在第一列左侧（含 runSpacing）');
+        self::assertSame(0.0, $children[0]->offsetY());
+        self::assertSame(15.0, $children[1]->offsetY(), '同列内主轴仍自上而下');
+    }
+
+    public function testWrapReusesBoxWhenConfigurationUnchanged(): void
+    {
+        $ctx = $this->context(TextDirection::Ltr);
+        $wrap = Wrap::make([SizedBox::make()->width(20.0)], 4.0);
+        $root = $wrap->createElement();
+        $root->mount(null, $ctx);
+        $box = $root->renderObject();
+        self::assertNotNull($box);
+
+        self::assertTrue($wrap->updateRenderObject($box, $ctx), '配置全同 ⇒ 复用盒');
+        self::assertFalse(
+            Wrap::make([SizedBox::make()->width(20.0)], 8.0)->updateRenderObject($box, $ctx),
+            '间距变了 ⇒ 换盒',
+        );
+        self::assertFalse(
+            $wrap->updateRenderObject($box, $this->context(TextDirection::Rtl)),
+            '方向变了 ⇒ 换盒',
+        );
     }
 
     public function testStackAlignmentSupportsDirectional(): void

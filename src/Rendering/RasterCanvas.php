@@ -576,12 +576,12 @@ final class RasterCanvas implements SurfaceCanvas
     }
 
     /**
-     * 彩色字形图层（COLR v0）：每层一个调色板色 + em 空间轮廓，填进软光栅。
+     * 彩色字形图层（COLR v0）：每层一个调色板色 + em 空间 TrueType 轮廓。
      *
-     * 轮廓坐标 y 向上、原点在笔位基线、单位 1em；转逻辑坐标后交给 `drawPath`
-     * （画布统一施加偏移/缩放/裁剪/路径缓存）。`argb = -1` 用文字前景色。
+     * 轮廓坐标 y 向上、原点在笔位基线、单位 1em；转成 `Path` 交给 `drawPath`
+     * （曲线细分与偏移/缩放/裁剪/路径缓存统一由画布做）。`argb = -1` 用文字前景色。
      *
-     * @param list<array{argb: int, contours: list<list<array{float, float}>>}> $layers
+     * @param list<array{argb: int, contours: list<list<array{float, float, bool}>>}> $layers
      */
     private function drawColorGlyphLayers(array $layers, Color $foreground, float $penX, float $baselineY, float $fontSize): void
     {
@@ -593,21 +593,85 @@ final class RasterCanvas implements SurfaceCanvas
             }
             $path = Path::create();
             foreach ($layer['contours'] as $contour) {
-                $count = \count($contour);
-                if ($count < 2) {
-                    continue;
-                }
-                $path->moveTo($penX + $contour[0][0] * $fontSize, $baselineY - $contour[0][1] * $fontSize);
-                for ($i = 1; $i < $count; $i++) {
-                    $path->lineTo($penX + $contour[$i][0] * $fontSize, $baselineY - $contour[$i][1] * $fontSize);
-                }
-                $path->close();
+                $this->appendGlyphContour($path, $contour, $penX, $baselineY, $fontSize);
             }
             if ($path->isEmpty()) {
                 continue;
             }
             $this->drawPath($path, Paint::fill($color));
         }
+    }
+
+    /**
+     * TrueType 轮廓点 `[x, y, onCurve]` → `Path`（隐含中点规则，y 向上翻成画布向下）。
+     *
+     * @param list<array{float, float, bool}> $contour
+     */
+    private function appendGlyphContour(Path $path, array $contour, float $penX, float $baselineY, float $fontSize): void
+    {
+        $n = \count($contour);
+        if ($n < 2) {
+            return;
+        }
+        $first = -1;
+        for ($i = 0; $i < $n; $i++) {
+            if ($contour[$i][2]) {
+                $first = $i;
+                break;
+            }
+        }
+        if ($first < 0) {
+            // 全 off-curve：从「末点与首点的中点」起笔，落点取相邻两控制点的中点
+            $last = $contour[$n - 1];
+            $path->moveTo(
+                $penX + ($last[0] + $contour[0][0]) / 2.0 * $fontSize,
+                $baselineY - ($last[1] + $contour[0][1]) / 2.0 * $fontSize,
+            );
+            for ($i = 0; $i < $n; $i++) {
+                $p = $contour[$i];
+                $next = $contour[($i + 1) % $n];
+                $path->quadTo(
+                    $penX + $p[0] * $fontSize,
+                    $baselineY - $p[1] * $fontSize,
+                    $penX + ($p[0] + $next[0]) / 2.0 * $fontSize,
+                    $baselineY - ($p[1] + $next[1]) / 2.0 * $fontSize,
+                );
+            }
+            $path->close();
+
+            return;
+        }
+
+        $start = $contour[$first];
+        $path->moveTo($penX + $start[0] * $fontSize, $baselineY - $start[1] * $fontSize);
+        $i = 1;
+        while ($i < $n) {
+            $p = $contour[($first + $i) % $n];
+            if ($p[2]) {
+                $path->lineTo($penX + $p[0] * $fontSize, $baselineY - $p[1] * $fontSize);
+                $i++;
+                continue;
+            }
+            $next = $contour[($first + $i + 1) % $n];
+            if ($next[2]) {
+                $path->quadTo(
+                    $penX + $p[0] * $fontSize,
+                    $baselineY - $p[1] * $fontSize,
+                    $penX + $next[0] * $fontSize,
+                    $baselineY - $next[1] * $fontSize,
+                );
+                $i += 2;
+            } else {
+                $path->quadTo(
+                    $penX + $p[0] * $fontSize,
+                    $baselineY - $p[1] * $fontSize,
+                    $penX + ($p[0] + $next[0]) / 2.0 * $fontSize,
+                    $baselineY - ($p[1] + $next[1]) / 2.0 * $fontSize,
+                );
+                $i++;
+            }
+        }
+        $path->close();
     }
 
 

@@ -82,14 +82,17 @@ final class TtfFace implements VariableFontFace, ColorGlyphFace
     /** @var list<int> CPAL 调色板 0（argb） */
     private array $palette = [];
 
-    /** @var array<int, array|false> 基字形 → 图层（false = 非彩色） */
+    /** @var array<int, list<array{argb: int, contours: list<list<array{float, float, bool}>>}>|false> 基字形 → 图层（false = 非彩色） */
     private array $colorGlyphCache = [];
 
     private ?string $glyfData = null;
 
     private ?string $locaData = null;
 
-    /** @var array<int, list<list<array{float, float}>>|false> 字形号 → 原始轮廓（字体单位，y 向上） */
+    /** 是否已尝试加载 glyf（CFF/OTF 无 glyf ⇒ 不每次重试 fopen） */
+    private bool $glyfTried = false;
+
+    /** @var array<int, list<list<array{float, float, bool}>>|false> 字形号 → 原始轮廓（字体单位，y 向上；点 = [x, y, onCurve]） */
     private array $outlineCache = [];
 
     // ── cmap 惰性状态 ──────────────────────────────────────────────────
@@ -370,8 +373,8 @@ final class TtfFace implements VariableFontFace, ColorGlyphFace
                 $contours = [];
                 foreach ($raw as $contour) {
                     $points = [];
-                    foreach ($contour as [$x, $y]) {
-                        $points[] = [$x / (float) $this->upem, $y / (float) $this->upem];
+                    foreach ($contour as [$x, $y, $onCurve]) {
+                        $points[] = [$x / (float) $this->upem, $y / (float) $this->upem, $onCurve];
                     }
                     $contours[] = $points;
                 }
@@ -381,6 +384,9 @@ final class TtfFace implements VariableFontFace, ColorGlyphFace
                     'contours' => $contours,
                 ];
             }
+        }
+        if (\count($this->colorGlyphCache) >= self::GID_CACHE_MAX) {
+            $this->colorGlyphCache = [];
         }
         $this->colorGlyphCache[$glyphId] = $layers === [] ? false : $layers;
 
@@ -1042,9 +1048,10 @@ final class TtfFace implements VariableFontFace, ColorGlyphFace
         if ($this->glyfData !== null) {
             return true;
         }
-        if ($this->numGlyphs === null) {
+        if ($this->glyfTried || $this->numGlyphs === null) {
             return false;
         }
+        $this->glyfTried = true;
         $handle = @\fopen($this->path, 'rb');
         if ($handle === false) {
             return false;
@@ -1083,9 +1090,12 @@ final class TtfFace implements VariableFontFace, ColorGlyphFace
     }
 
     /**
-     * 字形轮廓（字体单位，y 向上，已扁平化为折线）。
+     * 字形轮廓（字体单位，y 向上，保留二次曲线点 `[x, y, onCurve]`）。
      *
-     * @return list<list<array{float, float}>>|null
+     * 不在字体层扁平化：曲线细分归光栅器（Skia / `RasterCanvas::flattenPath()`），
+     * 这里只做 glyf 解码与复合字形仿射变换。
+     *
+     * @return list<list<array{float, float, bool}>>|null
      */
     private function outlineForGlyph(int $glyphId, int $depth = 0): ?array
     {
@@ -1095,6 +1105,9 @@ final class TtfFace implements VariableFontFace, ColorGlyphFace
         $cached = $this->outlineCache[$glyphId] ?? null;
         if ($cached !== null) {
             return $cached === false ? null : $cached;
+        }
+        if (\count($this->outlineCache) >= self::GID_CACHE_MAX) {
+            $this->outlineCache = [];
         }
         if (!$this->ensureGlyf()) {
             return null;
@@ -1121,7 +1134,7 @@ final class TtfFace implements VariableFontFace, ColorGlyphFace
         return $contours === [] ? null : $contours;
     }
 
-    /** @return list<list<array{float, float}>> */
+    /** @return list<list<array{float, float, bool}>> */
     private function simpleGlyphContours(string $glyph, int $numberOfContours): array
     {
         $len = \strlen($glyph);
@@ -1218,9 +1231,8 @@ final class TtfFace implements VariableFontFace, ColorGlyphFace
             for ($i = $first; $i <= $last; $i++) {
                 $points[] = [(float) $xs[$i], (float) $ys[$i], ($flags[$i] & 0x01) !== 0];
             }
-            $flat = self::flattenTrueTypeContour($points);
-            if (\count($flat) >= 3) {
-                $contours[] = $flat;
+            if (\count($points) >= 2) {
+                $contours[] = $points;
             }
             $first = $last + 1;
         }
@@ -1228,7 +1240,7 @@ final class TtfFace implements VariableFontFace, ColorGlyphFace
         return $contours;
     }
 
-    /** @return list<list<array{float, float}>> */
+    /** @return list<list<array{float, float, bool}>> */
     private function compositeGlyphContours(string $glyph, int $depth): array
     {
         $len = \strlen($glyph);
@@ -1291,8 +1303,8 @@ final class TtfFace implements VariableFontFace, ColorGlyphFace
             if ($component !== null) {
                 foreach ($component as $contour) {
                     $moved = [];
-                    foreach ($contour as [$px, $py]) {
-                        $moved[] = [$a * $px + $c * $py + $dx, $b * $px + $d * $py + $dy];
+                    foreach ($contour as [$px, $py, $onCurve]) {
+                        $moved[] = [$a * $px + $c * $py + $dx, $b * $px + $d * $py + $dy, $onCurve];
                     }
                     $out[] = $moved;
                 }
@@ -1303,75 +1315,6 @@ final class TtfFace implements VariableFontFace, ColorGlyphFace
         }
 
         return $out;
-    }
-
-    /**
-     * TrueType 二次曲线轮廓 → 折线（首尾点按 on-curve 标记推导隐含中点）。
-     *
-     * @param list<array{float, float, bool}> $points
-     * @return list<array{float, float}>
-     */
-    private static function flattenTrueTypeContour(array $points): array
-    {
-        $n = \count($points);
-        if ($n < 2) {
-            return [];
-        }
-        $startIdx = -1;
-        for ($i = 0; $i < $n; $i++) {
-            if ($points[$i][2]) {
-                $startIdx = $i;
-                break;
-            }
-        }
-        if ($startIdx < 0) {
-            $seq = [[($points[$n - 1][0] + $points[0][0]) / 2.0, ($points[$n - 1][1] + $points[0][1]) / 2.0, true]];
-            for ($i = 0; $i < $n; $i++) {
-                $seq[] = $points[$i];
-            }
-        } else {
-            $seq = [];
-            for ($i = 0; $i < $n; $i++) {
-                $seq[] = $points[($startIdx + $i) % $n];
-            }
-        }
-        $m = \count($seq);
-        $flat = [[$seq[0][0], $seq[0][1]]];
-        $i = 1;
-        while ($i < $m) {
-            $p = $seq[$i];
-            if ($p[2]) {
-                $flat[] = [$p[0], $p[1]];
-                $i++;
-                continue;
-            }
-            $next = $i + 1 < $m ? $seq[$i + 1] : $seq[0];
-            if ($next[2]) {
-                self::flattenQuad($flat, $p[0], $p[1], $next[0], $next[1]);
-                $i += 2;
-            } else {
-                self::flattenQuad($flat, $p[0], $p[1], ($p[0] + $next[0]) / 2.0, ($p[1] + $next[1]) / 2.0);
-                $i++;
-            }
-        }
-
-        return $flat;
-    }
-
-    /** @param list<array{float, float}> $flat */
-    private static function flattenQuad(array &$flat, float $cx, float $cy, float $px, float $py): void
-    {
-        $x0 = $flat[\count($flat) - 1][0];
-        $y0 = $flat[\count($flat) - 1][1];
-        $segments = 8;
-        for ($t = 1; $t <= $segments; $t++) {
-            $k = (float) $t / (float) $segments;
-            $u = 1.0 - $k;
-            $flat[] = [
-                $u * $u * $x0 + 2.0 * $u * $k * $cx + $k * $k * $px,
-                $u * $u * $y0 + 2.0 * $u * $k * $cy + $k * $k * $py,
-            ];
-        }
     }
 
     /** hmtx：前 numberOfHMetrics 项各 4 字节（advance + lsb），之后沿用最后一项 */

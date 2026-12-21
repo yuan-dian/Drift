@@ -112,6 +112,24 @@ final class Wrap extends MultiChildRenderObjectWidget
         );
     }
 
+    /** 六元配置全同 ⇒ 复用盒（契约同 `Flex::updateRenderObject()`） */
+    #[\Override]
+    public function updateRenderObject(RenderBox $box, BuildContext $context): bool
+    {
+        if (!$box instanceof RenderWrap) {
+            return false;
+        }
+
+        return $box->matchesConfiguration(
+            $this->direction,
+            $this->spacing,
+            $this->runSpacing,
+            $this->align,
+            $this->runAlign,
+            $context->textDirection(),
+        );
+    }
+
     /** @return list<Widget> */
     public function buildChildren(BuildContext $context): array
     {

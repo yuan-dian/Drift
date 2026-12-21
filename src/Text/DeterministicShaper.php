@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Text;
 
+use Drift\Diagnostics;
 use Drift\Geometry\TextDirection;
 use Drift\Text\Unicode\UnicodeData;
 
@@ -34,6 +35,14 @@ final class DeterministicShaper implements TextShaper
         FontCollection $collection,
         ?BidiResult $bidi = null,
     ): array {
+        if ($this->shaping === null && $style->features !== []) {
+            Diagnostics::degraded(
+                'text/features-ignored',
+                '没有整形端口（TextShapingPort）：OpenType 特性开关（'
+                    . \implode(', ', \array_keys($style->features)) . '）被忽略。'
+                    . "\n" . '修法：接入整形端口（AOT 下是 NativeTextShaping），或去掉 features()。',
+            );
+        }
         $chain = $collection->resolve($style->family, $style->weight, $style->slant, $style->width, $style->variations);
         if ($bidi === null) {
             $bidi = BidiResolver::resolve($text, $style->direction);

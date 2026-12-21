@@ -7,7 +7,7 @@ use Drift\Text\TtfFace;
 use PHPUnit\Framework\TestCase;
 
 /**
- * COLR v0 / CPAL 图层解析与 glyf 轮廓（简单 + 复合 + 二次曲线扁平化）。
+ * COLR v0 / CPAL 图层解析与 glyf 轮廓（简单 + 复合 + 二次曲线保留）。
  *
  * 夹具是手搓的最小字体：gid 1 是两层的基字形（三角形 + 前景色方块），
  * gid 4 是引用 gid 2 并平移的复合基字形，gid 6 是二次曲线轮廓。
@@ -46,7 +46,11 @@ final class TtfFaceColorTest extends TestCase
         self::assertCount(2, $layers);
         self::assertSame(0xFFFF0000, $layers[0]['argb'], '调色板 1 = 红（CPAL 记录是 BGRA）');
         self::assertCount(1, $layers[0]['contours']);
-        self::assertSame([[0.0, 0.0], [0.2, 0.0], [0.1, 0.2]], $layers[0]['contours'][0], '字体单位 ÷ upem = em');
+        self::assertSame(
+            [[0.0, 0.0, true], [0.2, 0.0, true], [0.1, 0.2, true]],
+            $layers[0]['contours'][0],
+            '字体单位 ÷ upem = em，保留 on-curve 标记',
+        );
         self::assertSame(-1, $layers[1]['argb'], '0xFFFF 调色板下标 = 文字前景色');
         self::assertCount(4, $layers[1]['contours'][0]);
 
@@ -54,7 +58,7 @@ final class TtfFaceColorTest extends TestCase
         self::assertNotNull($composite);
         self::assertSame(0xFF000000, $composite[0]['argb']);
         self::assertEqualsWithDelta(
-            [[0.1, 0.0], [0.3, 0.0], [0.2, 0.2]],
+            [[0.1, 0.0, true], [0.3, 0.0, true], [0.2, 0.2, true]],
             $composite[0]['contours'][0],
             1e-9,
             '复合字形平移 (100, 0) 字体单位',
@@ -63,8 +67,9 @@ final class TtfFaceColorTest extends TestCase
         $curved = $face->colorGlyphLayers(6);
         self::assertNotNull($curved);
         $contour = $curved[0]['contours'][0];
-        self::assertCount(9, $contour, '一段二次曲线扁平化成 8 段');
-        self::assertEqualsWithDelta([0.1, 0.1], $contour[4], 1e-9, 't=0.5 处中点为 (100, 100) 字体单位');
+        self::assertCount(3, $contour, '二次曲线保留控制点，不在字体层扁平化');
+        self::assertFalse($contour[1][2], '中间点是 off-curve 控制点');
+        self::assertEqualsWithDelta([0.1, 0.2], [$contour[1][0], $contour[1][1]], 1e-9, '控制点 (100, 200) 字体单位');
 
         self::assertNull($face->colorGlyphLayers(0), '空字形不是彩色基字形');
         self::assertNull($face->colorGlyphLayers(2), '图层字形本身不是基字形');

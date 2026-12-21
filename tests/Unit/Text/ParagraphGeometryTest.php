@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Unit\Text;
 
 use Drift\Text\Paragraph;
+use Drift\Text\TextAlign;
 use Drift\Text\TextStyle;
 use Drift\Text\Utf8;
 use PHPUnit\Framework\TestCase;
@@ -244,5 +245,31 @@ final class ParagraphGeometryTest extends TestCase
 
         self::assertSame(1, $p->lineCount());
         self::assertSame(2, $p->lines[0]->textLength, '行尾空白不进行宽也不进行长');
+    }
+
+    /**
+     * LTR 下紧贴字形右缘的命中不得因浮点舍入弹回簇首（与 `caretXInLine` 互逆）。
+     *
+     * ★ 居中把行起点推到非整数 0.53：`x = end − 1ulp` 时 `(x − pen) / advance`
+     *   舍入成 1.0；旧实现返回 `$start`，光标从行尾跳回字首。
+     */
+    public function testLtrIndexAtNearGlyphRightEdgeDoesNotJumpToClusterStart(): void
+    {
+        $style = TextStyle::of(34.7)->withAlign(TextAlign::Center);
+        $p = smokeContext()->metrics()->layout('é', $style, 35.76);
+        $line = $p->lines[0];
+        $glyph = $line->runs[0]->glyphs[0];
+        self::assertSame(2, $glyph->clusterEnd() - $glyph->cluster, '夹具：两字节字素');
+        $y = $line->top + $line->height / 2.0;
+        $end = $line->offsetX + $glyph->advance;
+        $bits = \unpack('q', \pack('d', $end))[1];
+        $x = \unpack('d', \pack('q', $bits - 1))[1];
+        self::assertLessThan($end, $x, '夹具：x 是紧贴右缘的可表示浮点数');
+
+        self::assertSame(
+            $glyph->clusterEnd(),
+            $p->indexAt($x, $y),
+            'ratio 舍入成 1.0 时必须夹到簇尾，不能弹回簇首',
+        );
     }
 }
