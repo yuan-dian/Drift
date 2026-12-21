@@ -243,10 +243,12 @@ printf '==> ninja (%s)\n' "$NINJA"
 # ★ harfbuzz 必须显式列入 ninja 目标：关闭 PDF/skshaper 后默认 skia 目标不再
 #   拉它，而 drift_text.cc 的 hb_* 需要随包产出（deps-v4）。目标是 GN 标签，
 #   不是根目录短名（`ninja harfbuzz` 会报 unknown target）。
+# ★ Git Bash/MSYS 会把 `//third_party/...` 米成 `/third_party/...` 再交给原生
+#   ninja.exe（CI 实测报 unknown target），传 GN 标签时必须关掉路径转换。
 if [[ -n "$jobs" ]]; then
-  (cd "$skia_dir" && "$NINJA" -C "$out_dir" -j "$jobs" skia modules //third_party/harfbuzz:harfbuzz) || die "ninja failed"
+  (cd "$skia_dir" && MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$NINJA" -C "$out_dir" -j "$jobs" skia modules //third_party/harfbuzz:harfbuzz) || die "ninja failed"
 else
-  (cd "$skia_dir" && "$NINJA" -C "$out_dir" skia modules //third_party/harfbuzz:harfbuzz) || die "ninja failed"
+  (cd "$skia_dir" && MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$NINJA" -C "$out_dir" skia modules //third_party/harfbuzz:harfbuzz) || die "ninja failed"
 fi
 
 if [[ -d "$out" ]] && [[ -n "$(ls -A "$out" 2>/dev/null)" ]]; then

@@ -27,6 +27,31 @@ env:
   COMPOSER_PROCESS_TIMEOUT: 0
 
 jobs:
+  # ── deps 换包窗口：DEPS_VERSION 已提升、deps.lock.json 还没回填时，
+  #    version / genversion 必然红；而 paths-ignore 只在「只改 DEPS_VERSION」
+  #    时生效，换包修复提交通常同时改构建脚本 ⇒ verify 仍会跑并误红。
+  #    这里按文件内容判状态，窗口内整组门跳过，由 deps.yml 自己的
+  #    version --check 守；锁回填后下一笔自动恢复全部门。
+  deps-state:
+    name: Detect deps bump window
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      pending: ${{ steps.detect.outputs.pending }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: detect
+        shell: bash
+        run: |
+          tag="$(tr -d '\r\n' < DEPS_VERSION)"
+          lock="$(python3 -c 'import json; print(json.load(open("deps.lock.json"))["depsTag"])')"
+          if [ "$tag" != "$lock" ]; then
+            echo "pending=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::deps bump $lock -> $tag 未完成；verify 门由 deps.yml 接手"
+          else
+            echo "pending=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # ── T0：纯 PHP 校验，公开 Windows runner 即可，无需 MSVC / tpc ──
   #
   # ★ 判据集**不写白名单**（2026-11-11）：此前是
@@ -40,6 +65,8 @@ jobs:
   #   CI 不再写任何判据白名单（`--list` 是唯一事实源）。
   gate-fast:
     name: Verify (T0 pure-PHP, PHP ${{ matrix.php }})
+    needs: deps-state
+    if: needs.deps-state.outputs.pending != 'true'
     # 上游把 Windows runner pin 到 2022 而不是 latest：latest 换镜像时 GD / PHP
     # 扩展版本会跟着变，判据基线不该被 runner 升级悄悄挪动。
     runs-on: windows-2022
@@ -114,6 +141,8 @@ jobs:
   # ── PR 行为门：单版本跑 feature / smoke，不把像素基线与跨会话判据塞进每个 PR ──
   gate-behavior:
     name: Verify (behavior, single PHP)
+    needs: deps-state
+    if: needs.deps-state.outputs.pending != 'true'
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
@@ -155,7 +184,8 @@ jobs:
   #    题库全量对照是 --layer=corpus 的独立量具，不在这个 runner 的报告里。
   gate-full:
     name: Gate (full, manual)
-    if: github.event_name == 'workflow_dispatch'
+    needs: deps-state
+    if: github.event_name == 'workflow_dispatch' && needs.deps-state.outputs.pending != 'true'
     runs-on: windows-2022
     timeout-minutes: 60
     steps:

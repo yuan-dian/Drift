@@ -287,8 +287,15 @@ if (!str_contains($buildLive, 'types: [completed]')) {
 }
 // verify.yml 也需要在版本提升的红窗里让路：version / genversion 必须等 deps.yml
 // 回写锁与派生副本后才有意义；那一窗由 deps.yml 自己的 version --check 守。
-if (substr_count($stripComments($verify), 'paths-ignore: [DEPS_VERSION]') !== 2) {
+$verifyBody = $stripComments($verify);
+if (substr_count($verifyBody, 'paths-ignore: [DEPS_VERSION]') !== 2) {
     fail('verify.yml 的 push / pull_request 必须 paths-ignore: [DEPS_VERSION] —— 否则 bump commit 会因旧锁与旧派生副本误红');
+}
+// ★ paths-ignore 只在「整笔只改 DEPS_VERSION」时生效；换包修复提交通常还改
+//   build-skia.sh / 链接清单 ⇒ verify 仍会跑并在锁回填前误红。deps-state 按
+//   文件内容判窗口，三个门都必须挂 needs，不能只守其中一组。
+if (!str_contains($verifyBody, 'deps-state:') || substr_count($verifyBody, 'needs: deps-state') !== 3) {
+    fail('verify.yml 缺 deps-state 换包红窗守卫 —— 修复提交会在锁回填前误红');
 }
 if (!str_contains($buildLive, "github.event.workflow_run.conclusion == 'success'")) {
     fail('windows-build.yml 的 aot job 缺 conclusion == success 条件 —— deps 失败时也会拿旧包白编');
@@ -700,6 +707,9 @@ if (!\in_array('harfbuzz', $linkedLibs[1] ?? [], true)) {
 }
 if (!str_contains($skiaScript, 'skia modules //third_party/harfbuzz:harfbuzz')) {
     fail('build-skia.sh 没显式 ninja harfbuzz 的 GN 标签目标 —— deps 包里不会有 harfbuzz.lib/.a');
+}
+if (!str_contains($skiaScript, 'MSYS_NO_PATHCONV=1')) {
+    fail('build-skia.sh 传 GN 标签时没关 MSYS 路径转换 —— Windows runner 会把 // 米成 / 再报 unknown target');
 }
 // ★ 库名与目录是两半，drift-build 必须真的把 Skia 根传下去。
 $driftBuildPhp = (string) @file_get_contents($root . '/tools/drift-build.php');
