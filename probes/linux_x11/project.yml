@@ -36,6 +36,7 @@ ld-flags:
   # 手写顺序一旦漏一个反向依赖就是一堆 undefined reference，且换版本会复发。
   - -Wl,--start-group
   - -lskia
+  - -lharfbuzz
   - -lskcms
   - -lexpat
   - -lfreetype2

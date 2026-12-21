@@ -117,18 +117,18 @@ PHPX_HOME=/path/to/phpx bash probes/linux_x11/build.sh
 | 文件 | 含义 | 当前值 |
 |---|---|---|
 | [`VERSION`](VERSION) | 框架版本，也是 git tag 与 CHANGELOG 小节名的来源 | `0.1.0` |
-| [`DEPS_VERSION`](DEPS_VERSION) | 配套二进制依赖包 tag（与代码版本解耦） | `deps-v3` |
+| [`DEPS_VERSION`](DEPS_VERSION) | 配套二进制依赖包 tag（与代码版本解耦） | `deps-v4` |
 | [`SKIA_REVISION`](SKIA_REVISION) | 二进制包对应的 Skia 源码 commit | `13ffba25`（M148） |
 
 运行时代码用 `\Drift\Core\Version::VERSION`（另有 `BASE` / `PREVIEW` / `TAG` / `DEPS_TAG`）。**这个类是生成的，不要手改**：AOT 产物读不到仓库根目录，版本必须在编译期确定，不留第二份靠人同步的真相。用 `php tools/gen-version.php` 生成、`php tools/version.php --check` 检查对齐。当前依赖包校验值（由 `pack-deps.php` 写入、`fetch-deps.php` 校验，按平台名标注）：
 
 ```text
 # win-x64
-6e6efd0559276350fb6858a27753d08a39f9007fac637cc0ee32e6a770988d12
+7e9236e0ca1ed0250289597d2fedba8625702ba615dc7bc15e2e4eba568a9d5d
 # linux-x64
-f65e3073629bd5b41e45dffabdae31723c254c65a5c113bc9b00a0ffc89c147c
+da33d81a636401495c8dba1f27c290db5d9127c898d33d0db81384430817a6b3
 # macos-arm64
-23f9496a71ab82f71b4d92432c24ff247b7dac5d16e3a4f41cac4831a6f57d22
+b70e1a03ba3ea83ebbabd456d058f7761a925d5190d72be5a72db0eb925c7cda
 ```
 
 同一份 `cpp/` 重打包 SHA 不变（条目按路径排序、ZIP 时间统一）；取包命令、离线分发与发布流程见[依赖与发布](docs/guides/dependencies-and-release.md)。

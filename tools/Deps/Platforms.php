@@ -35,9 +35,9 @@ final class Platforms
                 'skiaDir' => 'cpp/skia',
                 'libExt' => 'lib',
                 // = build/base.yml 实际链接的 skia .lib 数（assert-workflows 对账）。
-                // deps-v1 的 20 是未裁剪时旧值；v2 裁掉 PDF/skshaper 后 harfbuzz /
-                // jsonreader 不再独立产出，链接清单降到 10，这里同步。CI 真编 13 个。
-                'minLibs' => 10,
+                // deps-v1 的 20 是未裁剪时旧值；v2 裁掉 PDF/skshaper 后降到 10；
+                // v4 起 harfbuzz.lib 随包产出并显式链接（hb_* 来源），清单 11。
+                'minLibs' => 11,
                 'sinceTag' => 'deps-v1',
             ],
             self::LINUX => [

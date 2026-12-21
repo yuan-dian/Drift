@@ -120,6 +120,8 @@ build_gn_args() {
   #   src/gpu/ganesh/gl/ 属于白编；关掉后 Skia 官方 gn 自动把 skia_use_gl 置 false。
   #   Linux 已实测（Ganesh 单独关 2008→1731，叠加 9 开关 1731→907 目标、
   #   26→13 库、44.3→9.7MB），raster / codec / freetype 全部不受影响。
+  #   ★ deps-v4 起显式构建并随包 harfbuzz：drift_text.cc 直接调 hb_*，PDF 与
+  #   skshaper 都裁掉后它不再作为 skia.lib 的副作用出现，必须单独产出并链接。
   #   ★ harfbuzz / expat / jsonreader 不在此列：Windows 链接清单仍用它们（文本栈/SVG）。
   for flag in \
     'skia_enable_pdf = false' \
@@ -183,7 +185,7 @@ if [[ "$dry_run" -eq 1 ]]; then
   printf '==> DRY-RUN: would git-sync-deps\n'
   printf '==> DRY-RUN (cd %s && gn gen %s --args=<below>)\n' "$skia_dir" "$out_dir"
   printf '%s\n' "$gn_args"
-  printf '==> DRY-RUN: would ninja -C %s skia modules, copy headers + *.%s\n' "$out_dir" "$lib_ext"
+  printf '==> DRY-RUN: would ninja -C %s skia modules, compile harfbuzz amalgamation, copy headers + *.%s\n' "$out_dir" "$lib_ext"
   exit 0
 fi
 
@@ -243,6 +245,68 @@ if [[ -n "$jobs" ]]; then
 else
   (cd "$skia_dir" && "$NINJA" -C "$out_dir" skia modules) || die "ninja failed"
 fi
+
+# ── HarfBuzz：独立按上游 amalgamation 编译 ────────────────────────────────
+# ★ 不交给 Skia 的 GN：裁剪关闭 pdf/skshaper/skparagraph 后，GN 图里没有任何
+#   启用目标引用 //third_party/harfbuzz，其 BUILD.gn 根本不会被加载，不存在
+#   可 ninja 的 harfbuzz 目标（v1 未裁剪时靠 pdf 依赖自动带出）。也不再改
+#   Skia 源码树去注入临时目标。
+# ★ 上游为嵌入外部构建系统提供单文件 amalgamation src/harfbuzz.cc，用与 Skia
+#   相同的开关（HAVE_OT / config-override.h / HB_NO_*）和 /MT CRT 直接编成
+#   harfbuzz.lib / libharfbuzz.a，和 Skia 静态库一起进包。
+build_harfbuzz() {
+  local hb_root="$skia_dir/third_party/harfbuzz"
+  local hb_src="$skia_dir/third_party/externals/harfbuzz/src"
+  local hb_out="$skia_dir/$out_dir"
+  local obj="$hb_out/harfbuzz.o"
+  [[ -f "$hb_src/harfbuzz.cc" ]] || die "harfbuzz amalgamation missing at $hb_src/harfbuzz.cc"
+  local defs=(-DHAVE_OT -DHAVE_CONFIG_OVERRIDE_H -DHB_NO_FALLBACK_SHAPE -DHB_NO_WIN1256)
+  if [[ "$platform" == "windows" ]]; then
+    local cc="$clang_win/bin/clang-cl.exe"
+    [[ -f "$cc" ]] || die "clang-cl not found at $cc"
+    local msvc_root="$win_vc/Tools/MSVC"
+    local msvc_ver
+    msvc_ver="$(ls "$msvc_root" 2>/dev/null | sort -V | tail -1)"
+    [[ -n "$msvc_ver" ]] || die "no MSVC toolchain under $msvc_root"
+    local msvc_inc="$msvc_root/$msvc_ver/include"
+    local sdk_inc="$win_sdk/Include/$win_sdk_version"
+    for d in "$msvc_inc" "$sdk_inc/ucrt" "$sdk_inc/um" "$sdk_inc/shared"; do
+      [[ -d "$d" ]] || die "missing MSVC/Windows SDK include dir: $d"
+    done
+    local ar="$clang_win/bin/llvm-lib.exe"
+    [[ -f "$ar" ]] || ar="$msvc_root/$msvc_ver/bin/Hostx64/x64/lib.exe"
+    [[ -f "$ar" ]] || die "no llvm-lib.exe / lib.exe to archive harfbuzz"
+    # ★ 关掉 MSYS 路径转换是为了保护 /nologo /c /MT 这些开关，但输入/输出路径
+    #   是 bash 的 POSIX 形式（/d/a/...），原生 clang-cl 不认 —— 显式转成盘符形式。
+    local w_cc w_ar w_msvc_inc w_sdk_inc w_root w_src w_obj w_lib
+    w_cc="$(cygpath -m "$cc")"
+    w_ar="$(cygpath -m "$ar")"
+    w_msvc_inc="$(cygpath -m "$msvc_inc")"
+    w_sdk_inc="$(cygpath -m "$sdk_inc")"
+    w_root="$(cygpath -m "$hb_root")"
+    w_src="$(cygpath -m "$hb_src")"
+    w_obj="$(cygpath -m "$obj")"
+    w_lib="$(cygpath -m "$hb_out/harfbuzz.lib")"
+    MSYS_NO_PATHCONV=1 "$w_cc" /nologo /c /MT /O2 /std:c++17 /w "${defs[@]}" \
+      /imsvc "$w_msvc_inc" /imsvc "$w_sdk_inc/ucrt" /imsvc "$w_sdk_inc/um" /imsvc "$w_sdk_inc/shared" \
+      /I "$w_root" /I "$w_src" "/Fo$w_obj" "$w_src/harfbuzz.cc" \
+      || die "harfbuzz compile failed"
+    rm -f "$hb_out/harfbuzz.lib"
+    MSYS_NO_PATHCONV=1 "$w_ar" /nologo "/OUT:$w_lib" "$w_obj" || die "harfbuzz archive failed"
+  else
+    local cxx="${CXX:-c++}"
+    local ar="${AR:-ar}"
+    "$cxx" -O2 -fPIC -pthread -std=c++17 -w "${defs[@]}" \
+      -I "$hb_root" -I "$hb_src" -c "$hb_src/harfbuzz.cc" -o "$obj" \
+      || die "harfbuzz compile failed"
+    rm -f "$hb_out/libharfbuzz.a"
+    "$ar" rcs "$hb_out/libharfbuzz.a" "$obj" || die "harfbuzz archive failed"
+  fi
+  rm -f "$obj"
+}
+printf '==> harfbuzz (amalgamation)\n'
+build_harfbuzz
+
 
 if [[ -d "$out" ]] && [[ -n "$(ls -A "$out" 2>/dev/null)" ]]; then
   [[ "$replace" -eq 1 ]] || die "$out is not empty; pass --replace to overwrite"
