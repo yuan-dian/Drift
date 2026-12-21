@@ -277,8 +277,8 @@ def grab(hwnd):
         user32.ReleaseDC(hwnd, hdc)
 
 
-def grab_client(hwnd):
-    """客户区截图（`PrintWindow` 路径）⇒ `(w, h, data, ok)`，只用于 `grab()` 全白时兜底。
+def grab_client(hwnd, flags=2):
+    """客户区截图（`PrintWindow` 路径）⇒ `(w, h, data, ok)`，只用于 `grab()` 判不出内容时兜底（全白 / 纯色块）。
 
     ★ `grab()` 的 `BitBlt(GetDC)` 读的是窗口 GDI 表面。托管 runner 上窗口未必有可保留
       的桌面表面（非交互会话），读回全白；`PrintWindow` 会驱动一次重绘，不依赖表面保留。
@@ -316,7 +316,7 @@ def grab_client(hwnd):
     bmp = gdi32.CreateCompatibleBitmap(screen, ww, wh)
     old = gdi32.SelectObject(mem, bmp)
     try:
-        ok = bool(user32.PrintWindow(hwnd, mem, 2))   # PW_RENDERFULLCONTENT
+        ok = bool(user32.PrintWindow(hwnd, mem, flags))   # 2=PW_RENDERFULLCONTENT，0=兼容旧路径
         bi = BITMAPINFOHEADER()
         bi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
         bi.biWidth = ww
@@ -338,6 +338,49 @@ def grab_client(hwnd):
         out[y * cw * 4:(y + 1) * cw * 4] = raw[src:src + cw * 4]
 
     return cw, ch, bytes(out), ok
+
+
+def grab_screen(hwnd):
+    """客户区截图（屏幕 DC 直接抓）⇒ `(w, h, data, ok)`，第三级兜底。
+
+    ★ `BitBlt(GetDC(hwnd))` 读的是窗口自己的 GDI 表面；DWM 合成 / 无桌面表面时可能
+      读回纯黑，而屏幕 DC 读的是合成后的桌面，能拿到窗口最终呈现的像素。只抓客户区
+      （`ClientToScreen` 定位），不裁标题栏，避免把系统标题当内容。
+    ★ `ok=False` 只表示这次没抓到，不伪造像素；调用方仍按同一 `content_stats` 判据。
+    """
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.GetWindowRect.restype = wintypes.BOOL
+    user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+    user32.ClientToScreen.restype = wintypes.BOOL
+
+    cw, ch = client_size(hwnd)
+    if cw <= 0 or ch <= 0:
+        raise NotMeasured(f"客户区尺寸异常 {cw}x{ch}（窗口最小化了？）")
+    pt = wintypes.POINT(0, 0)
+    if not user32.ClientToScreen(hwnd, ctypes.byref(pt)):
+        raise NotMeasured("ClientToScreen 失败 —— 屏幕兜底拿不到客户区原点")
+
+    screen = user32.GetDC(None)
+    mem = gdi32.CreateCompatibleDC(screen)
+    bmp = gdi32.CreateCompatibleBitmap(screen, cw, ch)
+    old = gdi32.SelectObject(mem, bmp)
+    try:
+        ok = bool(gdi32.BitBlt(mem, 0, 0, cw, ch, screen, pt.x, pt.y, 0x00CC0020))
+        bi = BITMAPINFOHEADER()
+        bi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+        bi.biWidth = cw
+        bi.biHeight = -ch
+        bi.biPlanes = 1
+        bi.biBitCount = 32
+        bi.biCompression = 0  # BI_RGB
+        buf = ctypes.create_string_buffer(cw * ch * 4)
+        gdi32.GetDIBits(mem, bmp, 0, ch, buf, ctypes.byref(bi), 0)
+        return cw, ch, buf.raw, ok
+    finally:
+        gdi32.SelectObject(mem, old)
+        gdi32.DeleteObject(bmp)
+        gdi32.DeleteDC(mem)
+        user32.ReleaseDC(None, screen)
 
 
 def to_screen(hwnd, x, y):

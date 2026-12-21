@@ -8,7 +8,7 @@
 三种形态共用这里的五条判据与 `App.close()` 的自动关窗：`--dev` / `--dev-runner`
 是日常入口，`DRIFT_PROBE_EXE` / `DRIFT_PROBE_ARGS_JSON` / `DRIFT_PROBE_ENV_JSON`
 留给自定义形态（显式 flag 覆盖环境变量）。`DRIFT_PROBE_SETTLE` 只放宽首帧等待，
-不改任何判据。
+不改任何判据。`--selftest-capture` 独立自检抓图兜底，不起窗口。
 
 判据（五者缺一不可）：
   ① 找到窗口，标题 == Application::title()；
@@ -42,7 +42,7 @@ from ctypes import wintypes
 from probe_app_contract import judge
 from probe_pixels import content_stats
 from probe_check import check, run
-from probe_win import ROOT, App, grab, grab_client
+from probe_win import ROOT, App, grab, grab_client, grab_screen
 
 DEV_ENTRY = os.path.join(ROOT, "dev", "dev-entry.php").replace("\\", "/")
 
@@ -81,26 +81,108 @@ TITLES = {
 def capture(hwnd):
     """抓客户区，返回 `(w, h, stats, source)`。
 
-    主路径 `BitBlt(GetDC)`；全白时退回 `grab_client()`（`PrintWindow` 重绘）。
-    托管 runner 上窗口未必有可保留的桌面表面 ⇒ 主路径读到全白，而画面其实是画了的。
-    兜底**不改判据**：`PrintWindow` 裁剪后仍全白，说明客户区真的没内容。
+    主路径 `BitBlt(GetDC)`；判不出内容时依次试 `PrintWindow(2)`、`PrintWindow(0)`、
+    屏幕 DC 直抓。托管 runner 上窗口 GDI 表面可能是全白或纯黑，而合成后的桌面有内容。
+    兜底**不改判据**：每条路径都按同一 `content_stats` 判，白纸/纯色/抓取失败都不接管。
+    ★ 不能用 `alt["nonwhite"] > stats["nonwhite"]` 比多少：主路径读到纯黑时 nonwhite 已满格，
+      真正的文字只有几百像素，怎么比都小 ⇒ 兜底永远不生效，把「没抓到」报成「没画」。
+    ★ 每次兜底都留一行日志；否则 CI 只知道「还是 BitBlt」，分不清是哪条路没抓到。
     """
     w, h, data = grab(hwnd)
     stats = content_stats(data, w, h)
     if stats["ok"]:
         return w, h, stats, "BitBlt"
 
-    try:
-        w2, h2, data2, ok = grab_client(hwnd)
-    except Exception as exc:   # noqa: BLE001 —— 兜底失败就保留主路径结论
-        print(f"    PrintWindow 兜底失败：{type(exc).__name__}: {exc}")
-        return w, h, stats, "BitBlt"
-
-    alt = content_stats(data2, w2, h2)
-    if ok and alt["nonwhite"] > stats["nonwhite"]:
-        return w2, h2, alt, "PrintWindow"
+    attempts = (
+        ("PrintWindow", lambda: grab_client(hwnd, 2)),
+        ("PrintWindow0", lambda: grab_client(hwnd, 0)),
+        ("Screen", lambda: grab_screen(hwnd)),
+    )
+    for label, take in attempts:
+        try:
+            w2, h2, data2, ok = take()
+        except Exception as exc:   # noqa: BLE001 —— 单条兜底失败就继续下一条
+            print(f"    抓图兜底 {label}：异常 {type(exc).__name__}: {exc}")
+            continue
+        alt = content_stats(data2, w2, h2)
+        usable = ok and alt["ok"]
+        print(f"    抓图兜底 {label}：ok={ok} 非白={alt['nonwhite']} 色数={alt['colors']} 接管={usable}")
+        if usable:
+            return w2, h2, alt, label
 
     return w, h, stats, "BitBlt"
+
+
+def capture_selftest() -> None:
+    """证明 `capture()` 的三级兜底都按"有没有内容"接管。
+
+    ★ 存在理由：主路径读到纯黑时 `nonwhite` 是满格，旧条件会把有效兜底永远挡掉；
+      CI 还出现 `PrintWindow` 本身也读不到内容 ⇒ 必须继续试 flag=0 与屏幕 DC。
+      这里用合成像素走真 `capture()`，不靠读源码或赌本机窗口。
+    """
+    from probe_check import check
+
+    w = h = 4
+    white = bytes((255, 255, 255, 0xFF)) * (w * h)
+    black = bytes((0, 0, 0, 0xFF)) * (w * h)
+    ink = bytearray(white)
+    ink[0:4] = bytes((40, 35, 31, 0xFF))      # RGB(31,35,40)
+    ink[4:8] = bytes((148, 145, 143, 0xFF))   # RGB(143,145,148)
+    ink = bytes(ink)
+
+    real_grab = globals()["grab"]
+    real_grab_client = globals()["grab_client"]
+    real_grab_screen = globals()["grab_screen"]
+    try:
+        globals()["grab"] = lambda hwnd: (w, h, black)
+        globals()["grab_client"] = lambda hwnd, flags=2: (w, h, ink, True)
+        globals()["grab_screen"] = lambda hwnd: (w, h, white, True)
+        _, _, stats, source = capture(1)
+        check("纯黑主路径能被 PrintWindow 的有效内容接管", source == "PrintWindow" and stats["ok"],
+              f"source={source} ok={stats['ok']}")
+
+        globals()["grab"] = lambda hwnd: (w, h, white)
+        _, _, stats, source = capture(1)
+        check("全白主路径仍能被 PrintWindow 接管", source == "PrintWindow" and stats["ok"],
+              f"source={source} ok={stats['ok']}")
+
+        globals()["grab"] = lambda hwnd: (w, h, black)
+        globals()["grab_client"] = lambda hwnd, flags=2: (
+            (w, h, white if flags == 2 else ink, True)
+        )
+        _, _, stats, source = capture(1)
+        check("PrintWindow(2) 没内容时继续试 flag=0", source == "PrintWindow0" and stats["ok"],
+              f"source={source} ok={stats['ok']}")
+
+        globals()["grab_client"] = lambda hwnd, flags=2: (w, h, white, True)
+        globals()["grab_screen"] = lambda hwnd: (w, h, ink, True)
+        _, _, stats, source = capture(1)
+        check("两路 PrintWindow 都没内容时继续试屏幕 DC", source == "Screen" and stats["ok"],
+              f"source={source} ok={stats['ok']}")
+
+        globals()["grab_client"] = lambda hwnd, flags=2: (w, h, black, True)
+        globals()["grab_screen"] = lambda hwnd: (w, h, black, True)
+        _, _, stats, source = capture(1)
+        check("三路兜底都是纯色时不假绿", source == "BitBlt" and not stats["ok"],
+              f"source={source} ok={stats['ok']}")
+
+        globals()["grab_client"] = lambda hwnd, flags=2: (w, h, ink, False)
+        globals()["grab_screen"] = lambda hwnd: (w, h, white, True)
+        _, _, stats, source = capture(1)
+        check("PrintWindow 报失败时不拿它的像素当证据", source == "BitBlt" and not stats["ok"],
+              f"source={source} ok={stats['ok']}")
+
+        globals()["grab"] = lambda hwnd: (w, h, ink)
+        calls = []
+        globals()["grab_client"] = lambda hwnd, flags=2: (calls.append(1) or (w, h, white, True))
+        globals()["grab_screen"] = lambda hwnd: (calls.append(1) or (w, h, white, True))
+        _, _, stats, source = capture(1)
+        check("主路径已有内容时不白跑兜底", source == "BitBlt" and stats["ok"] and not calls,
+              f"source={source} ok={stats['ok']} alt_calls={len(calls)}")
+    finally:
+        globals()["grab"] = real_grab
+        globals()["grab_client"] = real_grab_client
+        globals()["grab_screen"] = real_grab_screen
 
 
 def dpr_of(hwnd) -> float:
@@ -147,6 +229,9 @@ def main() -> int:
     if "--dev" in flags and "--dev-runner" in flags:
         print("--dev 与 --dev-runner 只能选一个")
         return 2
+    if "--selftest-capture" in flags:
+        capture_selftest()
+        return 0
 
     # 默认仍是 `<应用>.exe`；三种形态复用五条判据与自动关窗，不另起进程管理。
     exe = os.environ.get("DRIFT_PROBE_EXE", f"{app}.exe")

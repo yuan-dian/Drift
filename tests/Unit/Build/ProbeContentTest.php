@@ -61,4 +61,33 @@ final class ProbeContentTest extends SmokeTestCase
         );
         $this->flushChecks();
     }
+
+    public function testCaptureFallbackUsesContentVerdictNotNonwhiteCount(): void
+    {
+        $root = dirname(__DIR__, 3);
+        $py = getenv('PYTHON_BIN') ?: 'python';
+
+        $version = [];
+        $probeCode = 0;
+        exec(escapeshellarg($py) . ' -V 2>&1', $version, $probeCode);
+        if ($probeCode !== 0) {
+            self::markTestSkipped("本机没有 Python（{$py}）：抓图兜底自检留给装了 Python 的机器 / CI");
+        }
+
+        $cmd = escapeshellarg($py) . ' ' . escapeshellarg($root . '/tools/probe-window.py')
+            . ' --selftest-capture 2>&1';
+        $old = getenv('PYTHONIOENCODING');
+        putenv('PYTHONIOENCODING=cp1252');
+        try {
+            exec($cmd, $out, $rc);
+        } finally {
+            $old === false ? putenv('PYTHONIOENCODING') : putenv('PYTHONIOENCODING=' . $old);
+        }
+        check(
+            '三级抓图兜底按"有没有内容"接管：PrintWindow(2)/flag=0/屏幕 DC，纯色兜底不假绿',
+            $rc === 0,
+            implode("\n", array_slice($out, -8))
+        );
+        $this->flushChecks();
+    }
 }
