@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Unit\Text;
 
+use Drift\Diagnostics;
+use Drift\Errors;
 use Drift\Text\DeterministicFontManager;
 use Drift\Text\DeterministicShaper;
 use Drift\Text\FontLocator;
@@ -252,6 +254,23 @@ final class TextShapingTest extends TestCase
         $GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_FAIL'] = true;
         $GLOBALS['DRIFT_SMOKE_TEXT_SHAPE_RESULT'] = pack('VVlll', 1, 0, 100, 0, 0);
         self::assertSame([], $port->shape($request), '桥失败 ⇒ 空数组');
+    }
+
+    public function testFeaturesWithoutPortDegradeOnce(): void
+    {
+        Diagnostics::reset();
+        $before = \count(Errors::recentDiagnostics());
+
+        $shaper = new DeterministicShaper();
+        $style = TextStyle::of(14.0)->withFeatures(['tnum' => true]);
+        $collection = DeterministicFontManager::standard()->collection();
+        $shaper->shape('A', $style, $collection);
+        $shaper->shape('B', $style, $collection);
+
+        $ring = \array_slice(Errors::recentDiagnostics(), $before);
+        self::assertCount(1, $ring, '无整形端口且 features 非空 ⇒ 只记一条诊断');
+        self::assertStringContainsString('[DX] text/features-ignored', $ring[0]);
+        self::assertContains('text/features-ignored', Diagnostics::reported());
     }
 }
 
