@@ -127,7 +127,8 @@ final readonly class Paragraph
                         $ratio = ($x - $pen) / $glyph->advance;
                         $ratio = $ratio < 0.0 ? 0.0 : $ratio;
                         $byte = $start + (int) ($ratio * $span);
-                        return $byte < $clusterEnd ? $byte : $start;
+                        // 浮点舍入可能让 ratio 落到 1.0：夹到簇尾（与 caretXInLine 的 endFallback 互逆）
+                        return $byte < $clusterEnd ? $byte : $clusterEnd;
                     }
                     return $start;
                 }

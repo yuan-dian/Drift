@@ -12,8 +12,9 @@ namespace Drift\Text;
  * ★ 家族解析分两档（§8.2 坑 1）：**逻辑家族**（`sans`/`serif`/`mono`）找不到时
  *   退默认链（落地名是平台配置的事）；**显式家族名**（`FontFamily::named()`）
  *   找不到就返回空 —— 名字是钉死的，没有替代品。
- * ★ 排序键 =（倾斜匹配、字宽距离、字重距离、注册序）。可变面按请求样式自动派生
- *   轴坐标（`wght` / `wdth` / `slnt` / `ital`），坐标属于面身份。
+ * ★ 排序键 = CSS Fonts 4 §5.2 匹配顺序（字宽 → 倾斜 → 字重，同序按注册序）。
+ *   可变面按请求样式自动派生轴坐标（`wght` / `wdth` / `slnt` / `ital`），
+ *   坐标属于面身份。
  *
  * @api
  */
@@ -70,8 +71,8 @@ final class DeterministicFontCollection implements FontCollection
 
         $ranked = [];
         foreach ($chain as $index => $face) {
-            [$derived, $slantMatch, $widthDistance, $weightDistance] = self::rankFace($face, $weight, $slant, $width, $variations);
-            $ranked[] = [$slantMatch, $widthDistance, $weightDistance, $index, $derived];
+            [$derived, $widthRank, $slantRank, $weightRank] = self::rankFace($face, $weight, $slant, $width, $variations);
+            $ranked[] = [$widthRank, $slantRank, $weightRank, $index, $derived];
         }
         \usort($ranked, static function (array $a, array $b): int {
             return [$a[0], $a[1], $a[2], $a[3]] <=> [$b[0], $b[1], $b[2], $b[3]];
@@ -113,8 +114,11 @@ final class DeterministicFontCollection implements FontCollection
     }
 
     /**
+     * CSS Fonts Level 4 §5.2 匹配顺序：字宽 → 倾斜 → 字重；可变面先把请求轴值
+     * 夹进 fvar 范围再按同一口径比较（坐标属于面身份，派生实例进返回链）。
+     *
      * @param array<string, float> $variations
-     * @return array{0: FontFace, 1: int, 2: int, 3: int} [派生面, 倾斜匹配, 字宽距离, 字重距离]
+     * @return array{0: FontFace, 1: float, 2: int, 3: float} [派生面, 字宽序, 倾斜序, 字重序]
      */
     private static function rankFace(
         FontFace $face,
@@ -123,62 +127,125 @@ final class DeterministicFontCollection implements FontCollection
         FontWidth $width,
         array $variations,
     ): array {
-        if (!$face instanceof VariableFontFace || $face->axes() === []) {
+        $axes = $face instanceof VariableFontFace ? $face->axes() : [];
+        if ($axes === []) {
             return [
                 $face,
-                $face->slant() === $slant ? 0 : 1,
-                $face->width()->distanceTo($width),
-                $face->weight()->distanceTo($weight),
+                self::stretchRank($face->width()->percent(), $width->percent()),
+                self::slantRank($face->slant(), $slant),
+                self::weightRank((float) $face->weight()->value, (float) $weight->value),
             ];
         }
 
-        $axes = $face->axes();
         $coords = [];
 
-        // 倾斜：ital / slnt 轴能表达就自动派生；否则按面的静态倾斜比
-        $slantMatch = 0;
+        // 倾斜：ital / slnt 轴能表达就自动派生（Normal 回轴默认值，斜体取负向极值）；否则按静态倾斜比
         if ($slant === FontSlant::Normal) {
             if (isset($axes['ital'])) {
-                $coords['ital'] = 0.0;
+                $coords['ital'] = $axes['ital']['default'];
             }
             if (isset($axes['slnt'])) {
-                $coords['slnt'] = 0.0;
+                $coords['slnt'] = $axes['slnt']['default'];
             }
+            $slantRank = self::slantRank($face->slant(), $slant);
         } elseif (isset($axes['ital']) || isset($axes['slnt'])) {
             if (isset($axes['ital'])) {
                 $coords['ital'] = 1.0;
             }
             if (isset($axes['slnt'])) {
-                $coords['slnt'] = -12.0;
+                $axis = $axes['slnt'];
+                $coords['slnt'] = $axis['min'] < $axis['default'] ? $axis['min'] : $axis['max'];
             }
+            $slantRank = 0;
         } else {
-            $slantMatch = $face->slant() === $slant ? 0 : 1;
+            $slantRank = self::slantRank($face->slant(), $slant);
         }
 
+        $percent = $width->percent();
         if (isset($axes['wdth'])) {
-            $percent = $width->percent();
             $axis = $axes['wdth'];
             $clamped = \max($axis['min'], \min($axis['max'], $percent));
             $coords['wdth'] = $clamped;
-            $widthDistance = (int) \ceil(\abs($clamped - $percent) / 12.5);
+            $widthRank = self::stretchRank($clamped, $percent);
         } else {
-            $widthDistance = $face->width()->distanceTo($width);
+            $widthRank = self::stretchRank($face->width()->percent(), $percent);
         }
 
         if (isset($axes['wght'])) {
             $axis = $axes['wght'];
             $clamped = \max($axis['min'], \min($axis['max'], (float) $weight->value));
             $coords['wght'] = $clamped;
-            $weightDistance = (int) \round(\abs($clamped - $weight->value));
+            $weightRank = self::weightRank($clamped, (float) $weight->value);
         } else {
-            $weightDistance = $face->weight()->distanceTo($weight);
+            $weightRank = self::weightRank((float) $face->weight()->value, (float) $weight->value);
         }
 
         foreach ($variations as $tag => $value) {
             $coords[$tag] = (float) $value;
         }
 
-        return [$face->withVariations($coords), $slantMatch, $widthDistance, $weightDistance];
+        return [$face->withVariations($coords), $widthRank, $slantRank, $weightRank];
+    }
+
+    /** CSS Fonts 4 §5.2：目标 ≤100% 先往窄找，>100% 先往宽找 */
+    private static function stretchRank(float $candidate, float $desired): float
+    {
+        if ($desired <= 100.0) {
+            return $candidate <= $desired ? $desired - $candidate : 1000.0 + ($candidate - $desired);
+        }
+
+        return $candidate >= $desired ? $candidate - $desired : 1000.0 + ($desired - $candidate);
+    }
+
+    /** CSS Fonts 4 §5.2：Normal 只被 Normal 命中；斜体与倾斜互为次选 */
+    private static function slantRank(FontSlant $candidate, FontSlant $desired): int
+    {
+        if ($candidate === $desired) {
+            return 0;
+        }
+        if ($candidate === FontSlant::Normal || $desired === FontSlant::Normal) {
+            return 2;
+        }
+
+        return 1;
+    }
+
+    /** CSS Fonts 4 §5.2 字重匹配：400/500 互为次选；≤400 先往轻找，>500 先往重找 */
+    private static function weightRank(float $candidate, float $desired): float
+    {
+        if ($desired === 400.0) {
+            if ($candidate === 400.0) {
+                return 0.0;
+            }
+            if ($candidate === 500.0) {
+                return 1.0;
+            }
+
+            return $candidate < 400.0
+                ? 2.0 + (400.0 - $candidate) / 100.0
+                : 100.0 + ($candidate - 500.0) / 100.0;
+        }
+        if ($desired === 500.0) {
+            if ($candidate === 500.0) {
+                return 0.0;
+            }
+            if ($candidate === 400.0) {
+                return 1.0;
+            }
+
+            return $candidate < 400.0
+                ? 2.0 + (400.0 - $candidate) / 100.0
+                : 100.0 + ($candidate - 500.0) / 100.0;
+        }
+        if ($desired < 400.0) {
+            return $candidate <= $desired
+                ? ($desired - $candidate) / 100.0
+                : 100.0 + ($candidate - $desired) / 100.0;
+        }
+
+        return $candidate >= $desired
+            ? ($candidate - $desired) / 100.0
+            : 100.0 + ($desired - $candidate) / 100.0;
     }
 
     /** @param array<string, float> $variations */

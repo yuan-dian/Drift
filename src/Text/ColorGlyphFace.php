@@ -18,13 +18,14 @@ interface ColorGlyphFace extends FontFace
     public function colorFormat(): ?string;
 
     /**
-     * COLR v0 图层（软光栅用）：每层一个调色板色 + em 空间轮廓。
+     * COLR v0 图层（软光栅用）：每层一个调色板色 + em 空间 TrueType 轮廓。
      *
-     * 轮廓是闭合折线（二次曲线已扁平化），坐标 y 向上、原点在笔位基线、单位 1em；
-     * `argb = -1` 表示用文字前景色（COLR 的 `0xFFFF` 调色板下标）。
+     * 轮廓保留二次曲线点 `[x, y, onCurve]`（TrueType 原生表示，首尾与隐含中点
+     * 规则归光栅器）；坐标 y 向上、原点在笔位基线、单位 1em；`argb = -1` 表示
+     * 用文字前景色（COLR 的 `0xFFFF` 调色板下标）。
      * 无 COLR / 非彩色基字形 / 该格式不是 COLR ⇒ `null`。
      *
-     * @return list<array{argb: int, contours: list<list<array{float, float}>>}>|null
+     * @return list<array{argb: int, contours: list<list<array{float, float, bool}>>}>|null
      */
     public function colorGlyphLayers(int $glyphId): ?array;
 }

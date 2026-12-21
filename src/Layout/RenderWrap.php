@@ -9,6 +9,7 @@ use Drift\Geometry\Axis;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\FlexAlign;
 use Drift\Geometry\Size;
+use Drift\Geometry\TextDirection;
 use Drift\Rendering\Canvas;
 
 /**
@@ -48,8 +49,25 @@ final class RenderWrap extends RenderBox implements ChildContainer
         private readonly float $runSpacing = 0.0,
         private readonly FlexAlign $alignment = FlexAlign::Start,
         private readonly FlexAlign $runAlignment = FlexAlign::Start,
-        private readonly \Drift\Geometry\TextDirection $textDirection = \Drift\Geometry\TextDirection::Ltr,
+        private readonly TextDirection $textDirection = TextDirection::Ltr,
     ) {
+    }
+
+    /** 配置全同 ⇒ 复用盒（契约同 `RenderFlex::matchesConfiguration()`） */
+    public function matchesConfiguration(
+        Axis $direction,
+        float $spacing,
+        float $runSpacing,
+        FlexAlign $alignment,
+        FlexAlign $runAlignment,
+        TextDirection $textDirection,
+    ): bool {
+        return $this->direction === $direction
+            && $this->spacing === $spacing
+            && $this->runSpacing === $runSpacing
+            && $this->alignment === $alignment
+            && $this->runAlignment === $runAlignment
+            && $this->textDirection === $textDirection;
     }
 
     protected function performLayout(BoxConstraints $constraints): Size
@@ -193,7 +211,7 @@ final class RenderWrap extends RenderBox implements ChildContainer
         }
 
         // ── ⑤ 本盒尺寸：主轴按**拉伸后**的真实尺寸重算（交叉轴定死会反推主轴）──
-        $boxMain = 0.0;
+        $widestRun = 0.0;
         for ($i = 0; $i < $runs; ++$i) {
             $from = $runFrom[$i];
             $to = $i + 1 < $runs ? $runFrom[$i + 1] : \count($this->children);
@@ -209,20 +227,20 @@ final class RenderWrap extends RenderBox implements ChildContainer
                 }
             }
 
-            if ($runMain > $boxMain) {
-                $boxMain = $runMain;
+            if ($runMain > $widestRun) {
+                $widestRun = $runMain;
             }
         }
 
         // ★ 只有拉伸能让"行宽 > 可用宽"：分行时按拉伸前的宽度算，反推把它撑破了
         //   ⇒ 分行决策已不成立。静默重叠 / 静默裁剪都不可接受，响亮失败。
-        if ($boxMain > $mainLimit + LayoutTolerance::EPSILON) {
-            $this->reportStretchOverflow($boxMain, $mainLimit);
+        if ($widestRun > $mainLimit + LayoutTolerance::EPSILON) {
+            $this->reportStretchOverflow($widestRun, $mainLimit);
         }
 
         $measured = $horizontal
-            ? new Size($boxMain, $crossSum)
-            : new Size($crossSum, $boxMain);
+            ? new Size($widestRun, $crossSum)
+            : new Size($crossSum, $widestRun);
         $box = $constraints->constrain($measured);
 
         // ── ⑥ 定位 ─────────────────────────────────────────────────
@@ -234,11 +252,11 @@ final class RenderWrap extends RenderBox implements ChildContainer
         if ($slack < 0.0) {
             $slack = 0.0;
         }
-        $rtl = $this->textDirection === \Drift\Geometry\TextDirection::Rtl;
+        $rtl = $this->textDirection === TextDirection::Rtl;
         $penCross = match ($this->runAlignment) {
             FlexAlign::Center => $slack / 2.0,
-            FlexAlign::End    => ($rtl && !$horizontal) ? 0.0 : $slack,
-            default           => ($rtl && !$horizontal) ? $slack : 0.0,
+            FlexAlign::End    => $slack,
+            default           => 0.0,
         };
         $boxMain = $horizontal ? $box->width : $box->height;
 
@@ -267,21 +285,18 @@ final class RenderWrap extends RenderBox implements ChildContainer
                     FlexAlign::End     => $free,
                     default            => 0.0,   // `Start` 与 `Stretch`（已拉满，无余量）
                 };
-                if ($rtl && !$horizontal) {
-                    // Vertical Wrap 的交叉轴是水平：RTL 下 Start/End 翻转
-                    if ($this->alignment === FlexAlign::Start) {
-                        $offset = $free;
-                    } elseif ($this->alignment === FlexAlign::End) {
-                        $offset = 0.0;
-                    }
-                }
 
                 if ($horizontal) {
-                    // 主轴是水平：RTL 下从右缘起排
+                    // 主轴是水平：RTL 从右缘起排（镜像主轴坐标）
                     $x = $rtl ? $boxMain - $penMain - $m : $penMain;
                     $child->setOffset($x, $penCross + $offset);
                 } else {
-                    $child->setOffset($penCross + $offset, $penMain);
+                    // 竖直时交叉轴是水平：先按 LTR 算，再整段镜像（列推进方向一起翻）
+                    $x = $penCross + $offset;
+                    if ($rtl) {
+                        $x = $boxCross - $x - $c;
+                    }
+                    $child->setOffset($x, $penMain);
                 }
 
                 $penMain += $m + $this->spacing;
