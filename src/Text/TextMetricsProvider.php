@@ -23,8 +23,10 @@ interface TextMetricsProvider
      * 排版（断行 + 对齐 + 行高）。
      *
      * @param float $maxWidth 逻辑单位；`INF` = 不限宽（不折行）
+     * @param bool $preserveTrailingWhitespace 编辑框传 `true`：最后一行尾空格参与几何，
+     *                                        否则输入空格后插入符不动（看起来像没上屏）
      */
-    public function layout(string $text, TextStyle $style, float $maxWidth): Paragraph;
+    public function layout(string $text, TextStyle $style, float $maxWidth, bool $preserveTrailingWhitespace = false): Paragraph;
 
     /**
      * 富文本排版（W8-5）：span 列表 → 段落。

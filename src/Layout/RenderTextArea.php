@@ -193,7 +193,7 @@ final class RenderTextArea extends RenderBox implements TextInputBox, ScrollBarH
             ? max(0.0, $inner->maxWidth - ScrollBarGeometry::THICKNESS - ScrollBarGeometry::MARGIN)
             : INF;
 
-        $this->paragraph = $this->metrics->layout($this->shownText(), $this->chrome->style, $maxWidth);
+        $this->paragraph = $this->metrics->layout($this->shownText(), $this->chrome->style, $maxWidth, true);
 
         // 多行是**块级**：有界宽就撑满（与单行"按内容宽参与 Row 分配"相反）；
         //   无界时才退回内容宽，否则空的多行框会在 `Row` 里塌成 0 宽。

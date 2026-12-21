@@ -145,7 +145,7 @@ final class RenderTextField extends RenderBox implements TextInputBox
         $inner = $constraints->deflate($this->chrome->insets);
         $maxWidth = $inner->hasBoundedWidth() ? $inner->maxWidth : INF;
 
-        $this->paragraph = $this->metrics->layout($this->shownText(), $this->chrome->style, $maxWidth);
+        $this->paragraph = $this->metrics->layout($this->shownText(), $this->chrome->style, $maxWidth, true);
 
         // ★ 宽取"内容宽"而不是"可用宽"：字段在 Row 里要按内容宽参与分配，
         //   想要撑满的调用方用 Expanded 包（与 Button 的形态一致）。
@@ -288,7 +288,7 @@ final class RenderTextField extends RenderBox implements TextInputBox
         }
 
         // 走真实排版：RTL / bidi 的视觉顺序只有段落几何知道
-        return $metrics->layout($text, $style, INF)->hitTestIndexAt($x, 0.0);
+        return $metrics->layout($text, $style, INF, true)->hitTestIndexAt($x, 0.0);
     }
 
     /** 字节偏移 ⇒ 文本区内 x（RTL 走段落视觉几何） */

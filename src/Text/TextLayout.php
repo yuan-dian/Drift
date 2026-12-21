@@ -32,6 +32,7 @@ final class TextLayout
         TextStyle $style,
         float $maxWidth,
         FontCollection $collection,
+        bool $preserveTrailingWhitespace = false,
     ): Paragraph {
         return $this->layoutRuns(
             $text,
@@ -39,6 +40,7 @@ final class TextLayout
             $style,
             $maxWidth,
             $collection,
+            $preserveTrailingWhitespace,
         );
     }
 
@@ -118,6 +120,7 @@ final class TextLayout
         TextStyle $style,
         float $maxWidth,
         FontCollection $collection,
+        bool $preserveTrailingWhitespace = false,
     ): Paragraph {
         $align = $style->align;
         $maxLines = $style->maxLines;
@@ -163,8 +166,8 @@ final class TextLayout
         // （标签、单元格、按钮文字），而断行循环的每字符成本是塑形的两倍。
         // 累加顺序与 `breakLines()` 内的 `$pen` 完全一致 ⇒ 两者不会在边界上分歧。
         $ranges = $maxWidth >= $cum[$i] && !LineBreaker::hasHardBreak($text)
-            ? $this->trimWhitespace([[0, $i]], $glyphs)
-            : $this->breakLines($glyphs, $spacing, $maxWidth, LineBreaker::scan($text));
+            ? $this->trimWhitespace([[0, $i]], $glyphs, $preserveTrailingWhitespace)
+            : $this->breakLines($glyphs, $spacing, $maxWidth, LineBreaker::scan($text), $preserveTrailingWhitespace);
         $count = $i;
         $ellipsisLine = -1;
         if ($maxLines > 0 && count($ranges) > $maxLines) {
@@ -259,7 +262,7 @@ final class TextLayout
      * @param list<float> $spacing 每字形的字距（同 run 内相同，摊平时按字形存一份）
      * @return list<array{0: int, 1: int}> 每行的 [起, 止) 在 `$glyphs` 上的下标
      */
-    private function breakLines(array $glyphs, array $spacing, float $maxWidth, LineBreaks $breaks): array
+    private function breakLines(array $glyphs, array $spacing, float $maxWidth, LineBreaks $breaks, bool $preserveTrailingWhitespace = false): array
     {
         $count = \count($glyphs);
         if ($count === 0) {
@@ -315,7 +318,7 @@ final class TextLayout
 
         $lines[] = [$lineStart, $count];
 
-        return $this->trimWhitespace($lines, $glyphs);
+        return $this->trimWhitespace($lines, $glyphs, $preserveTrailingWhitespace);
     }
 
     /**
@@ -342,16 +345,22 @@ final class TextLayout
     /**
      * 行首 / 行尾空白不参与排版：断点落在空白之后，所以空白会留成上一行的尾部。
      *
+     * ★ 编辑框要保留**最后一行**的尾空白：用户刚打下的空格必须把插入符推过去，
+     *   否则看起来像"空格没上屏、下个字才跳"。中间行仍裁，换行点空白不占宽。
+     *
      * @param list<array{0: int, 1: int}> $lines
      * @param list<Glyph> $glyphs
      * @return list<array{0: int, 1: int}>
      */
-    private function trimWhitespace(array $lines, array $glyphs): array
+    private function trimWhitespace(array $lines, array $glyphs, bool $preserveLastLine = false): array
     {
         $trimmed = [];
+        $last = \count($lines) - 1;
         foreach ($lines as $position => [$start, $end]) {
-            while ($end > $start && Utf8::isWhitespace($glyphs[$end - 1]->codepoint)) {
-                $end--;
+            if (!($preserveLastLine && $position === $last)) {
+                while ($end > $start && Utf8::isWhitespace($glyphs[$end - 1]->codepoint)) {
+                    $end--;
+                }
             }
             if ($position > 0) {
                 while ($start < $end && Utf8::isWhitespace($glyphs[$start]->codepoint)) {

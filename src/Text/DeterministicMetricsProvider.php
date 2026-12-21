@@ -43,11 +43,11 @@ final class DeterministicMetricsProvider implements TextMetricsProvider
         $this->layout = new TextLayout($shaper);
     }
 
-    public function layout(string $text, TextStyle $style, float $maxWidth): Paragraph
+    public function layout(string $text, TextStyle $style, float $maxWidth, bool $preserveTrailingWhitespace = false): Paragraph
     {
         return $this->remember(
-            Paragraph::keyFor($text, $style, $maxWidth),
-            fn(): Paragraph => $this->layout->layout($text, $style, $maxWidth, $this->collection),
+            Paragraph::keyFor($text, $style, $maxWidth, $preserveTrailingWhitespace),
+            fn(): Paragraph => $this->layout->layout($text, $style, $maxWidth, $this->collection, $preserveTrailingWhitespace),
         );
     }
 

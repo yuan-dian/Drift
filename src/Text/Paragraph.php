@@ -39,12 +39,13 @@ final readonly class Paragraph
      * ★ `TextMetricsProvider` 排版前就要算键，所以只暴露静态版 —— 结果对象的实例
      *   缓存键没有消费者，留着只会多一处"看起来能用"的承诺（A106 复审）。
      */
-    public static function keyFor(string $text, TextStyle $style, float $maxWidth): string
+    public static function keyFor(string $text, TextStyle $style, float $maxWidth, bool $preserveTrailingWhitespace = false): string
     {
         return implode("\x1f", [
             $text,
             $style->cacheKey(),
             (string) $maxWidth,
+            $preserveTrailingWhitespace ? '1' : '0',
         ]);
     }
 
