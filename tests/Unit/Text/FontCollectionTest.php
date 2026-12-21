@@ -97,6 +97,36 @@ final class FontCollectionTest extends TestCase
         self::assertSame($regular, $collection->resolve($family, FontWeight::Regular, FontSlant::Normal)[0], '回到第一次问的那条仍是它');
     }
 
+    public function testFallbackFacesAppendToEveryChain(): void
+    {
+        $glyphs = DeterministicFontData::latin();
+        $primary = BitmapFontFace::fromGlyphs('sans', FontWeight::Regular, FontSlant::Normal, 32, 28, 4, 0, $glyphs);
+        $emoji = BitmapFontFace::fromGlyphs('emoji', FontWeight::Regular, FontSlant::Normal, 16, 14, 2, 0, [0x1F600 => ['#']]);
+
+        $collection = new DeterministicFontCollection(['sans' => [$primary]], new NotdefFontFace(), 'sans', [$emoji]);
+        $family = FontFamily::sans();
+        $weight = FontWeight::Regular;
+        $slant = FontSlant::Normal;
+
+        self::assertSame([$primary, $emoji], $collection->resolve($family, $weight, $slant), '回退面追加在主链末尾');
+        self::assertSame($primary, $collection->faceFor(0x41, $family, $weight, $slant), '主链覆盖时优先主链');
+        self::assertSame($emoji, $collection->faceFor(0x1F600, $family, $weight, $slant), '主链缺字落到全局回退面');
+        self::assertSame(
+            [],
+            $collection->resolve(FontFamily::named('not-registered'), $weight, $slant),
+            '显式家族名未注册仍返回空（不借回退面）',
+        );
+    }
+
+    public function testManagerFallbackReachesCollection(): void
+    {
+        $manager = DeterministicFontManager::standard();
+        $emoji = BitmapFontFace::fromGlyphs('emoji', FontWeight::Regular, FontSlant::Normal, 16, 14, 2, 0, [0x1F600 => ['#']]);
+        $manager->registerFallback($emoji);
+
+        self::assertContains($emoji, $manager->collection()->resolve(FontFamily::sans(), FontWeight::Regular, FontSlant::Normal));
+    }
+
     public function testWidthIsPartOfRankingAndCacheKey(): void
     {
         $glyphs = DeterministicFontData::latin();

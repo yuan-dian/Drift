@@ -8,6 +8,7 @@ use Drift\Geometry\DamageRegion;
 use Drift\Geometry\Matrix2D;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Scale;
+use Drift\Text\ColorGlyphFace;
 use Drift\Text\GlyphBitmap;
 use Drift\Text\Paragraph;
 
@@ -28,6 +29,9 @@ use Drift\Text\Paragraph;
  */
 final class RasterCanvas implements SurfaceCanvas
 {
+    /** @var array<string, true> 非 COLR 彩色字形只提示一次 */
+    private static array $colorFallbackWarned = [];
+
     private string $pixels;
     private float $offsetX = 0.0;
     private float $offsetY = 0.0;
@@ -504,6 +508,9 @@ final class RasterCanvas implements SurfaceCanvas
         foreach ($paragraph->lines as $line) {
             $baseline = $originY + $line->baseline;
             $pen = $originX + $line->offsetX;
+            // 彩色图层走 drawPath（画布自己叠偏移与缩放），所以路径笔位不含 offset
+            $pathPen = $x + $line->offsetX;
+            $pathBaseline = $y + $line->baseline;
 
             foreach ($line->runs as $run) {
                 // 每个 run 自己的颜色与字号；`-1` = 用整段的 Paint
@@ -511,8 +518,32 @@ final class RasterCanvas implements SurfaceCanvas
                 $pixelSize = $this->scale->deviceLength((float) $run->style->size);
                 $fontKey = $run->face->fontKey();
                 $cache = $this->rasterCache;
+                $colorFace = $run->face instanceof ColorGlyphFace ? $run->face : null;
 
                 foreach ($run->glyphs as $glyph) {
+                    if ($colorFace !== null) {
+                        $layers = $colorFace->colorGlyphLayers($glyph->glyphId);
+                        if ($layers !== null) {
+                            $this->drawColorGlyphLayers(
+                                $layers,
+                                $runColor,
+                                $pathPen + $glyph->offsetX,
+                                $pathBaseline + $glyph->offsetY,
+                                (float) $run->style->size,
+                            );
+                            $pen += $glyph->advance;
+                            $pathPen += $glyph->advance;
+                            continue;
+                        }
+                        $format = $colorFace->colorFormat();
+                        if ($format !== null && $format !== 'colr' && !isset(self::$colorFallbackWarned[$fontKey])) {
+                            self::$colorFallbackWarned[$fontKey] = true;
+                            Errors::report(
+                                '软光栅不解析 ' . $format . ' 彩色字形（' . $fontKey . '）—— 彩色 emoji 请用 Skia 后端',
+                                Errors::DIAGNOSTIC,
+                            );
+                        }
+                    }
                     $bitmap = null;
                     $mask = null;
                     if ($cache !== null) {
@@ -538,8 +569,44 @@ final class RasterCanvas implements SurfaceCanvas
                         }
                     }
                     $pen += $glyph->advance;
+                    $pathPen += $glyph->advance;
                 }
             }
+        }
+    }
+
+    /**
+     * 彩色字形图层（COLR v0）：每层一个调色板色 + em 空间轮廓，填进软光栅。
+     *
+     * 轮廓坐标 y 向上、原点在笔位基线、单位 1em；转逻辑坐标后交给 `drawPath`
+     * （画布统一施加偏移/缩放/裁剪/路径缓存）。`argb = -1` 用文字前景色。
+     *
+     * @param list<array{argb: int, contours: list<list<array{float, float}>>}> $layers
+     */
+    private function drawColorGlyphLayers(array $layers, Color $foreground, float $penX, float $baselineY, float $fontSize): void
+    {
+        foreach ($layers as $layer) {
+            $argb = $layer['argb'];
+            $color = $argb >= 0 ? Color::fromArgb($argb) : $foreground;
+            if ($color->a === 0) {
+                continue;
+            }
+            $path = Path::create();
+            foreach ($layer['contours'] as $contour) {
+                $count = \count($contour);
+                if ($count < 2) {
+                    continue;
+                }
+                $path->moveTo($penX + $contour[0][0] * $fontSize, $baselineY - $contour[0][1] * $fontSize);
+                for ($i = 1; $i < $count; $i++) {
+                    $path->lineTo($penX + $contour[$i][0] * $fontSize, $baselineY - $contour[$i][1] * $fontSize);
+                }
+                $path->close();
+            }
+            if ($path->isEmpty()) {
+                continue;
+            }
+            $this->drawPath($path, Paint::fill($color));
         }
     }
 

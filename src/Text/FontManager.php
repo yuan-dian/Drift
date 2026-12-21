@@ -17,6 +17,9 @@ interface FontManager
 {
     public function registerFace(FontFace $face): void;
 
+    /** 注册全局回退面（彩色 / emoji 字体等）：每条解析链末尾追加，主链缺字时落到它 */
+    public function registerFallback(FontFace $face): void;
+
     /** 从字体文件注册（faceIndex 支持 TTC 合集） */
     public function registerFile(string $path, int $faceIndex = 0): void;
 

@@ -173,14 +173,21 @@ final class AppScope
             $ttf = TtfFace::fromFile($fontPath, [$latin, $cjk], 'sans');
             if ($ttf !== null) {
                 $manager->registerFace($ttf);
+                if ($ttf->colorFormat() !== null) {
+                    $manager->registerFallback($ttf);
+                }
                 ++$registered;
             }
         }
-        // 枚举全部字体面（含 TTC）：按字体自带家族名注册，供 named 家族与样式匹配
+        // 枚举全部字体面（含 TTC）：按字体自带家族名注册，供 named 家族与样式匹配；
+        // 彩色字体（emoji）另挂全局回退链 —— 任何家族缺字都落到它
         foreach (FontLocator::faceFiles($exeDir) as [$fontPath, $faceIndex]) {
             $ttf = TtfFace::fromFile($fontPath, [$latin, $cjk], null, $faceIndex);
             if ($ttf !== null) {
                 $manager->registerFace($ttf);
+                if ($ttf->colorFormat() !== null) {
+                    $manager->registerFallback($ttf);
+                }
                 ++$registered;
             }
         }

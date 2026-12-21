@@ -31,11 +31,13 @@ final class DeterministicFontCollection implements FontCollection
 
     /**
      * @param array<string, list<FontFace>> $chains 家族名 → 回退链
+     * @param list<FontFace> $fallback 全局回退面（彩色 / emoji 字体等），追加在每条链末尾
      */
     public function __construct(
         private readonly array $chains,
         private readonly FontFace $notdef,
         private readonly string $defaultFamily = 'sans',
+        private readonly array $fallback = [],
     ) {
     }
 
@@ -78,6 +80,11 @@ final class DeterministicFontCollection implements FontCollection
         $faces = [];
         foreach ($ranked as $entry) {
             $faces[] = $entry[4];
+        }
+        foreach ($this->fallback as $face) {
+            if (!\in_array($face, $faces, true)) {
+                $faces[] = $face;
+            }
         }
 
         return $this->resolved[$name][$logical][$weightValue][$slantValue][$widthValue][$variationKey] = $faces;

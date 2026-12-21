@@ -18,6 +18,10 @@ final class DeterministicFontManager implements FontManager
 {
     /** @var list<FontFace> */
     private array $faces = [];
+
+    /** @var list<FontFace> */
+    private array $fallbacks = [];
+
     private ?FontCollection $collection = null;
 
     /**
@@ -86,6 +90,12 @@ final class DeterministicFontManager implements FontManager
         $this->collection = null; // 链按注册序构成，注册后必须重建
     }
 
+    public function registerFallback(FontFace $face): void
+    {
+        $this->fallbacks[] = $face;
+        $this->collection = null;
+    }
+
     public function registerFile(string $path, int $faceIndex = 0): void
     {
         $face = TtfFace::fromFile($path, [], null, $faceIndex);
@@ -114,7 +124,7 @@ final class DeterministicFontManager implements FontManager
             foreach ($this->faces as $face) {
                 $chains[$face->familyName()][] = $face;
             }
-            $this->collection = new DeterministicFontCollection($chains, new NotdefFontFace());
+            $this->collection = new DeterministicFontCollection($chains, new NotdefFontFace(), 'sans', $this->fallbacks);
         }
         return $this->collection;
     }

@@ -33,7 +33,7 @@ use Drift\Errors;
  *
  * @api
  */
-final class TtfFace implements VariableFontFace
+final class TtfFace implements VariableFontFace, ColorGlyphFace
 {
     /** @var array<string, array{int, int}> 表 tag → [文件内偏移, 长度] */
     private array $tables = [];
@@ -64,6 +64,33 @@ final class TtfFace implements VariableFontFace
     private string $family;
 
     private ?string $resolvedFamily = null;
+
+    private ?string $colorFormat = null;
+
+    private int $indexToLocFormat = 0;
+
+    private ?int $numGlyphs = null;
+
+    private bool $colorReady = false;
+
+    /** @var array<int, array{int, int}> COLR 基字形 → [首层下标, 层数] */
+    private array $colorBase = [];
+
+    /** @var list<array{int, int}> COLR 层记录 [图层字形号, 调色板下标] */
+    private array $colorLayers = [];
+
+    /** @var list<int> CPAL 调色板 0（argb） */
+    private array $palette = [];
+
+    /** @var array<int, array|false> 基字形 → 图层（false = 非彩色） */
+    private array $colorGlyphCache = [];
+
+    private ?string $glyfData = null;
+
+    private ?string $locaData = null;
+
+    /** @var array<int, list<list<array{float, float}>>|false> 字形号 → 原始轮廓（字体单位，y 向上） */
+    private array $outlineCache = [];
 
     // ── cmap 惰性状态 ──────────────────────────────────────────────────
     private bool $cmapReady = false;
@@ -312,6 +339,54 @@ final class TtfFace implements VariableFontFace
         return $this->derived[$key] = $face;
     }
 
+    public function colorFormat(): ?string
+    {
+        return $this->colorFormat;
+    }
+
+    public function colorGlyphLayers(int $glyphId): ?array
+    {
+        if ($this->colorFormat !== 'colr') {
+            return null;
+        }
+        $cached = $this->colorGlyphCache[$glyphId] ?? null;
+        if ($cached !== null) {
+            return $cached === false ? null : $cached;
+        }
+        $this->ensureColor();
+        $range = $this->colorBase[$glyphId] ?? null;
+        $layers = [];
+        if ($range !== null) {
+            [$first, $count] = $range;
+            for ($i = 0; $i < $count; $i++) {
+                $record = $this->colorLayers[$first + $i] ?? null;
+                if ($record === null) {
+                    break;
+                }
+                $raw = $this->outlineForGlyph($record[0]);
+                if ($raw === null || $raw === []) {
+                    continue;
+                }
+                $contours = [];
+                foreach ($raw as $contour) {
+                    $points = [];
+                    foreach ($contour as [$x, $y]) {
+                        $points[] = [$x / (float) $this->upem, $y / (float) $this->upem];
+                    }
+                    $contours[] = $points;
+                }
+                $paletteIndex = $record[1];
+                $layers[] = [
+                    'argb' => $paletteIndex === 0xFFFF ? -1 : ($this->palette[$paletteIndex] ?? 0),
+                    'contours' => $contours,
+                ];
+            }
+        }
+        $this->colorGlyphCache[$glyphId] = $layers === [] ? false : $layers;
+
+        return $layers === [] ? null : $layers;
+    }
+
     public function metrics(): FontMetrics
     {
         return $this->metrics;
@@ -517,6 +592,7 @@ final class TtfFace implements VariableFontFace
         if ((self::u16($head, 44) & 0x0002) !== 0) {
             $this->slant = FontSlant::Italic;
         }
+        $this->indexToLocFormat = self::i16($head, 50);
 
         $hhea = $this->readTable($handle, 'hhea');
         if ($hhea === null || \strlen($hhea) < 36) {
@@ -563,6 +639,17 @@ final class TtfFace implements VariableFontFace
         $fvar = $this->readTable($handle, 'fvar');
         if ($fvar !== null) {
             $this->axes = self::axesFromFvar($fvar);
+        }
+        $maxp = $this->readTable($handle, 'maxp');
+        if ($maxp !== null && \strlen($maxp) >= 6) {
+            $this->numGlyphs = self::u16($maxp, 4);
+        }
+        if (isset($this->tables['COLR'], $this->tables['CPAL'])) {
+            $this->colorFormat = 'colr';
+        } elseif (isset($this->tables['CBDT'], $this->tables['CBLC'])) {
+            $this->colorFormat = 'cbdt';
+        } elseif (isset($this->tables['sbix'])) {
+            $this->colorFormat = 'sbix';
         }
 
         return true;
@@ -886,6 +973,407 @@ final class TtfFace implements VariableFontFace
         return $gid === 0 ? 0 : (($gid + $delta) & 0xFFFF);
     }
 
+    // ─────────────────────────────── COLR / glyf ───────────────────────────────
+
+    /** 读 COLR v0 基字形/层记录与 CPAL 调色板 0（只读一次） */
+    private function ensureColor(): void
+    {
+        if ($this->colorReady) {
+            return;
+        }
+        $this->colorReady = true;
+        $handle = @\fopen($this->path, 'rb');
+        if ($handle === false) {
+            return;
+        }
+        $colr = $this->readTable($handle, 'COLR');
+        $cpal = $this->readTable($handle, 'CPAL');
+        @\fclose($handle);
+        if ($colr === null || $cpal === null || \strlen($colr) < 14 || \strlen($cpal) < 14) {
+            return;
+        }
+        $numBase = self::u16($colr, 2);
+        $baseOffset = self::u32($colr, 4);
+        $layerOffset = self::u32($colr, 8);
+        $numLayers = self::u16($colr, 12);
+        $colrLen = \strlen($colr);
+        for ($i = 0; $i < $numBase; $i++) {
+            $at = $baseOffset + $i * 6;
+            if ($at + 6 > $colrLen) {
+                break;
+            }
+            $gid = self::u16($colr, $at);
+            if (!isset($this->colorBase[$gid])) {
+                $this->colorBase[$gid] = [self::u16($colr, $at + 2), self::u16($colr, $at + 4)];
+            }
+        }
+        for ($i = 0; $i < $numLayers; $i++) {
+            $at = $layerOffset + $i * 4;
+            if ($at + 4 > $colrLen) {
+                break;
+            }
+            $this->colorLayers[] = [self::u16($colr, $at), self::u16($colr, $at + 2)];
+        }
+
+        // CPAL v0：palette 0 起始下标在 12；颜色记录 BGRA
+        $entries = self::u16($cpal, 2);
+        $numRecords = self::u16($cpal, 6);
+        $recordsOffset = self::u32($cpal, 8);
+        $start = self::u16($cpal, 12);
+        $cpalLen = \strlen($cpal);
+        for ($i = 0; $i < $entries; $i++) {
+            if ($start + $i >= $numRecords) {
+                break;
+            }
+            $at = $recordsOffset + ($start + $i) * 4;
+            if ($at + 4 > $cpalLen) {
+                break;
+            }
+            $b = \ord($cpal[$at]);
+            $g = \ord($cpal[$at + 1]);
+            $r = \ord($cpal[$at + 2]);
+            $a = \ord($cpal[$at + 3]);
+            $this->palette[] = ($a << 24) | ($r << 16) | ($g << 8) | $b;
+        }
+    }
+
+    private function ensureGlyf(): bool
+    {
+        if ($this->glyfData !== null) {
+            return true;
+        }
+        if ($this->numGlyphs === null) {
+            return false;
+        }
+        $handle = @\fopen($this->path, 'rb');
+        if ($handle === false) {
+            return false;
+        }
+        $loca = $this->readTable($handle, 'loca');
+        $glyf = $this->readTable($handle, 'glyf');
+        @\fclose($handle);
+        if ($loca === null || $glyf === null) {
+            return false;
+        }
+        $this->locaData = $loca;
+        $this->glyfData = $glyf;
+
+        return true;
+    }
+
+    private function locaOffset(int $index): ?int
+    {
+        if ($index < 0 || $this->numGlyphs === null || $index > $this->numGlyphs || $this->locaData === null) {
+            return null;
+        }
+        if ($this->indexToLocFormat === 0) {
+            $at = $index * 2;
+            if ($at + 2 > \strlen($this->locaData)) {
+                return null;
+            }
+
+            return self::u16($this->locaData, $at) * 2;
+        }
+        $at = $index * 4;
+        if ($at + 4 > \strlen($this->locaData)) {
+            return null;
+        }
+
+        return self::u32($this->locaData, $at);
+    }
+
+    /**
+     * 字形轮廓（字体单位，y 向上，已扁平化为折线）。
+     *
+     * @return list<list<array{float, float}>>|null
+     */
+    private function outlineForGlyph(int $glyphId, int $depth = 0): ?array
+    {
+        if ($depth > 8 || $glyphId < 0) {
+            return null;
+        }
+        $cached = $this->outlineCache[$glyphId] ?? null;
+        if ($cached !== null) {
+            return $cached === false ? null : $cached;
+        }
+        if (!$this->ensureGlyf()) {
+            return null;
+        }
+        $start = $this->locaOffset($glyphId);
+        $end = $this->locaOffset($glyphId + 1);
+        if ($start === null || $end === null || $end <= $start || $end > \strlen((string) $this->glyfData)) {
+            $this->outlineCache[$glyphId] = false;
+
+            return null;
+        }
+        $glyph = \substr((string) $this->glyfData, $start, $end - $start);
+        if (\strlen($glyph) < 10) {
+            $this->outlineCache[$glyphId] = false;
+
+            return null;
+        }
+        $numberOfContours = self::i16($glyph, 0);
+        $contours = $numberOfContours >= 0
+            ? $this->simpleGlyphContours($glyph, $numberOfContours)
+            : $this->compositeGlyphContours($glyph, $depth);
+        $this->outlineCache[$glyphId] = $contours === [] ? false : $contours;
+
+        return $contours === [] ? null : $contours;
+    }
+
+    /** @return list<list<array{float, float}>> */
+    private function simpleGlyphContours(string $glyph, int $numberOfContours): array
+    {
+        $len = \strlen($glyph);
+        if ($numberOfContours === 0 || $len < 10) {
+            return [];
+        }
+        $pos = 10;
+        $endPts = [];
+        for ($i = 0; $i < $numberOfContours; $i++) {
+            if ($pos + 2 > $len) {
+                return [];
+            }
+            $endPts[] = self::u16($glyph, $pos);
+            $pos += 2;
+        }
+        $numPoints = $endPts[$numberOfContours - 1] + 1;
+        if ($numPoints <= 0 || $pos + 2 > $len) {
+            return [];
+        }
+        $pos += 2 + self::u16($glyph, $pos);
+        if ($pos > $len) {
+            return [];
+        }
+        $flags = [];
+        while (\count($flags) < $numPoints) {
+            if ($pos >= $len) {
+                return [];
+            }
+            $flag = \ord($glyph[$pos++]);
+            $flags[] = $flag;
+            if (($flag & 0x08) !== 0) {
+                if ($pos >= $len) {
+                    return [];
+                }
+                $repeat = \ord($glyph[$pos++]);
+                for ($r = 0; $r < $repeat && \count($flags) < $numPoints; $r++) {
+                    $flags[] = $flag;
+                }
+            }
+        }
+        $xs = [];
+        $x = 0;
+        foreach ($flags as $flag) {
+            if (($flag & 0x02) !== 0) {
+                if ($pos >= $len) {
+                    return [];
+                }
+                $dx = \ord($glyph[$pos++]);
+                if (($flag & 0x10) === 0) {
+                    $dx = -$dx;
+                }
+            } elseif (($flag & 0x10) !== 0) {
+                $dx = 0;
+            } else {
+                if ($pos + 2 > $len) {
+                    return [];
+                }
+                $dx = self::i16($glyph, $pos);
+                $pos += 2;
+            }
+            $x += $dx;
+            $xs[] = $x;
+        }
+        $ys = [];
+        $y = 0;
+        foreach ($flags as $flag) {
+            if (($flag & 0x04) !== 0) {
+                if ($pos >= $len) {
+                    return [];
+                }
+                $dy = \ord($glyph[$pos++]);
+                if (($flag & 0x20) === 0) {
+                    $dy = -$dy;
+                }
+            } elseif (($flag & 0x20) !== 0) {
+                $dy = 0;
+            } else {
+                if ($pos + 2 > $len) {
+                    return [];
+                }
+                $dy = self::i16($glyph, $pos);
+                $pos += 2;
+            }
+            $y += $dy;
+            $ys[] = $y;
+        }
+        $contours = [];
+        $first = 0;
+        foreach ($endPts as $last) {
+            if ($last < $first || $last >= $numPoints) {
+                break;
+            }
+            $points = [];
+            for ($i = $first; $i <= $last; $i++) {
+                $points[] = [(float) $xs[$i], (float) $ys[$i], ($flags[$i] & 0x01) !== 0];
+            }
+            $flat = self::flattenTrueTypeContour($points);
+            if (\count($flat) >= 3) {
+                $contours[] = $flat;
+            }
+            $first = $last + 1;
+        }
+
+        return $contours;
+    }
+
+    /** @return list<list<array{float, float}>> */
+    private function compositeGlyphContours(string $glyph, int $depth): array
+    {
+        $len = \strlen($glyph);
+        $pos = 10;
+        $out = [];
+        $guard = 0;
+        while ($pos + 4 <= $len && $guard++ < 64) {
+            $flags = self::u16($glyph, $pos);
+            $glyphIndex = self::u16($glyph, $pos + 2);
+            $pos += 4;
+            $dx = 0;
+            $dy = 0;
+            if (($flags & 0x0001) !== 0) {
+                if ($pos + 4 > $len) {
+                    break;
+                }
+                if (($flags & 0x0002) !== 0) {
+                    $dx = self::i16($glyph, $pos);
+                    $dy = self::i16($glyph, $pos + 2);
+                }
+                $pos += 4;
+            } else {
+                if ($pos + 2 > $len) {
+                    break;
+                }
+                if (($flags & 0x0002) !== 0) {
+                    $dx = self::i8($glyph, $pos);
+                    $dy = self::i8($glyph, $pos + 1);
+                }
+                $pos += 2;
+            }
+            $a = 1.0;
+            $b = 0.0;
+            $c = 0.0;
+            $d = 1.0;
+            if (($flags & 0x0008) !== 0) {
+                if ($pos + 2 > $len) {
+                    break;
+                }
+                $a = $d = self::f2dot14($glyph, $pos);
+                $pos += 2;
+            } elseif (($flags & 0x0040) !== 0) {
+                if ($pos + 4 > $len) {
+                    break;
+                }
+                $a = self::f2dot14($glyph, $pos);
+                $d = self::f2dot14($glyph, $pos + 2);
+                $pos += 4;
+            } elseif (($flags & 0x0080) !== 0) {
+                if ($pos + 8 > $len) {
+                    break;
+                }
+                $a = self::f2dot14($glyph, $pos);
+                $b = self::f2dot14($glyph, $pos + 2);
+                $c = self::f2dot14($glyph, $pos + 4);
+                $d = self::f2dot14($glyph, $pos + 6);
+                $pos += 8;
+            }
+            $component = $this->outlineForGlyph($glyphIndex, $depth + 1);
+            if ($component !== null) {
+                foreach ($component as $contour) {
+                    $moved = [];
+                    foreach ($contour as [$px, $py]) {
+                        $moved[] = [$a * $px + $c * $py + $dx, $b * $px + $d * $py + $dy];
+                    }
+                    $out[] = $moved;
+                }
+            }
+            if (($flags & 0x0020) === 0) {
+                break;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * TrueType 二次曲线轮廓 → 折线（首尾点按 on-curve 标记推导隐含中点）。
+     *
+     * @param list<array{float, float, bool}> $points
+     * @return list<array{float, float}>
+     */
+    private static function flattenTrueTypeContour(array $points): array
+    {
+        $n = \count($points);
+        if ($n < 2) {
+            return [];
+        }
+        $startIdx = -1;
+        for ($i = 0; $i < $n; $i++) {
+            if ($points[$i][2]) {
+                $startIdx = $i;
+                break;
+            }
+        }
+        if ($startIdx < 0) {
+            $seq = [[($points[$n - 1][0] + $points[0][0]) / 2.0, ($points[$n - 1][1] + $points[0][1]) / 2.0, true]];
+            for ($i = 0; $i < $n; $i++) {
+                $seq[] = $points[$i];
+            }
+        } else {
+            $seq = [];
+            for ($i = 0; $i < $n; $i++) {
+                $seq[] = $points[($startIdx + $i) % $n];
+            }
+        }
+        $m = \count($seq);
+        $flat = [[$seq[0][0], $seq[0][1]]];
+        $i = 1;
+        while ($i < $m) {
+            $p = $seq[$i];
+            if ($p[2]) {
+                $flat[] = [$p[0], $p[1]];
+                $i++;
+                continue;
+            }
+            $next = $i + 1 < $m ? $seq[$i + 1] : $seq[0];
+            if ($next[2]) {
+                self::flattenQuad($flat, $p[0], $p[1], $next[0], $next[1]);
+                $i += 2;
+            } else {
+                self::flattenQuad($flat, $p[0], $p[1], ($p[0] + $next[0]) / 2.0, ($p[1] + $next[1]) / 2.0);
+                $i++;
+            }
+        }
+
+        return $flat;
+    }
+
+    /** @param list<array{float, float}> $flat */
+    private static function flattenQuad(array &$flat, float $cx, float $cy, float $px, float $py): void
+    {
+        $x0 = $flat[\count($flat) - 1][0];
+        $y0 = $flat[\count($flat) - 1][1];
+        $segments = 8;
+        for ($t = 1; $t <= $segments; $t++) {
+            $k = (float) $t / (float) $segments;
+            $u = 1.0 - $k;
+            $flat[] = [
+                $u * $u * $x0 + 2.0 * $u * $k * $cx + $k * $k * $px,
+                $u * $u * $y0 + 2.0 * $u * $k * $cy + $k * $k * $py,
+            ];
+        }
+    }
+
     /** hmtx：前 numberOfHMetrics 项各 4 字节（advance + lsb），之后沿用最后一项 */
     private function advanceUnits(int $glyphId): int
     {
@@ -916,6 +1404,19 @@ final class TtfFace implements VariableFontFace
         $value = self::u16($data, $offset);
 
         return $value >= 0x8000 ? $value - 0x10000 : $value;
+    }
+
+    private static function i8(string $data, int $offset): int
+    {
+        $value = \ord($data[$offset]);
+
+        return $value >= 0x80 ? $value - 0x100 : $value;
+    }
+
+    /** F2Dot14（2.14 定点数，复合字形变换矩阵用） */
+    private static function f2dot14(string $data, int $offset): float
+    {
+        return self::i16($data, $offset) / 16384.0;
     }
 
     private static function u32(string $data, int $offset): int

@@ -38,7 +38,7 @@
 | 文本 bidi | UAX#9 必备 + 布局方向性 | UAX#9 单段落解析 + 视觉重排 + 方向化类型与子树语境已落地（A278）；混合方向编辑的方向键仍按段落方向镜像 | A129「不做 RTL」 | **已落地**：官方 BidiCharacterTest / BidiTest 全量判据；方向性贯通文本、布局与输入控件 |
 | 文本断行 | UAX#14 完整 + 本地化规则 | UAX#14 默认规则集（Unicode 16.0，生成数据表 + 官方 LineBreakTest 全量判据，A276）；本地化 tailoring 未做 | 「完整 UAX#14 等需求」 | **已落地**：默认规则覆盖泰/高棉/老挝/缅甸的 SA 与全部禁则；日/韩/泰 tailoring 按需 |
 | Unicode 数据 | ICU 或等价完整数据（bidi/break/script/normalize） | UAX#29 子集 + 自研表 | 「不引入 ICU」 | **需重估**：体积是选型问题（ICU 子集 / fribidi + libunibreak + 小表），不是能力上限 |
-| 字体 | 系统枚举（含 ttc）+ 样式匹配 + 彩色 emoji + 可变字体 + OpenType 特性 | 包内 Regular/Bold + 系统硬编码白名单单 face；无斜体面、不解析 ttc、无彩色 emoji | 路线图「字体资产补齐」 | **严重低估**：`withSlant(Italic)` 静默回落直立；系统字体覆盖窄；emoji 无彩色 |
+| 字体 | 系统枚举（含 ttc）+ 样式匹配 + 彩色 emoji + 可变字体 + OpenType 特性 | 系统枚举与样式匹配、TTC/可变字体、script 分段/特性（A281）、彩色 emoji（A282）已落地；`FontLocator::faceFiles()` 扫全部 face、`ColorGlyphFace` 给软光栅 COLR 图层，Skia 原生画彩色 | 路线图「字体资产补齐」 | **已落地**：彩色字形按 `glyphId` 交给后端，软光栅只解析 COLR v0 并对 CBDT/sbix 诊断降级 |
 | 布局边界 | 自动 relayout boundary | 整树走查（A6 实测 10.6k 盒越线） | A6「不做显式边界」 | **部分对**：不做显式边界对，自动边界（Flutter 式）是终态且与图层树配套 |
 | 线程/帧节奏 | UI 产场景，光栅/合成异步，vsync | 单线程同帧 settle→layout→paint→present | 单线程亲和 | **可后置**：先做不可变场景/损伤/异步 present，线程分离受 AOT 约束后置 |
 | 平台完整 | 三平台语义树 + IME marked text/preedit | Win32 UIA 部分；X11/macOS 无语义树；macOS 无 `NSTextInputClient` | A261/A188 延后 | **终态必补**：属平台层，与渲染栈并行 |
@@ -50,7 +50,7 @@
 | 期 | 状态 | 落点 | 验收 |
 |---|---|---|---|
 | P0 文本 LTR 基础 | ✅ | 中立字形、HarfBuzz 整形、按字素回退/断行/命中/编辑、DPR 无关布局 | 字素五环 + `TextDprRasterTest` 已有判据 |
-| P1 文本正确性补全 | 进行中（UAX #14 断行 A276、UAX #9 bidi 与方向性 A278、字体身份与样式匹配 / TTC / 可变字体 / script 分段 / OpenType 特性 A281 已落地） | UAX#14 完整断行（✅）；UAX#9 bidi + 布局方向性（✅）；系统字体枚举（含 ttc）+ 样式匹配 weight/slant/width（✅ `FontLocator::faceFiles` / `FontWidth` / `VariableFontFace`）；可变字体（✅ fvar 轴坐标进 `fontKey` + 桥施加）；script 分段（✅ UAX #24 `ScriptData`）；OpenType 特性（✅ `ShapeRequest::features`）；彩色 emoji、UAX #15 规范化（未做） | 阿拉伯/希伯来/泰语/emoji ZWJ/斜体/多字重真机判据；斜体不得静默直立 |
+| P1 文本正确性补全 | 进行中（UAX #14 断行 A276、UAX #9 bidi 与方向性 A278、字体身份与样式匹配 / TTC / 可变字体 / script 分段 / OpenType 特性 A281、彩色 emoji A282 已落地） | UAX#14 完整断行（✅）；UAX#9 bidi + 布局方向性（✅）；系统字体枚举（含 ttc）+ 样式匹配 weight/slant/width（✅ `FontLocator::faceFiles` / `FontWidth` / `VariableFontFace`）；可变字体（✅ fvar 轴坐标进 `fontKey` + 桥施加）；script 分段（✅ UAX #24 `ScriptData`）；OpenType 特性（✅ `ShapeRequest::features`）；彩色 emoji（✅ COLR v0 软光栅 + Skia 原生，ZWJ 家庭真机验证）、UAX #15 规范化（未做） | 阿拉伯/希伯来/泰语/emoji ZWJ/斜体/多字重真机判据；斜体不得静默直立 |
 | P2 重绘架构 | ✅（已落地：Scene 快照 + 损伤区 + 局部帧重放/贴屏；自动 relayout boundary + 局部布局帧；保留式图层树与离屏层；层内容光栅缓存 + 局部更新帧成本量具；设备资源表 + 字形掩码 / 图像 / 路径缓存） | CPU 档字形掩码缓存；Skia 字形沿用引擎内部 strike cache；GPU 纹理图集随 P4 | 损伤区像素与全量重绘逐字节相同；变换/透明度动画不重光栅；滚动不重绘内容；局部更新帧成本降幅可测（判据见 `DamageRegionTest` / `SceneReplayTest` / `CpuRenderDeviceTest` / `DamageFrameTest` / `RetainedLayerTest` / `LayerRasterCacheTest`；量具 `tools/local-frame-cost.php`） |
 | P3 设备与合成 | CPU 档已落地（GPU 档随 P4） | `RenderDevice` 契约 + `CpuRenderDevice`（持久后缓冲、能力协商、按损伤清屏与呈现）；GPU 档实现同一契约 | 同一 Scene 在 CPU/GPU 档位语义一致；无按具体画布类型分支；三平台贴屏不变 |
 | P4 GPU 主路径 | 待 P2/P3 | Win32 DXGI + Skia Graphite（或等价 D3D/GL 后端）；X11 Vulkan/GL；macOS Metal；瓦片/图集上 GPU；损伤合成 | GPU 主路径、CPU 回退；固定环境像素可复现；帧时间达标 |
@@ -66,8 +66,8 @@
 - 第三批已落地：保留式图层树与离屏层（Layer / OP_DRAW_LAYER / 真离屏合成 / 合成槽住保留层，见 A55）。
 - 第四批已落地：层内容光栅缓存与局部更新帧成本量具（层瓦片归设备、字节预算 LRU、平移吸附设备网格、动画/滚动帧只合成位图，见 A56；量具 `tools/local-frame-cost.php`）。
 - 第五批已落地：设备资源表与字形掩码 / 图像 / 路径缓存（层瓦片 / 字形 / 图像 / 路径共享 32MiB 预算与 LRU；软光栅字形掩码与路径几何、Skia 图像与路径句柄归设备；见 A57）。P2 CPU 档收口。
-- 下一刀：文本线 P1 剩余（彩色 emoji / UAX #15 规范化），或按排期进入 P4 GPU 主路径（GPU 纹理图集随 P4）。
-- 文本线并行推进 P1：UAX #14 断行（A276）、UAX #9 bidi 与布局方向性（A278）、字体身份 / 样式匹配 / TTC / 可变字体 / script 分段 / 特性（A281）已落地；彩色 emoji 与规范化是剩余项。
+- 下一刀：文本线 P1 剩余（UAX #15 规范化，只做只读整形输入 NFC + dual-offset），或按排期进入 P4 GPU 主路径（GPU 纹理图集随 P4）。
+- 文本线并行推进 P1：UAX #14 断行（A276）、UAX #9 bidi 与布局方向性（A278）、字体身份 / 样式匹配 / TTC / 可变字体 / script 分段 / 特性（A281）、彩色 emoji（A282）已落地；规范化是最后一项。
 
 ## 需改判（与既有裁决冲突）
 
