@@ -192,6 +192,12 @@ final class UnicodeData
         return \substr(ScriptData::CODES, $index * 4, 4);
     }
 
+    /** @internal 供同链生成器表（规范化等）复用解码器 */
+    public static function decodeTable(string $data): array
+    {
+        return self::decode($data);
+    }
+
     /**
      * varint 差分三元组 → 扁平 `[start, end, value, ...]`（与 `tools/ucd.py` 同式）。
      *

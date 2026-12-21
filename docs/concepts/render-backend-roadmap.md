@@ -50,7 +50,7 @@
 | 期 | 状态 | 落点 | 验收 |
 |---|---|---|---|
 | P0 文本 LTR 基础 | ✅ | 中立字形、HarfBuzz 整形、按字素回退/断行/命中/编辑、DPR 无关布局 | 字素五环 + `TextDprRasterTest` 已有判据 |
-| P1 文本正确性补全 | 进行中（UAX #14 断行 A276、UAX #9 bidi 与方向性 A278、字体身份与样式匹配 / TTC / 可变字体 / script 分段 / OpenType 特性 A281、彩色 emoji A282 已落地） | UAX#14 完整断行（✅）；UAX#9 bidi + 布局方向性（✅）；系统字体枚举（含 ttc）+ 样式匹配 weight/slant/width（✅ `FontLocator::faceFiles` / `FontWidth` / `VariableFontFace`）；可变字体（✅ fvar 轴坐标进 `fontKey` + 桥施加）；script 分段（✅ UAX #24 `ScriptData`）；OpenType 特性（✅ `ShapeRequest::features`）；彩色 emoji（✅ COLR v0 软光栅 + Skia 原生，ZWJ 家庭真机验证）、UAX #15 规范化（未做） | 阿拉伯/希伯来/泰语/emoji ZWJ/斜体/多字重真机判据；斜体不得静默直立 |
+| P1 文本正确性补全 | 进行中（UAX #14 断行 A276、UAX #9 bidi 与方向性 A278、字体身份与样式匹配 / TTC / 可变字体 / script 分段 / OpenType 特性 A281、彩色 emoji A282 已落地） | UAX#14 完整断行（✅）；UAX#9 bidi + 布局方向性（✅）；系统字体枚举（含 ttc）+ 样式匹配 weight/slant/width（✅ `FontLocator::faceFiles` / `FontWidth` / `VariableFontFace`）；可变字体（✅ fvar 轴坐标进 `fontKey` + 桥施加）；script 分段（✅ UAX #24 `ScriptData`）；OpenType 特性（✅ `ShapeRequest::features`）；彩色 emoji（✅ COLR v0 软光栅 + Skia 原生，ZWJ 家庭真机验证）、UAX #15 规范化（✅ 独立 UCD 能力，官方全量判据；不接管渲染管线） | 阿拉伯/希伯来/泰语/emoji ZWJ/斜体/多字重真机判据；斜体不得静默直立 |
 | P2 重绘架构 | ✅（已落地：Scene 快照 + 损伤区 + 局部帧重放/贴屏；自动 relayout boundary + 局部布局帧；保留式图层树与离屏层；层内容光栅缓存 + 局部更新帧成本量具；设备资源表 + 字形掩码 / 图像 / 路径缓存） | CPU 档字形掩码缓存；Skia 字形沿用引擎内部 strike cache；GPU 纹理图集随 P4 | 损伤区像素与全量重绘逐字节相同；变换/透明度动画不重光栅；滚动不重绘内容；局部更新帧成本降幅可测（判据见 `DamageRegionTest` / `SceneReplayTest` / `CpuRenderDeviceTest` / `DamageFrameTest` / `RetainedLayerTest` / `LayerRasterCacheTest`；量具 `tools/local-frame-cost.php`） |
 | P3 设备与合成 | CPU 档已落地（GPU 档随 P4） | `RenderDevice` 契约 + `CpuRenderDevice`（持久后缓冲、能力协商、按损伤清屏与呈现）；GPU 档实现同一契约 | 同一 Scene 在 CPU/GPU 档位语义一致；无按具体画布类型分支；三平台贴屏不变 |
 | P4 GPU 主路径 | 待 P2/P3 | Win32 DXGI + Skia Graphite（或等价 D3D/GL 后端）；X11 Vulkan/GL；macOS Metal；瓦片/图集上 GPU；损伤合成 | GPU 主路径、CPU 回退；固定环境像素可复现；帧时间达标 |
@@ -66,8 +66,8 @@
 - 第三批已落地：保留式图层树与离屏层（Layer / OP_DRAW_LAYER / 真离屏合成 / 合成槽住保留层，见 A55）。
 - 第四批已落地：层内容光栅缓存与局部更新帧成本量具（层瓦片归设备、字节预算 LRU、平移吸附设备网格、动画/滚动帧只合成位图，见 A56；量具 `tools/local-frame-cost.php`）。
 - 第五批已落地：设备资源表与字形掩码 / 图像 / 路径缓存（层瓦片 / 字形 / 图像 / 路径共享 32MiB 预算与 LRU；软光栅字形掩码与路径几何、Skia 图像与路径句柄归设备；见 A57）。P2 CPU 档收口。
-- 下一刀：文本线 P1 剩余（UAX #15 规范化，只做只读整形输入 NFC + dual-offset），或按排期进入 P4 GPU 主路径（GPU 纹理图集随 P4）。
-- 文本线并行推进 P1：UAX #14 断行（A276）、UAX #9 bidi 与布局方向性（A278）、字体身份 / 样式匹配 / TTC / 可变字体 / script 分段 / 特性（A281）、彩色 emoji（A282）已落地；规范化是最后一项。
+- 下一刀：文本线 P1 已收口；按排期进入 P4 GPU 主路径（GPU 纹理图集随 P4），或按需补字体 tailoring / 规范化 run 显式模式。
+- 文本线并行推进 P1：UAX #14 断行（A276）、UAX #9 bidi 与布局方向性（A278）、字体身份 / 样式匹配 / TTC / 可变字体 / script 分段 / 特性（A281）、彩色 emoji（A282）、UAX #15 规范化（A283）已落地；文本 P1 收口。
 
 ## 需改判（与既有裁决冲突）
 
