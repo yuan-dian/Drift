@@ -698,8 +698,8 @@ foreach (['jsonreader'] as $ghostLib) {
 if (!\in_array('harfbuzz', $linkedLibs[1] ?? [], true)) {
     fail('build/base.yml 缺 harfbuzz.lib —— PDF/skshaper 裁掉后 drift_text.cc 的 hb_* 没人提供');
 }
-if (!str_contains($skiaScript, 'skia modules harfbuzz')) {
-    fail('build-skia.sh 没显式 ninja harfbuzz 目标 —— deps 包里不会有 harfbuzz.lib/.a');
+if (!str_contains($skiaScript, 'skia modules //third_party/harfbuzz:harfbuzz')) {
+    fail('build-skia.sh 没显式 ninja harfbuzz 的 GN 标签目标 —— deps 包里不会有 harfbuzz.lib/.a');
 }
 // ★ 库名与目录是两半，drift-build 必须真的把 Skia 根传下去。
 $driftBuildPhp = (string) @file_get_contents($root . '/tools/drift-build.php');

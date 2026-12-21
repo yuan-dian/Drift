@@ -185,7 +185,7 @@ if [[ "$dry_run" -eq 1 ]]; then
   printf '==> DRY-RUN: would git-sync-deps\n'
   printf '==> DRY-RUN (cd %s && gn gen %s --args=<below>)\n' "$skia_dir" "$out_dir"
   printf '%s\n' "$gn_args"
-  printf '==> DRY-RUN: would ninja -C %s skia modules harfbuzz, copy headers + *.%s\n' "$out_dir" "$lib_ext"
+  printf '==> DRY-RUN: would ninja -C %s skia modules //third_party/harfbuzz:harfbuzz, copy headers + *.%s\n' "$out_dir" "$lib_ext"
   exit 0
 fi
 
@@ -241,11 +241,12 @@ printf '==> gn gen\n'
 (cd "$skia_dir" && "$GN" gen "$out_dir" --args="$gn_args") || die "gn gen failed"
 printf '==> ninja (%s)\n' "$NINJA"
 # ★ harfbuzz 必须显式列入 ninja 目标：关闭 PDF/skshaper 后默认 skia 目标不再
-#   拉它，而 drift_text.cc 的 hb_* 需要随包产出（deps-v4）。
+#   拉它，而 drift_text.cc 的 hb_* 需要随包产出（deps-v4）。目标是 GN 标签，
+#   不是根目录短名（`ninja harfbuzz` 会报 unknown target）。
 if [[ -n "$jobs" ]]; then
-  (cd "$skia_dir" && "$NINJA" -C "$out_dir" -j "$jobs" skia modules harfbuzz) || die "ninja failed"
+  (cd "$skia_dir" && "$NINJA" -C "$out_dir" -j "$jobs" skia modules //third_party/harfbuzz:harfbuzz) || die "ninja failed"
 else
-  (cd "$skia_dir" && "$NINJA" -C "$out_dir" skia modules harfbuzz) || die "ninja failed"
+  (cd "$skia_dir" && "$NINJA" -C "$out_dir" skia modules //third_party/harfbuzz:harfbuzz) || die "ninja failed"
 fi
 
 if [[ -d "$out" ]] && [[ -n "$(ls -A "$out" 2>/dev/null)" ]]; then
