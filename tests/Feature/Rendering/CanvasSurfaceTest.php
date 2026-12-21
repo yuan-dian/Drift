@@ -3,14 +3,21 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Rendering;
 
+use Drift\Dev\Bench\FrameTaxApp;
 use Drift\Dev\Tests\Support\SmokeTestCase;
+use Drift\Geometry\BoxConstraints;
+use Drift\Geometry\DamageRegion;
 use Drift\Geometry\Rect;
+use Drift\Geometry\Size;
 use Drift\Rendering\CanvasSurface;
+use Drift\Rendering\PathGeometry;
 use Drift\Rendering\RasterCanvas;
 use Drift\Rendering\RenderBackend;
 use Drift\Rendering\SkiaCanvas;
 use Drift\Rendering\SurfaceCanvas;
 use Drift\Rendering\SurfacePresenter;
+use Drift\Widget\SizedBox;
+use Drift\Widget\Widget;
 
 /**
  * CanvasSurface 的唯一生命周期：resize 记尺寸 → beginFrame 按后端造画布 →
@@ -92,6 +99,50 @@ final class CanvasSurfaceTest extends SmokeTestCase
 
         check('CanvasSurface · presenter 抛异常照常上抛', $thrown, 'not thrown');
         check('CanvasSurface · 上抛后画布仍被释放', !$canvas->isValid(), 'leaked');
+    }
+
+    public function testReleaseDisposesCanvasAndClearsRasterCache(): void
+    {
+        skiaBridgeReset();
+        $surface = new CanvasSurface(11, RenderBackend::Skia, new RecordingPresenter());
+        $surface->resize(64, 32, 1.0);
+        $canvas = $surface->beginFrame(0.0);
+        \assert($canvas instanceof SkiaCanvas);
+        $surface->endFrame();
+        $surface->rasterCache()->storePathGeometry('probe', new PathGeometry([]));
+
+        $surface->release();
+        check('CanvasSurface · release 释放 Skia 画布', !$canvas->isValid(), 'still valid');
+        check('CanvasSurface · release 清空光栅缓存', $surface->rasterCache()->count() === 0, (string) $surface->rasterCache()->count());
+
+        $surface->release();
+        check(
+            'CanvasSurface · release 幂等（第二次不再释放）',
+            \count(\array_keys(skiaCallOps(), 'destroy', true)) === 1,
+            \implode(',', skiaCallOps()),
+        );
+        $rebuilt = $surface->beginFrame(16.0, DamageRegion::full());
+        check('CanvasSurface · release 后再 beginFrame 重建画布', $rebuilt instanceof SkiaCanvas && $rebuilt !== $canvas);
+        $surface->endFrame();
+    }
+
+    public function testWindowDestroyReleasesSurface(): void
+    {
+        skiaBridgeReset();
+        $surface = new CanvasSurface(12, RenderBackend::Skia, new RecordingPresenter());
+        $surface->resize(64, 32, 1.0);
+        $app = new FrameTaxApp(static fn(): Widget => SizedBox::make()->size(20.0, 20.0));
+        $tight = BoxConstraints::tight(new Size(64.0, 32.0));
+        $app->attach($surface, $tight);
+        $app->frame(0.0, $tight);
+        $before = \in_array('destroy', skiaCallOps(), true);
+
+        $app->willDestroy();
+        check(
+            'CanvasSurface · 关窗销毁释放表面画布',
+            !$before && \in_array('destroy', skiaCallOps(), true),
+            \implode(',', skiaCallOps()),
+        );
     }
 }
 

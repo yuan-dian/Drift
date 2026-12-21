@@ -59,6 +59,9 @@ final class AppShell
 
     private ?Frame $frame = null;
 
+    /** 本窗渲染表面：关窗时由 `willDestroy()` 调 `release()` 释放画布与光栅缓存。 */
+    private ?RenderSurface $surface = null;
+
     /** 焦点链宿主。焦点是渲染态、只能有一份，故由本类持有而不外部注入。 */
     private ?FocusManager $focus = null;
 
@@ -392,6 +395,7 @@ final class AppShell
         $this->root = $root;
 
         $this->frame = new Frame($surface, $this->pipeline);
+        $this->surface = $surface;
 
         // 首帧必须走 `frame()` 而非 `Frame::run()`：后者绕过 `tickAnimations()`，纯动画应用
         // 挂载后 `wantsFrame()` 仍为 false ⇒ 帧时钟不再上膛 ⇒ 转圈图一辈子不动。
@@ -1041,10 +1045,15 @@ final class AppShell
      * ★ 不标记的后果不是"泄漏一点内存"：归属本窗的完成事件永远等不到帧，
      *   `inFlight()` 永不为 0 ⇒ 存活窗口的帧时钟再也不休息。
      *
+     * ★ 表面归本窗：先 `release()` 释放画布（`SkiaCanvas` 不靠析构）与设备级光栅缓存，
+     *   否则多窗关掉一窗后原生资源要等进程退出才回收。
+     *
      * @internal 框架生命周期，应用不直接调
      */
     public function willDestroy(): void
     {
+        $this->surface?->release();
+        $this->surface = null;
         $this->pipeline->close();
     }
 

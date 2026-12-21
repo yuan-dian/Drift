@@ -51,8 +51,8 @@
 |---|---|---|---|
 | P0 文本 LTR 基础 | ✅ | 中立字形、HarfBuzz 整形、按字素回退/断行/命中/编辑、DPR 无关布局 | 字素五环 + `TextDprRasterTest` 已有判据 |
 | P1 文本正确性补全 | ✅（已收口：UAX #14 断行 A276、UAX #9 bidi 与方向性 A278、字体身份与样式匹配 / TTC / 可变字体 / script 分段 / OpenType 特性 A281、彩色 emoji A282、UAX #15 规范化 A283） | UAX#14 完整断行（✅）；UAX#9 bidi + 布局方向性（✅）；系统字体枚举（含 ttc）+ 样式匹配 weight/slant/width（✅ `FontLocator::faceFiles` / `FontWidth` / `VariableFontFace`）；可变字体（✅ fvar 轴坐标进 `fontKey` + 桥施加）；script 分段（✅ UAX #24 `ScriptData`）；OpenType 特性（✅ `ShapeRequest::features`）；彩色 emoji（✅ COLR v0 软光栅 + Skia 原生，ZWJ 家庭真机验证）、UAX #15 规范化（✅ 独立 UCD 能力，官方全量判据；不接管渲染管线） | 阿拉伯/希伯来/泰语/emoji ZWJ/斜体/多字重真机判据；斜体不得静默直立 |
-| P2 重绘架构 | ✅（已落地：Scene 快照 + 损伤区 + 局部帧重放/贴屏；自动 relayout boundary + 局部布局帧；保留式图层树与离屏层；层内容光栅缓存 + 局部更新帧成本量具；设备资源表 + 字形掩码 / 图像 / 路径缓存） | CPU 档字形掩码缓存；Skia 字形沿用引擎内部 strike cache；GPU 纹理图集随 P4 | 损伤区像素与全量重绘逐字节相同；变换/透明度动画不重光栅；滚动不重绘内容；局部更新帧成本降幅可测（判据见 `DamageRegionTest` / `SceneReplayTest` / `CpuRenderDeviceTest` / `DamageFrameTest` / `RetainedLayerTest` / `LayerRasterCacheTest`；量具 `tools/local-frame-cost.php`） |
-| P3 设备与合成 | CPU 档已落地（GPU 档随 P4，按 A287 延后） | `RenderDevice` 契约 + `CpuRenderDevice`（持久后缓冲、能力协商、按损伤清屏与呈现）；GPU 档实现同一契约 | 同一 Scene 在 CPU/GPU 档位语义一致；无按具体画布类型分支；三平台贴屏不变 |
+| P2 重绘架构 | ✅（已落地：Scene 快照 + 损伤区 + 局部帧重放/贴屏；自动 relayout boundary + 局部布局帧；保留式图层树与离屏层；层内容光栅缓存 + 局部更新帧成本量具；设备资源表 + 字形掩码 / 图像 / 路径缓存） | CPU 档字形掩码缓存；Skia 字形沿用引擎内部 strike cache；GPU 纹理图集随 P4 | 损伤区像素与全量重绘逐字节相同；变换/透明度动画不重光栅；滚动不重绘内容；局部更新帧成本降幅可测（判据见 `DamageRegionTest` / `SceneReplayTest` / `RenderSurfaceLifecycleTest` / `DamageFrameTest` / `RetainedLayerTest` / `LayerRasterCacheTest`；量具 `tools/local-frame-cost.php`） |
+| P3 设备与合成 | CPU 档已落地（GPU 档随 P4，按 A287 延后） | `RenderSurface` 契约 + `CanvasSurface`（CPU 档唯一实现：持久后缓冲、能力协商、按损伤清屏与呈现、关窗 `release()`）；GPU 档触发后重拆设备 / 交换链 | 同一 Scene 在 CPU/GPU 档位语义一致；无按具体画布类型分支；三平台贴屏不变 |
 | P4 GPU 主路径 | 延后（A287；触发条件：帧时证据或真实 GPU 消费者） | Win32 DXGI + Skia Graphite（或等价 D3D/GL 后端）；X11 Vulkan/GL；macOS Metal；瓦片/图集上 GPU；损伤合成 | GPU 主路径、CPU 回退；固定环境像素可复现；帧时间达标 |
 | P5 平台完整 | 并行/后置 | 三平台语义树（UIA 完整 / AT-SPI / NSAccessibility）；IME marked text/preedit/候选窗（macOS `NSTextInputClient`、X11 XIM 真机）；原生菜单/托盘/多屏 DPI | 真机门通过 |
 

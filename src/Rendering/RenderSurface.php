@@ -52,4 +52,11 @@ interface RenderSurface
      * ★ 与 `endFrame()` 互斥且幂等：本帧没画过或已收尾 ⇒ 空操作。
      */
     public function discardFrame(): void;
+
+    /**
+     * 释放表面持有的原生资源与光栅缓存（窗口销毁时由壳调用）。
+     *
+     * 幂等；释放后再 `beginFrame()` 会重建画布并整帧重画。
+     */
+    public function release(): void;
 }

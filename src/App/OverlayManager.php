@@ -473,10 +473,7 @@ final class OverlayManager
         });
     }
 
-    /**
-     * 浮层栈本体 —— 测试 / devtools 的正式入口。
-     * `menu*` / `modal*` 兼容方法是旧槽位 API 的投影，新代码读这里。
-     */
+    /** 浮层栈本体 —— 测试 / devtools 的正式入口。 */
     public function overlays(): OverlayView
     {
         return $this->overlays;

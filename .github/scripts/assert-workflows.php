@@ -964,7 +964,8 @@ fwrite(STDOUT, '  ok     C++ 桥按 OS 选 sources，PHP 平台实现双向 igno
 // provider 有桥就切过去、C++ 桥跨平台且只收 fontKey（字体发现归 PHP）、工程真的链 13 个 .a。
 $x11PresenterPhp = (string) @file_get_contents($root . '/src/Platform/X11/X11Presenter.php');
 $rgbaPresenterPhp = (string) @file_get_contents($root . '/src/Rendering/RgbaPresenter.php');
-$cpuDevicePhp = (string) @file_get_contents($root . '/src/Rendering/CpuRenderDevice.php');
+$canvasSurfacePhp = (string) @file_get_contents($root . '/src/Rendering/CanvasSurface.php');
+$appShellPhp = (string) @file_get_contents($root . '/src/App/AppShell.php');
 $appScopePhp = (string) @file_get_contents($root . '/src/App/AppScope.php');
 $fontLocatorPhp = (string) @file_get_contents($root . '/src/Text/FontLocator.php');
 $renderBackendPhp = (string) @file_get_contents($root . '/src/Rendering/RenderBackend.php');
@@ -983,7 +984,8 @@ $x11SkiaAnchors = [
     [$x11PresenterPhp, 'extends RgbaPresenter', 'X11 presenter 必须走共用的 RGBA 贴屏链'],
     [$x11PresenterPhp, 'drift_x11_present(', 'X11 presenter 必须走 X11 贴屏桥'],
     [$rgbaPresenterPhp, '->toRgba()', 'RGBA presenter 必须取回像素（Xlib 没有零拷贝直贴）'],
-    [$cpuDevicePhp, '->dispose()', '设备必须释放持久画布（Presenter 只贴屏，不再负责释放）'],
+    [$canvasSurfacePhp, '->dispose()', '表面必须释放持久画布（Presenter 只贴屏，不再负责释放）'],
+    [$appShellPhp, '->surface?->release()', '关窗必须经 AppShell 释放表面（画布与光栅缓存不能等进程退出）'],
     [$x11ProviderPhp, 'new CanvasSurface(', 'provider 必须造统一表面，不再各写一份生命周期'],
     [$x11ProviderPhp, 'new X11Presenter(', 'provider 必须按平台装配 presenter'],
     // 字体发现/字形身份归 PHP 后，桥只认 fontKey + glyphId；旧锚点守的是 C++ 自己
@@ -1418,6 +1420,7 @@ $x11AppearanceCc = (string) @file_get_contents($root . '/cpp-src/x11/system_appe
 $x11AppearanceH = (string) @file_get_contents($root . '/cpp-src/x11/system_appearance.h');
 $x11AppearancePhp = (string) @file_get_contents($root . '/src/Platform/X11/X11Appearance.php');
 $x11DialogPhp = (string) @file_get_contents($root . '/src/Platform/X11/X11Dialog.php');
+$modalTimingPhp = (string) @file_get_contents($root . '/src/Platform/ModalTiming.php');
 $x11TrayPhp = (string) @file_get_contents($root . '/src/Platform/X11/X11Tray.php');
 $abiContractPhp = (string) @file_get_contents($root . '/tools/Abi/Contract.php');
 $linuxFakeServices = (string) @file_get_contents($root . '/probes/linux_x11/fake_shell_services.sh');
@@ -1442,7 +1445,8 @@ $x11CapAnchors = [
     [$x11DialogPhp, 'final class X11Dialog implements Dialog', '没有 X11 Dialog 实现'],
     [$x11DialogPhp, 'proc_open(', '对话框没进程隔离 —— 宿主消息泵会被模态卡住'],
     [$x11DialogPhp, 'escapeshellarg', '对话框参数没转义 —— 用户文案可注入 shell'],
-    [$x11DialogPhp, 'consumeModalBlockedMs', '模态时间没入账 —— FrameClock 会把真卡顿洗绿'],
+    [$x11DialogPhp, 'use ModalTiming;', '对话框没接共享计时 trait —— FrameClock 会把真卡顿洗绿'],
+    [$modalTimingPhp, 'consumeModalBlockedMs', '共享计时 trait 没实现读后即清的模态账本'],
     [$x11DialogPhp, "'--multiple'", '多选文件没给助手 --multiple —— 永远只能选一个'],
     [$x11DialogPhp, 'normalizeSinglePath', '单选路径没剥行尾 —— 助手换行会混进路径'],
     [$x11PlatformPhp, 'X11Dialog::available()', '平台没探测对话框助手就返回实现'],

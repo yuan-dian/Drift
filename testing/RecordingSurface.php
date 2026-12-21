@@ -73,6 +73,10 @@ class RecordingSurface implements RenderSurface
     {
     }
 
+    public function release(): void
+    {
+    }
+
     /** 上一帧录到的命令表（判"画了什么"用它，不花像素钱） */
     public function list(): DisplayList
     {

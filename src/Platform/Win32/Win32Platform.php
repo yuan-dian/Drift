@@ -28,6 +28,7 @@ use Drift\Platform\Launcher;
 use Drift\Platform\Notifier;
 use Drift\Platform\Platform;
 use Drift\Platform\PlatformHooks;
+use Drift\Platform\QueueInputSource;
 use Drift\Platform\Screen;
 use Drift\Platform\SurfaceProvider;
 use Drift\Platform\Tray;
@@ -56,7 +57,7 @@ final class Win32Platform implements Platform
 
     /**
      * 按窗口句柄缓存的事件队列。句柄就是 key：队列是有状态对象，窗口是它的天然归属。
-     * @var array<int, Win32InputSource>
+     * @var array<int, QueueInputSource>
      */
     private array $inputs = [];
 
@@ -133,13 +134,13 @@ final class Win32Platform implements Platform
      * 与 input($h) 的差别只有一条回落：$windowHandle <= 0 表示这条事件没有
      * 归属（测试手工造的剧本 / 老壳不带 hwnd）⇒ 归主窗。
      */
-    private function inputOf(int $windowHandle): Win32InputSource
+    private function inputOf(int $windowHandle): QueueInputSource
     {
         if ($windowHandle <= 0) {
             $windowHandle = $this->displayHost()->handle() ?? 0;
         }
 
-        return $this->inputs[$windowHandle] ??= new Win32InputSource();
+        return $this->inputs[$windowHandle] ??= new QueueInputSource();
     }
 
     public function fatalBox(string $title, string $body): void

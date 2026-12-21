@@ -33,10 +33,10 @@ use Drift\Widget\Snackbar;
 use Drift\Widget\Widget;
 
 /**
- * 应用声明与兼容门面：应用只写 `buildRoot()` / `title()` / `commands()`。
+ * 应用声明与公共门面：应用只写 `buildRoot()` / `title()` / `commands()`。
  *
- * 每窗口的根树、帧循环、焦点、输入与浮层住 {@see AppShell}；本类保留原有
- * 公共入口，应用、组合根与测试的调用方式不变。
+ * 每窗口的根树、帧循环、焦点、输入与浮层住 {@see AppShell}；本类保留公共
+ * 入口，应用、组合根与测试的调用方式不变。
  *
  * ## 能力域索引（public 面按域读，不按声明顺序）
  *

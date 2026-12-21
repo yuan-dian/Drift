@@ -25,6 +25,7 @@ use Drift\Platform\Launcher;
 use Drift\Platform\Notifier;
 use Drift\Platform\Platform;
 use Drift\Platform\PlatformHooks;
+use Drift\Platform\QueueInputSource;
 use Drift\Platform\Screen;
 use Drift\Platform\SurfaceProvider;
 use Drift\Platform\Tray;
@@ -58,7 +59,7 @@ final class MacosPlatform implements Platform
 
     private ?MacosPlatformHooks $hooks = null;
 
-    /** @var array<int, MacosInputSource> */
+    /** @var array<int, QueueInputSource> */
     private array $inputs = [];
 
     /** @var array<int, MacosSurfaceProvider> */
@@ -123,13 +124,13 @@ final class MacosPlatform implements Platform
         return $this->inputOf($windowHandle);
     }
 
-    private function inputOf(int $windowHandle): MacosInputSource
+    private function inputOf(int $windowHandle): QueueInputSource
     {
         if ($windowHandle <= 0) {
             $windowHandle = $this->displayHost()->handle() ?? 0;
         }
 
-        return $this->inputs[$windowHandle] ??= new MacosInputSource();
+        return $this->inputs[$windowHandle] ??= new QueueInputSource();
     }
 
     public function fatalBox(string $title, string $body): void

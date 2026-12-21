@@ -99,6 +99,11 @@ final class SvgSurface implements RenderSurface
         $this->raster = null;
     }
 
+    public function release(): void
+    {
+        $this->raster = null;
+    }
+
     public function svg(int $index = -1): string
     {
         if ($this->frames === []) {

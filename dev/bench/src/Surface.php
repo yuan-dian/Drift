@@ -86,4 +86,9 @@ final class Surface implements RenderSurface
         $this->discards++;
         $this->canvas = null;
     }
+
+    public function release(): void
+    {
+        $this->canvas = null;
+    }
 }

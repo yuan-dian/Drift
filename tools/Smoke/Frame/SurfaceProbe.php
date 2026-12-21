@@ -109,6 +109,11 @@ final class SurfaceProbe implements RenderSurface
         $this->rasterCache = null;
     }
 
+    public function release(): void
+    {
+        $this->rasterCache = null;
+    }
+
     /**
      * 最后一帧的像素（`null` = **一帧都还没跑过**）。
      *

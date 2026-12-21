@@ -255,6 +255,11 @@ final class PixelSurface implements RenderSurface
         $this->raster = null;
     }
 
+    public function release(): void
+    {
+        $this->raster = null;
+    }
+
     public function raster(): ?RasterCanvas
     {
         return $this->raster;

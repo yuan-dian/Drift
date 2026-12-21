@@ -25,6 +25,7 @@ use Drift\Platform\Launcher;
 use Drift\Platform\Notifier;
 use Drift\Platform\Platform;
 use Drift\Platform\PlatformHooks;
+use Drift\Platform\QueueInputSource;
 use Drift\Platform\Screen;
 use Drift\Platform\SurfaceProvider;
 use Drift\Platform\Tray;
@@ -51,7 +52,7 @@ final class X11Platform implements Platform
 
     private ?X11PlatformHooks $hooks = null;
 
-    /** @var array<int, X11InputSource> */
+    /** @var array<int, QueueInputSource> */
     private array $inputs = [];
 
     /** @var array<int, X11SurfaceProvider> */
@@ -116,13 +117,13 @@ final class X11Platform implements Platform
         return $this->inputOf($windowHandle);
     }
 
-    private function inputOf(int $windowHandle): X11InputSource
+    private function inputOf(int $windowHandle): QueueInputSource
     {
         if ($windowHandle <= 0) {
             $windowHandle = $this->displayHost()->handle() ?? 0;
         }
 
-        return $this->inputs[$windowHandle] ??= new X11InputSource();
+        return $this->inputs[$windowHandle] ??= new QueueInputSource();
     }
 
     public function fatalBox(string $title, string $body): void

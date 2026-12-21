@@ -8,7 +8,7 @@
 
 | 分卷 | 条目 |
 |---|---|
-| [架构与表达](architecture.md) | 58 条 |
+| [架构与表达](architecture.md) | 59 条 |
 | [编译器与代码纪律](compiler.md) | 8 条 |
 | [异步与资源](async.md) | 8 条 |
 | [平台与能力](platform.md) | 7 条 |

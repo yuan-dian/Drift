@@ -12,7 +12,6 @@ use Drift\Geometry\Scale;
 use Drift\Geometry\Size;
 use Drift\Rendering\CanvasSurface;
 use Drift\Rendering\Color;
-use Drift\Rendering\CpuRenderDevice;
 use Drift\Rendering\RasterCanvas;
 use Drift\Rendering\RenderBackend;
 use Drift\Rendering\SurfaceCanvas;
@@ -54,12 +53,7 @@ final class RetainedLayerRasterTest extends SmokeTestCase
         if ($box === null) {
             return;
         }
-        $device = $surface->device();
-        check('层光栅缓存 · 设备持光栅缓存（CPU 档）', $device instanceof CpuRenderDevice);
-        if (!$device instanceof CpuRenderDevice) {
-            return;
-        }
-        $cache = $device->rasterCache();
+        $cache = $surface->rasterCache();
         $cache->resetStats();
         $pipeline = Pipeline::current();
         $paintBefore = $pipeline->paintCount();
@@ -125,12 +119,11 @@ final class RetainedLayerRasterTest extends SmokeTestCase
         $app->frame(0.0, $tight);
 
         $state = self::findScrollState($app->root());
-        $device = $surface->device();
-        check('层光栅缓存 · 找到 ScrollViewState 与设备', $state !== null && $device instanceof CpuRenderDevice);
-        if ($state === null || !$device instanceof CpuRenderDevice) {
+        check('层光栅缓存 · 找到 ScrollViewState', $state !== null);
+        if ($state === null) {
             return;
         }
-        $cache = $device->rasterCache();
+        $cache = $surface->rasterCache();
         $cache->resetStats();
 
         // 滚三帧（整数偏移）：内容边界位图第二次起进缓存，第三帧命中

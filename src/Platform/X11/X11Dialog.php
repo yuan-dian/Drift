@@ -5,6 +5,7 @@ namespace Drift\Platform\X11;
 
 use Drift\Platform\Dialog;
 use Drift\Platform\DialogFilters;
+use Drift\Platform\ModalTiming;
 
 /**
  * X11 对话框端口：把原生模态交给 zenity / yad 独立进程。
@@ -23,23 +24,14 @@ use Drift\Platform\DialogFilters;
  */
 final class X11Dialog implements Dialog
 {
-    private const int DEFAULT_TIMEOUT_MS = 0;   // 0 = 等用户，真对话框不该被硬超时打断
+    use ModalTiming;
 
-    private float $blockedMs = 0.0;
+    private const int DEFAULT_TIMEOUT_MS = 0;   // 0 = 等用户，真对话框不该被硬超时打断
 
     /** 机器上有可用 GUI 助手才返回真实现；纯 PHP 单测 / 裸服务器返回 null。 */
     public static function available(): bool
     {
         return self::helper() !== null;
-    }
-
-    /** @internal 只归 X11Platform::consumeModalBlockedMs() 汇总 */
-    public function consumeModalBlockedMs(): float
-    {
-        $blocked = $this->blockedMs;
-        $this->blockedMs = 0.0;
-
-        return $blocked;
     }
 
     public function openFile(string $title, array $filters = []): ?string
@@ -85,17 +77,6 @@ final class X11Dialog implements Dialog
         return $this->modal(fn (): bool => $this->run([
             '--question', '--no-markup', '--title=' . $title, '--text=' . $body,
         ])['code'] === 0);
-    }
-
-    /** 纯函数：把一次模态调用包进计时里（与 Win32Dialog 同口径）。 */
-    private function modal(callable $call): mixed
-    {
-        $startedNs = \hrtime(true);
-        try {
-            return $call();
-        } finally {
-            $this->blockedMs += (float) (\hrtime(true) - $startedNs) / 1e6;
-        }
     }
 
     /** @param list<array{string, string}> $filters */

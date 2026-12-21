@@ -6,11 +6,10 @@ namespace Drift\Rendering;
 use Drift\Geometry\Rect;
 
 /**
- * RGBA 贴屏的共用路径：Win32 软光栅 / X11 / macOS 的软光栅都走这一份。
+ * 贴屏的共用模板：校验画布 / 尺寸 / 损伤 → 原生直贴 → RGBA 兜底。
  *
- * ★ 只抽"取像素 → 交给桥"这条链；`presentRgba()` 留给平台。
- * ★ 有没有直贴路径由 `SurfaceCanvas::nativeHandle()` 回答，本类只兜 RGBA 上传。
- * ★ 画布归设备所有，这里不释放；软光栅没有直贴路径，损伤只用于跳过空贴屏。
+ * ★ 有没有直贴路径由 `SurfaceCanvas::nativeHandle()` 回答；子类只写桥调用。
+ * ★ 画布归表面所有，这里不释放；软光栅没有直贴路径，损伤只用于跳过空贴屏。
  *
  * @internal 平台实现
  */
@@ -30,7 +29,27 @@ abstract class RgbaPresenter implements SurfacePresenter
             return;
         }
 
+        $native = $canvas->nativeHandle();
+        if ($native !== null) {
+            if ($damage === null) {
+                $this->presentNative($windowHandle, $native);
+            } else {
+                $this->presentNativeRect($windowHandle, $native, $damage);
+            }
+
+            return;
+        }
+
         $this->presentRgba($windowHandle, $canvas->toRgba(), $width, $height);
+    }
+
+    /** 平台桥：整帧直贴原生画布 */
+    abstract protected function presentNative(int $windowHandle, int $native): void;
+
+    /** 平台桥：只贴损伤矩形；默认退整帧（macOS 仍整帧更新） */
+    protected function presentNativeRect(int $windowHandle, int $native, Rect $damage): void
+    {
+        $this->presentNative($windowHandle, $native);
     }
 
     /** 平台桥：把一整块 RGBA 贴到窗口 */

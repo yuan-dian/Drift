@@ -5,7 +5,6 @@ namespace Drift\Platform\X11;
 
 use Drift\Geometry\Rect;
 use Drift\Rendering\RgbaPresenter;
-use Drift\Rendering\SurfaceCanvas;
 
 use function drift_x11_present;
 use function drift_x11_present_skia;
@@ -22,42 +21,21 @@ use function drift_x11_present_skia_rect;
  */
 final class X11Presenter extends RgbaPresenter
 {
-    public function present(
-        int $windowHandle,
-        SurfaceCanvas $canvas,
-        int $width,
-        int $height,
-        ?Rect $damage = null,
-    ): void {
-        if (!$canvas->isValid()) {
-            return;
-        }
+    protected function presentNative(int $windowHandle, int $native): void
+    {
+        drift_x11_present_skia($windowHandle, $native);
+    }
 
-        if ($width > 0 && $height > 0) {
-            $native = $canvas->nativeHandle();
-            if ($native !== null) {
-                if ($damage !== null) {
-                    if ($damage->width <= 0.0 || $damage->height <= 0.0) {
-                        return;
-                    }
-                    drift_x11_present_skia_rect(
-                        $windowHandle,
-                        $native,
-                        (int) $damage->left,
-                        (int) $damage->top,
-                        (int) $damage->width,
-                        (int) $damage->height,
-                    );
-
-                    return;
-                }
-                drift_x11_present_skia($windowHandle, $native);
-
-                return;
-            }
-        }
-
-        parent::present($windowHandle, $canvas, $width, $height, $damage);
+    protected function presentNativeRect(int $windowHandle, int $native, Rect $damage): void
+    {
+        drift_x11_present_skia_rect(
+            $windowHandle,
+            $native,
+            (int) $damage->left,
+            (int) $damage->top,
+            (int) $damage->width,
+            (int) $damage->height,
+        );
     }
 
     protected function presentRgba(int $windowHandle, string $rgba, int $width, int $height): void

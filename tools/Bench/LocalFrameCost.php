@@ -10,7 +10,6 @@ use Drift\Geometry\Size;
 use Drift\Layout\RenderBox;
 use Drift\Rendering\CanvasSurface;
 use Drift\Rendering\Color;
-use Drift\Rendering\CpuRenderDevice;
 use Drift\Rendering\RasterCache;
 use Drift\Rendering\RenderBackend;
 use Drift\Rendering\SurfaceCanvas;
@@ -257,9 +256,7 @@ final class LocalFrameCost
 
     private static function cacheOf(CanvasSurface $surface): ?RasterCache
     {
-        $device = $surface->device();
-
-        return $device instanceof CpuRenderDevice ? $device->rasterCache() : null;
+        return $surface->rasterCache();
     }
 
     private static function gridRoot(int $rows, int $cols, bool $boundary): Widget

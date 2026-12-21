@@ -666,6 +666,10 @@ foreach (PageScenes::names() as $pageName) {
             public function discardFrame(): void
             {
             }
+
+            public function release(): void
+            {
+            }
         };
 
         /** @var Widget $page */

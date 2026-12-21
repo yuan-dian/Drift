@@ -5,6 +5,7 @@ namespace Drift\Platform\Macos;
 
 use Drift\Platform\Dialog;
 use Drift\Platform\DialogFilters;
+use Drift\Platform\ModalTiming;
 
 use function drift_macos_alert;
 use function drift_macos_confirm;
@@ -23,19 +24,10 @@ use function drift_macos_ui_languages;
  */
 final class MacosDialog implements Dialog
 {
-    private float $blockedMs = 0.0;
+    use ModalTiming;
 
     public function __construct(private readonly MacosWindowHost $host)
     {
-    }
-
-    /** @internal 只归 MacosPlatform::consumeModalBlockedMs() 汇总 */
-    public function consumeModalBlockedMs(): float
-    {
-        $blocked = $this->blockedMs;
-        $this->blockedMs = 0.0;
-
-        return $blocked;
     }
 
     public function openFile(string $title, array $filters = []): ?string
@@ -113,21 +105,6 @@ final class MacosDialog implements Dialog
         }
 
         return ['ok' => 'OK', 'yes' => 'Yes', 'no' => 'No'];
-    }
-
-    /**
-     * @template T
-     * @param callable(): T $call
-     * @return T
-     */
-    private function modal(callable $call): mixed
-    {
-        $startedNs = \hrtime(true);
-        try {
-            return $call();
-        } finally {
-            $this->blockedMs += (float) (\hrtime(true) - $startedNs) / 1e6;
-        }
     }
 
     /** 桥收扩展名列表（`\n` 分隔，空串 = 不过滤）；通配解析归 DialogFilters 一处。 */

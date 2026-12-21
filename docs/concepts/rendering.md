@@ -76,13 +76,13 @@ $canvas->assertFrameBalanced();
 
 ## 层内容光栅缓存
 
-`PictureLayer` 重放不再逐条展开：`Canvas::drawPicture()` 把命令流交给画布，命中缓存时按位图合成。缓存归 `RenderDevice`（`CpuRenderDevice` 持有 `RasterCache`，窗口关闭随设备释放）而不归进程：默认 32MiB 与按类条目上限（层瓦片 64 条，见「设备资源表与条目缓存」），键是「内容身份 + 设备网格外接框 + dpr」，内容身份取 `DisplayList::id()`（录完即不可变，重录换新身份 ⇒ 自动失效）。一次性内容不缓存：首次只登记、第二次才光栅成位图，避免滚动时每帧产生一次性瓦片。
+`PictureLayer` 重放不再逐条展开：`Canvas::drawPicture()` 把命令流交给画布，命中缓存时按位图合成。缓存归 CPU 档表面（`CanvasSurface` 持有 `RasterCache`，窗口关闭随表面 `release()` 释放）而不归进程：默认 32MiB 与按类条目上限（层瓦片 64 条，见「设备资源表与条目缓存」），键是「内容身份 + 设备网格外接框 + dpr」，内容身份取 `DisplayList::id()`（录完即不可变，重录换新身份 ⇒ 自动失效）。一次性内容不缓存：首次只登记、第二次才光栅成位图，避免滚动时每帧产生一次性瓦片。
 
 只有自足且能定界的命令流才缓存：含活层引用（`OP_DRAW_LAYER`，属性可能被改）或背景采样（`OP_BLUR_BACKDROP`）就退回直画。缓存路径把平移吸附到设备像素网格（`round(offset·dpr)/dpr`），位图按零偏移设备网格光栅，所以首帧直画与后续命中帧逐像素一致；`RasterCanvas` 按预乘 source-over 合成（不透明行整段切片），`SkiaCanvas` 用 `SkImages::RasterFromPixmapCopy` 快照保留 alpha 后 1:1 合成。局部更新帧的成本用 `tools/local-frame-cost.php` 量（整帧 / 局部损伤 / 层缓存动画 / 滚动帧）。
 
 ## 设备资源表与条目缓存
 
-`RasterCache` 是 `CpuRenderDevice` 持有的设备级资源表：层瓦片、字形掩码、图像、路径四类共享默认 32MiB 字节预算与全局 LRU，按类条目上限（64 / 4096 / 64 / 512）与分类统计命中/未命中/逐出；每个条目实现 `bytes()` / `release()`，单条超预算不入表并由调用方释放后端句柄。窗口关闭随设备 `clear()` 释放。Skia 字形掩码由 Skia 引擎内部 strike cache 持有，不在设备表重复缓存；软光栅字形掩码、图像 / 路径资源归设备表，GPU 纹理图集随 P4。
+`RasterCache` 是 `CanvasSurface` 持有的设备级资源表：层瓦片、字形掩码、图像、路径四类共享默认 32MiB 字节预算与全局 LRU，按类条目上限（64 / 4096 / 64 / 512）与分类统计命中/未命中/逐出；每个条目实现 `bytes()` / `release()`，单条超预算不入表并由调用方释放后端句柄。窗口关闭时 `AppShell::willDestroy()` 调 `RenderSurface::release()`，画布与缓存一并释放。Skia 字形掩码由 Skia 引擎内部 strike cache 持有，不在设备表重复缓存；软光栅字形掩码、图像 / 路径资源归设备表，GPU 纹理图集随 P4。
 
 - **字形掩码**：`GlyphMask` 键为 `fontKey + glyphId + codepoint + 像素字号`，存覆盖率并预摊非零墨点表；颜色不参与键（换色复用、绘制时按当前色混合），命中路径只遍历墨点并内联 source-over。层瓦片的离屏光栅使用同一张设备表，不再重复光栅字形。
 - **图像**：软光栅 `ImageTile` 按 `图像身份 + 源区 + 目标设备尺寸` 缓存最近邻采样后的紧凑 RGBA，裁剪/落点/颜色不参与键，平移命中；不透明且无路径裁剪走整行切片。Skia `ImageResource` 持有上传后的 `SkImage` 句柄，逐出/释放时调 `drift_skia_release_image()`。
