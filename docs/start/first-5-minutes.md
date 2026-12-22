@@ -169,6 +169,7 @@ final class HelloApplication extends Application
 | 这个框架能做什么、边界在哪 | [框架概览](overview.md) |
 | 想马上写界面 | [Widget 与状态](../guides/widgets.md) · [状态与数据](../guides/state-and-data.md) |
 | 想按任务直接抄写法 | [文档总览](../README.md) |
+| 想接着做一遍完整应用 | [四段教程](../../examples/README.md)（`examples/tutorial/`：hello / 计数器 / 浮层 / 异步） |
 
 ## 卡住了
 

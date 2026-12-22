@@ -65,10 +65,10 @@ final class HelloApplication extends Application
 
 dev 壳自带运行时与扩展，跑业务只需 PHP 8.4 CLI + 框架代码；`cpp/`、Skia 与构建工具链只在 AOT 发布时需要（见路 B）。
 
-- **推荐：作为库装进自己的项目**——`composer require yuan-dian/drift`（[Packagist](https://packagist.org/packages/yuan-dian/drift)，`v0.1.0` / PHP >= 8.4）。你拥有自己的项目，升级只改 `composer.json`。五分钟走完全程见[5 分钟上手](docs/start/first-5-minutes.md)。
+- **推荐：作为库装进自己的项目**——`composer require yuan-dian/drift`（[Packagist](https://packagist.org/packages/yuan-dian/drift)，`v0.2.0` / PHP >= 8.4）。你拥有自己的项目，升级只改 `composer.json`。五分钟走完全程见[5 分钟上手](docs/start/first-5-minutes.md)。
 - **要读源码或跑内置示例**——`git clone https://github.com/yuan-dian/Drift.git`。
 
-作为库引入时项目根不是 Drift 包目录，接壳要给 `--project` + `--entry`，写法见[快速开始](docs/start/quickstart.md#路-a-dev-壳改-php-不重编译)。用现成壳前源码与壳同 tag（当前 `v0.1.0`），版本错位时加 `--prebuilt` 显式接受。
+作为库引入时项目根不是 Drift 包目录，接壳要给 `--project` + `--entry`，写法见[快速开始](docs/start/quickstart.md#路-a-dev-壳改-php-不重编译)。用现成壳前源码与壳同 tag（当前 `v0.2.0`），版本错位时加 `--prebuilt` 显式接受。
 
 ### 路 A：开发态（改 PHP 自动重启，免本地构建链）
 

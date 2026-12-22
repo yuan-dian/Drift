@@ -2,6 +2,12 @@
 
 > 本篇解决：T0/T1/T2 三层各能抓什么，为什么 `verify` 是唯一入口、判据清单只在 `--list`，以及什么情况下 dev 绿不算绿、必须上真机。
 
+## 速览
+
+- T0/T1/T2 各抓不同层；只有 T2 能抓 AOT 生成物问题。
+- `verify` 是唯一入口，判据清单只在 `--list`；不要抄白名单。
+- 返回码 `2` 表示没测到，不算通过；dev 绿不等于 AOT 绿。
+
 ## 三层：T0、T1、T2
 
 | 层 | 入口 | 能否抓到 AOT 生成物问题 |
@@ -10,7 +16,9 @@
 | **T1** | `php bin/drift dev <app>`，开发态壳 | 不能 |
 | **T2** | `drift-build`（增量）+ 真机探针；发版用 `--full` | 能，唯一能 |
 
-T0 装 PHP 就能跑；`composer.json` 声明的 PHP 版本无上界，所以 CI 在公开 runner 上用 8.4 / 8.5 两个版本都跑一遍，只在单版本上验等于承诺没兑现。T1 只编一次壳与 C++ 桥，业务 PHP 由壳内嵌 ZendVM 运行时加载，改 PHP 即时生效；它验解释器和壳层逻辑。T2 在公开 `windows-2022`（`windows-build.yml`）与 `ubuntu-24.04`（`linux-build.yml`，X11）runner 上从源码构建工具链，两条通道都按 PHP 8.4 / 8.5 双矩阵跑；**PR 上的这两条 T2 门已经覆盖常规 `src/` 改动**，本地是否重跑按下面的决策表定。
+- **T0**：装 PHP 就能跑；`composer.json` 的 PHP 版本无上界，所以 CI 在公开 runner 上用 8.4 / 8.5 双版本跑，只在单版本上验等于承诺没兑现。
+- **T1**：只编一次壳与 C++ 桥，业务 PHP 由壳内嵌 ZendVM 加载，改 PHP 即时生效；验解释器与壳层逻辑。
+- **T2**：公开 `windows-2022`（`windows-build.yml`）与 `ubuntu-24.04`（`linux-build.yml`，X11）runner 从源码构建工具链，两条通道都按 PHP 8.4 / 8.5 双矩阵跑；**PR 上的两条 T2 门已覆盖常规 `src/` 改动**，本地是否重跑按下面的决策表定。
 
 T1 也能验一部分**真窗口**行为：`verify --device` 的 `window` 档（`probe-window --dev`）跑标题 / 客户区尺寸 / 有内容 / DPI 感知 / shutdown 退出码五条判据，不需要重编译。它抓不到 AOT 生成物的语义分叉，但能抓"壳起不来、DPI 感知退档、关窗崩在 shutdown"这三类与生成物无关的现场问题。没有 `dev.exe` 或没有桌面会话时它返回 `2`（没测到），不会被算成通过。
 
@@ -103,7 +111,7 @@ DataProvider 的 key 里，那些是给人读的内容，不是标识符。
 - **PR / push 主分支**：`verify.yml` 的 `gate-fast` 跑 `php bin/drift verify --json` 日常档，`windows-2022` + setup-php 的 8.4 / 8.5 版本矩阵，`coverage: none` / `fail-fast: true`，并有环境与版本 / 扩展断言（不信任安装结果）；`gate-behavior` 单版本跑 `verify --layer=behavior --tier=pr --json`，补 `feature` / `smoke` / `pages`（整页像素基线，35 页软光栅逐字节比，约 10s）。都不需要 MSVC / tpc。
 - **手动全量**：按需触发 `verify.yml` 的手动档，跑 `--full --json`（补 `reopen` 这类交互慢项；`pages` / `smoke` 已在 PR 门里）；发版 tag 由 `release.yml` 自动跑同一档。题库 `--layer=corpus` 是独立量具，不并进报告。
 - **报告断言**：跑 `verify --json` 的 workflow 都调 `.github/scripts/assert-verify-report.php <报告> [step id...]`。`gate-fast` 钉住 `unit`，`gate-behavior` 钉住 `unit / feature / smoke / pages`，手动全量与发布钉住 `unit / feature`；"PHPUnit 没装"被记成 `skip` 时，断言走独立路径读 `items[].status`，把"没测到"判红，不让整份报告仍显示通过。`windows-deps.yml` 只跑 `--layer=static` 且不传 step id，因为它的职责是产出依赖包，PHPUnit 不在其中——不装 composer 也不会把"没测到"记成通过。
-- **AOT / T2**：`windows-build.yml` 在公开 `windows-2022` runner 上从源码构建 tpc / PHPX，取依赖包，全量编译 `hello` 并跑 `probe-window` 五判据；`linux-build.yml` 在 `ubuntu-24.04` 上按 PHP 8.4 / 8.5 双矩阵编 Linux ELF（工具链取 swoole 官方 TypePHP / PHPX 的钉死 commit，不用 fork），并在 Xvfb + fluxbox 下跑端到端门（外部 `xclip` owner 的剪贴板判据、XSettings/环境外观、假助手验 dialog/tray 接线、XIM 插入符定位、WM/输入/IO/解码/干净退出）；`macos-build.yml` 在 `macos-15`（Apple Silicon）原生编译并跑真窗口 / 消息泵 / 剪贴板 / ImageIO 探针与 hello 全量可达性，但未做人工真机验收，不作稳定承诺。前置是 `deps-v3` 三平台资产已发布。`verify.yml` 的结构判据守着这三条通道不退化。CI 里的纯 PHP 判据不等于 AOT 真机构建通过。
+- **AOT / T2**：`windows-build.yml` 在公开 `windows-2022` runner 上从源码构建 tpc / PHPX，取依赖包，全量编译 `hello` 并跑 `probe-window` 五判据；`linux-build.yml` 在 `ubuntu-24.04` 上按 PHP 8.4 / 8.5 双矩阵编 Linux ELF（工具链取 swoole 官方 TypePHP / PHPX 的钉死 commit，不用 fork），并在 Xvfb + fluxbox 下跑端到端门（外部 `xclip` owner 的剪贴板判据、XSettings/环境外观、假助手验 dialog/tray 接线、XIM 插入符定位、WM/输入/IO/解码/干净退出）；`macos-build.yml` 在 `macos-15`（Apple Silicon）原生编译并跑真窗口 / 消息泵 / 剪贴板 / ImageIO 探针与 hello 全量可达性，但未做人工真机验收，不作稳定承诺。前置是 `deps-v4` 三平台资产已发布。`verify.yml` 的结构判据守着这三条通道不退化。CI 里的纯 PHP 判据不等于 AOT 真机构建通过。
 - **依赖包构建**：`deps.yml` 是唯一监听 `DEPS_VERSION` 的发布编排，等 `windows-deps.yml` / `linux-deps.yml` / `macos-deps.yml` 三条通道都成功后才组包、提交锁、打 tag、发布并逐平台回验；`release.yml` 只消费 artifact，不覆盖公共 deps tag。依赖与发版流程见[依赖与发布](./dependencies-and-release.md)。
 
 判据集合自动跟随计划表，所以新增判据不需要改 CI 白名单——这也是反对在 workflow 里手写 step id 清单的理由。报告断言里显式要求的 step id 只表达"这一项必须真的跑过"，不是判据全集。
@@ -162,7 +170,12 @@ self::assertNotNull($h->first(Finder::key("submit-button")));
 self::assertGreaterThan(0, $h->surface()->list()->count());
 ```
 
-四件事要记牢：① `pump()` 走完整 `Frame::run()`，只 `settle()` 时 `LayoutBuilder` 还没拿到约束，树是空的；② `Finder::text()` 认三种来源：`Text::content()`、`Button::label()`（按钮标签是控件字段、不是子节点）、叶子产盒的 `RenderText`（`LiveText` 没有 `build()`，文字只在盒里）；③ `Finder` 还可以按 `key()` / `type()` / `semantics()` 查，查的是可见语义不是渲染盒；④ 公开面不绑定断言库，`check()` / `SmokeTestCase` 是框架内部搬冒烟段的转接器。
+四件事要记牢：
+
+1. `pump()` 走完整 `Frame::run()`；只 `settle()` 时 `LayoutBuilder` 还没拿到约束，树是空的。
+2. `Finder::text()` 认三种来源：`Text::content()`、`Button::label()`（按钮标签是控件字段、不是子节点）、叶子产盒的 `RenderText`（`LiveText` 没有 `build()`，文字只在盒里）。
+3. `Finder` 还可按 `key()` / `type()` / `semantics()` 查，查的是可见语义不是渲染盒。
+4. 公开面不绑定断言库，`check()` / `SmokeTestCase` 是框架内部搬冒烟段的转接器。
 
 `Harness` 住在顶层 `testing/`，不进任何应用的 AOT sources；`RecordingSurface` 只有一份实现（内部引用也用同一个 FQN，没有第二层子类）。`@experimental`：当前只有 pump + 查询 + 绘制命令表，输入注入（tap/type/scroll）等有了第二个真实消费者再加。
 

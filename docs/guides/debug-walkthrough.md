@@ -118,7 +118,7 @@ php bin/drift debug report --replay=case.json --verify
 | 知道文案 / 类型，不知道节点号 | `debug find --pattern=…` | 产物是能被继续追问的地址 |
 | 数据没落地 / 请求回来了界面没变 | `debug network`、`debug async` | 骨架与结算帧、落地节点 |
 | 想看真机长什么样 | `debug web` | 真机像素打底 + 几何线框，画面不进证据 |
-| 想对着读屏视角看 | `debug a11y` | 语义树是 L2 内省；下标是 UIA 下标，不是结构节点号 |
+| 想对着读屏视角看 | `debug a11y` | 语义树是 L2 内省；下标是语义快照下标（与三端桥同源），不是结构节点号 |
 
 ## 什么时候换工具
 

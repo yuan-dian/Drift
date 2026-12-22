@@ -4,6 +4,12 @@
 
 异步代码最容易错的地方不是线程，而是边界：谁在后台跑、谁在 UI 线程结算、失败有没有人接、取消停到了哪一步。Drift 把这些边界收进几个固定的类，写应用时只在这些类之间接线。
 
+## 速览
+
+- 任务必须是类、参数走构造器；闭包过不了跨线程边界。
+- 只有 `ProcessTaskHost` 跑 PHP 后台任务；`Future` 只在帧内 `settle()` 前结算。
+- 进度只挂根 Future，取消不是失败；窗口关闭会丢归属项并留 `[DX]`。
+
 ## 三个角色：Job、TaskHost、Future
 
 - `Job` 说"做什么"，是接口，**任务必须是类，不是闭包**。参数由构造器注入，`run(): mixed` 无参，可重放、可单测、可静态分析；闭包过不了跨线程边界。
@@ -181,13 +187,20 @@ AsyncView::of($command, $dataBuilder)
 
 `ProcessTaskHost` 的超限从**派发给 worker** 起算（排队不算）。超时判失败并杀掉那个 worker，池会自动补一个；否则 worker 永远占着坑、容量悄悄掉一格且没有报错。失败带 `Failure::CODE_TIMEOUT`。
 
-`Failure` 是跨进程边界的结构化错误载体，`Failure::codeOf()` 是全链路唯一提取点。具名码：`CODE_TIMEOUT`、`CODE_WORKER_DIED`、`CODE_HOST_UNAVAILABLE` 都是瞬时故障、重试有意义；`CODE_JOB_REJECTED`（不是 `NamedJob`、参数转不了 JSON、注册表里没有）是**装配写错**，重试无用，界面该画"配置错误"而不是"重试"。空串 `''` 表示源异常没给分类，不是一种错误类型；用 `AsyncCommand::mapError()` 补应用语义。
+`Failure` 是跨进程边界的结构化错误载体，`Failure::codeOf()` 是全链路唯一提取点。
+
+- **可重试**：`CODE_TIMEOUT`、`CODE_WORKER_DIED`、`CODE_HOST_UNAVAILABLE` 都是瞬时故障。
+- **不可重试**：`CODE_JOB_REJECTED`（不是 `NamedJob`、参数转不了 JSON、注册表里没有）是**装配写错**，界面该画"配置错误"而不是"重试"。
+- **无分类**：空串 `''` 表示源异常没给分类，不是一种错误类型；用 `AsyncCommand::mapError()` 补应用语义。
 
 `Future::cancel()` 是**尽力而为**：调后端钩子 + 标记"结果不要了"，此后迟到的结算被忽略；它不会让 Future 变成失败。取消沿派生链上溯到根，代价是树的剪枝——同一根被两处扇出，取消一处另一处也收不到结果。要复用就复用**结果值**，不要复用 Future。有运行时兜底：被取消节点若有多条派生链，会报 `future/fanout-cancel` 诊断，把静默剪枝变红。
 
 取消深度由 `TaskHost::cancelSupport()` 声明，界面据此决定要不要提示"仍在后台运行"，三档按"能省多少活"递增：`AlreadyDone`（同步后端没有在跑的活）→ `DetachedOnly`（线程后端摘不回已派发的活，只能"不交付"）→ `Killable`（能杀在途 worker，排队与在途都真停）。`killsRunning()` 问的就是"取消会不会让后台真的停手"。
 
-进程后端是 `Killable`：`pickIdle()` 保证每个 worker 在途严格 ≤1，所以取消一条在途任务可以安全地杀掉独占它的 worker、下帧补池——不连坐别的活，也没有"取消后后台还在烧 CPU"。线程后端摘不回已派发的活，记账不能减（否则 `pending()` 掉 0、帧时钟睡死，结果永远躺在完成队列）。取消不是失败：不投 `Failure`、不触发 onError，`Future` 保持未结算，靠 `AsyncCommand::abandon()` 不再等它。这与 Electron `utilityProcess.kill()` / JavaFX `Future.cancel(true)` 是同一路子——终止执行单元比让任务自己轮询取消标志少一层协议。
+- **进程后端是 `Killable`**：`pickIdle()` 保证每个 worker 在途严格 ≤1，取消一条在途任务可以安全杀掉独占它的 worker、下帧补池——不连坐别的活，也没有"取消后后台还在烧 CPU"。
+- **线程后端摘不回已派发的活**：记账不能减，否则 `pending()` 掉 0、帧时钟睡死，结果永远躺在完成队列。
+- **取消不是失败**：不投 `Failure`、不触发 onError，`Future` 保持未结算，靠 `AsyncCommand::abandon()` 不再等它。
+- **对照**：与 Electron `utilityProcess.kill()` / JavaFX `Future.cancel(true)` 同一路子——终止执行单元比让任务自己轮询取消标志少一层协议。
 
 ## 退出时的收尾
 
@@ -247,7 +260,9 @@ $http->request('POST', $url, [
 
 轮询器、`curl_multi` 句柄、后台任务队列都是**进程一份**，而帧是**一窗一份**。所以结算不就地发生：`CurlMultiTransport` 泵到别人窗口的完成项先算完，进 `SettleQueue`；`PumpHost` 收到归属别的窗的 `Completion` 也转交。只有归属窗自己的帧才 `resolve()`（`setState` 同帧生效靠的就是这个）。
 
-窗口没了，归属它的项就**丢**（不 `resolve` 不 `reject` —— 没人接的失败会走 Fatal，而窗口已关时应用通常不再挂 `catch`）：`EventLoop` 在 `destroy()` 之前调 `Application::willDestroy()`，管线在关闭那一刻把三个持有者（结算队列 / 在途 handle / socket 监听）里属于本窗的项清掉 —— **不等下一帧**，最后一窗关掉后没有下一帧（壳直接销毁的窗口走显式存活查询，同一条收尾）。丢弃会留一条 `[DX]`：`settle/abandoned-owner`（已算完的）或 `http/abandoned-inflight`（还在途的）。
+- **窗口没了，归属它的项就丢**：不 `resolve` 也不 `reject`——没人接的失败会走 Fatal，而窗口已关时应用通常不再挂 `catch`。
+- **收尾时机**：`EventLoop` 在 `destroy()` 之前调 `Application::willDestroy()`，管线在关闭那一刻把三个持有者（结算队列 / 在途 handle / socket 监听）里属于本窗的项清掉，**不等下一帧**——最后一窗关掉后没有下一帧；壳直接销毁的窗口走显式存活查询，同一条收尾。
+- **留痕**：丢弃会留一条 `[DX]`：`settle/abandoned-owner`（已算完的）或 `http/abandoned-inflight`（还在途的）。
 
 ⇒ **跨窗口不共享 Future**：一条 Future 的所有权是单值。两个窗口 `then()` 同一条时，B 的回调跑在 A 的帧里、A 关窗时 B 永久 pending、任一窗 `cancel()` 会剪掉另一条链。要在多窗之间共享数据，共享 **State/Store**（`WindowSet` 的窗口本就共用一个 `AppScope`），或共享**已经结算的结果值**。
 
@@ -269,7 +284,11 @@ $http->useMiddleware(new class implements HttpMiddleware {
 
 ★ **边界**：中间件只挂在异步门面。Job 里直接调 `Http::get()` 的路径**不经过它** —— worker 进程只跑 `jobs()`、不执行 `start()`，UI 侧注册的中间件在 worker 里不存在。要拦截请走 `AsyncHttp`。
 
-**传输后端可换**：`AppScope::setHttpTransport()` 接受 `HttpTransport` 接口（`submit` / `pump` / `inFlight`）。当前只有 curl_multi 实现；**Swoole 后端刻意不实现**——`Co\Http\Client` 单用无 hook、帧循环协程化也跑通了，但把 reactor 关进 `Swoole\Thread` 在 AOT 产物里会重入主入口（线程要重新加载 `.php`，与"源码全编进 exe"冲突），见[裁决](../decisions/README.md)。没有 AOT 线程入口支持之前，不埋一个在真机上跑不通的后端。
+**传输后端可换**：`AppScope::setHttpTransport()` 接受 `HttpTransport` 接口（`submit` / `pump` / `inFlight`）。
+
+- **当前实现**：只有 curl_multi；`Co\Http\Client` 单用无 hook、帧循环协程化也跑通了。
+- **Swoole 后端刻意不实现**：把 reactor 关进 `Swoole\Thread` 在 AOT 产物里会重入主入口（线程要重新加载 `.php`，与"源码全编进 exe"冲突），见[裁决](../decisions/README.md)。
+- **判据**：没有 AOT 线程入口支持之前，不埋一个在真机上跑不通的后端。
 
 ## 常见静默坑
 

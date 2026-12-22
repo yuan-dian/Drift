@@ -2,12 +2,18 @@
 
 > 本篇解决：Skia 与字体这类不入库的二进制依赖怎么获取、校验、打包、发版，以及版本号锚点、从源码构建和 CI 自动构建各走哪条路。
 
+## 速览
+
+- 两类 Release 资产：`deps-vN` 只含 Skia / 字体，`v*` 产品版本才出开发壳；`latest` 不一定是壳。
+- 版本锚点只有 `VERSION` / `DEPS_VERSION`；`SKIA_REVISION` 与 lock 的 `skiaRevision` / `provenance` 必须一致。
+- 字体入库且已子集化；新增中文字面量后跑 `python tools/font-subset.py --check`。
+
 ## 依赖包从哪来
 
-`cpp/skia*` 与 `cpp/fonts` 不进 git，`/cpp/` 与 `/dist/` 都在 `.gitignore` 里。新机器 clone 完之后，从 GitHub Releases 的独立 `deps-vN` tag 取预编译包；仓库公开，资产匿名可下载。fork 私有镜像或匿名直链被限流时可给 token。
+`cpp/skia*` 与 `cpp/fonts` 不进 git，`/cpp/` 与 `/dist/` 都在 `.gitignore` 里。新机器 clone 完之后，从 GitHub Releases 的独立 `deps-vN` tag 取预编译包；仓库公开，资产匿名可下载。取包**没有 token 路径**（没有 `--token=`，也不读环境变量与凭据文件）；私有镜像用 `DRIFT_DEPS_URL` 指向，鉴权在镜像侧做。
 
-- **deps-v3（当前发布）**：每个平台一个资产 —— `drift-deps-win-x64.zip` → `cpp/skia/`、`drift-deps-linux-x64.zip` → `cpp/skia-linux/`、`drift-deps-macos-arm64.zip` → `cpp/skia-macos/`；三者共享一份带 `platforms` 表的 `deps.lock.json`，均从同一 `SKIA_REVISION` 真编并回验。macOS 为 Apple Silicon 原生构建，`args.gn` 钉住 `arm64` + `mac`。
-- **deps-v1（历史）**：只有 `drift-deps-win-x64.zip` 一个 Windows 资产，解压得到 `cpp/skia/`；仍可供旧 pin 回取。
+- **deps-v4（当前发布）**：每个平台一个资产 —— `drift-deps-win-x64.zip` → `cpp/skia/`、`drift-deps-linux-x64.zip` → `cpp/skia-linux/`、`drift-deps-macos-arm64.zip` → `cpp/skia-macos/`；三者共享一份带 `platforms` 表的 `deps.lock.json`，均从同一 `SKIA_REVISION` 真编并回验。v4 起另显式编译 HarfBuzz，`harfbuzz.lib` / `libharfbuzz.a` 随包发布，不再靠 Skia 的 PDF 目标副作用带出。macOS 为 Apple Silicon 原生构建，`args.gn` 钉住 `arm64` + `mac`。
+- **历史包**：`deps-v1` 只有 Windows 资产（解压得到 `cpp/skia/`），仍可供旧 pin 回取；`deps-v2` / `deps-v3` 是上一代发布，不作为当前取包口径。
 
 资产名是契约，一个字都不能改。包内所有路径落在 `cpp/` 下，解压到仓库根不会污染工作区；许可全文随包附带。
 
@@ -25,9 +31,9 @@ php tools/fetch-deps.php --url=./drift-deps-win-x64.zip
 DRIFT_DEPS_URL=https://mirror.example.com/drift php tools/fetch-deps.php
 ```
 
-校验规则：优先用入库的 `deps.lock.json` 里的 SHA256，远端 `.sha256` 只作交叉验证；两者不一致就停。既没有 lock 也取不到远端校验值时，只打印本地 SHA256 让人比对，不会假装校验通过。大资产支持 `.part` 断点续传，服务器不认 `Range` 时丢档重下。离线包（`--url` 指本机 zip 或目录）与在线那条共用鉴权之外的全部校验：lock → SHA256 → 解压后逐项对账。
+校验规则：优先用入库的 `deps.lock.json` 里的 SHA256，远端 `.sha256` 只作交叉验证；两者不一致就停。既没有 lock 也取不到远端校验值时，只打印本地 SHA256 让人比对，不会假装校验通过。大资产支持 `.part` 断点续传，服务器不认 `Range` 时丢档重下。离线包（`--url` 指本机 zip 或目录）与在线那条共用全部校验：lock → SHA256 → 解压后逐项对账。
 
-匿名可取时不需要 token。需要时只读就够——fine-grained token 选本仓库 + `Contents: Read`；classic token 用 `public_repo`（私有 fork 才需要 `repo`）。发布的包不进 git 历史，避免每次发版都让仓库永久膨胀。
+发布的包不进 git 历史，避免每次发版都让仓库永久膨胀。
 
 ## 版本锚点文件与生成物
 
@@ -43,7 +49,7 @@ DRIFT_DEPS_URL=https://mirror.example.com/drift php tools/fetch-deps.php
 派生产物与守门判据：
 
 - `gen-version.php` 生成 `src/Core/Version.php`（`VERSION` / `BASE` / `PREVIEW` / `TAG` / `DEPS_TAG` 常量）与 `examples/*/project.yml` 的版本字段；由 `version --check` + `gen-version --check` 守。
-- `pack-deps.php --platform=<id>` 重写当前平台条目与包内清单、zip 注释里的锚点；deps-v3 的锁由发布编排按 win-x64 → linux-x64 → macos-arm64 顺序合成，顶层 win-x64 镜像只兼容旧消费点。
+- `pack-deps.php --platform=<id>` 重写当前平台条目与包内清单、zip 注释里的锚点；依赖锁由发布编排按 win-x64 → linux-x64 → macos-arm64 顺序合成，顶层 win-x64 镜像只兼容旧消费点。
 - `release-deps.php` 与 `fetch-deps.php` 默认取的 tag 来自运行时读 `DEPS_VERSION`；前者拒绝 `--tag` 与真相源不一致。
 - `CHANGELOG.md` 的版本小节和 git tag 由人工维护，`version --check` 含 HEAD tag 比对。
 
@@ -75,9 +81,16 @@ bash tools/skia/build-skia.sh --platform=windows --replace   # Linux 用 --platf
 php tools/pack-deps.php --platform=win-x64
 ```
 
-输入文件：`SKIA_REVISION`（pinned commit）、`tools/skia/args.gn.tpl`（平台无关的 GN 策略）、`tools/skia/headers.txt`（包内头 / 元数据路径清单，保证产物与既有布局一致）、`tools/skia/build-skia.sh`（clone → checkout → `git-sync-deps` → `gn gen` → `ninja skia modules` → 组装 `cpp/skia`）。gn / ninja 的调用形态照抄 Skia 官方 CI 的 `infra/bots/recipe_modules/build/default.py`：`gn gen` 必须在 Skia 源码目录内执行（它靠当前目录的 `.gn` 定位 source root），工具用仓库自带的 `bin/fetch-gn` / `bin/fetch-ninja`。机器相关的 VC / SDK / LLVM 路径不入库，走 `SKIA_WIN_VC` 等环境变量。`--replace` 是显式确认：默认不覆盖非空 `cpp/skia`，免得删掉本机现成的包。
+输入文件与流程：
 
-`SKIA_REVISION` 当前 pin 到 Skia M148 的真实 commit，lock 的 `skiaRevision` 与 `provenance: ci` 与之同步；该 commit 的 `SkMilestone.h` 为 148，与包内一致。`unpinned` / `provenance: legacy` 只用于来源不可考的历史包，构建脚本与 CI 都拒绝它。当前 `deps-v3` 由 `deps.yml` 在 Windows / Linux / macOS 三平台从同一 commit 真编并回验；`deps-v1` / `deps-v2` 是历史包，不作为当前取包口径。来源声明与产物一致：拿到包就能按该 commit 复现。
+- **输入**：`SKIA_REVISION`（pinned commit）、`tools/skia/args.gn.tpl`（平台无关的 GN 策略）、`tools/skia/headers.txt`（包内头 / 元数据路径清单，保证产物与既有布局一致）、`tools/skia/build-skia.sh`（clone → checkout → `git-sync-deps` → `gn gen` → `ninja skia modules` → 组装 `cpp/skia`）。
+- **调用形态**：照抄 Skia 官方 CI 的 `infra/bots/recipe_modules/build/default.py`；`gn gen` 必须在 Skia 源码目录内执行（靠当前目录的 `.gn` 定位 source root），工具用仓库自带的 `bin/fetch-gn` / `bin/fetch-ninja`。
+- **机器相关路径**：VC / SDK / LLVM 不入库，走 `SKIA_WIN_VC` 等环境变量。
+- **覆盖**：`--replace` 是显式确认；默认不覆盖非空 `cpp/skia`，免得删掉本机现成的包。
+
+- **当前 pin**：`SKIA_REVISION` 指向 Skia M148 的真实 commit，lock 的 `skiaRevision` 与 `provenance: ci` 与之同步；该 commit 的 `SkMilestone.h` 为 148，与包内一致。
+- **历史包**：`unpinned` / `provenance: legacy` 只用于来源不可考的历史包，构建脚本与 CI 都拒绝它；`deps-v1` / `deps-v2` 不作为当前取包口径。
+- **当前发布**：`deps-v4` 由 `deps.yml` 在 Windows / Linux / macOS 三平台从同一 commit 真编并回验；来源声明与产物一致，拿到包就能按该 commit 复现。
 
 字体不随 Skia 变，两个 Noto Sans SC 字重（Regular / Bold，OFL 授权）**入库**（`cpp/fonts/`，`.gitignore` 用 `/cpp/*` + 白名单放行）。托管 runner 没有持久盘，字体不入库就得再引一条下载链路加版本锚点，等于给重建多加一个会漂的部件；入库后来源就是 commit 本身。字体许可全文在 `licenses/OFL-NotoSansSC.txt`，打包时随附。字体只参与确定性渲染：AOT 运行时默认查系统字体，随包发布由 `windows-build.yml` 的 `with_fonts` 输入决定。
 
@@ -109,7 +122,7 @@ php tools/pack-deps.php --platform=win-x64
 
 **红窗隔离**：`TAG` 由 `DEPS_VERSION` 唯一决定，但资产要先真编才存在。版本提升的 push 若直接触发 `windows-build`，它会在多平台包发布前就去 fetch `deps-vN`，红在资产缺失而不是代码问题。所以版本提升只启动 `deps.yml`；发布成功后由 `workflow_run` 补一次真机门。两侧必须成对：只加 `paths-ignore` 不接补跑，等于版本提升后完全没有真机门，是另一种静默缺口。
 
-**前置条件**：`SKIA_REVISION` 必须是 40 位 commit；当前 `deps-v3` 已由该 commit 在 Windows / Linux / macOS 三平台上真编、回验并发布，`DEPS_VERSION` 与 Release tag 一致。后续换版只能升 `DEPS_VERSION` 触发 `deps.yml` 的完整多平台构建与发布，不能手动改文件冒充发布完成。
+**前置条件**：`SKIA_REVISION` 必须是 40 位 commit；当前 `deps-v4` 已由该 commit 在 Windows / Linux / macOS 三平台上真编、回验并发布，`DEPS_VERSION` 与 Release tag 一致。后续换版只能升 `DEPS_VERSION` 触发 `deps.yml` 的完整多平台构建与发布，不能手动改文件冒充发布完成。
 
 **平台自哪个 tag 起随包发布**由 `Platforms.php` 的 `sinceTag` 声明，不是「表里有就发」。macOS 的通道已就位、资产自 `deps-v3` 起随包发布：在 `deps-v2` 的锁里它不该有条目，`version --check` 也就不要求它；升到 `deps-v3` 后同一份锁必须报缺 macOS。判据双向 —— 早要求会让当时那个版本发不出去，晚要求会让半份锁照样发。build-only 通道可以在 tag 到位前先打包（那是发布编排的输入），但那份锁一旦被提交，`version --check` 会把它判红：闸门在提交前，不在产物链上。
 
@@ -123,7 +136,11 @@ php tools/pack-deps.php --platform=win-x64
 
 ## dev 壳发布包
 
-`drift-dev-shell-win-x64-php8.4.zip` / `drift-dev-shell-win-x64-php8.5.zip` 与依赖包不是一回事：它们是预编译的**壳**，用发布流水线同一套工具链编出，装上之后改业务 PHP 不重编。产品 `v*` tag 时由 `release.yml` 调用 `windows-build.yml` 产出并上传到该产品 Release；`deps-v*` Release 只有 Skia / 字体依赖，不能拿来冒充开发壳。`releases/latest` 也可能指向较新的 `deps-v*`，用户应从 Releases 页按 `v*` 产品版本取包，不要假设 latest 一定是壳。
+`drift-dev-shell-win-x64-php8.4.zip` / `drift-dev-shell-win-x64-php8.5.zip` 与依赖包不是一回事：
+
+- **是什么**：预编译的**开发壳**，用发布流水线同一套工具链编出，装上之后改业务 PHP 不重编。
+- **从哪出**：产品 `v*` tag 时由 `release.yml` 调用 `windows-build.yml` 产出并上传到该产品 Release；`deps-v*` Release 只有 Skia / 字体依赖。
+- **别取错**：`releases/latest` 也可能指向较新的 `deps-v*`；从 Releases 页按 `v*` 产品版本取包，不要假设 latest 一定是壳。
 
 壳是动态链接的，所以包里必须自带运行时——这不是"用户可以自己装"的东西：
 

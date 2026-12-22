@@ -2,6 +2,12 @@
 
 > 调试器的产物不是一屏界面，是一份能被追问、能被复算、能被机器读的证据。**本页只讨论证据是什么、如何投影、谁在消费**：形态、四层分工、投影规则与边界。采集挂点与因果方向回[调试模型](debug-model.md)，能力现状看[调试器成熟度路线](debugger-roadmap.md)，具体命令看[调试器上手](../guides/debug-walkthrough.md)。
 
+## 速览
+
+- 证据是符号化事实：帧号是统一时间轴，截图只归视觉回归。
+- 四层分工是 L0 采集 / L1 证据 / L2 投影 / L3 消费者；判据与实现不同源，才不会被"自己证明自己"。
+- 内省能回答"应用认为它画了什么"，真机探针才回答"窗口真的发生了什么"。
+
 ## 为什么把中心放在证据上
 
 成熟 DevTools 已经不在比"面板有几个"。把它们拆成能力层，比拆成视图更有解释力：
@@ -135,11 +141,19 @@ TableBox 800×600
 
 ### 盒模型不需要任何底层改动
 
-Chrome Elements 的盒模型（content / padding / border / margin 四层可视化、每层可点）初看是我们缺的——**原料其实全都在**。每个盒都挂着 `Modifier`（`RenderBox::$mods`）：四边 padding、`BoxStyle`（含 border）、inset（即 margin）、width/height 修饰、alignment。四层就是：margin = `inset`、border = `BoxStyle`、padding = 四边 pad、content = `size` 减 padding。检查器要做的只是暴露一个只读投影（`boxModel()`），**不新增字段、不改 layout**。
+Chrome Elements 的盒模型（content / padding / border / margin 四层可视化、每层可点）初看是我们缺的——**原料其实全都在**。
+
+- **原料**：每个盒都挂着 `Modifier`（`RenderBox::$mods`）——四边 padding、`BoxStyle`（含 border）、inset（即 margin）、width/height 修饰、alignment。
+- **四层映射**：margin = `inset`、border = `BoxStyle`、padding = 四边 pad、content = `size` 减 padding。
+- **做法**：检查器只暴露一个只读投影（`boxModel()`），**不新增字段、不改 layout**。
 
 ### 事件监听是声明制，反而更可枚举
 
-Chrome 能列出"元素上挂了哪些监听器"，因为 DOM 有 `addEventListener` 这个注册动作；注册是运行时的，所以 Chrome 靠枚举事件属性反推。我们的输入是声明制的：`pointerOwner` / `draggableOwner` / `windowDragOwner` 沿父链查 Widget 的**构造参数**（`interaction()->pointerOwnsPress`、`interaction()->draggable`、`interaction()->pointerHandler`），还带让位规则（`isFocusable()` / `Activatable` 让位给更近的声明者）。这意味着"这个点的事件被谁处理、有哪些候选、谁让位了"**全部可以静态枚举**——不需要任何注册面改造。Chrome 的注册制回答不了"如果没有命中，**本来会**轮到谁"；声明制沿父链一列就出来。
+Chrome 能列出"元素上挂了哪些监听器"，因为 DOM 有 `addEventListener` 这个注册动作；注册是运行时的，所以靠枚举事件属性反推。我们这边是声明制：
+
+- **声明从哪读**：`pointerOwner` / `draggableOwner` / `windowDragOwner` 沿父链查 Widget 的**构造参数**（`interaction()->pointerOwnsPress`、`interaction()->draggable`、`interaction()->pointerHandler`）。
+- **让位规则**：`isFocusable()` / `Activatable` 让位给更近的声明者。
+- **能答什么**："这个点的事件被谁处理、有哪些候选、谁让位了"**全部可以静态枚举**，不需要注册面改造；Chrome 的注册制回答不了"如果没有命中，**本来会**轮到谁"，声明制沿父链一列就出来。
 
 ### 源码跳转按构建态分开
 

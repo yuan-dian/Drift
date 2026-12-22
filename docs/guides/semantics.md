@@ -4,6 +4,12 @@
 
 语义树回答"按角色找哪个控件、它现在是什么状态、怎么激活它"。它不是给布局用的，也不是每帧都建的东西——没有消费者时整棵树是空的，成本只是一串空判断。
 
+## 速览
+
+- 一份扁平 IR：三端桥共用同一份节点数组与稳定 id；节点字段全是标量，可跨 AOT 边界。
+- 四档推送：结构 / 内容 / 布局 / 焦点都没变就不建树；动作按 id 命中，不按下标或坐标猜。
+- 三端边界：Win32 UIA 最完整；macOS / X11 桥已接但真机读屏未验，X11 还缺 `Application` 接口。
+
 ## 语义树怎么建
 
 `SemanticsBuilder::build($roots, $focused, $focusable)` 是唯一构建入口。它每帧只被问一句"要不要重建"——结构 / 内容 / 布局 / 焦点四者都没变就直接返回，**没有变化就不建树**（详见下方推送三档）。没人接 sink 时连这一句都不问。它有四个关键点：
@@ -13,7 +19,11 @@
 - **几何向渲染树要**：用 `Element::effectiveBox()`（自己的盒，没有就往下找第一个有盒的子孙），再用 `RenderBox::absoluteOrigin()` 取绝对原点。`renderObject()` 对 `TextField` / `ScrollView` 这类组合控件是 `null`，几何会恒为 0、UIA 侧 `BoundingRectangle` 变 `Rect.Empty`（读屏无法高亮）。浮层根盒的 `base` 就是它的落点，`absoluteOrigin()` 遇 `hasBase()` 即停，不用另减浮层偏移。
 - **加性**：控件不声明角色就不建节点；`$roots` 为空时返回空树。可聚焦表由框架（`FocusManager`）喂入，不由控件自己声明，否则会和 `skipFocus()` / `disabled()` 打架。
 
-树是**扁平节点数组 + int 索引**（`-1` = 没找到）：节点全是标量字段，父子关系用 `parent` 索引表达，索引可安全放进数组、可作 Key、可跨 AOT 边界传递。节点按**前序**排列（父在子前），下标因此就是绘制顺序，命中测试取"**最后一个**包含该点的节点"而不是深度最深的那个——多根之后深度不再是可靠的序（浮层根从 0 重新起算，菜单项会输给主树里嵌得更深的按钮）。查询都是线性扫——树的规模是"有角色的控件数"，不是 Element 数。
+树是**扁平节点数组 + int 索引**：
+
+- `-1` 表示没找到；节点全是标量字段，父子关系用 `parent` 索引表达，索引可安全放进数组、可作 Key、可跨 AOT 边界传递。
+- 节点按**前序**排列（父在子前），下标就是绘制顺序。命中测试取"**最后一个**包含该点的节点"，不是深度最深的那个——多根之后深度不再是可靠的序（浮层根从 0 重新起算，菜单项会输给主树里嵌得更深的按钮）。
+- 查询都是线性扫；树的规模是"有角色的控件数"，不是 Element 数。
 
 `enabled` 取"控件声明"与"运行期 `disabled()` 子树状态"的与：任一为假都报 `IsEnabled=false`，否则客户端会在 Invoke 前放行、然后 provider 收不到焦点。`focused` 回答"现在在不在里面"，`focusable` 回答"能不能 Tab 进去"，两者正交；禁用的控件 report 成不可聚焦。
 
@@ -38,11 +48,34 @@
 
 - `selectState` / `expandState`：`0` = 无此概念 / `1` = 未选或折叠 / `2` = 已选或展开。若把 `0` 与 `1` 混成一个 `false`，每个按钮都会对客户端声称"未选中"，UIA 侧就得给所有节点挂 `IsSelected`。声明了 `expandState` 就会挂 `ExpandCollapsePattern`：没有 `SemanticsExpandable`（树行那种自己的展开模型）的控件，"展开"翻译成"激活"——组合框 / 菜单的面板只有这一个入口；已是目标态则幂等返回，别把开着的面板点关。
 - `scrollAxes`：**位掩码**，`0` = 非滚动容器（不给 `IScrollProvider`）/ `1` 水平 / `2` 垂直 / `3` 两根都有（`Table`）。与 `selectState` 同构的三态：`0` 与"滚动容器但内容装得下"必须分开——后者有概念但该轴 `Scrollable=false`。配套 `scrollOffsetH/Hmax` / `scrollOffsetV/MaxV` / `scrollViewportW/H` 从容器 State 的 `ScrollMetrics` 现读（`offsetOn($axis)` / `maxOffsetOn($axis)`；`null` = 该容器没有这根轴，不是 `0`）。为什么是位掩码而不是单值：位置是**每根轴**的属性，UIA 的 `HorizontallyScrollable` / `VerticallyScrollable` 本来就各答各的。
-- `rangeMin` / `rangeMax`：只对 `slider` / `progress` 有意义，供 UIA 的 `IRangeValueProvider` 用。
+- `rangeMin` / `rangeMax`：只对 `slider` / `progress` 有意义，供 UIA `IRangeValueProvider`、AT-SPI `Value`、macOS `minValue` / `maxValue` 用。
 - `hint` / `automationId` / `acceleratorKey`：静态描述，空串表示"不答"，不是状态。
-- `level`：1-based 业务深度，`0` = 未声明，不给 UIA 的 `Level` 属性。
+- `level`：1-based 业务深度，`0` = 未声明，不给 UIA 的 `Level` 属性（AT-SPI / NSAccessibility 暂不消费）。
 
 角色必须**赋值**给字段，不要提供同名虚方法让子类覆写：tpc 的去虚化会静默忽略覆写，症状是角色全为空且不报错。
+
+### 最小例子
+
+控件自己声明角色，应用只补读屏要看的字与稳定身份（`examples/showcase` 的真实写法）：
+
+```php
+Button::make('保存')
+    ->semanticsMeta(automationId: 'form.save');
+
+TextField::make()
+    ->label('搜索')
+    ->placeholder('输入关键词后按 Enter')
+    ->value($this->query)
+    ->onChanged(function (string $v): void {
+        $this->setState(function () use ($v): void { $this->query = $v; });
+    })
+    ->semanticsMeta(
+        hint: '输入关键词后按 Enter 提交',
+        automationId: 'form.search',
+    );
+```
+
+`onChanged` 是值回写的唯一入口：键盘输入与读屏的 `SetValue` 都走它；不 `setState` 的话受控值、语义树与 `TextChanged` 事件都不会更新。`automationId` 给探针与读屏一个不随文案变化的身份。
 
 ## 平台桥：Win32 UIA / macOS NSAccessibility / X11 AT-SPI
 
@@ -56,15 +89,29 @@
 
 **事件**：`driftUiaApply()` 在覆盖节点数组前先抓旧快照，再 diff 出：节点数变了发 `ChildrenInvalidated`；焦点变了发 `AutomationFocusChanged`；选中态从非 `2` 变 `2` 发 `ElementSelected`；`name` / `value` / `enabled` / `focusable` 变了发对应属性变更事件，文本控件还要补 `TextChanged`；滚动容器的偏移变了发 `Scroll{Horizontal,Vertical}ScrollPercent`（UIA 没有独立的"滚动位置事件"，就是这两个属性变更事件）。按 `key` 认同一节点，结构变化交给 `ChildrenInvalidated`，不重复比较。读屏客户端订阅的是事件，不是快照。
 
-**macOS（NSAccessibility）**：`php_drift_macos_a11y_push()` 把扁平节点建成 `DriftA11yElement`（`NSAccessibilityElement` 子类）树，挂在 `DriftView` 的 `accessibilityChildren` 上；角色走 `a11yRoleFor()`（双向对账在 `cpp-bridge-check`），frame 从客户区逻辑点转屏幕坐标（左下原点），`accessibilityPerformPress` / `setAccessibilityValue:` 只入队事件；push 时按节点 id diff 发 `LayoutChanged` / `FocusedUIElementChanged` / `ValueChanged` / `TitleChanged` / `ExpandedChanged` / `SelectedChildrenChanged` 通知。
+**macOS（NSAccessibility）**：`php_drift_macos_a11y_push()` 把扁平节点建成 `DriftA11yElement`（`NSAccessibilityElement` 子类）树，挂在 `DriftView` 的 `accessibilityChildren` 上。
 
-**X11（AT-SPI）**：`cpp-src/x11/a11y.cc` 用 `dlopen("libdbus-1.so.3")`（缺库 / 无会话总线时静默关闭，不新增链接依赖）——`org.a11y.Bus.GetAddress` 得 AT-SPI 总线地址 → `org.a11y.atspi.Socket.Embed` 注册应用根（`/org/drift/a11y`）→ 每窗口 `/org/drift/a11y/w/<hwnd>`、每节点 `/org/drift/a11y/n/<id>` 注册对象路径，应答 `org.a11y.atspi.Accessible` / `Component` / `Action` / `Value` 与 `org.freedesktop.DBus.Properties`，diff 发 `StateChanged` / `PropertyChange` / `BoundsChanged` / `ChildrenChanged` 信号；`drift_x11_wait()` 把 D-Bus fd 并入 `select()` 并在循环顶 dispatch。角色走 `atspiRole()`，动作在对象回调里入队、不在回调里跑 PHP。**边界**：`GrabFocus`、Text / Selection / EditableText 接口、surrounding / 选区替换未接；macOS / X11 真机读屏（VoiceOver / Orca）未验，CI 只有编译门与协议单测。
+- **映射**：角色走 `a11yRoleFor()`（双向对账在 `cpp-bridge-check`）；frame 从客户区逻辑点转屏幕坐标（左下原点）。
+- **动作**：`accessibilityPerformPress` / `setAccessibilityValue:` 只入队事件，不在 AX 回调里跑 PHP。
+- **通知**：push 时按节点 id diff 发 `LayoutChanged` / `FocusedUIElementChanged` / `ValueChanged` / `TitleChanged` / `SelectedChildrenChanged`；启用态并入 `ValueChanged`，行角色的展开态发 `RowExpanded` / `RowCollapsed`，其余可展开元素并入 `ValueChanged`（AppKit 没有通用的 `EnabledChanged` / `ExpandedChanged` 常量）。
+
+**X11（AT-SPI）**：`cpp-src/x11/a11y.cc` 用 `dlopen("libdbus-1.so.3")`（缺库 / 无会话总线时静默关闭，不新增链接依赖）。
+
+- **接线**：`org.a11y.Bus.GetAddress` 得总线地址 → `org.a11y.atspi.Socket.Embed` 注册应用根（`/org/drift/a11y`）→ 每窗口 `/org/drift/a11y/w/<hwnd>`、每节点 `/org/drift/a11y/n/<id>` 注册对象路径。
+- **应答**：`Accessible` / `Component` / `Action` / `Value` 与 `org.freedesktop.DBus.Properties`；角色走 `atspiRole()`，动作在对象回调里入队、不在回调里跑 PHP。
+- **事件**：diff 发 `StateChanged` / `PropertyChange` / `BoundsChanged` / `ChildrenChanged`；`drift_x11_wait()` 把 D-Bus fd 并入 `select()` 并在循环顶 dispatch。
+- **边界**：`GrabFocus`、Text / Selection / EditableText 接口、surrounding / 选区替换、AT-SPI 应用根的 `org.a11y.atspi.Application` 接口未接；macOS 的 `switch` 与 `checkbox` 共用 `NSAccessibilityCheckBoxRole`（无独立 SwitchRole）。两端真机读屏（VoiceOver / Orca）未验，CI 只有编译门与协议单测——D-Bus 签名错误只能靠真客户端暴露。
 
 ## 客户端可见性与动作回灌
 
 读屏 / 自动化（`InvokePattern`、`Select()`、`SetScrollPercent`、语音控制）触发动作时，**provider 只入队**——Win32 投一条窗口消息（`kMsgUiaInvoke` / `kMsgUiaExpand` / `kMsgUiaSetValue` / `kMsgUiaScroll`），macOS 压 `MacEvent`，X11 压内部事件队列——不进 PHP：COM 的 RPC 线程重入 PHP 会让进程静默消失；即便移到窗口线程派发里跑，也可能出现"命令执行了、界面不动"。消息进 `EventLoop` 后，紧接着就是 `FrameClock::advance()`，激活引起的重建同一轮就落盘。
 
-动作按**稳定节点 id** 寻址（`SemanticsRuntime` 内按 id 解析，A121）：越界 / 零面积 / 未命中返回 `null`，壳据此回 `UIA_E_ELEMENTNOTAVAILABLE`，不假装成功。三端动作回传统一发 `a11y-invoke` / `a11y-set-value` / `a11y-expand` / `a11y-scroll`（Win32 原 `uia-*` 已改名），由各端 `translate()` 转成 `Semantics*Event`。Invoke 最终是在节点中心派发一次**合成 tap**，把"点哪个控件"交回既有输入路由——读屏点与鼠标点走同一条路。`setSemanticsScroll()` 沿命中链找实现 `ScrollMetrics` 的容器 State，对容器声明的**每根轴**各自把百分比换算成偏移后 `scrollTo($offset, $axis)`；请求的轴一根都没滚（没声明 / 装得下 / 百分比是 `-1`）⇒ 返回 `false`，壳回 `UIA_E_NOTSUPPORTED`。
+动作按**稳定节点 id** 寻址（`SemanticsRuntime` 内按 id 解析，A121）：
+
+- **命中**：越界 / 零面积 / 未命中返回 `null`，壳据此回 `UIA_E_ELEMENTNOTAVAILABLE`，不假装成功。
+- **统一 wire**：三端动作回传发 `a11y-invoke` / `a11y-set-value` / `a11y-expand` / `a11y-scroll`（Win32 原 `uia-*` 已改名），由各端 `translate()` 转成 `Semantics*Event`。
+- **Invoke**：在节点中心派发一次**合成 tap**，把"点哪个控件"交回既有输入路由——读屏点与鼠标点走同一条路。
+- **Scroll**：`setSemanticsScroll()` 沿命中链找实现 `ScrollMetrics` 的容器 State，对每根轴各自把百分比换算成偏移后 `scrollTo($offset, $axis)`；请求的轴一根都没滚（没声明 / 装得下 / 百分比是 `-1`）⇒ 返回 `false`，壳回 `UIA_E_NOTSUPPORTED`。
 
 语义推送分三档，档位由**四个事实**决定，缺一个都会静默漏推：
 
@@ -83,7 +130,7 @@
 
 ## 测试与诊断
 
-- `SemanticsTree::toArrays()` 是 devtools 语义查询的唯一字段搬运工（`debug a11y` / `query('semantics')`）；`text()` 是人读转储。加语义字段只改 `SemanticsNode` 与 `toArrays()` 两处。查询拿到的下标是这份数组的顺序（与 UIA 快照同源），**不是**结构节点号，别拿去 `debug node --node=N`。
+- `SemanticsTree::toArrays()` 是 devtools 语义查询的唯一字段搬运工（`debug a11y` / `query('semantics')`）；`text()` 是人读转储。加语义字段只改 `SemanticsNode` 与 `toArrays()` 两处。查询拿到的下标是这份数组的顺序（与三端桥快照同源），**不是**结构节点号，别拿去 `debug node --node=N`。
 - `toArrays()` 里的三态字段各自独立成键，不要合成一个 bool——C++ 侧据此决定给不给对应 Pattern。
 - `SemanticsTree::hitTest()` 取前序中最后一个包含该点的节点（跳过零面积），不是"最深"：浮层根的深度从 0 重算，按深度会选错。检查器与 `debug a11y --x --y` 共用这个判据。
 - 探针脚本按**语义名**定位并点击真机窗口，而不是截图量像素：名字是应用自己声明的，改布局不会失效；矩形来自 `get_BoundingRectangle`；找不到就响亮失败。语义动作事件也有专用探针。

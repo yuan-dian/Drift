@@ -41,7 +41,7 @@
 | 字体 | 系统枚举（含 ttc）+ 样式匹配 + 彩色 emoji + 可变字体 + OpenType 特性 | 系统枚举与样式匹配、TTC/可变字体、script 分段/特性（A281）、彩色 emoji（A282）已落地；`FontLocator::faceFiles()` 扫全部 face、`ColorGlyphFace` 给软光栅 COLR 图层，Skia 原生画彩色 | 路线图「字体资产补齐」 | **已落地**：彩色字形按 `glyphId` 交给后端，软光栅只解析 COLR v0 并对 CBDT/sbix 诊断降级 |
 | 布局边界 | 自动 relayout boundary | 整树走查（A6 实测 10.6k 盒越线） | A6「不做显式边界」 | **部分对**：不做显式边界对，自动边界（Flutter 式）是终态且与图层树配套 |
 | 线程/帧节奏 | UI 产场景，光栅/合成异步，vsync | 单线程同帧 settle→layout→paint→present | 单线程亲和 | **可后置**：先做不可变场景/损伤/异步 present，线程分离受 AOT 约束后置 |
-| 平台完整 | 三平台语义树 + IME marked text/preedit | Win32 UIA 部分；X11/macOS 无语义树；IME 框架自绘预编辑串三端桥已接（A289），Windows 输入法用户已验、macOS/X11 未验 | A261 延后（语义树）；A289 | **终态必补**：语义树属平台层，与渲染栈并行 |
+| 平台完整 | 三平台语义树 + IME marked text/preedit | 三端语义桥已接（Win32 UIA；macOS NSAccessibility / X11 AT-SPI 见 A291，真机读屏未验）；IME 框架自绘预编辑串三端桥已接（A289），Windows 输入法用户已验、macOS/X11 未验 | A261 延后（语义树，已由 A291 接桥）；A289 | **终态必补**：语义树属平台层，与渲染栈并行 |
 
 ## 修正后的路线
 
@@ -54,7 +54,7 @@
 | P2 重绘架构 | ✅（已落地：Scene 快照 + 损伤区 + 局部帧重放/贴屏；自动 relayout boundary + 局部布局帧；保留式图层树与离屏层；层内容光栅缓存 + 局部更新帧成本量具；设备资源表 + 字形掩码 / 图像 / 路径缓存） | CPU 档字形掩码缓存；Skia 字形沿用引擎内部 strike cache；GPU 纹理图集随 P4 | 损伤区像素与全量重绘逐字节相同；变换/透明度动画不重光栅；滚动不重绘内容；局部更新帧成本降幅可测（判据见 `DamageRegionTest` / `SceneReplayTest` / `RenderSurfaceLifecycleTest` / `DamageFrameTest` / `RetainedLayerTest` / `LayerRasterCacheTest`；量具 `tools/local-frame-cost.php`） |
 | P3 设备与合成 | CPU 档已落地（GPU 档随 P4，按 A287 延后） | `RenderSurface` 契约 + `CanvasSurface`（CPU 档唯一实现：持久后缓冲、能力协商、按损伤清屏与呈现、关窗 `release()`）；GPU 档触发后重拆设备 / 交换链 | 同一 Scene 在 CPU/GPU 档位语义一致；无按具体画布类型分支；三平台贴屏不变 |
 | P4 GPU 主路径 | 延后（A287；触发条件：帧时证据或真实 GPU 消费者） | Win32 DXGI + Skia Graphite（或等价 D3D/GL 后端）；X11 Vulkan/GL；macOS Metal；瓦片/图集上 GPU；损伤合成 | GPU 主路径、CPU 回退；固定环境像素可复现；帧时间达标 |
-| P5 平台完整 | 并行/后置 | 三平台语义树（UIA 完整 / AT-SPI / NSAccessibility）；IME marked text/preedit/候选窗（macOS `NSTextInputClient`、X11 XIM 真机）；原生菜单/托盘/多屏 DPI | 真机门通过 |
+| P5 平台完整 | 语义桥已接、真机读屏待验；其余并行/后置 | 三平台语义树（UIA 完整 / AT-SPI 与 NSAccessibility 桥已接）；IME marked text/preedit/候选窗（macOS `NSTextInputClient`、X11 XIM 真机）；原生菜单/托盘/多屏 DPI | 真机门通过 |
 
 ## 下一步
 

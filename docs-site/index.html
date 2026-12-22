@@ -72,6 +72,7 @@
         <a data-doc="布局 溢出 滚动 RenderBox layout" href="#doc=docs/guides/layout.md">布局</a>
         <a data-doc="文本 主题 token 字体 中文 text-and-theme" href="#doc=docs/guides/text-and-theme.md">文本与主题</a>
         <a data-doc="键盘 指针 手势 焦点 浮层 interaction" href="#doc=docs/guides/interaction.md">交互</a>
+        <a data-doc="语义 无障碍 读屏 UIA NSAccessibility AT-SPI semantics a11y" href="#doc=docs/guides/semantics.md">语义与无障碍</a>
         <a data-doc="状态与数据 Bind Each Cell Store state-and-data" href="#doc=docs/guides/state-and-data.md">状态与数据</a>
         <a data-doc="命令 冒泡 事件 commands" href="#doc=docs/guides/commands.md">命令</a>
         <a data-doc="异步 后台任务 取消 进度 async" href="#doc=docs/guides/async.md">异步开发</a>
@@ -158,8 +159,8 @@
         <div class="section-head"><p class="kicker">平台进度</p><h2>三端同源，边界不同</h2></div>
         <div class="platforms">
           <div class="platform"><span class="dot full"></span><h3>Windows 10/11 x64</h3><p>完整桌面实现 · .exe · 真机门全过</p></div>
-          <div class="platform"><span class="dot partial"></span><h3>Linux x64 / X11</h3><p>缺 Wayland / AT-SPI / 完整 IME · ELF · 公开 CI 端到端门已过</p></div>
-          <div class="platform"><span class="dot partial"></span><h3>macOS arm64 / AppKit</h3><p>缺完整 IME / NSAccessibility · Mach-O · 未人工真机验收</p></div>
+          <div class="platform"><span class="dot partial"></span><h3>Linux x64 / X11</h3><p>缺 Wayland / IME 的 surrounding 与替换范围 / per-monitor DPI（AT-SPI 已接、真机未验） · ELF · 公开 CI 端到端门已过</p></div>
+          <div class="platform"><span class="dot partial"></span><h3>macOS arm64 / AppKit</h3><p>缺 IME 的 surrounding 与替换范围 / 材质（NSAccessibility 已接、真机未验） · Mach-O · 未人工真机验收</p></div>
         </div>
       </section>
 

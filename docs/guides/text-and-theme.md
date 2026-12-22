@@ -2,6 +2,12 @@
 
 > 本篇解决：样式和颜色怎样写成 token、字体与度量怎样确定性工作，以及中文点阵字模和 IME 这两个容易静默出问题的接缝。
 
+## 速览
+
+- 样式用 `TextRole` + `ThemeData`，改色用 `tone()`，硬色用 `color()`；`style()` 是整份替换。
+- 颜色与间距写 `ColorToken` / `MetricToken`，主题只从 `BuildContext` 取，Render 层不反查。
+- 字体栈：度量自己算、整形交给端口、Skia 只按 `fontKey + glyphId` 画；中文靠包内字体或系统字体兜底。
+
 ## 文本样式
 
 `TextStyle`（`src/Text/`）是值对象：构造参数有 `size`（默认 14.0）、`weight`、`slant`、`lineHeight`（默认 1.2）、`letterSpacing`、`align`、`maxLines`、`ellipsize`、`argb`（颜色，`-1` = 未指定），`family` 是 readonly 的 `FontFamily`。改样式用 `withSize()` / `withWeight()` / `withFamily()` / `withArgb()` 等 `with*` 方法返回新实例，不就地改；`cacheKey()` / `equals()` 供排版缓存与门控使用。
@@ -112,13 +118,31 @@ Card::make($x)->border($c, 0.0) // 明确无边框
 
 断行归 UAX #14（Unicode 16.0 默认规则集）：`LineBreaker::scan()` 把文本折成基字单元后逐条套 LB4–LB31，输出逻辑顺序的可断字节偏移与强制断点；`TextLayout::breakLines()` 只在断点处贪心回退（仍守字素边界），强制换行符（`\n` / `\r\n` / `\v` / `\f` / U+0085 / U+2028 / U+2029）不画且 CRLF 只算一次。类表是 UCD 生成物（`src/Text/Unicode/Data/LineBreakData.php`，`tools/gen-linebreak-table.py`），官方判据在 `tests/Data/UCD-16.0.0/`；资源层与编码见 A277；按语言 tailoring（日/韩/泰）未做。
 
-`FontFamily` 声明字体族，`DeterministicFontCollection` 按 `FontFace` 顺序回退：排序键按 CSS Fonts 4 §5.2 匹配顺序（字宽 → 倾斜 → 字重，同序按注册序；字重 400/500 互为次选、≤400 先往轻、>500 先往重；斜体与倾斜互为次选），逻辑家族（`sans` / `serif` / `mono`）缺链时退默认链，显式家族名（`FontFamily::named('Microsoft YaHei')`）按 `name` 表家族名匹配、找不到返回空。样式四轴由 `TextStyle` 的 `weight` / `slant` / `width` 与显式 `variations` 给出（控件层对应 `weight()` / `slant()` / `fontWidth()` / `variations()`）；可变字体面（`VariableFontFace`，`fvar` 轴）会按请求自动派生 `wght` / `wdth` / `slnt` / `ital` 坐标（`slnt` 取轴负向极值、Normal 回轴默认值），坐标属于面身份（进 `fontKey`）。需要新增字体能力时接到这条链上，不要在绘制点临时判断。同一字体面内的 kerning / ligature / mark 定位 / 特性开关由 `TextShapingPort::shape(ShapeRequest)` 整形（AOT 下是 `NativeTextShaping` → `drift_text_shape` 的 HarfBuzz 桥；请求带方向、`features` 与 `script`，run 由塑形器按 `(face, bidi 级别, script)` 切分）；桥不可用或输出不可信时退回逐码点度量（此时 `features` 非空会记一次 `text/features-ignored` Diagnostic）。
+- **匹配顺序**：`FontFamily` 声明字体族，`DeterministicFontCollection` 按 `FontFace` 顺序回退。排序键按 CSS Fonts 4 §5.2：字宽 → 倾斜 → 字重，同序按注册序；字重 400/500 互为次选、≤400 先往轻、>500 先往重；斜体与倾斜互为次选。
+- **家族与样式轴**：逻辑家族（`sans` / `serif` / `mono`）缺链时退默认链；显式家族名（`FontFamily::named('Microsoft YaHei')`）按 `name` 表家族名匹配，找不到返回空。样式四轴由 `TextStyle` 的 `weight` / `slant` / `width` 与显式 `variations` 给出（控件层对应 `weight()` / `slant()` / `fontWidth()` / `variations()`）。
+- **可变字体**：`VariableFontFace`（`fvar` 轴）按请求自动派生 `wght` / `wdth` / `slnt` / `ital` 坐标（`slnt` 取轴负向极值、Normal 回轴默认值），坐标属于面身份，进 `fontKey`。
+- **整形**：同一字体面内的 kerning / ligature / mark 定位 / 特性开关由 `TextShapingPort::shape(ShapeRequest)` 负责（AOT 下是 `NativeTextShaping` → `drift_text_shape` 的 HarfBuzz 桥）；请求带方向、`features` 与 `script`，run 由塑形器按 `(face, bidi 级别, script)` 切分。
+- **降级**：桥不可用或输出不可信时退回逐码点度量，`features` 非空会记一次 `text/features-ignored` Diagnostic。要新增字体能力时接到这条链上，不要在绘制点临时判断。
 
-双向文本由 UAX #9 处理（`BidiResolver` / `BidiResult`，见 A278）：段落基础方向来自 `TextStyle::$direction`，文本控件默认取 `Directionality` 语境（`$context->textDirection()`），可用 `Text::make(...)->direction(TextDirection::Rtl)` 显式覆盖；`TextLayout` 在行内按级别做 L1/L2 视觉重排并镜像成对括号，`Paragraph` 的 `caretX()` / `indexAt()` / `selectionRects()` 都按视觉顺序返回。布局方向性用 `Directionality::scope(TextDirection::Rtl, $subtree)` 声明子树方向；`padding(EdgeInsetsDirectional::only(start: 12, end: 8))` / `alignContent(AlignmentDirectional::topStart())` / `Align` / `Stack` 接受方向化类型并在布局期解析成物理值，`Row` / `Wrap` 在 RTL 下镜像主轴，`Column` 交叉轴与竖直 `Wrap` 按 RTL 镜像坐标（列/行推进方向一起翻，A284），`IconName::ArrowLeft/ArrowRight` 自动镜像，编辑控件方向键按段落方向互换左右。
+双向文本由 UAX #9 处理（`BidiResolver` / `BidiResult`，见 A278）：
 
-Skia 光栅后端的**字面来源**归文本系统：`FontLocator::fontFiles()` 先找包内 `fonts/`（Noto Sans SC 常规 / 粗体，确定性 / 离线，注册为逻辑家族 `sans`），再按平台找系统字体（Windows `segoeui` / `Deng`、macOS `Arial` / `Arial Unicode`、Linux `DejaVu Sans` / `Noto Sans CJK`）；`FontLocator::faceFiles()` 另外扫描包内与系统字体目录的全部字体面（含 TTC 每个 face，TTF/OTF/TTC 都收），`AppScope::metrics()` 把 `fontFiles()` 的结果注册到 `sans`、把 `faceFiles()` 的结果按 `name` 表家族名注册（`TtfFace` 只读文件头与小表，cmap/hmtx 首次查字形时才读），一个都找不到才退回内置位图面并记 Diagnostic。每个字体面给出 `fontKey()`（`ttf:<faceIndex>:<轴坐标>:<路径>`，如 `ttf:1:wght=600:C:\Windows\Fonts\msyh.ttc`）与 `glyphId()`，`SkiaCanvas` 按 `fontKey + glyphId` 过桥，后端只打开对应字体面（TTC 集合下标 / 可变轴坐标）并按给定字形号绘制，不按码位选面或回退；`glyphId = 0` 不画。所以不带字体包也能显示中文（系统字体兜底），但跨机字形仍可能不同，要确定性渲染就随包带 `fonts/`。探针可用 `DRIFT_DISABLE_BUNDLED_FONTS=1` 与 `DRIFT_DISABLE_SYSTEM_FONTS=1` 单独验每层。
+- **段落方向**：基础方向来自 `TextStyle::$direction`，文本控件默认取 `Directionality` 语境（`$context->textDirection()`），可用 `Text::make(...)->direction(TextDirection::Rtl)` 显式覆盖；`TextLayout` 行内按级别做 L1/L2 视觉重排并镜像成对括号，`Paragraph` 的 `caretX()` / `indexAt()` / `selectionRects()` 都按视觉顺序返回。
+- **子树方向**：`Directionality::scope(TextDirection::Rtl, $subtree)` 声明子树方向；`padding(EdgeInsetsDirectional::only(start: 12, end: 8))` / `alignContent(AlignmentDirectional::topStart())` / `Align` / `Stack` 接受方向化类型，布局期解析成物理值。
+- **布局镜像**：`Row` / `Wrap` 在 RTL 下镜像主轴；`Column` 交叉轴与竖直 `Wrap` 按 RTL 镜像坐标（列/行推进方向一起翻，A284）；`IconName::ArrowLeft/ArrowRight` 自动镜像；编辑控件方向键按段落方向互换左右。
 
-脚本分段与特性：`DeterministicShaper` 用 `UnicodeData::script()`（UAX #24，表 `ScriptData` 为 UCD 16.0.0 生成物）把 run 按 `(face, bidi 级别, script)` 切开，Common / Inherited 继承相邻强脚本，并显式传给 HarfBuzz（不再靠推断）；OpenType 特性用 `TextStyle::withFeatures(['tnum' => true, 'liga' => false])` 或控件 `features()` 开关，轴坐标用 `withVariations(['wght' => 650.0])`。彩色 emoji 已落地（A282）：`TtfFace` 解析 COLR v0 / CPAL / glyf 轮廓，`ColorGlyphFace::colorGlyphLayers()` 给出调色板色与 em 空间 TrueType 轮廓点（`[x, y, onCurve]`，曲线细分留给光栅器，见 A284）；Skia 后端按 `fontKey + glyphId` 原生画彩色字形（ZWJ 家庭合成单一字形），软光栅经 `Path::quadTo` 逐层 `drawPath` 填色，CBDT / sbix 等格式退回单色位图并诊断一次；`FontManager::registerFallback()` 把彩色字体挂到每条家族链末尾，任何家族缺字都落到它。UAX #15 规范化由 `Normalization` 提供（`nfc` / `nfd` / `nfkc` / `nfkd` / `equals` / `isNormalized`，见 A283）：这是独立 UCD 能力，**不接管渲染管线**——文本引擎保留原始 UTF-8 字节偏移，HarfBuzz 靠 GPOS 定位 NFD 组合符；需要规范化文本（搜索键、比较、外部交换）时显式调用，返回的串与偏移天然同尺。Hangul 音节按算法分解/合成，官方 `NormalizationTest.txt` 全量通过。
+Skia 光栅后端的**字面来源**归文本系统：
+
+- **查找顺序**：`FontLocator::fontFiles()` 先找包内 `fonts/`（Noto Sans SC 常规 / 粗体，确定性 / 离线，注册为逻辑家族 `sans`），再按平台找系统字体（Windows `segoeui` / `Deng`、macOS `Arial` / `Arial Unicode`、Linux `DejaVu Sans` / `Noto Sans CJK`）。
+- **全量扫描**：`FontLocator::faceFiles()` 另扫包内与系统字体目录的全部字体面（含 TTC 每个 face，TTF/OTF/TTC 都收）；`AppScope::metrics()` 把 `fontFiles()` 注册到 `sans`，把 `faceFiles()` 按 `name` 表家族名注册（`TtfFace` 只读文件头与小表，cmap/hmtx 首次查字形时才读），一个都找不到才退内置位图面并记 Diagnostic。
+- **过桥**：每个面给出 `fontKey()`（`ttf:<faceIndex>:<轴坐标>:<路径>`，如 `ttf:1:wght=600:C:\Windows\Fonts\msyh.ttc`）与 `glyphId()`；`SkiaCanvas` 按 `fontKey + glyphId` 过桥，后端只打开对应面（TTC 下标 / 可变轴坐标）按给定字形号绘制，不按码位选面或回退；`glyphId = 0` 不画。
+- **确定性**：不带字体包也能显示中文（系统字体兜底），跨机字形仍可能不同；要确定性渲染就随包带 `fonts/`。`DRIFT_DISABLE_BUNDLED_FONTS=1` / `DRIFT_DISABLE_SYSTEM_FONTS=1` 可单独验每层。
+
+脚本分段与特性：
+
+- **脚本分段**：`DeterministicShaper` 用 `UnicodeData::script()`（UAX #24，表 `ScriptData` 为 UCD 16.0.0 生成物）把 run 按 `(face, bidi 级别, script)` 切开，Common / Inherited 继承相邻强脚本，显式传给 HarfBuzz（不再靠推断）。
+- **特性与轴坐标**：OpenType 特性用 `TextStyle::withFeatures(['tnum' => true, 'liga' => false])` 或控件 `features()` 开关；可变轴坐标用 `withVariations(['wght' => 650.0])`。
+- **彩色 emoji**（A282）：`TtfFace` 解析 COLR v0 / CPAL / glyf 轮廓，`ColorGlyphFace::colorGlyphLayers()` 给调色板色与 em 空间 TrueType 轮廓点（`[x, y, onCurve]`，曲线细分留给光栅器，见 A284）；Skia 按 `fontKey + glyphId` 原生画（ZWJ 家庭合成单一字形），软光栅经 `Path::quadTo` 逐层 `drawPath` 填色，CBDT / sbix 退单色位图并诊断一次；`FontManager::registerFallback()` 把彩色字体挂到每条家族链末尾。
+- **规范化**（A283）：`Normalization` 提供 `nfc` / `nfd` / `nfkc` / `nfkd` / `equals` / `isNormalized`（见 A283）；这是独立 UCD 能力，**不接管渲染管线**——保留原始 UTF-8 字节偏移，HarfBuzz 靠 GPOS 定位 NFD 组合符；需要规范化文本（搜索键、比较、外部交换）时显式调用，返回的串与偏移天然同尺。Hangul 音节按算法分解/合成，官方 `NormalizationTest.txt` 全量通过。
 
 ### 成熟框架怎么做回退（对照）
 

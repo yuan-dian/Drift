@@ -2,6 +2,12 @@
 
 > 把 tpc → C++17 的编译器事实翻译成可执行的编码纪律，并说明守不住时问题会在哪一层暴露。
 
+## 速览
+
+- 解释器能跑不等于 AOT 能编：private 继承字段、回调 arity、三元类型分叉都在真机才炸。
+- 热路径用具体类型加哨兵；类型合流退成 `php::Var` 后流进带类型形参就是 C2440。
+- 成本判据只用 `tools/Bench/AotMicro.php`；换可调用物形态碰不到布局的调用/分配成本。
+
 ## 怎么读这份文档
 
 每一条约束都按同一个顺序展开：先是**编译器事实**，说明生成物或真机里实际发生了什么；再是**代码纪律**，说明在 `src/` 与 `examples/` 里应该怎么写；最后是**否则怎样**，说明违反之后在哪一层暴露、是否会静默。三段分开写，是为了让"知道结论"和"知道为什么"能分别被审查。
@@ -34,7 +40,11 @@
 
 ## 四、对象模型：继承字段与 `#[\Native]`
 
-**编译器事实。** 父类声明的 `private` 字段不进子类的属性表。在子类作用域里访问父类 `private` 字段，**tpc 在编译期直接拒**：`Fatal error: Cannot access private property ...`，精确到行（`probes/aot_private_inherit` 实测，2026-12-11）。早期口径写的是「运行时抛 `Undefined property` / 动态建属性读到 `NULL`」—— 现在前置成静态错误，不必等真机。解释器侧仍是 PHP 语义（`Undefined property` Warning + 返回 `null`）：两边都不对，只是错法不同。`readonly` 属性不能在构造之外赋值。`#[\Native]` 类不能进 PHP 数组、不能持有容器、不能作 Fiber 参数。
+**编译器事实。**
+
+- 父类声明的 `private` 字段不进子类的属性表；在子类作用域里访问它，**tpc 在编译期直接拒**：`Fatal error: Cannot access private property ...`，精确到行（`probes/aot_private_inherit` 实测）。
+- 旧口径「运行时抛 `Undefined property` / 动态建属性读到 `NULL`」已被推翻：现在前置成静态错误，不必等真机。解释器侧仍是 PHP 语义（`Undefined property` Warning + 返回 `null`）——两边都不对，只是错法不同。
+- `readonly` 属性不能在构造之外赋值；`#[\Native]` 类不能进 PHP 数组、不能持有容器、不能作 Fiber 参数。
 
 **代码纪律。** 会被继承的类，字段一律用 `protected`——`Element` 的 `$box`、`$mounted`，`RenderFlex` 的字段都是这样，语义不变、只放宽可见性。可变字段用 `private`，不要图省事标 `readonly`。纯 PHP 类做树节点，`#[\Native]` 只做叶子值对象。内置编译期注解一律写全 `#[\X]`，命名空间内裸写 `#[X]` 会静默解析成当前命名空间下的类而失效，lint 规则 `attribute-unqualified` 守这一条。
 
@@ -48,7 +58,13 @@
 
 **否则怎样。** 违反后解释器、lint、smoke 全绿，真机整页错误占位。lint 规则 `callback-arity` 按写死的期望值守这条，既管内联闭包也管同文件内的间接工厂；变量传入、跨文件工厂、首参不是闭包字面量也不是方法调用的形状它不检查，这些地方要靠 T2 兜。
 
-**成本（2026-12-14 复量，tpc `2c6791b3`）。** 生成物对 `ifaceMono` / `virtCall` / `treeWalk` 先走 `php::matchMethodReceiver(...)` guarded 直调，失败才回退 `typephp_call_method_cached`。`-O2` / Windows x64 / 双侧各 5 份串行取 min（AOT ÷ 解释器）：具体类方法 `L08` 快 1.9×、单态接口 `L14` AOT 12.85ns 对解释器 35.97ns = **快 2.8×**、多态 `L09` 快 1.1×、闭包 `L13` 36.54ns 持平；按 `RenderBox::layout()` 调用/分配序列复刻的 `L12 mimicLayout` 仍 408.79ns 对 826.69ns = **慢 2.02×**，与上次复量几乎不变。⇒ **不为性能换可调用物形态**：差别在布局的调用/分配形状，换形态碰不到它；闭包体内有逻辑仍抽具名方法，理由是可单测 / 可跳转。量具 `tools/Bench/AotMicro.php` 的 `L13`/`L14`（跑法：`composer aot-micro` 量解释器侧、`composer aot-micro -- --aot=<捕获>` 逐级相除；复量口径为双侧各 5 份取 min，自证红的捕获必须重跑），完整判据见裁决索引（失效条件已触发，裁决待重开）。★ 判这条不能用解释器基准：同一份代码的两侧方向可以相反。
+**成本（一次复量的口径，tpc `2c6791b3`）。**
+
+- **分派路径**：生成物对 `ifaceMono` / `virtCall` / `treeWalk` 先走 `php::matchMethodReceiver(...)` guarded 直调，失败才回退 `typephp_call_method_cached`。
+- **量法**：`-O2` / Windows x64 / 双侧各 5 份串行取 min（AOT ÷ 解释器）；判这条不能用解释器基准，同一份代码的两侧方向可以相反。
+- **量到的形状**：具体类方法 `L08` 快 1.9×、单态接口 `L14`（12.85ns 对 35.97ns）快 2.8×、多态 `L09` 快 1.1×、闭包 `L13`（36.54ns）持平；按 `RenderBox::layout()` 调用/分配序列复刻的 `L12 mimicLayout` 仍慢 2.02×（408.79ns 对 826.69ns）。
+- **结论**：不为性能换可调用物形态——差别在布局的调用/分配形状，换形态碰不到它；闭包体内有逻辑仍抽具名方法，理由是可单测 / 可跳转。
+- **量具**：`tools/Bench/AotMicro.php` 的 `L13`/`L14`（`composer aot-micro` 量解释器侧、`composer aot-micro -- --aot=<捕获>` 逐级相除；自证红的捕获必须重跑），完整判据见裁决索引（失效条件已触发，裁决待重开）。
 
 **推论：回调型 API 按 arity 开一族入口，不靠 arity 自动判断。** 反射在 AOT 下不可用 ⇒ "看闭包声明了几个形参再选分支"这条路不存在。于是每个收回调的 API 都**必须为每个 arity 开一个入口**，而开发者要能**从名字推出该用哪个**：
 
@@ -69,7 +85,11 @@
 
 **否则怎样。** 链式在 `lib` 口径下去虚化不生效，第二跳起仍是动态分派，所以"已解禁"只在 `bin` 口径成立。`?->` 的旧"静默读空"断言已作废（见上）；探针红才恢复"先取局部变量再判空"，别把探针没覆盖的形状当成没问题。
 
-**变参（2026-12-03 实测）。** `T ...$xs` 与 `?T ...$xs` 生成**同一个**形参类型 `php::Array`：`Preprocessor` 对变参写死 `Type::ARRAY`，与声明的元素类型无关；元素类型只进 `typeCheck`，由 `genUnionVariadicParamCheck()` 遍历容器逐元素校验（可空类型多一条 `isNull`）。所以「元素可空」是容器里的 `null`，不是形参的可空性；调用侧按 `appendValue()` 打包，对象不额外装箱。实测坐标：`hello` 生成头 `php::Object …_shadow(php::Object &this_, php::Array layers = …)`，`showcase` 的 `LayoutPage.cc` 里 `tmp_var_12.appendValue(tmp_var_14)`。⇒ 变参可以放心用，元素类型（含可空）不影响签名形状。
+**变参（一次实测）。**
+
+- **签名**：`T ...$xs` 与 `?T ...$xs` 生成**同一个**形参类型 `php::Array`；`Preprocessor` 对变参写死 `Type::ARRAY`，与声明的元素类型无关。
+- **校验**：元素类型只进 `typeCheck`，由 `genUnionVariadicParamCheck()` 遍历容器逐元素校验（可空类型多一条 `isNull`）。「元素可空」是容器里的 `null`，不是形参的可空性；调用侧按 `appendValue()` 打包，对象不额外装箱。
+- **坐标**：`hello` 生成头 `php::Object …_shadow(php::Object &this_, php::Array layers = …)`，`showcase` 的 `LayoutPage.cc` 里 `tmp_var_12.appendValue(tmp_var_14)`。⇒ 变参可以放心用，元素类型（含可空）不影响签名形状。
 
 **★ 别把生成头里的 `php::Object` 当成"可空性丢了"。** 这正是本节第一段说的已解禁形态 —— `?T` 的返回值/形参生成 `php::Object` 是**正常且正确**的，不是退化。判断"能不能用"要看本节的边界（`lib` 口径链式），不要看类型名长得像不像 `php::Var`。
 

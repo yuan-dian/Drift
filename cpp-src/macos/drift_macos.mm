@@ -1906,11 +1906,16 @@ void php_drift_macos_a11y_push(Int hwnd, Array nodes)
             if (![was.nodeLabel isEqualToString:now.nodeLabel]) {
                 NSAccessibilityPostNotification(now, NSAccessibilityTitleChangedNotification);
             }
+            // AppKit 没有通用的 Enabled/Expanded 通知常量：enabled 走 ValueChanged；
+            // 行角色用 RowExpanded/RowCollapsed，其余可展开元素走 ValueChanged。
             if (was.nodeEnabled != now.nodeEnabled) {
-                NSAccessibilityPostNotification(now, NSAccessibilityEnabledChangedNotification);
+                NSAccessibilityPostNotification(now, NSAccessibilityValueChangedNotification);
             }
             if (was.nodeExpand != now.nodeExpand) {
-                NSAccessibilityPostNotification(now, NSAccessibilityExpandedChangedNotification);
+                const bool rowRole = [now.nodeRole isEqualToString:NSAccessibilityRowRole];
+                NSAccessibilityPostNotification(now, rowRole
+                    ? (now.nodeExpand ? NSAccessibilityRowExpandedNotification : NSAccessibilityRowCollapsedNotification)
+                    : NSAccessibilityValueChangedNotification);
             }
             if (was.nodeSelect != now.nodeSelect) {
                 id target = now.nodeParent != nil ? now.nodeParent : view;

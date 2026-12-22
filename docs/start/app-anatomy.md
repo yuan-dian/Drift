@@ -155,6 +155,7 @@ dev 壳把「编译」从每次改代码里挪走，并没有删掉 AOT 验证�
 
 ## 相关
 
+- [四段教程](../../examples/README.md)（`examples/tutorial/`：hello / 计数器 / 浮层 / 异步）
 - [快速开始](./quickstart.md)
 - [心智模型](../concepts/model.md)
 - [CLI 参考](../reference/cli.md)

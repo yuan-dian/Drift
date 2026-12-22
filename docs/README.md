@@ -4,39 +4,16 @@
 
 ## 四条路径：按你的目的进
 
+第一次来的推荐顺序：[框架概览](start/overview.md) → [5 分钟上手](start/first-5-minutes.md) → [应用解剖](start/app-anatomy.md)；要装工具链或编独立 exe，再读[快速开始](start/quickstart.md)与[环境搭建](contributing/setup.md)。之后按目的直接跳。
+
 | 你是来… | 从这里开始 |
 |---|---|
-| **跑起来**：第一次接触，想看到窗口 | [5 分钟上手](start/first-5-minutes.md) → [快速开始](start/quickstart.md) |
+| **跑起来**：第一次接触，想看到窗口 | [5 分钟上手](start/first-5-minutes.md) · [应用解剖](start/app-anatomy.md) · [四段教程](../examples/README.md)（`examples/tutorial/`：hello / 计数器 / 浮层 / 异步） |
 | **做判断**：评估能不能用、边界在哪 | [框架概览](start/overview.md) · [平台端口](guides/platform-ports.md) |
 | **解决问题**：出了错、界面不对 | [调试器上手](guides/debug-walkthrough.md) · [诊断体系](guides/debugging.md) |
-| **深入实现**：想知道为什么这样设计 | [心智模型](concepts/model.md) → [裁决索引](decisions/README.md) |
+| **深入实现**：想知道为什么这样设计 | [心智模型](concepts/model.md) · [裁决索引](decisions/README.md) |
 
-四条路径只是入口，下面的六条主线是完整索引。
-
-## 六条主线：从这里选一条
-
-文档按六个问题组织。第一次来按左列顺序走一遍，之后按问题直接跳。
-
-| 你的问题 | 入口 | 页面 |
-|---|---|---|
-| **5 分钟体验**：让代码变成窗口 | 动手 | [5 分钟上手](start/first-5-minutes.md) |
-| **如何安装**：装什么、怎么跑 | 动手 | [快速开始](start/quickstart.md) · [环境搭建](contributing/setup.md) |
-| **能力**：能做什么、边界在哪 | 建立预期 | [框架概览](start/overview.md) · [平台端口](guides/platform-ports.md) |
-| **架构**：为什么这样设计 | 理解 | [心智模型](concepts/model.md) → [渲染模型](concepts/rendering.md) · [渲染后端路线](concepts/render-backend-roadmap.md) |
-| **流程**：一帧怎么跑、应用怎么装 | 理解 | [帧管线](concepts/frame-pipeline.md) · [应用解剖](start/app-anatomy.md) · [协作流程](contributing/workflow.md) |
-| **如何使用**：按任务写代码 | 查用 | [写业务](#写业务按任务查) · [出问题](#出问题按症状查) |
-
-## 第一次来：15 分钟建立预期
-
-按顺序读这三页，就能跑起第一个窗口并知道 Drift 的边界在哪。
-
-| 顺序 | 页面 | 你会得到什么 |
-|---|---|---|
-| 1 | [框架概览](start/overview.md) | 定位、三条设计公理、能力面、当前边界 |
-| 2 | [5 分钟上手](start/first-5-minutes.md) | 拿壳、跑 hello、改文字、加一个能点的按钮 |
-| 3 | [应用解剖](start/app-anatomy.md) | 一个应用的五个文件各自负责什么 |
-
-要装全套工具链或编独立 exe，再读[快速开始](start/quickstart.md)与[环境搭建](contributing/setup.md)。
+四条路径只是入口，下面按任务查完整索引。
 
 ## 写业务：按任务查
 
@@ -44,12 +21,13 @@
 
 | 你要做的事 | 去哪 |
 |---|---|
+| 按任务抄一段能跑的代码（表单 / 列表 / 浮层 / 进度 / 无障碍 / 主题） | [任务配方](guides/recipes.md) |
 | 组合界面、写有状态控件、理解受控语义 | [Widget 与状态](guides/widgets.md) |
 | 排布元素、处理溢出与滚动、写自己的 RenderBox | [布局](guides/layout.md) |
 | 写文本、用主题 token、处理字体与中文字符 | [文本与主题](guides/text-and-theme.md) |
 | 接键盘、指针、手势、焦点与浮层 | [交互](guides/interaction.md) |
 | 扩展控件：组合还是自绘、怎么接线 | [自定义控件](guides/custom-widgets.md) |
-| 建语义树、接 Windows UIA 无障碍 | [语义与无障碍](guides/semantics.md) |
+| 建语义树、接三端无障碍桥（Win32 UIA / macOS NSAccessibility / X11 AT-SPI） | [语义与无障碍](guides/semantics.md) |
 
 ### 数据与异步
 
@@ -66,6 +44,7 @@
 |---|---|
 | 用平台端口、处理多窗口、DPI、IME 与 ABI | [平台与窗口](guides/platform-ports.md) |
 | 写托盘常驻 / 零窗口后台应用（菜单、退出、事件归属） | [后台应用](guides/background-app.md) |
+| 重建边界、虚拟化、损伤区与帧时量具 | [性能与优化](guides/performance.md) |
 | 获取 Skia/字体包、管版本、发版 | [依赖与发布](guides/dependencies-and-release.md) |
 | 装环境、配工具链 | [环境搭建](contributing/setup.md) |
 
@@ -93,6 +72,7 @@
 | 三棵树、身份、写即标脏、组合根、依赖方向 | [心智模型](concepts/model.md) |
 | 一帧的阶段、时钟、事件回贴、跳帧与多窗口 | [帧管线](concepts/frame-pipeline.md) |
 | 约束布局、Canvas op 流、三后端、确定性与文本栈 | [渲染模型](concepts/rendering.md) |
+| 后端选型、GPU 档与文本栈的终态 / 现状 | [渲染后端路线](concepts/render-backend-roadmap.md) |
 | 一帧为什么变成这样、因果怎么记、调试器边界在哪 | [调试模型](concepts/debug-model.md) |
 | 记录怎么变成可追问、可复算、可携带的证据 | [证据模型](concepts/evidence-model.md) |
 
@@ -100,7 +80,9 @@
 
 | 主题 | 去哪 |
 |---|---|
+| 升级：Breaking 的 before/after 改法 | [升级指南](start/migration.md) |
 | `@api` / `@internal` 口径与公开面审查 | [API 面](reference/api-surface.md) |
+| 术语速查：Widget / Element / Cell / 语义 IR 等 | [术语表](reference/glossary.md) |
 | 现行裁决与失效条件；新结论按主题登记 | [裁决索引](decisions/README.md) · [架构与表达](decisions/architecture.md) · [编译器与代码纪律](decisions/compiler.md) · [异步与资源](decisions/async.md) · [平台与能力](decisions/platform.md) · [工程与知识](decisions/engineering.md) |
 | 调试器还差什么、按什么顺序补 | [调试器成熟度路线](concepts/debugger-roadmap.md) |
 | 提交、验证与发布纪律 | [协作流程](contributing/workflow.md) |
@@ -115,3 +97,4 @@
 4. **不手抄会漂的清单**：判据清单只在 `php bin/drift verify --list`，公开面清单只在 `php tools/lint.php --api`。能力按语义分家、不另建矩阵：ABI 看 `.stub.php`，运行期能力看 `debug capabilities`，平台现状看[平台端口](guides/platform-ports.md)。
 5. **裁决要写失效条件**：写进[裁决索引](decisions/README.md)时同时回答"什么条件下这条结论需要重评"。
 6. **提交前跑文档检查**：`php tools/doccheck.php`。它守链接可达、页面结构、无行号锚点、无旧路径、裁决表完整、导航无孤儿，并阻止开发史回流正文。
+7. **段落要短**：一段只说一件事；超过三句的段落改成要点或表格。长页开头给「速览」（最多三条），不重复正文。
