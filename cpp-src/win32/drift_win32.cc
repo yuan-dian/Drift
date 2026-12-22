@@ -1518,24 +1518,24 @@ Array toArray(const PendingEvent &event) {
             break;
 
         case kEvUiaInvoke:
-            out.set("type", "uia-invoke");
+            out.set("type", "a11y-invoke");
             out.set("id", (Int)event.a);
             break;
 
         case kEvUiaSetValue:
-            out.set("type", "uia-set-value");
+            out.set("type", "a11y-set-value");
             out.set("id", (Int)event.a);
             out.set("value", String(event.text));
             break;
 
         case kEvUiaExpand:
-            out.set("type", "uia-expand");
+            out.set("type", "a11y-expand");
             out.set("id", (Int)event.a);
             out.set("expand", (bool)(event.b != 0));
             break;
 
         case kEvUiaScroll:
-            out.set("type", "uia-scroll");
+            out.set("type", "a11y-scroll");
             out.set("id", (Int)event.a);
             // "h,v" 两轴目标百分比（-1 = 该轴不动），PHP 侧 explode 还原
             out.set("scroll", String(event.text));

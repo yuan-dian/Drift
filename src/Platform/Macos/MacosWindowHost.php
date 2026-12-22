@@ -15,6 +15,7 @@ use function drift_macos_begin_drag;
 use function drift_macos_client_size;
 use function drift_macos_create;
 use function drift_macos_destroy;
+use function drift_macos_a11y_push;
 use function drift_macos_focus;
 use function drift_macos_hide;
 use function drift_macos_is_alive;
@@ -223,6 +224,6 @@ final class MacosWindowHost implements WindowHost
 
     public function pushSemantics(int $windowHandle, array $flatNodes): void
     {
-        // NSAccessibility 未接；不投节点等价于"无障碍树为空"，不是树损坏。
+        drift_macos_a11y_push($windowHandle, $flatNodes);
     }
 }

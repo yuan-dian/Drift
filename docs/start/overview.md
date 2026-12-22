@@ -8,7 +8,7 @@ Drift 是**声明式 + 自绘 + 单语言 AOT** 的桌面 GUI 框架：用 PHP �
 
 架构与 Flutter 同构：Widget / Element / RenderObject 三棵树、单向下行、组合根注入。界面全部自绘，绘制走 Skia，不包装原生控件。开发态另有 dev 壳动态加载业务 PHP，改代码不重编译；发布态始终是完整 AOT 产物。
 
-当前仍是技术预览：Windows 10/11 x64 是完整桌面；Linux x64（X11）缺 Wayland / AT-SPI / per-monitor DPI（XIM 回调风格由框架画预编辑串，position 回退系统自绘）；macOS arm64（AppKit）已过编译与真窗口探针门，preedit / commit 已接但 surrounding / 替换范围未接，缺 NSAccessibility / 材质，未做人工真机验收。API 不保证向后兼容。
+当前仍是技术预览：Windows 10/11 x64 是完整桌面；Linux x64（X11）缺 Wayland / per-monitor DPI（XIM 回调风格由框架画预编辑串，position 回退系统自绘；AT-SPI 语义桥已接、真机未验）；macOS arm64（AppKit）已过编译与真窗口探针门，preedit / commit 已接但 surrounding / 替换范围未接，缺材质（NSAccessibility 语义桥已接、真机未验），未做人工真机验收。API 不保证向后兼容。
 
 ## 三条设计公理
 
@@ -42,12 +42,12 @@ Drift 是**声明式 + 自绘 + 单语言 AOT** 的桌面 GUI 框架：用 PHP �
 | 要原生控件外观与深度系统整合 | 界面全自绘；语义树与 UIA 是无障碍的桥，不是原生控件替身 |
 | 要触控 / 笔 / 移动端 | 只做桌面键鼠；触控与笔未接，没有移动端点 |
 | 要靠第三方组件库或包管理堆功能 | 无组件生态与包管理，控件靠框架自带或自己写 |
-| 要 Web 或 Electron 式一套代码多端 | 三端同源但没有 Web 产物；X11 缺 Wayland / AT-SPI，macOS 缺 NSAccessibility |
+| 要 Web 或 Electron 式一套代码多端 | 三端同源但没有 Web 产物；X11 缺 Wayland，macOS 缺材质与真机验收 |
 | 要把 API 当长期稳定依赖 | 技术预览，API 可能变化；二进制依赖与运行时版本相关 |
 | 要完整 i18n（复数、月名、非拉丁数字、RTL） | 只做 CLDR 子集：消息表、语言协商、占位符对账与日期/数字分组 |
 | 要成熟 DevTools 的全部能力 | 帧因果、重放、真机检查器已有；逐帧完整结构快照、layer / GPU、属性回写仍缺 |
 | 要开箱即用的工程配套 | 无统一 `create` 脚手架、无安装器、签名与自动更新 |
-| 要完整平台对等 | Linux X11 缺 Wayland / AT-SPI / per-monitor DPI / 系统色回读，XIM position 回退下预编辑串系统自绘 / surrounding 未接；macOS 缺 surrounding / 替换范围 / `NSAccessibility` / 材质 / Wait 光标，且未做人工真机验收 |
+| 要完整平台对等 | Linux X11 缺 Wayland / per-monitor DPI / 系统色回读，XIM position 回退下预编辑串系统自绘 / surrounding 未接；macOS 缺 surrounding / 替换范围 / 材质 / Wait 光标，且未做人工真机验收 |
 
 细节跟[平台端口](../guides/platform-ports.md)、[文本与主题](../guides/text-and-theme.md)与[调试器成熟度路线](../concepts/debugger-roadmap.md)走。架构上 `Application` 是门面，每窗口根树、帧循环、焦点、输入与浮层住 `AppShell`；自动重排边界与损伤区已落地（局部布局与局部重绘），环境值由 `EnvironmentScope` 沿树下行，控件从 `BuildContext` 取 `env()` / `locale()` / `messages()`，不逐层手传。
 

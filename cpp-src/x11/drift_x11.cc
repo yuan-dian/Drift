@@ -25,6 +25,7 @@
 #include "image_decode.h"
 #include "clipboard.h"
 #include "system_appearance.h"
+#include "a11y.h"
 
 using php::Array;
 using php::Bool;
@@ -1179,6 +1180,7 @@ void php_drift_x11_focus(Int hwnd)
 
 void php_drift_x11_destroy(Int hwnd)
 {
+    driftX11A11yForgetWindow((int)hwnd);
     Display *d = display();
     if (d != nullptr && hwnd > 0) {
         const Window win = (Window)(uintptr_t)hwnd;
@@ -1922,6 +1924,7 @@ Array php_drift_x11_wait(Float timeoutMs)
 
     Display *d = display();
     int wakeFd = drift::x11::ioWakeReadFd();
+    const int a11yFd = driftX11A11yFd();
     if (d == nullptr && wakeFd < 0 && g_trayFd < 0) {
         Array out;
         out.set("type", "quit");
@@ -1929,6 +1932,14 @@ Array php_drift_x11_wait(Float timeoutMs)
     }
 
     for (;;) {
+        driftX11A11yDispatch();
+        {
+            Array a11yOut;
+            if (driftX11A11yPopEvent(a11yOut)) {
+                return a11yOut;
+            }
+        }
+
         // IME 预编辑串更新 / Done 后清空（取消）：排在按键事件之前吐
         // （XFilterEvent 触发的回调在下一轮循环顶被取走）。
         {
@@ -2005,6 +2016,10 @@ Array php_drift_x11_wait(Float timeoutMs)
                 FD_SET(g_trayFd, &fds);
                 if (g_trayFd > maxfd) maxfd = g_trayFd;
             }
+            if (a11yFd >= 0) {
+                FD_SET(a11yFd, &fds);
+                if (a11yFd > maxfd) maxfd = a11yFd;
+            }
             if (select(maxfd + 1, &fds, nullptr, nullptr, ptv) <= 0) {
                 Array out;
                 out.set("type", "timeout");
@@ -2034,6 +2049,10 @@ Array php_drift_x11_wait(Float timeoutMs)
         if (g_trayFd >= 0) {
             FD_SET(g_trayFd, &fds);
             if (g_trayFd > maxfd) maxfd = g_trayFd;
+        }
+        if (a11yFd >= 0) {
+            FD_SET(a11yFd, &fds);
+            if (a11yFd > maxfd) maxfd = a11yFd;
         }
         if (select(maxfd + 1, &fds, nullptr, nullptr, ptv) <= 0) {
             Array out;
@@ -2358,6 +2377,33 @@ Array php_drift_x11_system_appearance()
     out.set("dark", Bool(s.dark));
     out.set("high_contrast", Bool(s.highContrast));
     return out;
+}
+
+// ── 无障碍：AT-SPI（a11y.cc，dlopen libdbus） ──
+void php_drift_x11_a11y_push(Int hwnd, Array nodes)
+{
+    double ox = 0.0, oy = 0.0, dpr = 1.0;
+    Display *d = display();
+    if (d != nullptr && hwnd > 0) {
+        Window child = 0;
+        int rx = 0, ry = 0;
+        XTranslateCoordinates(d, (Window)(uintptr_t)hwnd, XDefaultRootWindow(d), 0, 0, &rx, &ry, &child);
+        ox = rx;
+        oy = ry;
+        const char *raw = XGetDefault(d, "Xft", "dpi");
+        if (raw != nullptr) {
+            const double v = atof(raw);
+            if (v > 0.0) {
+                dpr = v / 96.0;
+            }
+        }
+    }
+    driftX11A11yPush((int)hwnd, nodes, ox, oy, dpr);
+}
+
+Bool php_drift_x11_a11y_available()
+{
+    return driftX11A11yAvailable() ? Bool(true) : Bool(false);
 }
 
 // ── IME：XIM 组字 + 候选窗定位 ──

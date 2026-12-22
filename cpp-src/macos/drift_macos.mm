@@ -15,7 +15,7 @@
  *   PHP 的五键标量数组，选中项按 `id` 回灌，与 Win32 同一套事件协议。
  * ★ 原生对话框（`NSOpenPanel` / `NSSavePanel` / `NSAlert`）、系统通知
  *   （`UNUserNotificationCenter`）、屏幕枚举、单实例唤起与文件拖放都走桥；
- *   未接：NSAccessibility（显式 no-op，不是静默降级）；IME 的 surrounding / 替换范围仍有限。
+ *   NSAccessibility 语义桥已接（代理元素，真机未验）；IME 的 surrounding / 替换范围仍有限。
  */
 
 #include <phpx.h>
@@ -75,6 +75,9 @@ struct MacEvent
     std::string imePhase;
     int caret = 0;
     int selection = 0;
+    // a11y-*：语义节点 id（long long，与 PHP 侧 Element::$semanticsId 同宽）
+    long long a11yId = 0;
+    std::string a11yValue;
 };
 
 static std::deque<MacEvent> g_events;
@@ -262,6 +265,11 @@ static Array popEvent()
         out.set("text", String(event.text.c_str()));
         out.set("caret", (Int)event.caret);
         out.set("selection", (Int)event.selection);
+    } else if (event.type.rfind("a11y-", 0) == 0) {
+        out.set("id", (Int)event.a11yId);
+        if (event.type == "a11y-set-value") {
+            out.set("value", String(event.a11yValue.c_str()));
+        }
     }
 
     return out;
@@ -346,6 +354,77 @@ static bool isPrintableKeyName(const char *name)
     return name[1] == '\0' && c >= 0x21 && c <= 0x7e;
 }
 
+
+// ── 无障碍：NSAccessibility 代理元素 ──────────────────────────────────────
+
+@interface DriftA11yElement : NSAccessibilityElement
+@property(nonatomic) long long nodeId;
+@property(nonatomic) int winId;
+@property(nonatomic) int nodeOrder;
+@property(nonatomic, copy) NSString *nodeRole;
+@property(nonatomic, copy) NSString *nodeSubrole;
+@property(nonatomic, copy) NSString *nodeLabel;
+@property(nonatomic, copy) NSString *nodeValue;
+@property(nonatomic, copy) NSString *nodeHelp;
+@property(nonatomic, copy) NSString *nodeIdentifier;
+@property(nonatomic) BOOL nodeEnabled;
+@property(nonatomic) BOOL nodeFocused;
+@property(nonatomic) int nodeSelect;
+@property(nonatomic) int nodeExpand;
+@property(nonatomic) int nodeLevel;
+@property(nonatomic) double nodeMin;
+@property(nonatomic) double nodeMax;
+@property(nonatomic) BOOL nodeIsRange;
+@property(nonatomic) BOOL nodeActionable;
+@property(nonatomic) BOOL nodeEditable;
+@property(nonatomic, weak) id nodeParent;
+@property(nonatomic, copy) NSArray *nodeChildren;
+@property(nonatomic) NSRect nodeFrame;
+@end
+
+@implementation DriftA11yElement
+- (BOOL)isAccessibilityElement { return YES; }
+- (NSString *)accessibilityRole { return self.nodeRole; }
+- (NSString *)accessibilitySubrole { return self.nodeSubrole; }
+- (NSString *)accessibilityLabel { return self.nodeLabel.length > 0 ? self.nodeLabel : nil; }
+- (id)accessibilityValue {
+    if (self.nodeIsRange) return @(self.nodeValue.doubleValue);
+    return self.nodeValue.length > 0 ? self.nodeValue : nil;
+}
+- (id)accessibilityMinValue { return self.nodeIsRange ? @(self.nodeMin) : nil; }
+- (id)accessibilityMaxValue { return self.nodeIsRange ? @(self.nodeMax) : nil; }
+- (NSString *)accessibilityHelp { return self.nodeHelp.length > 0 ? self.nodeHelp : nil; }
+- (NSString *)accessibilityIdentifier { return self.nodeIdentifier.length > 0 ? self.nodeIdentifier : nil; }
+- (BOOL)accessibilityEnabled { return self.nodeEnabled; }
+- (BOOL)isAccessibilityFocused { return self.nodeFocused; }
+- (NSRect)accessibilityFrame { return self.nodeFrame; }
+- (id)accessibilityParent { return self.nodeParent; }
+- (NSArray *)accessibilityChildren { return self.nodeChildren != nil ? self.nodeChildren : @[]; }
+- (BOOL)accessibilitySelected { return self.nodeSelect == 2; }
+- (BOOL)accessibilityExpanded { return self.nodeExpand == 2; }
+- (NSInteger)accessibilityDisclosureLevel { return self.nodeLevel; }
+- (BOOL)accessibilityPerformPress {
+    if (!self.nodeActionable) return NO;
+    MacEvent ev;
+    ev.type = "a11y-invoke";
+    ev.hwnd = self.winId;
+    ev.a11yId = self.nodeId;
+    pushEvent(ev);
+    return YES;
+}
+- (BOOL)accessibilityPerformShowMenu { return [self accessibilityPerformPress]; }
+- (void)setAccessibilityValue:(id)value {
+    if (!self.nodeEditable) return;
+    NSString *s = [value isKindOfClass:[NSString class]] ? (NSString *)value : [value description];
+    MacEvent ev;
+    ev.type = "a11y-set-value";
+    ev.hwnd = self.winId;
+    ev.a11yId = self.nodeId;
+    ev.a11yValue = s.UTF8String != nullptr ? s.UTF8String : "";
+    pushEvent(ev);
+}
+@end
+
 // ── 视图：绘制 + 输入 ──────────────────────────────────────────────────────
 
 @interface DriftView : NSView <NSTextInputClient>
@@ -361,9 +440,44 @@ static bool isPrintableKeyName(const char *name)
 /** 输入法当前组字串（非空 = 组字中） */
 @property(nonatomic, copy) NSString *markedText;
 @property(nonatomic) BOOL composing;
+/** NSAccessibility：顶层元素与 id→元素表（push 时整体替换） */
+@property(nonatomic, copy) NSArray *a11yRoots;
+@property(nonatomic, strong) NSMutableDictionary<NSNumber *, DriftA11yElement *> *a11yElements;
 @end
 
 @implementation DriftView
+
+- (BOOL)isAccessibilityElement
+{
+    return NO;
+}
+
+- (NSArray *)accessibilityChildren
+{
+    return self.a11yRoots != nil ? self.a11yRoots : @[];
+}
+
+- (id)accessibilityFocusedUIElement
+{
+    DriftA11yElement *best = nil;
+    for (DriftA11yElement *el in self.a11yElements.allValues) {
+        if (el.nodeFocused && (best == nil || el.nodeOrder > best.nodeOrder)) {
+            best = el;
+        }
+    }
+    return best != nil ? best : self;
+}
+
+- (id)accessibilityHitTest:(NSPoint)point
+{
+    DriftA11yElement *best = nil;
+    for (DriftA11yElement *el in self.a11yElements.allValues) {
+        if (NSPointInRect(point, el.nodeFrame) && (best == nil || el.nodeOrder > best.nodeOrder)) {
+            best = el;
+        }
+    }
+    return best != nil ? best : self;
+}
 
 - (BOOL)acceptsFirstResponder
 {
@@ -1622,6 +1736,192 @@ void php_drift_macos_ime_set_caret(Int hwnd, Bool visible, Float x, Float y, Flo
         view.imeCaretX = (CGFloat)x;
         view.imeCaretY = (CGFloat)y;
         view.imeCaretH = (CGFloat)h;
+    }
+}
+
+
+struct MacA11yNode
+{
+    long long id = 0;
+    int parent = -1;
+    std::string role, name, value, hint, automationId;
+    bool enabled = true, focused = false;
+    int selectState = 0, expandState = 0, level = 0;
+    double x = 0, y = 0, w = 0, h = 0, rangeMin = 0, rangeMax = 0;
+};
+
+static NSString *a11yRoleFor(const std::string &role)
+{
+    if (role == "button") return NSAccessibilityButtonRole;
+    if (role == "textfield") return NSAccessibilityTextFieldRole;
+    if (role == "combobox") return NSAccessibilityComboBoxRole;
+    if (role == "scroll") return NSAccessibilityScrollAreaRole;
+    if (role == "table") return NSAccessibilityTableRole;
+    if (role == "tree") return NSAccessibilityOutlineRole;
+    if (role == "treeitem" || role == "row") return NSAccessibilityRowRole;
+    if (role == "dialog") return NSAccessibilityGroupRole;
+    if (role == "menubar") return NSAccessibilityMenuBarRole;
+    if (role == "menu") return NSAccessibilityMenuRole;
+    if (role == "menuitem") return NSAccessibilityMenuItemRole;
+    if (role == "separator") return NSAccessibilitySplitterRole;
+    if (role == "checkbox" || role == "switch") return NSAccessibilityCheckBoxRole;
+    if (role == "radio") return NSAccessibilityRadioButtonRole;
+    if (role == "progress") return NSAccessibilityProgressIndicatorRole;
+    if (role == "slider") return NSAccessibilitySliderRole;
+    return NSAccessibilityGroupRole;
+}
+
+static bool a11yActionable(const std::string &role)
+{
+    return role == "button" || role == "menuitem" || role == "treeitem" || role == "row"
+        || role == "checkbox" || role == "radio" || role == "switch"
+        || role == "combobox" || role == "menu";
+}
+
+void php_drift_macos_a11y_push(Int hwnd, Array nodes)
+{
+    @autoreleasepool {
+        NSWindow *window = g_windows[@(hwnd)];
+        if (window == nil) {
+            return;
+        }
+        DriftView *view = (DriftView *)window.contentView;
+        if (![view isKindOfClass:[DriftView class]]) {
+            return;
+        }
+
+        std::vector<MacA11yNode> src;
+        const size_t n = nodes.count();
+        src.reserve(n);
+        for (size_t i = 0; i < n; i++) {
+            Variant v = nodes.get((zend_ulong)i);
+            if (!v.isArray()) {
+                continue;
+            }
+            Array a = v;
+            MacA11yNode nd;
+            nd.id = (long long)a.get("id").toInt();
+            nd.parent = (int)a.get("parent").toInt();
+            nd.role = std::string(a.get("role").toCString());
+            nd.name = std::string(a.get("name").toCString());
+            nd.value = std::string(a.get("value").toCString());
+            nd.hint = std::string(a.get("hint").toCString());
+            nd.automationId = std::string(a.get("automationId").toCString());
+            nd.enabled = a.get("enabled").toBool();
+            nd.focused = a.get("focused").toBool();
+            nd.selectState = (int)a.get("selectState").toInt();
+            nd.expandState = (int)a.get("expandState").toInt();
+            nd.level = (int)a.get("level").toInt();
+            nd.x = a.get("x").toFloat();
+            nd.y = a.get("y").toFloat();
+            nd.w = a.get("w").toFloat();
+            nd.h = a.get("h").toFloat();
+            nd.rangeMin = a.get("rangeMin").toFloat();
+            nd.rangeMax = a.get("rangeMax").toFloat();
+            src.push_back(nd);
+        }
+
+        NSMutableDictionary<NSNumber *, DriftA11yElement *> *map = [[NSMutableDictionary alloc] init];
+        NSMutableArray<DriftA11yElement *> *els = [[NSMutableArray alloc] init];
+        const NSRect bounds = view.bounds;
+        for (size_t i = 0; i < src.size(); i++) {
+            const MacA11yNode &nd = src[i];
+            DriftA11yElement *el = [[DriftA11yElement alloc] init];
+            el.nodeId = nd.id;
+            el.winId = (int)hwnd;
+            el.nodeOrder = (int)i;
+            el.nodeRole = a11yRoleFor(nd.role);
+            el.nodeSubrole = nd.role == "dialog" ? NSAccessibilityDialogSubrole : nil;
+            el.nodeLabel = [NSString stringWithUTF8String:nd.name.c_str()] ?: @"";
+            el.nodeValue = [NSString stringWithUTF8String:nd.value.c_str()] ?: @"";
+            el.nodeHelp = [NSString stringWithUTF8String:nd.hint.c_str()] ?: @"";
+            el.nodeIdentifier = [NSString stringWithUTF8String:nd.automationId.c_str()] ?: @"";
+            el.nodeEnabled = nd.enabled;
+            el.nodeFocused = nd.focused;
+            el.nodeSelect = nd.selectState;
+            el.nodeExpand = nd.expandState;
+            el.nodeLevel = nd.level;
+            el.nodeMin = nd.rangeMin;
+            el.nodeMax = nd.rangeMax;
+            el.nodeIsRange = nd.role == "slider" || nd.role == "progress";
+            el.nodeActionable = a11yActionable(nd.role);
+            el.nodeEditable = nd.role == "textfield";
+            // 逻辑坐标（左上原点）→ 视图坐标（左下原点）→ 屏幕坐标（点）
+            NSRect vr = NSMakeRect(nd.x, bounds.size.height - nd.y - nd.h, nd.w, nd.h);
+            NSRect wr = [view convertRect:vr toView:nil];
+            el.nodeFrame = [window convertRectToScreen:wr];
+            [els addObject:el];
+            if (nd.id > 0) {
+                map[@(nd.id)] = el;
+            }
+        }
+
+        NSMutableArray<NSMutableArray *> *kidLists = [[NSMutableArray alloc] init];
+        for (size_t i = 0; i < src.size(); i++) {
+            [kidLists addObject:[[NSMutableArray alloc] init]];
+        }
+        NSMutableArray<DriftA11yElement *> *roots = [[NSMutableArray alloc] init];
+        for (size_t i = 0; i < src.size(); i++) {
+            DriftA11yElement *el = (DriftA11yElement *)els[i];
+            const int p = src[i].parent;
+            if (p >= 0 && p < (int)src.size()) {
+                el.nodeParent = els[p];
+                [(NSMutableArray *)kidLists[p] addObject:el];
+            } else {
+                el.nodeParent = view;
+                [roots addObject:el];
+            }
+        }
+        for (size_t i = 0; i < src.size(); i++) {
+            DriftA11yElement *el = (DriftA11yElement *)els[i];
+            el.nodeChildren = [(NSArray *)kidLists[i] copy];
+        }
+
+        NSDictionary<NSNumber *, DriftA11yElement *> *old = view.a11yElements;
+        bool structural = old == nil || old.count != map.count;
+        if (!structural) {
+            for (NSNumber *k in map) {
+                if (old[k] == nil) {
+                    structural = true;
+                    break;
+                }
+            }
+        }
+        if (structural) {
+            view.a11yElements = map;
+            view.a11yRoots = [roots copy];
+            NSAccessibilityPostNotification(view, NSAccessibilityLayoutChangedNotification);
+            return;
+        }
+
+        for (NSNumber *k in map) {
+            DriftA11yElement *now = map[k];
+            DriftA11yElement *was = old[k];
+            if (was.nodeFocused != now.nodeFocused) {
+                NSAccessibilityPostNotification(now, NSAccessibilityFocusedUIElementChangedNotification);
+            }
+            if (![was.nodeValue isEqualToString:now.nodeValue]) {
+                NSAccessibilityPostNotification(now, NSAccessibilityValueChangedNotification);
+            }
+            if (![was.nodeLabel isEqualToString:now.nodeLabel]) {
+                NSAccessibilityPostNotification(now, NSAccessibilityTitleChangedNotification);
+            }
+            if (was.nodeEnabled != now.nodeEnabled) {
+                NSAccessibilityPostNotification(now, NSAccessibilityEnabledChangedNotification);
+            }
+            if (was.nodeExpand != now.nodeExpand) {
+                NSAccessibilityPostNotification(now, NSAccessibilityExpandedChangedNotification);
+            }
+            if (was.nodeSelect != now.nodeSelect) {
+                id target = now.nodeParent != nil ? now.nodeParent : view;
+                NSAccessibilityPostNotification(target, NSAccessibilitySelectedChildrenChangedNotification);
+            }
+            if (!NSEqualRects(was.nodeFrame, now.nodeFrame)) {
+                NSAccessibilityPostNotification(view, NSAccessibilityLayoutChangedNotification);
+            }
+        }
+        view.a11yElements = map;
+        view.a11yRoots = [roots copy];
     }
 }
 

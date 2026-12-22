@@ -20,6 +20,11 @@ if (!function_exists('drift_x11_dpi')) {
 if (!function_exists('drift_x11_create')) {
     function drift_x11_create(string $title, int $width, int $height): int { return 1; }
     function drift_x11_show(int $hwnd): void {}
+    function drift_x11_a11y_push(int $hwnd, array $nodes): void
+    {
+        $GLOBALS['DRIFT_FAKE_X11_A11Y'][] = [$hwnd, $nodes];
+    }
+    function drift_x11_a11y_available(): bool { return true; }
     function drift_x11_hide(int $hwnd): void
     {
         $GLOBALS['DRIFT_FAKE_X11_HIDE'][] = $hwnd;

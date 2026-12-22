@@ -13,6 +13,10 @@ use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
 use Drift\Input\PointerEvent;
 use Drift\Input\ScrollEvent;
+use Drift\Input\SemanticsExpandEvent;
+use Drift\Input\SemanticsInvokeEvent;
+use Drift\Input\SemanticsScrollEvent;
+use Drift\Input\SemanticsSetValueEvent;
 use Drift\Input\TrayActivatedEvent;
 use Drift\Input\TrayActivation;
 use Drift\Input\TrayMenuItemActivatedEvent;
@@ -240,6 +244,29 @@ final class MacosPlatform implements Platform
             return 0;
         }
         $handle = (int) ($event['hwnd'] ?? 0);
+
+        if ($type === 'a11y-invoke' || $type === 'a11y-expand' || $type === 'a11y-set-value' || $type === 'a11y-scroll') {
+            $id = (int) ($event['id'] ?? 0);
+            if ($id <= 0) {
+                return 0;
+            }
+            if ($type === 'a11y-invoke') {
+                $this->inputOf($handle)->push(new SemanticsInvokeEvent($id));
+            } elseif ($type === 'a11y-expand') {
+                $this->inputOf($handle)->push(new SemanticsExpandEvent($id, (bool) ($event['expand'] ?? false)));
+            } elseif ($type === 'a11y-set-value') {
+                $this->inputOf($handle)->push(new SemanticsSetValueEvent($id, (string) ($event['value'] ?? '')));
+            } else {
+                $parts = explode(',', (string) ($event['scroll'] ?? ''), 2);
+                $this->inputOf($handle)->push(new SemanticsScrollEvent(
+                    $id,
+                    (float) ($parts[0] ?? -1.0),
+                    (float) ($parts[1] ?? -1.0),
+                ));
+            }
+
+            return 1;
+        }
 
         if ($type === 'theme') {
             // 与 Win32 / X11 同口径：显式发 ThemeChangedEvent（带一次外观快照），

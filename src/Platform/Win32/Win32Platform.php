@@ -358,7 +358,7 @@ final class Win32Platform implements Platform
 
         $input = $this->inputOf($handle);
 
-        if ($type === 'uia-invoke') {
+        if ($type === 'a11y-invoke') {
             // 在壳里一次 PHP 都不进（WndProc 只入队 + 叫醒泵）。
             // id ≤ 0 = 坏载荷（不该发生）⇒ 不投事件、返回 0：泵的职责是"处理完这条消息"。
             $id = (int) ($event['id'] ?? 0);
@@ -371,7 +371,7 @@ final class Win32Platform implements Platform
             return 0;
         }
 
-        if ($type === 'uia-expand') {
+        if ($type === 'a11y-expand') {
             // §65：`Expand()` / `Collapse()` 带方向（不是 toggle）。
             $id = (int) ($event['id'] ?? 0);
             if ($id > 0) {
@@ -383,7 +383,7 @@ final class Win32Platform implements Platform
             return 0;
         }
 
-        if ($type === 'uia-set-value') {
+        if ($type === 'a11y-set-value') {
             // 载荷是字符串（数值型已由壳 %.17g 格式化）。
             $id = (int) ($event['id'] ?? 0);
             if ($id > 0) {
@@ -395,7 +395,7 @@ final class Win32Platform implements Platform
             return 0;
         }
 
-        if ($type === 'uia-scroll') {
+        if ($type === 'a11y-scroll') {
             // 载荷是 "h,v" 两轴目标百分比（-1 = 该轴不动）。
             $id = (int) ($event['id'] ?? 0);
             if ($id > 0) {

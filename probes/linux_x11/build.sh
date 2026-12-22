@@ -67,6 +67,7 @@ cp "$repo/cpp-src/x11/clipboard.cc" "$repo/cpp-src/x11/clipboard.h" "$ws/native/
 # 系统外观（XSettings + 环境兜底）：实现单独 TU，drift_x11.cc 只做 ABI 包装。
 # ★ 不复制 ⇒ drift_x11_system_appearance / theme 轮询符号缺失，AOT 编不过。
 cp "$repo/cpp-src/x11/system_appearance.cc" "$repo/cpp-src/x11/system_appearance.h" "$ws/native/"
+cp "$repo/cpp-src/x11/a11y.cc" "$repo/cpp-src/x11/a11y.h" "$ws/native/"
 # Skia 桥与 X11 桥同编：两套 stub 是不同函数名，不会冲突。
 cp "$repo/cpp-src/skia/drift_skia.stub.php" "$repo/cpp-src/skia/drift_skia.cc" "$ws/native/"
 # 字体跟产物走：桥按 cwd 的 cpp/fonts 找 Noto，CI 与本地口径一致。

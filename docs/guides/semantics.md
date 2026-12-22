@@ -1,6 +1,6 @@
 # 语义与无障碍
 
-> 本篇解决：怎样把界面暴露成一棵可查询的语义树，并说明 Windows UIA provider 如何应答读屏与自动化客户端、事件如何回灌、怎样验证。
+> 本篇解决：怎样把界面暴露成一棵可查询的语义树，并说明三端平台桥（Win32 UIA / macOS NSAccessibility / X11 AT-SPI）如何应答读屏与自动化客户端、事件如何回灌、怎样验证。
 
 语义树回答"按角色找哪个控件、它现在是什么状态、怎么激活它"。它不是给布局用的，也不是每帧都建的东西——没有消费者时整棵树是空的，成本只是一串空判断。
 
@@ -44,7 +44,7 @@
 
 角色必须**赋值**给字段，不要提供同名虚方法让子类覆写：tpc 的去虚化会静默忽略覆写，症状是角色全为空且不报错。
 
-## Windows UIA provider
+## 平台桥：Win32 UIA / macOS NSAccessibility / X11 AT-SPI
 
 组合根把 `Application::setSemanticsSink()` 接到 `WindowHost::pushSemantics()`；节点扁平数组经 `drift_win_uia_push()` 推进窗口的 `WindowSlot::uiaNodes`，C++ 侧的 `CProvider`（`IRawElementProviderFragmentRoot`）与 `FragmentAdapter` 据此应答。
 
@@ -56,11 +56,15 @@
 
 **事件**：`driftUiaApply()` 在覆盖节点数组前先抓旧快照，再 diff 出：节点数变了发 `ChildrenInvalidated`；焦点变了发 `AutomationFocusChanged`；选中态从非 `2` 变 `2` 发 `ElementSelected`；`name` / `value` / `enabled` / `focusable` 变了发对应属性变更事件，文本控件还要补 `TextChanged`；滚动容器的偏移变了发 `Scroll{Horizontal,Vertical}ScrollPercent`（UIA 没有独立的"滚动位置事件"，就是这两个属性变更事件）。按 `key` 认同一节点，结构变化交给 `ChildrenInvalidated`，不重复比较。读屏客户端订阅的是事件，不是快照。
 
+**macOS（NSAccessibility）**：`php_drift_macos_a11y_push()` 把扁平节点建成 `DriftA11yElement`（`NSAccessibilityElement` 子类）树，挂在 `DriftView` 的 `accessibilityChildren` 上；角色走 `a11yRoleFor()`（双向对账在 `cpp-bridge-check`），frame 从客户区逻辑点转屏幕坐标（左下原点），`accessibilityPerformPress` / `setAccessibilityValue:` 只入队事件；push 时按节点 id diff 发 `LayoutChanged` / `FocusedUIElementChanged` / `ValueChanged` / `TitleChanged` / `ExpandedChanged` / `SelectedChildrenChanged` 通知。
+
+**X11（AT-SPI）**：`cpp-src/x11/a11y.cc` 用 `dlopen("libdbus-1.so.3")`（缺库 / 无会话总线时静默关闭，不新增链接依赖）——`org.a11y.Bus.GetAddress` 得 AT-SPI 总线地址 → `org.a11y.atspi.Socket.Embed` 注册应用根（`/org/drift/a11y`）→ 每窗口 `/org/drift/a11y/w/<hwnd>`、每节点 `/org/drift/a11y/n/<id>` 注册对象路径，应答 `org.a11y.atspi.Accessible` / `Component` / `Action` / `Value` 与 `org.freedesktop.DBus.Properties`，diff 发 `StateChanged` / `PropertyChange` / `BoundsChanged` / `ChildrenChanged` 信号；`drift_x11_wait()` 把 D-Bus fd 并入 `select()` 并在循环顶 dispatch。角色走 `atspiRole()`，动作在对象回调里入队、不在回调里跑 PHP。**边界**：`GrabFocus`、Text / Selection / EditableText 接口、surrounding / 选区替换未接；macOS / X11 真机读屏（VoiceOver / Orca）未验，CI 只有编译门与协议单测。
+
 ## 客户端可见性与动作回灌
 
-读屏 / 自动化（`InvokePattern`、`Select()`、`SetScrollPercent`、语音控制）触发动作时，**provider 只投一条窗口消息**（`kMsgUiaInvoke` / `kMsgUiaExpand` / `kMsgUiaSetValue` / `kMsgUiaScroll`），不进 PHP：COM 的 RPC 线程重入 PHP 会让进程静默消失；即便移到窗口线程派发里跑，也可能出现"命令执行了、界面不动"。消息进 `EventLoop` 后，紧接着就是 `FrameClock::advance()`，激活引起的重建同一轮就落盘。
+读屏 / 自动化（`InvokePattern`、`Select()`、`SetScrollPercent`、语音控制）触发动作时，**provider 只入队**——Win32 投一条窗口消息（`kMsgUiaInvoke` / `kMsgUiaExpand` / `kMsgUiaSetValue` / `kMsgUiaScroll`），macOS 压 `MacEvent`，X11 压内部事件队列——不进 PHP：COM 的 RPC 线程重入 PHP 会让进程静默消失；即便移到窗口线程派发里跑，也可能出现"命令执行了、界面不动"。消息进 `EventLoop` 后，紧接着就是 `FrameClock::advance()`，激活引起的重建同一轮就落盘。
 
-动作统一在 `Application::semanticsTarget($index)` 寻址：`index` 是推给平台那份快照的前序下标，越界 / 零面积 / 未命中返回 `null`，壳据此回 `UIA_E_ELEMENTNOTAVAILABLE`，不假装成功。Invoke 最终是在节点中心派发一次**合成 tap**，把"点哪个控件"交回既有输入路由——读屏点与鼠标点走同一条路。`setSemanticsScroll()` 沿命中链找实现 `ScrollMetrics` 的容器 State，对容器声明的**每根轴**各自把百分比换算成偏移后 `scrollTo($offset, $axis)`；请求的轴一根都没滚（没声明 / 装得下 / 百分比是 `-1`）⇒ 返回 `false`，壳回 `UIA_E_NOTSUPPORTED`。
+动作按**稳定节点 id** 寻址（`SemanticsRuntime` 内按 id 解析，A121）：越界 / 零面积 / 未命中返回 `null`，壳据此回 `UIA_E_ELEMENTNOTAVAILABLE`，不假装成功。三端动作回传统一发 `a11y-invoke` / `a11y-set-value` / `a11y-expand` / `a11y-scroll`（Win32 原 `uia-*` 已改名），由各端 `translate()` 转成 `Semantics*Event`。Invoke 最终是在节点中心派发一次**合成 tap**，把"点哪个控件"交回既有输入路由——读屏点与鼠标点走同一条路。`setSemanticsScroll()` 沿命中链找实现 `ScrollMetrics` 的容器 State，对容器声明的**每根轴**各自把百分比换算成偏移后 `scrollTo($offset, $axis)`；请求的轴一根都没滚（没声明 / 装得下 / 百分比是 `-1`）⇒ 返回 `false`，壳回 `UIA_E_NOTSUPPORTED`。
 
 语义推送分三档，档位由**四个事实**决定，缺一个都会静默漏推：
 

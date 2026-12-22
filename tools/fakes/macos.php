@@ -24,6 +24,11 @@ if (!function_exists('drift_macos_create')) {
 
     function drift_macos_show(int $hwnd): void {}
 
+    function drift_macos_a11y_push(int $hwnd, array $nodes): void
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_A11Y'][] = [$hwnd, $nodes];
+    }
+
     function drift_macos_hide(int $hwnd): void
     {
         $GLOBALS['DRIFT_FAKE_MACOS_HIDE'][] = $hwnd;

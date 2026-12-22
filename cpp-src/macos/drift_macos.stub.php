@@ -27,6 +27,9 @@ function drift_macos_create(string $title, int $width, int $height): int {}
 /** 让窗口可见并激活（`makeKeyAndOrderFront` + `activateIgnoringOtherApps`）。 */
 function drift_macos_show(int $hwnd): void {}
 
+/** 推语义树（NSAccessibility 代理元素）；节点字段与 Win32 UIA 推送同一份扁平数组。 */
+function drift_macos_a11y_push(int $hwnd, array $nodes): void {}
+
 /** 隐藏窗口但不销毁（`orderOut:`）。 */
 function drift_macos_hide(int $hwnd): void {}
 

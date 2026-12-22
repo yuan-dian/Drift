@@ -274,6 +274,43 @@ function cpp_bridge_uia_role_map(string $rolePhp, string $uiaCc): array
     return $bad;
 }
 
+/**
+ * 角色表 ↔ macOS NSAccessibility / X11 AT-SPI 角色映射的双向封闭。
+ *
+ * @return list<string> 违规项（空 = 全过）
+ */
+function cpp_bridge_a11y_role_map(string $rolePhp, string $macosMm, string $atspiCc): array
+{
+    \preg_match_all("~case [A-Za-z]+ = '([a-z]+)';~", $rolePhp, $rm);
+    $roles = \array_values(\array_unique($rm[1]));
+    if ($roles === []) {
+        return ['SemanticsRole 一个 case 都没解析出来（正则与枚举形状漂了）'];
+    }
+
+    $bad = [];
+    $tables = [
+        'macOS' => [$macosMm, '~static NSString \*a11yRoleFor\(.*?\)\s*\{(.*?)\n\}~s'],
+        'AT-SPI' => [$atspiCc, '~(?:static\s+)?int atspiRole\(.*?\)\s*\{(.*?)\n\}~s'],
+    ];
+    foreach ($tables as $name => [$src, $fnRe]) {
+        $code = cpp_bridge_code($src);
+        if (!\preg_match($fnRe, $code, $m)) {
+            $bad[] = '找不到 ' . $name . ' 角色映射表';
+            continue;
+        }
+        \preg_match_all('~role == "([a-z]+)"~', $m[1], $mm);
+        $mapped = \array_values(\array_unique($mm[1]));
+        foreach (\array_diff($roles, $mapped) as $r) {
+            $bad[] = '角色 ' . $r . ' 没有 ' . $name . ' 角色映射（静默掉到默认角色）';
+        }
+        foreach (\array_diff($mapped, $roles) as $r) {
+            $bad[] = $name . ' 映射里的 ' . $r . ' 不是已知角色（改名后留下的死行）';
+        }
+    }
+
+    return $bad;
+}
+
 /** @return array<string, string> 全绿的合成源码 */
 function cpp_bridge_good_sources(): array
 {
@@ -488,7 +525,30 @@ CPP;
             $goodMap,
         ));
 
-    echo $failures === 0 ? "--- cpp-bridge selftest 18/18 ---\n" : "--- cpp-bridge selftest FAIL ({$failures}) ---\n";
+    $a11yRoles = "enum SemanticsRole: string\n{\n    case Button = 'button';\n    case Menu = 'menu';\n}\n";
+    $goodMac = "static NSString *a11yRoleFor(const std::string &role)\n{\n    if (role == \"button\") return NSAccessibilityButtonRole;\n    if (role == \"menu\") return NSAccessibilityMenuRole;\n    return NSAccessibilityGroupRole;\n}\n";
+    $goodAtspi = "static int atspiRole(const std::string &role)\n{\n    if (role == \"button\") return 43;\n    if (role == \"menu\") return 33;\n    return 39;\n}\n";
+    $a11yBase = cpp_bridge_a11y_role_map($a11yRoles, $goodMac, $goodAtspi);
+    echo ($a11yBase === [] ? '  ✓ ' : '  ✗ ') . "无障碍角色映射基线全绿\n";
+    if ($a11yBase !== []) {
+        $failures++;
+        \fwrite(STDERR, '    实得 ' . \json_encode($a11yBase) . "\n");
+    }
+    $a11yReport = static function (string $name, string $roles, string $mac, string $atspi) use (&$failures): void {
+        $got = cpp_bridge_a11y_role_map($roles, $mac, $atspi);
+        $ok = \count($got) === 1;
+        echo ($ok ? '  ✓ ' : '  ✗ ') . $name . "\n";
+        if (!$ok) {
+            $failures++;
+            \fwrite(STDERR, '    实得 ' . \json_encode($got) . "\n");
+        }
+    };
+    $a11yReport('macOS 映射漏一行 ⇒ 红', $a11yRoles,
+        \str_replace("    if (role == \"menu\") return NSAccessibilityMenuRole;\n", '', $goodMac), $goodAtspi);
+    $a11yReport('AT-SPI 映射多一行 ⇒ 红', $a11yRoles, $goodMac,
+        \str_replace("    return 39;", "    if (role == \"tab\") return 36;\n    return 39;", $goodAtspi));
+
+    echo $failures === 0 ? "--- cpp-bridge selftest 20/20 ---\n" : "--- cpp-bridge selftest FAIL ({$failures}) ---\n";
     exit($failures === 0 ? 0 : 1);
 }
 
@@ -502,6 +562,11 @@ $missing = \array_merge($missing, cpp_bridge_uia_contract($sources['cpp-src/win3
 $missing = \array_merge($missing, cpp_bridge_uia_role_map(
     (string) \file_get_contents($root . '/src/Input/SemanticsRole.php'),
     $sources['cpp-src/win32/uia.cc'] ?? '',
+));
+$missing = \array_merge($missing, cpp_bridge_a11y_role_map(
+    (string) \file_get_contents($root . '/src/Input/SemanticsRole.php'),
+    $sources['cpp-src/macos/drift_macos.mm'] ?? '',
+    $sources['cpp-src/x11/a11y.cc'] ?? '',
 ));
 $core = \count(\array_filter(\array_keys($sources), static fn(string $p): bool => \str_starts_with($p, 'cpp-src/core/')));
 $cc = \count(\array_filter(\array_keys($sources), static fn(string $p): bool => \str_ends_with($p, '.cc')));

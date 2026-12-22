@@ -13,7 +13,7 @@
 
 档 A 的工具脚本先 `composer install`（`tools/autoload.php` 引导 `vendor/autoload.php`），`fetch-deps` / `pack-deps` 例外；单测缺 PHPUnit 会明确记为未通过，不伪装成全绿。构建另需发行版 `php.ini` 且 `opcache.enable_cli=0`，否则「改了代码却没重编」会静默假绿。路径与默认不同时用环境变量覆盖，不要改构建脚本。
 
-Linux x64（X11）走 `probes/linux_x11/build.sh`，依赖 `deps-v3` 的 linux-x64 包与 Xvfb + fluxbox + xclip + yad；macOS arm64（AppKit）走 `probes/macos_apple/build.sh`，依赖 macOS Skia `.a`。两端已有窗口 / 剪贴板 / 对话框 / 托盘 / 显示器 / 文件拖放；X11 仍缺 Wayland / AT-SPI / IME 的 surrounding / 替换范围 / per-monitor DPI，macOS 仍缺 IME 的 surrounding / 替换范围 / NSAccessibility / 材质且未做人工真机验收。逐端细节见[平台端口](../guides/platform-ports.md)。
+Linux x64（X11）走 `probes/linux_x11/build.sh`，依赖 `deps-v3` 的 linux-x64 包与 Xvfb + fluxbox + xclip + yad；macOS arm64（AppKit）走 `probes/macos_apple/build.sh`，依赖 macOS Skia `.a`。两端已有窗口 / 剪贴板 / 对话框 / 托盘 / 显示器 / 文件拖放；X11 仍缺 Wayland / IME 的 surrounding / 替换范围 / per-monitor DPI，macOS 仍缺 IME 的 surrounding / 替换范围 / 材质且未做人工真机验收。逐端细节见[平台端口](../guides/platform-ports.md)。
 
 ## doctor：环境体检
 

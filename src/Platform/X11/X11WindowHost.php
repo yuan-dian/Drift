@@ -15,6 +15,7 @@ use function drift_x11_begin_drag;
 use function drift_x11_client_size;
 use function drift_x11_create;
 use function drift_x11_destroy;
+use function drift_x11_a11y_push;
 use function drift_x11_focus;
 use function drift_x11_hide;
 use function drift_x11_is_alive;
@@ -230,6 +231,6 @@ final class X11WindowHost implements WindowHost
 
     public function pushSemantics(int $windowHandle, array $flatNodes): void
     {
-        // AT-SPI 未接；不投节点等价于"无障碍树为空"，不是树损坏。
+        drift_x11_a11y_push($windowHandle, $flatNodes);
     }
 }
