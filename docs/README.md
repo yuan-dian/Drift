@@ -65,6 +65,7 @@
 | 你要做的事 | 去哪 |
 |---|---|
 | 用平台端口、处理多窗口、DPI、IME 与 ABI | [平台与窗口](guides/platform-ports.md) |
+| 写托盘常驻 / 零窗口后台应用（菜单、退出、事件归属） | [后台应用](guides/background-app.md) |
 | 获取 Skia/字体包、管版本、发版 | [依赖与发布](guides/dependencies-and-release.md) |
 | 装环境、配工具链 | [环境搭建](contributing/setup.md) |
 

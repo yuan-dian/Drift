@@ -289,7 +289,7 @@ final class EventLoopTest extends SmokeTestCase
         [$platform, $app, $handle] = self::mount($app);
         $frames = $app->frameStats()->frames;
 
-        winPumpScript([['type' => 'close-requested']]);
+        winPumpScript([['type' => 'close-requested', 'hwnd' => $handle]]);
         EventLoop::run($platform, [$handle => $app]);
 
         $calls = winCloseCalls();
@@ -324,7 +324,7 @@ final class EventLoopTest extends SmokeTestCase
         [$platform, $app, $handle] = self::mount($app);
 
         winPumpScript([
-            ['type' => 'close-requested'],
+            ['type' => 'close-requested', 'hwnd' => $handle],
             ['type' => 'quit'],   // 剧本空了本来也回 quit，这里写出来是为了让"继续跑"这件事可见
         ]);
         EventLoop::run($platform, [$handle => $app]);
@@ -357,7 +357,7 @@ final class EventLoopTest extends SmokeTestCase
         [$platform, $app, $handle] = self::mount($app);
 
         winPumpScript([
-            ['type' => 'close-requested'],
+            ['type' => 'close-requested', 'hwnd' => $handle],
             ['type' => 'quit'],
         ]);
         EventLoop::run($platform, [$handle => $app]);

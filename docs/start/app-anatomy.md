@@ -105,6 +105,20 @@ final class HelloApplication extends Application
 
 ★★★ 覆写了 `__construct()` 就**必须**调 `parent::__construct()`。基类在构造器里建若干不依赖子类字段的部件（路由、文本编辑、滚动输入、浮层、输入、覆盖布局、泵），漏调会让这些字段全部未初始化，真机进入 `attach()` 第一句就崩；AOT 会把未初始化属性读成 `null`，错误信息往往只有一句空指针样式的提示，没有文件名与行号。有 lint 规则专门守这一条。
 
+## 零窗口后台应用（托盘常驻）
+
+不想靠隐藏主窗保活（例如纯托盘 / 后台常驻）时，给 `WindowSet::background()` 登记一个**独立的** `Application` 实例；菜单、命令、定时器与退出的完整写法见[后台应用使用指南](../guides/background-app.md)：
+
+```php
+$set = new WindowSet($platform, 'trayapp');
+$set->background(new TrayBackground($scope));   // 独立实例：不 attach、不建树
+$set->run();                                    // 托盘菜单「退出」调 $app->quit()
+```
+
+- 它与窗口应用共享 `AppScope`（主题 / 托盘端口 / 任务池 / IO）；**同一个实例不能再 `attach()` 到窗口**（窗口应用仍由 `open()` 每窗建一个）。
+- 零窗口或最后一窗关闭后，循环由它保活；没登记后台应用时窗口表空即退出（原行为）。应用级事件（托盘 / 菜单 / 激活载荷 / 主题）优先交给它。
+- 运行中动态 `WindowSet::open()` 不在本轮能力内；托盘唤起已有关闭/隐藏窗口用 `WindowHost::hide()` / `show()`。
+
 ## 多页应用：一次声明身份，切页保活
 
 页面多不等于复杂；复杂常来自"切一次页就 `new` 一个新页"，把表单草稿、滚动位置、异步结果全丢掉。框架现成的组合是：

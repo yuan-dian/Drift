@@ -54,7 +54,11 @@ final class SingleInstance
         return false;
     }
 
-    /** 主实例取走一次待处理的激活载荷（短寿命 mailbox，读完即删）。 */
+    /**
+     * 主实例取走一次待处理的激活载荷（短寿命 mailbox，读完即删）。
+     *
+     * @internal 只有 `EventLoop` 该调
+     */
     public static function nextActivation(): ?ActivationPayload
     {
         if (self::$held === null || self::$platform === null) {

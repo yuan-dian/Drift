@@ -86,6 +86,12 @@ flowchart LR
 
 `AppScope` 是进程级服务容器：主题、度量、端口、异步提交与窗口注册表。它不暴露 `frame()` / `attach()` / 输入与浮层入口，避免“能力门面”再长成第二个组合根。`Application` 对应用声明面保留一行转发到壳；四个可覆写能力（主题 / 度量 / 加速键 / 剪贴板）的默认实现直接读 `AppScope` —— 壳反过来调 `$app->theme()` 取覆写值，这里再转发壳就是无限递归。
 
+### 零窗口后台循环
+
+循环的寿命不绑在窗口数上：`WindowSet::background($app)` 登记一个**无窗口后台应用**（`attachBackground()` 初始化，不建树、不挂表面），`EventLoop` 在窗口表为空时仍为它跑 `tickBackground()`（`pumpIo` / `pumpTasks` / `pumpTimers`，不排版不绘制），等多久来自它的 `nextDeadlineMs()` 与 `hasPolledAsync()`；`Application::quit()` 是显式退出（进程级），平台 `Quit` 同样跳出。没有窗口也没有后台应用 ⇒ 立即返回，不进等待。
+
+应用级事件（托盘激活 / 托盘菜单 / 主题等无窗口归属的事件）走独立队列 `Platform::input(0)`（不再回落主窗），收件人 = 后台应用（优先）或首个窗口应用；单实例激活载荷同口径。壳在最后一窗销毁时只叫醒循环（Win32 `requestWake()`、macOS 推 `wake` 事件），由 `EventLoop` 判退不退 —— 退出策略只在框架一处。后台应用必须是独立实例（不能再 `attach()` 到窗口），窗口重建 / 动态 `open()` 不在本轮范围内。
+
 ## 依赖方向 Core < Widget < App
 
 - Widget 不依赖 App；`BuildContext` 是 `final readonly` 的环境快照，承载宽高、主题、字体度量、颜色 token 与语境值，**没有 `of()` 式向上查找**。
@@ -111,13 +117,13 @@ flowchart LR
 
 | 能力域 | 方法 |
 |---|---|
-| 应用契约与装配 | `__construct()`、`attach()`、`buildRoot()`、`title()`、`theme()`、`environmentValues()`、`setEnvironment()`、`scope()`、`root()`、`treeRoots()`、`treeRootOrigins()`、`rootBox()`、`closeRequested()`、`willDestroy()`（窗口销毁前由 `EventLoop` 调）、`activateFromPayload()`、`environment()` |
-| 帧与主循环 | `frame()`、`wantsFrame()`、`needsFrameImmediately()`、`nextDeadlineMs()`、`repaintForResize()`、`pipeline()`、`lastTimestampMs()`、`lastInputMs()` |
+| 应用契约与装配 | `__construct()`、`attach()`、`attachBackground()`、`buildRoot()`、`title()`、`theme()`、`environmentValues()`、`setEnvironment()`、`scope()`、`root()`、`treeRoots()`、`treeRootOrigins()`、`rootBox()`、`closeRequested()`、`willDestroy()`（窗口销毁前由 `EventLoop` 调）、`activateFromPayload()`、`quit()`、`environment()` |
+| 帧与主循环 | `frame()`、`tickBackground()`、`wantsFrame()`、`needsFrameImmediately()`、`nextDeadlineMs()`、`repaintForResize()`、`pipeline()`、`lastTimestampMs()`、`lastInputMs()` |
 | 命令 | `commands()`、`commandGates()`、`register()`、`router()`、`dispatch()` |
 | 输入与焦点 | `dispatchInput()`、`handleSystemEvent()`（窗口级事件）、`accelerators()`、`input()`、`focus()`、`requestFocus()` |
 | 浮层 · 菜单 · 模态 · 快捷消息 | `overlays()`（只读）、`dismissOverlay()`、`overlayFade()`、`showMenu()`、`closeMenu()`（只关菜单层）、`closeAllOverlays()`、`isMenuOpen()`、`showModal()`、`closeModal()`、`isModalOpen()`、`modal()`、`showSnackbar()`、`dismissSnackbar()`、`hasSnackbar()`、`snackbarEntry()`、`snackbarQueueLength()`、`toggleWidgetPanel()` |
 | 拖放 | `drag()`（读面；相位只由 `dispatchInput()` 的指针序列推进，不提供直调起拖 / 移动 / 放下 / 取消的入口） |
-| 异步 · 定时器 · IO | `after()`、`cancelAfter()`、`submit()`、`submitWith()`、`taskHost()`、`io()`、`http()` |
+| 异步 · 定时器 · IO | `after()`、`cancelAfter()`、`hasPolledAsync()`、`submit()`、`submitWith()`、`taskHost()`、`io()`、`http()` |
 | 语义与 IME | `setSemanticsSink()`、`semanticsTree()`、`semanticsMode()`、`setSemanticsExpanded()`、`setSemanticsValue()`、`setSemanticsScroll()`、`invokeSemanticsNode()`、`imeCaretRect()` |
 | 量具 · 线程守卫 · 端口 | `frameStats()`、`noteFrameCost()`、`metrics()`、`assertUiThread()`、`uiThreadId()`、`clipboard()` |
 | 调试叠加 | `setDebugHighlight()`、`setDebugOverlay()`、`requestOverlayRepaint()` |

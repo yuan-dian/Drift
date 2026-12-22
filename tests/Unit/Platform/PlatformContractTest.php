@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Unit\Platform;
 
+use Drift\App\Application;
 use Drift\App\EventLoop;
 use Drift\App\WindowSet;
 use Drift\Dev\Tests\Support\HeadlessPlatform;
@@ -16,6 +17,8 @@ use Drift\Platform\WakeReason;
 use Drift\Platform\WindowHost;
 use Drift\Platform\Win32\Win32Platform;
 use Drift\Platform\X11\X11Platform;
+use Drift\Widget\Text;
+use Drift\Widget\Widget;
 
 /**
  * 「平台 = 可替换的接口」这条口径的契约自证。
@@ -156,9 +159,25 @@ final class PlatformContractTest extends SmokeTestCase
         $platform = new HeadlessPlatform();
         check('组合根 · WindowSet 能接受第二实现', WindowSet::at($platform, '', 'test') instanceof WindowSet);
 
+        // 没有窗口也没有后台成员 ⇒ 立即返回，不进 wait（否则 Win32 消息泵会永远阻塞）
         EventLoop::run($platform, []);
         check(
-            '组合根 · EventLoop 在第二实现上真的跑过并退出',
+            '组合根 · 空成员循环立即返回（不挂死在 wait）',
+            !in_array('waitEvents', $platform->calls, true),
+            'calls=' . implode(',', array_unique($platform->calls)),
+        );
+
+        // 零窗口 + 后台应用：第二实现照样跑得动循环（waitEvents 回 Quit 收工）
+        $bg = new class extends Application {
+            public function buildRoot(): Widget
+            {
+                return Text::make('background');
+            }
+        };
+        $bg->attachBackground($platform->now());
+        EventLoop::run($platform, [], $bg);
+        check(
+            '组合根 · 第二实现上零窗口后台循环真的跑过并退出',
             in_array('window', $platform->calls, true)
                 && in_array('now', $platform->calls, true)
                 && in_array('waitEvents', $platform->calls, true),

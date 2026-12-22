@@ -78,9 +78,6 @@ struct MacEvent
 };
 
 static std::deque<MacEvent> g_events;
-// 「应用该退出了」：只有最后一个窗口关掉才置位。
-// ★ 不能用「有没有 show 过」来表达 —— 建窗之前 waitEvents() 也要能正常阻塞。
-static bool g_quit = false;
 static bool g_wakePending = false;
 
 // 窗口元数据：全屏还原点与置顶状态；presentationOptions 按窗口数引用计数。
@@ -743,15 +740,11 @@ static NSArray<NSString *> *draggedFilePaths(id<NSDraggingInfo> info)
     [g_delegates removeObjectForKey:@(self.winId)];
     cleanupWindowMeta(self.winId);
 
-    // 只有**最后一个**窗口关掉才算应用收工：多窗口时关一个不该退循环
-    // （与 Win32 只在主窗口 WM_DESTROY 里 PostQuitMessage 同口径）。
-    if (g_windows.count == 0) {
-        MacEvent out;
-        out.type = "quit";
-        out.hwnd = self.winId;
-        pushEvent(out);
-        g_quit = true;
-    }
+    // 窗口关掉只叫醒循环，不替应用决定退出（零窗口后台循环）：框架据 `isAlive`
+    // 摘掉死窗，表空且无后台成员才退。
+    MacEvent out;
+    out.type = "wake";
+    pushEvent(out);
 }
 
 - (void)windowDidResize:(NSNotification *)notification
@@ -1132,6 +1125,7 @@ void php_drift_macos_set_topmost(Int hwnd, Bool on)
 Array php_drift_macos_wait(Float timeoutMs)
 {
     @autoreleasepool {
+        ensureApp();   // 零窗口后台循环：没建过窗也要有 NSApp 才能等事件
         if (!g_events.empty()) {
             return popEvent();
         }
@@ -1143,12 +1137,6 @@ Array php_drift_macos_wait(Float timeoutMs)
             g_wakePending = false;
             Array out;
             out.set("type", "wake");
-            return out;
-        }
-
-        if (g_quit) {
-            Array out;
-            out.set("type", "quit");
             return out;
         }
 
@@ -1188,11 +1176,6 @@ Array php_drift_macos_wait(Float timeoutMs)
                 g_wakePending = false;
                 Array out;
                 out.set("type", "wake");
-                return out;
-            }
-            if (g_quit) {
-                Array out;
-                out.set("type", "quit");
                 return out;
             }
             if (ms >= 0.0) {

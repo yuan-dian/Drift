@@ -35,6 +35,8 @@ interface Platform
      * 该窗口的原始事件队列。
      * ★ 带 `$windowHandle`：pumpEvents() 按事件自带 hwnd 投递、EventLoop 按窗口抽干；
      *   改动前只有一条队列，多窗口下两个应用会重复消费同一条事件。
+     * ★ `$windowHandle = 0` = **应用级队列**（无窗口归属：托盘激活 / 托盘菜单 / 主题等），
+     *   由 `EventLoop` 交给后台应用或首个窗口应用；不再回落主窗（零窗口后台循环要靠它收事件）。
      */
     public function input(int $windowHandle): InputSource;
 

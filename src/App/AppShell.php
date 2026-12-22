@@ -369,25 +369,7 @@ final class AppShell
             env: $this->environmentValues(),
         );
 
-        // 门控与 handler 同一写者；孤立门控（无命令）留痕，避免"声明了却永不生效"。
-        $gates = [];
-        foreach ($this->app->commandGates() as $name => $gate) {
-            $gates[(string) $name] = $gate;
-        }
-
-        // 此刻子类字段已就位，`commands()` 才可信。重复注册会 Fatal ⇒ 必须可重入。
-        foreach ($this->app->commands() as $name => $handler) {
-            $name = (string) $name;
-            if (!$this->router->has($name)) {
-                $this->router->on($name, $handler, $gates[$name] ?? null);
-            }
-        }
-
-        foreach ($gates as $name => $_) {
-            if (!$this->router->hasInChain($name)) {
-                Errors::report(sprintf('命令门控 %s 没有对应的 handler（门控不会生效）', $name), Errors::DIAGNOSTIC);
-            }
-        }
+        $this->registerCommands();
 
         $root = $this->app->buildRoot()->createElement();
         $root->bindPipeline($this->pipeline);
@@ -409,6 +391,82 @@ final class AppShell
             $this->overlayHost->onHoverHit($hit);
         });
         $this->focus->collect([$root]);
+    }
+
+    /**
+     * 门控与 handler 同一写者；孤立门控（无命令）留痕，避免"声明了却永不生效"。
+     */
+    private function registerCommands(): void
+    {
+        $gates = [];
+        foreach ($this->app->commandGates() as $name => $gate) {
+            $gates[(string) $name] = $gate;
+        }
+
+        // 此刻子类字段已就位，`commands()` 才可信。重复注册会 Fatal ⇒ 必须可重入。
+        foreach ($this->app->commands() as $name => $handler) {
+            $name = (string) $name;
+            if (!$this->router->has($name)) {
+                $this->router->on($name, $handler, $gates[$name] ?? null);
+            }
+        }
+
+        foreach ($gates as $name => $_) {
+            if (!$this->router->hasInChain($name)) {
+                Errors::report(sprintf('命令门控 %s 没有对应的 handler（门控不会生效）', $name), Errors::DIAGNOSTIC);
+            }
+        }
+    }
+
+    /**
+     * 无窗口后台应用的初始化：线程 id、时基、异步端口与命令表 —— 不建树、不挂表面。
+     * 与 `attach()` 共用 `registerCommands()`，差别只在有没有根树。
+     */
+    public function attachBackground(float $timestampMs): void
+    {
+        if ($this->uiThreadId !== 0) {
+            Errors::report('后台应用：已有窗口的应用不能再作后台应用（请给后台用途单独的 Application 实例）');
+        }
+
+        $this->uiThreadId = \drift_thread_id();
+        $this->lastTimestampMs = $timestampMs;
+        $this->pumps->attach($this->scope->taskHost(), $this->scope->io(), $this->scope->asyncHttp());
+        $this->pumps->startClock($timestampMs);
+        $this->registerCommands();
+    }
+
+    /** 后台 tick 需要的异步轮询判据（给 EventLoop 的等待层与自身续帧用）。 */
+    public function hasPolledAsync(): bool
+    {
+        return $this->pumps->hasPolledAsync();
+    }
+
+    /**
+     * 后台 tick：只跑异步泵（IO / 任务 / 定时器），不排版、不绘制、不推语义。
+     * 与 `frame()` 的泵段同一个顺序与同一个 `Pipeline` 上下文，回调里的 `setState`
+     * 取舍由任务归属决定（后台应用没有树，归属它自己的完成项直接结算）。
+     */
+    public function tickBackground(float $timestampMs): void
+    {
+        if ($this->uiThreadId === 0) {
+            Errors::report('后台 tick：应用还没 attachBackground()');
+        }
+
+        $this->assertUiThread('tick');
+        Pipeline::enter($this->pipeline);
+        $this->pipeline->beginFrame();
+        $this->lastTimestampMs = $timestampMs;
+
+        $this->pumps->pumpIo();
+        $this->pumps->pumpTasks();
+        $this->pumps->pumpTimers($timestampMs);
+
+        // 只能轮询的后端（IO / HTTP / 拉取型任务）在途 ⇒ 按帧节奏续跑。
+        if ($this->pumps->hasPolledAsync()) {
+            $this->pipeline->scheduleNextFrame();
+        }
+
+        $this->pipeline->endFrame();
     }
 
     /** 根 Element（挂载后才有）—— 测试与 devtools 读它 */
@@ -1349,17 +1407,15 @@ final class AppShell
         if ($event instanceof ThemeChangedEvent) {
             Trace::input($event, $timestampMs);
 
-            if ($this->root === null) {
-                return true;   // 未挂载：消费但不换（换主题要下发给树）
-            }
-
-            // 先钩子、再换主题、再下发 —— 跑完 `theme()` 才是新值
+            // 先钩子、再换主题、再下发 —— 跑完 `theme()` 才是新值。
+            // 后台应用（无树）也换 scope 主题，只是没有树可下发。
             ($this->onSystemThemeChanged)();
             if ($event->appearance !== null) {
                 $this->scope->setTheme(ThemeData::forAppearance($event->appearance));
             }
-
-            $this->applyNewContext();
+            if ($this->root !== null) {
+                $this->applyNewContext();
+            }
 
             return true;
         }
@@ -1367,9 +1423,7 @@ final class AppShell
         if ($event instanceof TrayActivatedEvent) {
             Trace::input($event, $timestampMs);
 
-            if ($this->root !== null) {
-                ($this->onTrayActivated)($event->action);
-            }
+            ($this->onTrayActivated)($event->action);
 
             return true;
         }
@@ -1377,19 +1431,17 @@ final class AppShell
         if ($event instanceof TrayMenuItemActivatedEvent) {
             Trace::input($event, $timestampMs);
 
-            if ($this->root !== null) {
-                $handlers = $this->scope->trayMenuHandlers();
-                if (!array_key_exists($event->id, $handlers)) {
-                    Errors::report(
-                        sprintf('托盘菜单 id 未登记：id=%d（菜单与回调表不同步）', $event->id),
-                        Errors::DIAGNOSTIC,
-                    );
-                } else {
-                    // 表内为 null = 该项没绑回调（含分隔线）：点击无动作，不是不同步
-                    $handler = $handlers[$event->id];
-                    if ($handler !== null) {
-                        $handler();
-                    }
+            $handlers = $this->scope->trayMenuHandlers();
+            if (!array_key_exists($event->id, $handlers)) {
+                Errors::report(
+                    sprintf('托盘菜单 id 未登记：id=%d（菜单与回调表不同步）', $event->id),
+                    Errors::DIAGNOSTIC,
+                );
+            } else {
+                // 表内为 null = 该项没绑回调（含分隔线）：点击无动作，不是不同步
+                $handler = $handlers[$event->id];
+                if ($handler !== null) {
+                    $handler();
                 }
             }
 

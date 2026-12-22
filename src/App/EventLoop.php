@@ -3,19 +3,32 @@ declare(strict_types=1);
 
 namespace Drift\App;
 
+use Drift\Errors;
 use Drift\Input\CloseRequestedEvent;
 use Drift\Platform\Platform;
 use Drift\Platform\WakeReason;
+use Drift\Platform\WindowHost;
 
 /**
  * **框架侧的主循环**：等 → 派发 → 跑帧。组合根只剩一句 `EventLoop::run($platform, [$handle => $app])`。
  * 本类只编排：等靠 `Platform::waitEvents()`、派发靠 `Platform::pumpEvents()`、`quit` 由平台给出，一行 OS 调用都没有（不违反"循环归平台"）。
  * 多窗口：`$apps` 是 `array<int, Application>`，**键即窗口句柄**；每窗一个 `FrameClock`，`nextWaitMs` 取最小（最急的窗口决定睡多久），关掉一个窗不退出循环、表空才走。
+ * **零窗口后台循环**：`$background` 是无窗口后台应用 —— 不跑帧，只跑异步泵与定时器、接应用级事件（队列 0：托盘 / 菜单 / 主题）；
+ * 没有窗口时循环仍活着，直到显式 `Application::quit()` 或平台 `Quit`。两者都没有 ⇒ 立即返回（不进 wait）。
  * `CloseRequestedEvent` 不进 `dispatchInput()`：关闭无命中目标，是窗口级生命周期（与 `WakeReason::Quit` 同族），应用同意 ⇒ 框架 `destroy()` 并立刻收工。
  * @api 组合根一行：`EventLoop::run($platform, [$handle => $app])`
  */
 final class EventLoop
 {
+    /** 退出请求：`Application::quit()` 置位，`run()` 的 finally 清零（进程级）。 */
+    private static bool $quitRequested = false;
+
+    /** @internal `Application::quit()` 的唯一落点 */
+    public static function requestQuit(): void
+    {
+        self::$quitRequested = true;
+    }
+
     /**
      * dev-only 的调试桥工厂；`null` = 不装桥（发布态路径，与加桥前一字节不差）。
      *
@@ -34,12 +47,17 @@ final class EventLoop
     }
 
     /**
-     * 跑到**窗口表空了**为止（单窗口时与 `WakeReason::Quit` 等价）。
+     * 跑到**窗口表空了且没有后台成员**、或 `quit()` / 平台 `Quit` 为止。
      * @param Platform $platform 任意平台实现（架构无关：本类不认识 Win32）
      * @param array<int, Application> $apps **键 = 窗口句柄**，值 = 已 `attach()` 过**该窗口**表面的应用。单窗口也走数组（不留"单窗重载"：两套写法即两条路径，只有一条会被真机跑到）。
+     * @param null|Application $background 无窗口后台应用（`WindowSet::background()` 登记）：零窗口保活、接应用级事件、泵定时器 / 任务。
      */
-    public static function run(Platform $platform, array $apps): void
+    public static function run(Platform $platform, array $apps, ?Application $background = null): void
     {
+        if ($apps === [] && $background === null) {
+            return;   // 没有窗口也没有后台成员：没有可等的对象（进 wait 只会挂死）
+        }
+
         /** @var array<int, FrameClock> $clocks 每窗一个：帧记账 / 卡顿判据按窗口算 */
         $clocks = [];
         $window = $platform->window();
@@ -51,6 +69,10 @@ final class EventLoop
 
         try {
             while (true) {
+                if (self::$quitRequested) {
+                    break;
+                }
+
                 // ① 睡多久：**最急的窗口**说了算（两窗节奏不同，取最小不是取平均）。
                 //   ★ `-1` 是"无限等"哨兵，**不能参与取最小**：`min(4000, -1)` 是 -1 ⇒ 有定时器的窗口被空闲窗口拖成永远睡。
                 $now = $platform->now();
@@ -62,6 +84,12 @@ final class EventLoop
                         continue;   // 这个窗口没事可做 ⇒ 不投票（全部如此才是 -1）
                     }
                     $wait = $wait < 0.0 ? $ms : \min($wait, $ms);
+                }
+                if ($background !== null) {
+                    $ms = self::backgroundWaitMs($background, $now);
+                    if ($ms >= 0.0) {
+                        $wait = $wait < 0.0 ? $ms : \min($wait, $ms);
+                    }
                 }
 
                 // ★ 调试桥把"无限等"改成"最多等 hint"：否则空闲窗口没消息 ⇒ 永远不醒 ⇒
@@ -91,19 +119,20 @@ final class EventLoop
                 //   ★ ④ 必须在 ⑤ 之前：`input()` 是队列，`pumpEvents()` 往里投、`poll()` 往外取。反了 = "取到空队列、帧里再无事件"（不报错，窗口就是不动）。
                 $platform->pumpEvents();
 
-                // 单实例激活：一个进程一份载荷，交给首个窗口所在应用处理。
+                // 单实例激活：一个进程一份载荷，后台应用优先，否则首个窗口应用。
                 $activation = SingleInstance::nextActivation();
                 if ($activation !== null) {
-                    $first = $apps[\array_key_first($apps)] ?? null;
-                    if ($first !== null) {
-                        $first->activateFromPayload($activation);
-                    }
+                    $receiver = $background ?? ($apps[\array_key_first($apps)] ?? null);
+                    $receiver?->activateFromPayload($activation);
                 }
 
                 // 模态时长读一次、逐窗都扣，不放在 `advance()` 实参里：同一次原生模态把整个循环挂起，对每个窗口都是真实发生的阻塞；读两次只会让第二个窗口拿到 0 ⇒ 白弹一次 RECOVERABLE（读后即清）。
                 $modal = $platform->consumeModalBlockedMs();
 
                 $done = [];
+
+                // 应用级队列（无窗口归属：托盘 / 托盘菜单 / 主题）：后台应用优先，否则首个窗口应用。
+                self::dispatchAppEvents($platform, $apps, $background, $window, $ticker);
 
                 // ⑤ 逐窗逐条派发
                 foreach ($apps as $handle => $app) {
@@ -194,14 +223,98 @@ final class EventLoop
                     unset($apps[$handle], $clocks[$handle]);
                 }
 
-                // 表空 ⇒ 收工，**不等壳的 `Quit`**：此时 `nextWaitMs` 无输入，下一轮算 -1（无限等）而无窗口能再叫醒它 —— 那是挂死，不是退出。
-                if ($apps === []) {
+                // 后台成员：不画帧，但异步泵（IO / 任务 / 定时器）要走；调试暂停与窗口同口径。
+                if ($background !== null && ($ticker === null || $ticker->canAdvance())) {
+                    $background->tickBackground($platform->now());
+                    $ticker?->afterFrame();
+                }
+
+                // 没有窗口也没有后台成员 ⇒ 收工（有后台成员时表空照样继续）。
+                if ($apps === [] && $background === null) {
                     break;
                 }
             }
         } finally {
             // 关窗、Quit、异常都走这里：发现文件里的条目不能比窗口活得久。
             $ticker?->close();
+            self::$quitRequested = false;
+        }
+    }
+
+    /**
+     * 后台应用等多久：定时器到点时刻与"只能轮询的在途异步"的帧节奏取较早者。
+     * 都没活 ⇒ `-1`（无限等，交给 OS 消息 / 唤醒）。
+     */
+    private static function backgroundWaitMs(Application $app, float $nowMs): float
+    {
+        $due = $app->nextDeadlineMs();
+        $polling = $app->wantsFrame() || $app->hasPolledAsync();
+        if (!$polling && $due === null) {
+            return -1.0;
+        }
+
+        $wait = $polling
+            ? ($app->needsFrameImmediately() ? 0.0 : FrameClock::FRAME_MS)
+            : \PHP_FLOAT_MAX;
+        if ($due !== null) {
+            $wait = \min($wait, \max(0.0, $due - $nowMs));
+        }
+
+        return $wait;
+    }
+
+    /**
+     * 应用级事件（队列 0）：托盘激活 / 托盘菜单 / 主题等无窗口归属的事件。
+     * 收件人：后台应用优先，否则首个窗口应用。
+     *
+     * @param array<int, Application> $apps
+     */
+    private static function dispatchAppEvents(
+        Platform $platform,
+        array $apps,
+        ?Application $background,
+        WindowHost $window,
+        ?DebugTicker $ticker,
+    ): void {
+        $receiver = $background ?? ($apps[\array_key_first($apps)] ?? null);
+        if ($receiver === null || ($ticker !== null && !$ticker->canAdvance())) {
+            return;
+        }
+
+        $handle = null;
+        if ($receiver !== $background) {
+            $key = \array_search($receiver, $apps, true);
+            $handle = $key === false ? null : (int) $key;
+        }
+
+        $input = $platform->input(0);
+        while (($event = $input->poll()) !== null) {
+            if ($event instanceof CloseRequestedEvent) {
+                Errors::report(
+                    'close-requested 进了应用级队列（缺窗口归属）—— 已丢弃；关闭请求必须带 hwnd',
+                    Errors::DIAGNOSTIC,
+                );
+
+                continue;
+            }
+
+            $eventNow = $platform->now();
+            if ($receiver->handleSystemEvent($event, $eventNow)) {
+                continue;
+            }
+            // A58：调试桥可选地消费输入（活窗口拾取）—— 与窗口队列派发同口径。
+            if ($ticker instanceof DebugInputInterceptor && $ticker->interceptInput($event)) {
+                continue;
+            }
+            if ($handle === null) {
+                continue;   // 后台应用没有树：非系统事件没有可派发的对象
+            }
+
+            $shape = $receiver->dispatchInput($event, $eventNow);
+            if ($shape !== null) {
+                $window->setCursor($handle, $shape);
+            }
+            $platform->imeCaret($handle, $receiver->imeCaretRect());
         }
     }
 }

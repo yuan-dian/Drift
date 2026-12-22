@@ -31,7 +31,11 @@ final class HeadlessPlatform implements Platform
 
     private HeadlessScreen $screen;
 
-    private HeadlessInputSource $input;
+    /** @var array<int, HeadlessInputSource> 键 = 窗口句柄；0 = 应用级队列 */
+    private array $inputs = [];
+
+    /** @var list<WakeReason> 每次 waitEvents 按序吐一个；空了回 Quit（默认行为不变） */
+    private array $waitScript = [];
 
     private FakeWindowHost $window;
 
@@ -51,7 +55,6 @@ final class HeadlessPlatform implements Platform
     public function __construct()
     {
         $this->screen = new HeadlessScreen();
-        $this->input = new HeadlessInputSource();
         $this->window = new FakeWindowHost();
         $this->hooks = new HeadlessPlatformHooks();
     }
@@ -88,7 +91,7 @@ final class HeadlessPlatform implements Platform
     {
         $this->calls[] = __FUNCTION__;
 
-        return $this->input;
+        return $this->inputs[$windowHandle] ??= new HeadlessInputSource();
     }
 
     public function fatalBox(string $title, string $body): void
@@ -142,7 +145,19 @@ final class HeadlessPlatform implements Platform
     {
         $this->calls[] = __FUNCTION__;
 
-        return WakeReason::Quit;
+        return \array_shift($this->waitScript) ?? WakeReason::Quit;
+    }
+
+    /**
+     * 让 `waitEvents()` 先按序返回这些原因，脚本空了照旧回 `Quit`。
+     *
+     * @param WakeReason ...$reasons
+     */
+    public function waitScript(WakeReason ...$reasons): self
+    {
+        $this->waitScript = \array_values($reasons);
+
+        return $this;
     }
 
     public function pumpEvents(): int

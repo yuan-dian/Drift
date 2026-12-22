@@ -35,13 +35,19 @@ final readonly class ActivationPayload
         return self::of($args, $cwd, $token);
     }
 
-    /** @return array{args: list<string>, cwd: string, token: ?string} */
+    /**
+     * @internal mailbox 序列化用
+     * @return array{args: list<string>, cwd: string, token: ?string}
+     */
     public function toArray(): array
     {
         return ['args' => $this->args, 'cwd' => $this->cwd, 'token' => $this->token];
     }
 
-    /** @return self|null 坏数据不当载荷，直接丢弃 */
+    /**
+     * @internal mailbox 反序列化用；坏数据不当载荷，直接丢弃
+     * @return self|null
+     */
     public static function fromArray(mixed $raw): ?self
     {
         if (!\is_array($raw) || !isset($raw['args'], $raw['cwd']) || !\is_array($raw['args'])) {

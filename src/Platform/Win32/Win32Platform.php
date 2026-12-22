@@ -133,16 +133,12 @@ final class Win32Platform implements Platform
 
     /**
      * 某条事件该投进哪条队列（translate() 用；input() 不用它）。
-     * 与 input($h) 的差别只有一条回落：$windowHandle <= 0 表示这条事件没有
-     * 归属（测试手工造的剧本 / 老壳不带 hwnd）⇒ 归主窗。
+     * `$windowHandle <= 0` = 应用级队列（无窗口归属：托盘 / 主题等），不回落主窗；
+     * 窗口事件按各自句柄投，多窗口防串扰。
      */
     private function inputOf(int $windowHandle): QueueInputSource
     {
-        if ($windowHandle <= 0) {
-            $windowHandle = $this->displayHost()->handle() ?? 0;
-        }
-
-        return $this->inputs[$windowHandle] ??= new QueueInputSource();
+        return $this->inputs[\max(0, $windowHandle)] ??= new QueueInputSource();
     }
 
     public function fatalBox(string $title, string $body): void

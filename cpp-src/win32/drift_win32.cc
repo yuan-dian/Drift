@@ -379,16 +379,25 @@ static HBITMAP imeAnchorBitmap()
  *   事件再没人来取（现象：界面冻结，但事件明明还在队列里，且**不报错**）。
  *   不置位才能下一次重试。
  *
- * ★ `hwnd == NULL` 什么都不做：`GetMessageW(NULL, …)` 取的是本线程任意窗口的
- *   消息，没有窗口就没有消息队列可投 —— 这类事件靠"队列非空"判据在下次
- *   `pump()` 时交付（见 `php_drift_win_pump` 开头）。
+ * ★ `hwnd == NULL`（无窗口归属：托盘 / 零窗口后台）改投**线程消息**同名 `kMsgWake`：
+ *   `GetMessageW(NULL, …)` 取的是本线程任意窗口或线程消息，`PostMessageW(NULL)` 非法。
+ * ★ **只许 UI 线程调**：`GetCurrentThreadId()` 取的是调用线程；worker 线程调会把
+ *   线程消息投进自己的队列（UI 永远收不到，静默丢）。
  */
 void wakePump(HWND hwnd) {
-    if (hwnd == NULL || g_wakePosted) {
+    if (g_wakePosted) {
         return;
     }
 
-    if (PostMessageW(hwnd, kMsgWake, 0, 0) != 0) {
+    if (hwnd != NULL) {
+        if (PostMessageW(hwnd, kMsgWake, 0, 0) != 0) {
+            g_wakePosted = true;
+        }
+        return;
+    }
+
+    // 无窗口归属（零窗口后台 / 应用级事件）：投线程消息叫醒 `GetMessageW(NULL, …)`。
+    if (PostThreadMessageW(GetCurrentThreadId(), kMsgWake, 0, 0) != 0) {
         g_wakePosted = true;
     }
 }
@@ -870,10 +879,10 @@ LRESULT CALLBACK driftWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             win.frame.clear();
             win.frame.shrink_to_fit();
             driftUiaDetach(win);
-            // ★ 关**最后一个**窗口才退出进程（2026-10-30）：`PostQuitMessage` 是
-            //   进程级的，多窗口下"关一个 = 全退"正是 §5 裁决 ① 要否掉的语义。
+            // ★ 关**最后一个**窗口不再 PostQuitMessage（零窗口后台循环）：只叫醒泵，
+            //   由框架看表空与后台成员决定退不退 —— 退出策略归 EventLoop（与 X11 同口径）。
             if (g_liveWindows.empty()) {
-                PostQuitMessage(0);
+                drift::win32::requestWake();
             }
             return 0;
 
@@ -1734,7 +1743,7 @@ namespace win32 {
 
 void enqueueTrayActivation(int action) {
     PendingEvent event;
-    event.hwnd = g_primaryWindow;   // 应用级事件：投主窗
+    event.hwnd = NULL;   // 应用级事件：无窗口归属，PHP 投应用级队列（零窗口可收）
     event.kind = kEvTray;
     event.a = action;
     event.b = 0;
@@ -1749,7 +1758,7 @@ void enqueueTrayActivation(int action) {
 
 void enqueueTrayMenu(int id) {
     PendingEvent event;
-    event.hwnd = g_primaryWindow;
+    event.hwnd = NULL;
     event.kind = kEvTrayMenu;
     event.a = id;
     event.b = 0;
@@ -1844,8 +1853,7 @@ Int php_drift_win_create(String title, Int width, Int height) {
     //   读不到上面算出来的 `preDpi`。
     WindowSlot &win = slotOf(hwnd);
     win.dpi = preDpi;
-    // ★ 活窗口表：`WM_DESTROY` 里移除，空了才 `PostQuitMessage`
-    //   （"关最后一个才退"的物质基础，见 WM_DESTROY）。
+    // ★ 活窗口表：`WM_DESTROY` 里移除，空了叫醒泵（退出由框架 `EventLoop` 判，见 WM_DESTROY）。
     g_liveWindows.insert(hwnd);
     if (g_primaryWindow == NULL) {
         g_primaryWindow = hwnd;

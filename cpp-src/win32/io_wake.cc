@@ -107,6 +107,11 @@ bool consumeWake()
     return true;
 }
 
+void requestWake()
+{
+    g_woken = true;
+}
+
 void stopIoWake()
 {
     if (g_wakeWnd != NULL) {

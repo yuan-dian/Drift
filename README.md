@@ -159,6 +159,7 @@ b70e1a03ba3ea83ebbabd456d058f7761a925d5190d72be5a72db0eb925c7cda
 | 装环境、跑命令、理解 dev 与 AOT 两条路 | [快速开始](docs/start/quickstart.md) · [环境搭建](docs/contributing/setup.md) |
 | 建立预期、知道边界在哪 | [框架概览](docs/start/overview.md) |
 | 按任务写控件 / 布局 / 文本 / 交互 / 异步 / 状态 | [文档总览](docs/README.md) |
+| 写托盘常驻 / 零窗口后台应用 | [后台应用使用指南](docs/guides/background-app.md) |
 | 理解三棵树与一帧管线 | [心智模型](docs/concepts/model.md) · [帧管线](docs/concepts/frame-pipeline.md) |
 | 第一次用调试器，从简报定位到节点 | [调试器上手](docs/guides/debug-walkthrough.md) |
 | 查现行裁决与失效条件 | [裁决索引](docs/decisions/README.md) |

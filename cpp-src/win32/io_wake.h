@@ -33,6 +33,12 @@ bool startIoWake();
  */
 bool consumeWake();
 
+/**
+ * UI 线程上直接置唤醒标记（无窗口场景：最后一个窗口 `WM_DESTROY` 后叫醒循环）。
+ * ★ 不走 `PostMessageW`：没有窗口时没有可投的 hwnd；调用方就在 UI 线程。
+ */
+void requestWake();
+
 /** 销毁唤醒窗（幂等）。★ 必须先 `io::stop()` join 完线程再调 */
 void stopIoWake();
 

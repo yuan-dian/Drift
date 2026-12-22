@@ -24,6 +24,9 @@ final class WindowSet
     /** @var array<int, Window> 键 = 句柄。**只增不减**：关掉的窗口也要 persist */
     private array $windows = [];
 
+    /** 无窗口后台应用：零窗口也保活（`background()` 登记，进程一个） */
+    private ?Application $background = null;
+
     private readonly PlatformHooks $hooks;
 
     private readonly AppPaths $paths;
@@ -162,6 +165,25 @@ final class WindowSet
     }
 
     /**
+     * 登记**无窗口后台应用**：不建树、不挂表面，零窗口也保活，接应用级事件（托盘 / 托盘菜单 /
+     * 激活载荷 / 主题）并泵 `after()` 定时器与后台任务；退出调 `Application::quit()`。
+     *
+     * ★ 必须给独立实例：不能与任何 `open()` 打开的窗口应用是同一个对象（应用先 `attach()` 再
+     *   登记会被 `attachBackground()` 当场拒绝）。
+     * ★ 进程一个：循环的「应用级」收件人只有一个；第二个登记是接线错误，直接报。
+     */
+    public function background(Application $app): self
+    {
+        if ($this->background !== null) {
+            Errors::report('WindowSet::background()：一个进程只能登记一个后台应用');
+        }
+        $this->background = $app;
+        $app->attachBackground($this->platform->now());
+
+        return $this;
+    }
+
+    /**
      * 跑主循环，然后**必然**做两件收尾：逐窗写回几何、卸静态钩子。
      * 用 `finally`：`EventLoop::run()` 抛异常时几何仍要写回，钩子更必须卸 —— 否则崩溃变"崩两次"。
      * ★ persist 遍历 `$windows` 而非循环里剩下的表：**已关的窗口也要存**
@@ -175,7 +197,7 @@ final class WindowSet
         }
 
         try {
-            EventLoop::run($this->platform, $apps);
+            EventLoop::run($this->platform, $apps, $this->background);
         } finally {
             $host = $this->platform->window();
             $restoration = null;
@@ -186,7 +208,12 @@ final class WindowSet
                 $restoration ??= $window->app()->scope()->restorationStore();
                 $scope ??= $window->app()->scope();
             }
+            $scope ??= $this->background?->scope();
+            $restoration ??= $scope?->restorationStore();
             $restoration?->persist();
+
+            // 后台应用也要收尾（管线关闭，异步归属清场）。
+            $this->background?->willDestroy();
 
             // 清表 + 强制回收：组合根的树是环（应用→Element→Widget→闭包→应用），只能靠 GC；
             // 不主动放手，AOT 在 PHP shutdown 解引用已销毁类元数据会崩。单窗口也做（一次 GC 便宜）。

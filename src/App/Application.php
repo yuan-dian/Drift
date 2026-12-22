@@ -342,6 +342,38 @@ abstract class Application implements ApplicationHost, FrameDriver
         $this->shell->attach($surface, $constraints, $context, $timestampMs);
     }
 
+    /**
+     * 无窗口后台应用的初始化：线程 / 时基 / 异步端口 / 命令表，不建树、不挂表面。
+     * 由 `WindowSet::background()` 调；后台应用必须是独立实例，不能再挂到窗口。
+     *
+     * @internal
+     */
+    final public function attachBackground(float $timestampMs = 0.0): void
+    {
+        $this->shell->attachBackground($timestampMs);
+    }
+
+    /**
+     * 后台 tick（只泵异步与定时器，不排版不绘制）。只有 `EventLoop` 调。
+     *
+     * @internal
+     */
+    final public function tickBackground(float $timestampMs): void
+    {
+        $this->shell->tickBackground($timestampMs);
+    }
+
+    /**
+     * 请求退出主循环（进程级：全部窗口与后台成员收工；`WindowSet::run()` 的收尾照常跑）。
+     * 可在托盘菜单 / 定时器 / 激活回调里调，也可在 `run()` 之前调（立即生效）。
+     *
+     * @api
+     */
+    final public function quit(): void
+    {
+        EventLoop::requestQuit();
+    }
+
     /** 根 Element（挂载后才有）。 */
     public function root(): ?Element
     {
@@ -584,6 +616,16 @@ abstract class Application implements ApplicationHost, FrameDriver
     public function nextDeadlineMs(): ?float
     {
         return $this->shell->nextDeadlineMs();
+    }
+
+    /**
+     * 异步泵还有只能靠轮询的在途工作（定时器之外决定下一轮等多久）。
+     *
+     * @internal 给 `EventLoop` 的后台等待层用
+     */
+    public function hasPolledAsync(): bool
+    {
+        return $this->shell->hasPolledAsync();
     }
 
 

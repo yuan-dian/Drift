@@ -224,6 +224,25 @@ final class PumpHost
     }
 
     /**
+     * 启动时钟：把首帧前排下的定时器按 `$timestampMs` 落定 `due`。
+     * 后台应用没有首帧，`attachBackground()` 时调它一次；`pumpTimers()` 首跑也会调。
+     */
+    public function startClock(float $timestampMs): void
+    {
+        if ($this->clockStarted) {
+            return;
+        }
+        $this->clockStarted = true;
+        foreach ($this->deferred as $id => $timer) {
+            $this->timers[$id] = [
+                'due' => $timestampMs + $timer['delay'],
+                'cb' => $timer['cb'],
+            ];
+        }
+        $this->deferred = [];
+    }
+
+    /**
      * 推进到期的延时回调（每帧一次，在 `settle()` 之前）。
      * **先摘再调**：回调里可以安全地 `after()` 新定时器 / `cancelAfter()` 别的
      *   —— 否则遍历中改 `$this->timers` 会漏掉或重复触发。
@@ -231,16 +250,7 @@ final class PumpHost
      */
     public function pumpTimers(float $timestampMs): void
     {
-        if (!$this->clockStarted) {
-            $this->clockStarted = true;
-            foreach ($this->deferred as $id => $timer) {
-                $this->timers[$id] = [
-                    'due' => $timestampMs + $timer['delay'],
-                    'cb' => $timer['cb'],
-                ];
-            }
-            $this->deferred = [];
-        }
+        $this->startClock($timestampMs);
 
         if ($this->timers === []) {
             return;

@@ -338,7 +338,7 @@ final class LivePickTest extends SmokeTestCase
             $app = new EchoApplication();
             $app->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(320.0, 240.0)));
             winPumpScript([
-                ['type' => 'key', 'key' => 'A'],
+                ['type' => 'key', 'key' => 'A', 'hwnd' => $handle],
                 ['type' => 'quit'],
             ]);
             EventLoop::run($platform, [$handle => $app]);

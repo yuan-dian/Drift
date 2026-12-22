@@ -127,13 +127,10 @@ final class MacosPlatform implements Platform
         return $this->inputOf($windowHandle);
     }
 
+    /** `$windowHandle <= 0` = 应用级队列（无窗口归属：托盘 / 主题等），不回落主窗。 */
     private function inputOf(int $windowHandle): QueueInputSource
     {
-        if ($windowHandle <= 0) {
-            $windowHandle = $this->displayHost()->handle() ?? 0;
-        }
-
-        return $this->inputs[$windowHandle] ??= new QueueInputSource();
+        return $this->inputs[\max(0, $windowHandle)] ??= new QueueInputSource();
     }
 
     public function fatalBox(string $title, string $body): void
