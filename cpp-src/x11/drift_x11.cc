@@ -94,6 +94,7 @@ extern "C" {
     int XStoreName(Display *d, Window w, const char *name);
     int XSelectInput(Display *d, Window w, long mask);
     int XMapWindow(Display *d, Window w);
+    int XUnmapWindow(Display *d, Window w);
     int XFlush(Display *d);
     int XSync(Display *d, Bool_ discard);
     int XPending(Display *d);
