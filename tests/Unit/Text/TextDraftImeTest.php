@@ -204,4 +204,43 @@ final class TextDraftImeTest extends TestCase
         );
         self::assertSame('ab你', $draft->text());
     }
+
+    public function testCommitAfterTypingIsItsOwnUndoStep(): void
+    {
+        $draft = new TextDraft('ab');
+        $draft->insert('c');
+        $draft->setComposing('ni');
+        $draft->commitComposing('你');
+
+        self::assertSame('abc你', $draft->text());
+        self::assertSame(TextChange::Text, $draft->undo());
+        self::assertSame('abc', $draft->text(), 'IME 提交不能和前一次普通输入合并');
+    }
+
+    public function testConsecutiveCommitsAreSeparateUndoSteps(): void
+    {
+        $draft = new TextDraft('ab');
+        $draft->setComposing('ni');
+        $draft->commitComposing('你');
+        $draft->setComposing('hao');
+        $draft->commitComposing('好');
+
+        self::assertSame('ab你好', $draft->text());
+        self::assertSame(TextChange::Text, $draft->undo());
+        self::assertSame('ab你', $draft->text());
+        self::assertSame(TextChange::Text, $draft->undo());
+        self::assertSame('ab', $draft->text());
+    }
+
+    public function testCancelCompositionBreaksMerge(): void
+    {
+        $draft = new TextDraft('ab');
+        $draft->insert('c');
+        $draft->setComposing('ni');
+        $draft->cancelComposing();
+        $draft->insert('d');
+
+        self::assertSame(TextChange::Text, $draft->undo());
+        self::assertSame('abc', $draft->text(), '取消组字后新输入独立成一步');
+    }
 }

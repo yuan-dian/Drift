@@ -46,6 +46,8 @@ final class HeadlessPlatform implements Platform
     /** `instanceLock()` 是否可用；`false` = 模拟平台没接（X11 / macOS 现状） */
     private bool $supportsInstanceLock = true;
 
+    private string $configDir = '';
+
     public function __construct()
     {
         $this->screen = new HeadlessScreen();
@@ -166,7 +168,7 @@ final class HeadlessPlatform implements Platform
     {
         $this->calls[] = __FUNCTION__;
 
-        return '';
+        return $this->configDir;
     }
 
     /**
@@ -204,6 +206,14 @@ final class HeadlessPlatform implements Platform
     public function withoutInstanceLock(): self
     {
         $this->supportsInstanceLock = false;
+
+        return $this;
+    }
+
+    /** 注入能力目录（单实例激活 mailbox 用） */
+    public function withConfigDir(string $dir): self
+    {
+        $this->configDir = $dir;
 
         return $this;
     }

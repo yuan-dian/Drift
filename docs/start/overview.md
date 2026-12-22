@@ -8,7 +8,7 @@ Drift 是**声明式 + 自绘 + 单语言 AOT** 的桌面 GUI 框架：用 PHP �
 
 架构与 Flutter 同构：Widget / Element / RenderObject 三棵树、单向下行、组合根注入。界面全部自绘，绘制走 Skia，不包装原生控件。开发态另有 dev 壳动态加载业务 PHP，改代码不重编译；发布态始终是完整 AOT 产物。
 
-当前仍是技术预览：Windows 10/11 x64 是完整桌面；Linux x64（X11）缺 Wayland / AT-SPI / 框架侧预编辑串 / per-monitor DPI（IME 走 XIM，提交串已接）；macOS arm64（AppKit）已过编译与真窗口探针门，缺完整 IME / NSAccessibility / 材质，且未做人工真机验收。API 不保证向后兼容。
+当前仍是技术预览：Windows 10/11 x64 是完整桌面；Linux x64（X11）缺 Wayland / AT-SPI / per-monitor DPI（XIM 回调风格由框架画预编辑串，position 回退系统自绘）；macOS arm64（AppKit）已过编译与真窗口探针门，preedit / commit 已接但 surrounding / 替换范围未接，缺 NSAccessibility / 材质，未做人工真机验收。API 不保证向后兼容。
 
 ## 三条设计公理
 
@@ -26,7 +26,7 @@ Drift 是**声明式 + 自绘 + 单语言 AOT** 的桌面 GUI 框架：用 PHP �
 
 - **描述与树**：不可变 Widget、fluent 修饰、`seal()` 封存、位置与 Key 决定身份、帧末统一重建。
 - **布局与绘制**：`RenderBox` 单遍约束布局；`Canvas` 扁平 op 流与 `RasterCanvas` / `SkiaCanvas` / `RecordingCanvas` 三实现；`Path` 支持 M/L/Q/C/Z 与 SVG `d` 子集。
-- **文本**：度量归框架自己，字体按回退链工作；编辑边界按字素簇（UAX #29），IME 候选窗已接，组字与提交串交给系统输入法（Win32 / X11），框架侧预编辑串未接。
+- **文本**：度量归框架自己，字体按回退链工作；编辑边界按字素簇（UAX #29），三端桥接 preedit / commit，框架自绘预编辑串、候选窗归系统输入法；组字中 Esc 取消、每次提交独立撤销。
 - **状态与异步**：`State` 标脏、`Cell` 读点订阅（`Bind` / `Computed` 收窄重建）、字符串名命令派发链；`TaskHost` 三后端（同步 / 线程 / 进程）。
 - **交互与外观**：命中链一次三方消费、手势消歧、焦点链、浮层栈、主题 token 与语义树。
 - **工程化**：统一验证入口、无头预览、dev 壳、AOT 构建、真机探针、golden 基线，以及带帧因果与重放的调试器和真机检查器。
@@ -47,7 +47,7 @@ Drift 是**声明式 + 自绘 + 单语言 AOT** 的桌面 GUI 框架：用 PHP �
 | 要完整 i18n（复数、月名、非拉丁数字、RTL） | 只做 CLDR 子集：消息表、语言协商、占位符对账与日期/数字分组 |
 | 要成熟 DevTools 的全部能力 | 帧因果、重放、真机检查器已有；逐帧完整结构快照、layer / GPU、属性回写仍缺 |
 | 要开箱即用的工程配套 | 无统一 `create` 脚手架、无安装器、签名与自动更新 |
-| 要完整平台对等 | Linux X11 缺 Wayland / AT-SPI / 框架侧预编辑串 / per-monitor DPI / 系统色回读（IME 走 XIM）；macOS 缺完整 IME / `NSAccessibility` / 材质 / Wait 光标，且未做人工真机验收 |
+| 要完整平台对等 | Linux X11 缺 Wayland / AT-SPI / per-monitor DPI / 系统色回读，XIM position 回退下预编辑串系统自绘 / surrounding 未接；macOS 缺 surrounding / 替换范围 / `NSAccessibility` / 材质 / Wait 光标，且未做人工真机验收 |
 
 细节跟[平台端口](../guides/platform-ports.md)、[文本与主题](../guides/text-and-theme.md)与[调试器成熟度路线](../concepts/debugger-roadmap.md)走。架构上 `Application` 是门面，每窗口根树、帧循环、焦点、输入与浮层住 `AppShell`；自动重排边界与损伤区已落地（局部布局与局部重绘），环境值由 `EnvironmentScope` 沿树下行，控件从 `BuildContext` 取 `env()` / `locale()` / `messages()`，不逐层手传。
 

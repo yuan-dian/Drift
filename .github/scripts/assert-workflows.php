@@ -1490,8 +1490,8 @@ foreach ([
         fail('X11Platform ' . $label);
     }
 }
-// 反向锚点 2：IME 不许把"XIM 提交串已接"写成"完整 IME 已接"。
-if (!str_contains($x11PlatformPhp, '框架侧预编辑串事件尚未实现')) {
+// 反向锚点 2：IME 不许把"XIM 回调风格已接"写成"完整 IME 已接"。
+if (!str_contains($x11PlatformPhp, 'surrounding/选区替换未接')) {
     fail('X11Platform::imeCaret 丢了能力边界说明 —— 会被误读成完整 IME 已实现');
 }
 // 反向锚点 3：假助手必须先全扫描 argv 再分派。真 yad 把 --file-selection

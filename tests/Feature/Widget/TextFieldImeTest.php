@@ -157,6 +157,22 @@ final class TextFieldImeTest extends SmokeTestCase
         );
         $this->flushChecks();
     }
+
+    public function testEscapeDuringCompositionCancelsOnlyComposition(): void
+    {
+        $app = $this->app();
+        $this->focusFirst($app);
+        $app->dispatchInput(ImeEvent::preedit('ni'));
+
+        $app->dispatchInput(KeyEvent::down(KeyChord::escape()));
+
+        check(
+            'IME · Esc 取消组字（不提交、不通知）',
+            $app->seen0 === [] && $this->fieldState($app)->text() === 'ab',
+            json_encode($app->seen0, JSON_UNESCAPED_UNICODE) . ' text=' . $this->fieldState($app)->text(),
+        );
+        $this->flushChecks();
+    }
 }
 
 /** 夹具：两个字段；`seen0` 只记第一个字段的 onChanged 值 */

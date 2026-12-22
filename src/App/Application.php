@@ -169,6 +169,17 @@ abstract class Application implements ApplicationHost, FrameDriver
         return $this->onCloseRequested();
     }
 
+    /** 第二实例带来的激活（打开文件 / 参数 / cwd）。默认忽略。 */
+    protected function onActivation(ActivationPayload $payload): void
+    {
+    }
+
+    /** @internal 只有 `EventLoop` 该调；应用覆写 {@see self::onActivation()} */
+    final public function activateFromPayload(ActivationPayload $payload): void
+    {
+        $this->onActivation($payload);
+    }
+
     /**
      * 供 `EventLoop` 在**销毁窗口之前**调：把本窗的"异步完成事件归属"收掉。
      *

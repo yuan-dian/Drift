@@ -385,8 +385,7 @@ final class X11Platform implements Platform
 
     public function imeCaret(int $windowHandle, ?array $rect): void
     {
-        // 把插入符矩形交给 XIM 定位候选窗并维持 XIC（可见时才建）；组字与提交串
-        // 由 XIM 输入法接管，框架侧预编辑串事件尚未实现。
+        // 把插入符矩形交给 XIM 定位候选窗并维持 XIC（可见时才建）；XIM 回调风格下预编辑串由框架画，position 回退仍由输入法自绘，surrounding/选区替换未接。
         if (!\function_exists('drift_x11_ime_set_caret')) {
             return;
         }

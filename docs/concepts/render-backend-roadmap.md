@@ -66,7 +66,7 @@
 - 第三批已落地：保留式图层树与离屏层（Layer / OP_DRAW_LAYER / 真离屏合成 / 合成槽住保留层，见 A55）。
 - 第四批已落地：层内容光栅缓存与局部更新帧成本量具（层瓦片归设备、字节预算 LRU、平移吸附设备网格、动画/滚动帧只合成位图，见 A56；量具 `tools/local-frame-cost.php`）。
 - 第五批已落地：设备资源表与字形掩码 / 图像 / 路径缓存（层瓦片 / 字形 / 图像 / 路径共享 32MiB 预算与 LRU；软光栅字形掩码与路径几何、Skia 图像与路径句柄归设备；见 A57）。P2 CPU 档收口。
-- 下一步：P1 文本与 P2/P3 CPU 档均已收口；P4 GPU 主路径按 A287 延后（触发条件：帧时证据或真实 GPU 消费者），期间先补平台能力缺口（X11 预编辑 / per-monitor DPI、macOS IME / `NSAccessibility`）与文本收尾（复杂文种真机判据、按需 tailoring）。
+- 下一步：P1 文本与 P2/P3 CPU 档均已收口；P4 GPU 主路径按 A287 延后（触发条件：帧时证据或真实 GPU 消费者），期间先补平台能力缺口（X11 position 回退 / per-monitor DPI、macOS IME surrounding / `NSAccessibility`）与文本收尾（复杂文种真机判据、按需 tailoring）。
 - 文本线并行推进 P1：UAX #14 断行（A276）、UAX #9 bidi 与布局方向性（A278）、字体身份 / 样式匹配 / TTC / 可变字体 / script 分段 / 特性（A281）、彩色 emoji（A282）、UAX #15 规范化（A283）已落地；文本 P1 收口。
 
 ## 需改判（与既有裁决冲突）

@@ -289,7 +289,8 @@ abstract class EditableTextState extends State implements EditableText
     {
         if ($this->draft()->isComposing()) {
             $intent = TextKeymap::intentOf($event->chord);
-            if ($intent === TextIntent::Undo || $intent === TextIntent::Redo) {
+            if ($intent === TextIntent::Undo || $intent === TextIntent::Redo
+                || $event->chord->is(KeyChord::escape())) {
                 $this->settle($this->draft()->cancelComposing());
 
                 return true;

@@ -81,6 +81,20 @@ final class Window
         return $this;
     }
 
+    public function hide(): self
+    {
+        $this->host->hide($this->windowHandle);
+
+        return $this;
+    }
+
+    public function focus(): self
+    {
+        $this->host->focus($this->windowHandle);
+
+        return $this;
+    }
+
     /** 关窗前先问本窗应用（`Application::onCloseRequested()`）—— 默认不声明 */
     public function setCloseGuard(bool $enabled = true): self
     {

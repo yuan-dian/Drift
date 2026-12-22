@@ -25,6 +25,12 @@ interface WindowHost
     /** 按平台"显示"语义让窗口可见（Win32：`ShowWindow(SW_SHOW)`） */
     public function show(int $windowHandle): void;
 
+    /** 隐藏窗口但不销毁（托盘应用收进图标）；不保证隐藏后还能聚焦。 */
+    public function hide(int $windowHandle): void;
+
+    /** 请求置前；系统拒绝时退到请求注意（任务栏闪烁 / Dock 弹跳）。 */
+    public function focus(int $windowHandle): void;
+
     /**
      * 请求关闭（Win32：`PostMessageW(WM_CLOSE)`）—— 与用户点 X 同一条路。
      * ★ 应用侧入口且可能被拒绝：带守卫的窗口变 `CloseRequestedEvent` 由应用决定；

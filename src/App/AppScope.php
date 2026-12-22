@@ -75,10 +75,9 @@ final class AppScope
     private ?Notifier $notifier = null;
 
     /**
-     * 托盘菜单项回调（索引 = 菜单项下标，与下发给端口的列表同序；应用级一份）。
-     *
-     * ★ 端口只收纯数据，闭包留在这里 —— 壳回灌下标后由 `AppShell` 查表调用。
-     * @var list<\Closure|null>
+     * 托盘菜单项回调（键 = 下发时的 `id`；应用级一份）。
+     * 端口只收纯数据，闭包留在这里；壳回灌 id 后由 `AppShell` 查表调用。
+     * @var array<int, \Closure|null>
      */
     private array $trayMenuHandlers = [];
 

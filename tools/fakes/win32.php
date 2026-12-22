@@ -257,6 +257,20 @@ if (!function_exists('drift_win_show')) {
     }
 }
 
+if (!function_exists('drift_win_hide')) {
+    function drift_win_hide(int $hwnd): void
+    {
+        $GLOBALS['DRIFT_SMOKE_HIDE'][] = $hwnd;
+    }
+}
+
+if (!function_exists('drift_win_focus')) {
+    function drift_win_focus(int $hwnd): void
+    {
+        $GLOBALS['DRIFT_SMOKE_FOCUS'][] = $hwnd;
+    }
+}
+
 /** @return list<array{0: int, 1: int}> 显示记录：`[hwnd, 显示时已上屏的帧数]` */
 function winShowCalls(): array
 {

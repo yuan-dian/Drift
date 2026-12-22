@@ -1299,21 +1299,21 @@ LRESULT CALLBACK driftWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             //   ③ 见 WM_IME_ENDCOMPOSITION 的清理。
             if (win.imeX >= 0.0f) {
                 double imeScale = (double)win.dpi / 96.0;
-                LONG cx = (LONG)((double)win.imeX / imeScale);
-                LONG cy = (LONG)((double)win.imeY / imeScale);
+                // SetCaretPos 吃逻辑坐标；ClientToScreen 吃设备坐标。
+                LONG lx = (LONG)((double)win.imeX / imeScale);
+                LONG ly = (LONG)((double)win.imeY / imeScale);
                 if (!win.caretVisible) {
                     HBITMAP anchor = imeAnchorBitmap();
-                    if (anchor != NULL) {
-                        CreateCaret(hwnd, anchor, 0, 0);
+                    if (anchor != NULL && CreateCaret(hwnd, anchor, 0, 0) != 0) {
                         ShowCaret(hwnd);
                         win.caretVisible = true;
                     }
                 }
-                SetCaretPos(cx, cy);
+                SetCaretPos(lx, ly);
 
                 HIMC imc = ImmGetContext(hwnd);
                 if (imc != NULL) {
-                    POINT pt = {cx, cy};
+                    POINT pt = {(LONG)win.imeX, (LONG)win.imeY};
                     ClientToScreen(hwnd, &pt);
                     COMPOSITIONFORM form = {};
                     form.dwStyle = CFS_POINT;
@@ -1399,26 +1399,28 @@ LRESULT CALLBACK driftWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (pos != NULL) {
                     pos->dwSize = sizeof(IMECHARPOSITION);
                     pos->dwCharPos = 0;
+                    RECT rc = {};
+                    if (hwnd != NULL) {
+                        GetClientRect(hwnd, &rc);
+                        POINT tl = {rc.left, rc.top};
+                        POINT br = {rc.right, rc.bottom};
+                        ClientToScreen(hwnd, &tl);
+                        ClientToScreen(hwnd, &br);
+                        pos->rcDocument = {tl.x, tl.y, br.x, br.y};
+                    } else {
+                        pos->rcDocument = rc;
+                    }
                     if (win.imeX < 0.0f || hwnd == NULL) {
                         // 无插入符：报客户区左上角（0,0）高度 1 —— 合法值。
                         pos->pt.x = 0;
                         pos->pt.y = 0;
                         pos->cLineHeight = 1;
-                        RECT rc = {};
-                        GetClientRect(hwnd, &rc);
-                        pos->rcDocument = rc;
                     } else {
-                        double imeScale = (double)win.dpi / 96.0;
-                        LONG cx = (LONG)((double)win.imeX / imeScale);
-                        LONG cy = (LONG)((double)win.imeY / imeScale);
-                        POINT pt = {cx, cy};
-                        ClientToScreen(hwnd, &pt);   // 同样吃屏幕坐标
+                        POINT pt = {(LONG)win.imeX, (LONG)win.imeY};
+                        ClientToScreen(hwnd, &pt);
                         pos->pt.x = pt.x;
                         pos->pt.y = pt.y;
-                        pos->cLineHeight = (LONG)((double)win.imeH / imeScale);
-                        RECT rc = {};
-                        GetClientRect(hwnd, &rc);
-                        pos->rcDocument = rc;
+                        pos->cLineHeight = (LONG)win.imeH;
                     }
                     return 1;   // 已处理（不落 DefWindowProc）
                 }
@@ -1856,11 +1858,12 @@ Int php_drift_win_create(String title, Int width, Int height) {
 
     // ★ 假插入符（IME 战史基线）：IME 默认把组字/候选窗贴到"插入符"旁，而
     //   插入符只存在于真实文本框里（系统为每个顶层窗口维护一个 caret 槽）。
-    //   CreateCaret 登记一个 1x1 的位图 caret + SetCaretPos 定位 —— **不
-    //   ShowCaret**：闪烁相位与自绘光标重叠，且 GUI 战史证明 ShowCaret 的
-    //   因果未定。我们只是借这个槽给 IME 一个可查的位置。
-    CreateCaret(hwnd, (HBITMAP)1, 1, 1);
-    SetCaretPos(0, 0);
+    //   CreateCaret 登记透明 caret + SetCaretPos 定位 —— **不 ShowCaret**：
+    //   只是借这个槽给 IME 一个可查的位置。
+    HBITMAP anchor = imeAnchorBitmap();
+    if (anchor != NULL && CreateCaret(hwnd, anchor, 0, 0) != 0) {
+        SetCaretPos(0, 0);
+    }
 
     // ★ 建窗后纠正 DPI：`CW_USEDEFAULT` 可能把窗口放在**另一块 DPI** 的显示器上，
     //   而上面按系统 DPI 算的外框/客户区就偏了。`GetDpiForWindow` 给的是**每显示器**
@@ -1910,6 +1913,27 @@ void php_drift_win_show(Int hwnd) {
     //   与 `show` 同一 tick 跑完。
     InvalidateRect(target, NULL, FALSE);
     UpdateWindow(target);
+}
+
+void php_drift_win_hide(Int hwnd) {
+    HWND target = (HWND)(INT_PTR)hwnd;
+    if (target != NULL) {
+        ShowWindow(target, SW_HIDE);
+    }
+}
+
+void php_drift_win_focus(Int hwnd) {
+    HWND target = (HWND)(INT_PTR)hwnd;
+    if (target == NULL) {
+        return;
+    }
+    if (IsIconic(target)) {
+        ShowWindow(target, SW_RESTORE);
+    }
+    ShowWindow(target, SW_SHOW);
+    if (SetForegroundWindow(target) == 0) {
+        FlashWindow(target, TRUE);
+    }
 }
 
 void php_drift_win_close(Int hwnd) {

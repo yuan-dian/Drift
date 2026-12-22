@@ -41,6 +41,12 @@ function drift_win_create(string $title, int $width, int $height): int {}
 /** 让窗口可见并激活（`ShowWindow(SW_SHOW)` + `UpdateWindow`） */
 function drift_win_show(int $hwnd): void {}
 
+/** 隐藏窗口但不销毁（`ShowWindow(SW_HIDE)`）。 */
+function drift_win_hide(int $hwnd): void {}
+
+/** 请求置前；前台锁拒绝时退到闪烁提示。 */
+function drift_win_focus(int $hwnd): void {}
+
 /**
  * **请求**关闭：`PostMessageW(WM_CLOSE)` —— 与用户点标题栏 X 完全同路。
  *

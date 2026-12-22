@@ -24,6 +24,16 @@ if (!function_exists('drift_macos_create')) {
 
     function drift_macos_show(int $hwnd): void {}
 
+    function drift_macos_hide(int $hwnd): void
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_HIDE'][] = $hwnd;
+    }
+
+    function drift_macos_focus(int $hwnd): void
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_FOCUS'][] = $hwnd;
+    }
+
     function drift_macos_close(int $hwnd): void
     {
         $GLOBALS['DRIFT_FAKE_MACOS_CLOSE'][] = $hwnd;

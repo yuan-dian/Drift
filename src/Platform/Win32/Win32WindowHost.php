@@ -18,6 +18,8 @@ use function drift_win_client_size;
 use function drift_win_close;
 use function drift_win_create;
 use function drift_win_destroy;
+use function drift_win_focus;
+use function drift_win_hide;
 use function drift_win_is_alive;
 use function drift_win_is_fullscreen;
 use function drift_win_is_maximized;
@@ -76,6 +78,16 @@ final class Win32WindowHost implements WindowHost
     public function show(int $windowHandle): void
     {
         drift_win_show($windowHandle);
+    }
+
+    public function hide(int $windowHandle): void
+    {
+        drift_win_hide($windowHandle);
+    }
+
+    public function focus(int $windowHandle): void
+    {
+        drift_win_focus($windowHandle);
     }
 
     /**

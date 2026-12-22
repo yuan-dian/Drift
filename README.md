@@ -12,7 +12,7 @@
 
 > [文档站首页](docs-site/index.html) · [文档索引](docs/README.md)
 
-> **技术预览** · Windows 10/11 x64；Linux x64/X11 缺 Wayland / AT-SPI / 完整 IME / per-monitor DPI；macOS arm64/AppKit 缺完整 IME / NSAccessibility，未做人工真机验收 · API 不保证向后兼容。
+> **技术预览** · Windows 10/11 x64；Linux x64/X11 缺 Wayland / AT-SPI / IME 的 surrounding / 替换范围 / per-monitor DPI；macOS arm64/AppKit 缺 IME 的 surrounding / 替换范围 / NSAccessibility，未做人工真机验收 · API 不保证向后兼容。
 > 源码可见，但**不是 1.0**；第三方请勿把它当作稳定依赖。
 
 Drift 是一个 **声明式 + 自绘 + 单语言 AOT** 的桌面 GUI 框架：用 PHP 写界面，经 TypePHP 编译为独立可执行程序（Windows `.exe` / Linux ELF / macOS Mach-O），目标机无需 PHP 运行时。架构与 Flutter 同构——Widget / Element / RenderObject 三棵树、单向下行、约束布局与组合根注入——界面全部自绘，绘制走 Skia。
@@ -33,10 +33,10 @@ Drift 是一个 **声明式 + 自绘 + 单语言 AOT** 的桌面 GUI 框架：�
 | 平台 | 状态 | 可执行产物 | T2 真机门 |
 |---|---|---|---|
 | Windows 10/11 x64 | 完整桌面实现 | `.exe` | `windows-build.yml` + `probe-window` |
-| Linux x64（X11） | 已过公开 CI 端到端门；缺 Wayland / AT-SPI / 完整 IME / per-monitor DPI | ELF | `linux-build.yml` + `probes/linux_x11/build.sh` |
-| macOS arm64（AppKit） | 已过编译 + 真窗口探针门；缺完整 IME / NSAccessibility / 材质，未做人工真机验收，不作稳定承诺 | Mach-O | `macos-build.yml` + `probes/macos_apple/build.sh` |
+| Linux x64（X11） | 已过公开 CI 端到端门；缺 Wayland / AT-SPI / IME 的 surrounding / 替换范围 / per-monitor DPI | ELF | `linux-build.yml` + `probes/linux_x11/build.sh` |
+| macOS arm64（AppKit） | 已过编译 + 真窗口探针门；缺 IME 的 surrounding / 替换范围 / NSAccessibility / 材质，未做人工真机验收，不作稳定承诺 | Mach-O | `macos-build.yml` + `probes/macos_apple/build.sh` |
 
-X11 已接 Skia 自绘与真机事件链、xclip UTF-8 剪贴板、zenity/yad 对话框与托盘、外观跟随、XIM 插入符定位、显示器 / 工作区、全屏 / 置顶、单实例唤起与文件拖放；缺口是 Wayland / AT-SPI / 完整 IME 组合输入 / per-monitor DPI / 系统色回读。macOS 已接 Skia CPU 光栅真窗口、`NSPasteboard` 剪贴板、原生对话框 / 托盘菜单 / 通知、单实例、显示器、全屏 / 置顶与文件拖放；缺口是完整 IME / `NSAccessibility` / 材质 / `Wait` 光标。逐端差异见[平台能力端口](docs/guides/platform-ports.md)。
+X11 已接 Skia 自绘与真机事件链、xclip UTF-8 剪贴板、zenity/yad 对话框与托盘、外观跟随、XIM 插入符定位、显示器 / 工作区、全屏 / 置顶、单实例唤起与文件拖放；缺口是 Wayland / AT-SPI / per-monitor DPI / 系统色回读 / IME 的 surrounding / 替换范围。macOS 已接 Skia CPU 光栅真窗口、`NSPasteboard` 剪贴板、原生对话框 / 托盘菜单 / 通知、单实例、显示器、全屏 / 置顶与文件拖放；缺口是 IME 的 surrounding / 替换范围 / `NSAccessibility` / 材质 / `Wait` 光标。逐端差异见[平台能力端口](docs/guides/platform-ports.md)。
 
 ## 30 秒看懂
 
@@ -166,7 +166,7 @@ b70e1a03ba3ea83ebbabd456d058f7761a925d5190d72be5a72db0eb925c7cda
 
 ## 当前边界
 
-技术预览，Windows x64 是完整桌面；Linux X11 缺 Wayland / AT-SPI / 完整 IME / per-monitor DPI，macOS AppKit 缺完整 IME / NSAccessibility / 材质且未做人工真机验收，API 可能变；能力面已经够写真实业务应用（见 `examples/watermark`）。i18n 已闭环（见[文本与主题](docs/guides/text-and-theme.md)）；尚无触控 / 笔、RTL、统一 `create` 脚手架、第三方组件生态与包管理、安装器 / 签名 / 自动更新；逐端缺口见[平台支持](#平台支持)。缺失项与「有意不为」以[框架概览](docs/start/overview.md)和[裁决索引](docs/decisions/README.md)为准。
+技术预览，Windows x64 是完整桌面；Linux X11 缺 Wayland / AT-SPI / IME 的 surrounding / 替换范围 / per-monitor DPI，macOS AppKit 缺 IME 的 surrounding / 替换范围 / NSAccessibility / 材质且未做人工真机验收，API 可能变；能力面已经够写真实业务应用（见 `examples/watermark`）。i18n 已闭环（见[文本与主题](docs/guides/text-and-theme.md)）；尚无触控 / 笔、RTL、统一 `create` 脚手架、第三方组件生态与包管理、安装器 / 签名 / 自动更新；逐端缺口见[平台支持](#平台支持)。缺失项与「有意不为」以[框架概览](docs/start/overview.md)和[裁决索引](docs/decisions/README.md)为准。
 
 ## 参与贡献
 

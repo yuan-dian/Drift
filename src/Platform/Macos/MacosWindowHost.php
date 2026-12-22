@@ -15,6 +15,8 @@ use function drift_macos_begin_drag;
 use function drift_macos_client_size;
 use function drift_macos_create;
 use function drift_macos_destroy;
+use function drift_macos_focus;
+use function drift_macos_hide;
 use function drift_macos_is_alive;
 use function drift_macos_maximize_toggle;
 use function drift_macos_minimize;
@@ -63,6 +65,16 @@ final class MacosWindowHost implements WindowHost
     public function show(int $windowHandle): void
     {
         drift_macos_show($windowHandle);
+    }
+
+    public function hide(int $windowHandle): void
+    {
+        drift_macos_hide($windowHandle);
+    }
+
+    public function focus(int $windowHandle): void
+    {
+        drift_macos_focus($windowHandle);
     }
 
     public function close(int $windowHandle): void

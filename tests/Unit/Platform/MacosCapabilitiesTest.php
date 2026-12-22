@@ -36,6 +36,19 @@ final class MacosCapabilitiesTest extends TestCase
     }
 
     #[Test]
+    public function testHideAndFocusReachTheBridge(): void
+    {
+        unset($GLOBALS['DRIFT_FAKE_MACOS_HIDE'], $GLOBALS['DRIFT_FAKE_MACOS_FOCUS']);
+        $host = new MacosWindowHost();
+
+        $host->hide(7);
+        $host->focus(7);
+
+        self::assertSame([7], $GLOBALS['DRIFT_FAKE_MACOS_HIDE'] ?? []);
+        self::assertSame([7], $GLOBALS['DRIFT_FAKE_MACOS_FOCUS'] ?? []);
+    }
+
+    #[Test]
     public function testFullscreenAndTopmostAreIndependent(): void
     {
         $host = new MacosWindowHost();

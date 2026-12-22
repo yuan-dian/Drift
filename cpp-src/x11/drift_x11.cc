@@ -1131,12 +1131,48 @@ Int php_drift_x11_create(String title, Int width, Int height)
     return (Int)(uintptr_t)win;
 }
 
+// 请求 WM 前置；没有 EWMH 时只 XMapRaised，由 WM 决定是否置前。
+static void activateX11Window(Display *d, Window win)
+{
+    const Window root = XDefaultRootWindow(d);
+    const Atom active = XInternAtom(d, "_NET_ACTIVE_WINDOW", 0);
+    if (active != 0) {
+        XEvent ev = {};
+        ev.client.type = CLIENT_MESSAGE;
+        ev.client.window = win;
+        ev.client.message_type = active;
+        ev.client.format = 32;
+        ev.client.data[0] = 2;   // pager
+        ev.client.data[1] = 0;   // CurrentTime
+        XSendEvent(d, root, 0, X11_SUBSTRUCTURE_REDIRECT | X11_SUBSTRUCTURE_NOTIFY, &ev);
+    }
+    XMapRaised(d, win);
+    XFlush(d);
+}
+
 void php_drift_x11_show(Int hwnd)
 {
     Display *d = display();
     if (d != nullptr && hwnd > 0) {
         XMapWindow(d, (Window)(uintptr_t)hwnd);
         XFlush(d);
+    }
+}
+
+void php_drift_x11_hide(Int hwnd)
+{
+    Display *d = display();
+    if (d != nullptr && hwnd > 0) {
+        XUnmapWindow(d, (Window)(uintptr_t)hwnd);
+        XFlush(d);
+    }
+}
+
+void php_drift_x11_focus(Int hwnd)
+{
+    Display *d = display();
+    if (d != nullptr && hwnd > 0) {
+        activateX11Window(d, (Window)(uintptr_t)hwnd);
     }
 }
 
@@ -2324,9 +2360,8 @@ Array php_drift_x11_system_appearance()
 }
 
 // ── IME：XIM 组字 + 候选窗定位 ──
-// ★ 预编辑串与候选窗由输入法自绘（XIMPreeditPosition）：这里只喂 spot 与 XIC 生命周期；
-//   提交串在 KeyPress 处经 Xutf8LookupString 取。Xvfb 无输入法服务器时 XOpenIM 返回
-//   null ⇒ 安静 no-op，不能因为没 IM 就崩。
+// 优先 XIMPreeditCallbacks（框架画预编辑串），不支持退 XIMPreeditPosition（输入法自绘）。
+// 提交串在 KeyPress 经 Xutf8LookupString 取；XOpenIM 返回 null 时安静 no-op。
 void php_drift_x11_ime_set_caret(Int hwnd, Bool visible, Float x, Float y, Float h)
 {
     Display *d = display();

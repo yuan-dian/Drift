@@ -15,6 +15,8 @@ use function drift_x11_begin_drag;
 use function drift_x11_client_size;
 use function drift_x11_create;
 use function drift_x11_destroy;
+use function drift_x11_focus;
+use function drift_x11_hide;
 use function drift_x11_is_alive;
 use function drift_x11_maximize_toggle;
 use function drift_x11_minimize;
@@ -59,6 +61,16 @@ final class X11WindowHost implements WindowHost
     public function show(int $windowHandle): void
     {
         drift_x11_show($windowHandle);
+    }
+
+    public function hide(int $windowHandle): void
+    {
+        drift_x11_hide($windowHandle);
+    }
+
+    public function focus(int $windowHandle): void
+    {
+        drift_x11_focus($windowHandle);
     }
 
     public function close(int $windowHandle): void

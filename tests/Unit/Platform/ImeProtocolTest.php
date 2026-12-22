@@ -186,6 +186,12 @@ final class ImeProtocolTest extends SmokeTestCase
                 && !str_contains($win32, 'CreateCaret(hwnd, nullptr, 1,'),
         );
         check(
+            '桥 · Win32 IME 坐标分流（SetCaretPos 逻辑 / ClientToScreen 设备）',
+            str_contains($win32, 'LONG lx = (LONG)((double)win.imeX / imeScale);')
+                && str_contains($win32, 'POINT pt = {(LONG)win.imeX, (LONG)win.imeY};')
+                && str_contains($win32, 'pos->cLineHeight = (LONG)win.imeH;'),
+        );
+        check(
             '桥 · macOS 实现 NSTextInputClient 并输出 ime wire',
             str_contains($macos, '<NSTextInputClient>')
                 && str_contains($macos, 'interpretKeyEvents:')
@@ -194,6 +200,11 @@ final class ImeProtocolTest extends SmokeTestCase
                 && str_contains($macos, 'pushImeEvent')
                 && str_contains($macos, 'php_drift_macos_ime_set_caret')
                 && str_contains($macos, 'event.type == "ime"'),
+        );
+        check(
+            '桥 · macOS 组字中可打印键不抢发 key，选区按 selEnd 映射',
+            str_contains($macos, 'isPrintableKeyName(name)')
+                && str_contains($macos, 'const int caret = utf8ByteOffset(text, selEnd);'),
         );
         check(
             '桥 · X11 注册 XIM 预编辑回调并输出 ime wire',

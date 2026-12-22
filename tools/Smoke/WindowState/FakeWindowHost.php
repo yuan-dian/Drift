@@ -46,6 +46,21 @@ final class FakeWindowHost implements WindowHost
     {
     }
 
+    /** 夹具：隐藏 / 聚焦调用次数 */
+    public int $hides = 0;
+
+    public int $focuses = 0;
+
+    public function hide(int $windowHandle): void
+    {
+        ++$this->hides;
+    }
+
+    public function focus(int $windowHandle): void
+    {
+        ++$this->focuses;
+    }
+
     /** 夹具：`close()` 被调用的次数（= 请求关闭，不一定会销毁） */
     public int $closeRequests = 0;
 

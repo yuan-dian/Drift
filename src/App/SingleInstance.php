@@ -10,7 +10,7 @@ use Drift\Platform\Platform;
  * 单实例入口：组合根一行。
  *
  *     if (!SingleInstance::claim($platform, 'hello')) {
- *         return;   // 已有实例，本进程已请求它前置
+ *         return;   // 已有实例，本进程已留下载荷并请求它前置
  *     }
  *
  * ★ **不默认开启**：示例应用要开两窗（`DRIFT_TWO_WINDOWS`）、测试要并行跑，
@@ -26,8 +26,12 @@ final class SingleInstance
 {
     private static ?InstanceLock $held = null;
 
+    private static ?Platform $platform = null;
+
+    private static string $id = '';
+
     /** @return bool `true` = 本进程继续启动；`false` = 已有实例，调用方直接返回 */
-    public static function claim(Platform $platform, string $id): bool
+    public static function claim(Platform $platform, string $id, ?ActivationPayload $payload = null): bool
     {
         $lock = $platform->instanceLock($id);
         if ($lock === null) {
@@ -36,15 +40,28 @@ final class SingleInstance
 
         if ($lock->isPrimary()) {
             self::$held = $lock;
+            self::$platform = $platform;
+            self::$id = $id;
 
             return true;
         }
 
-        // 第二实例：尽力前置，失败也退出 —— 它的职责就是退出。
+        // 第二实例：先留载荷，再尽力前置；失败也退出 —— 它的职责就是退出。
+        ActivationMailbox::write($platform->configDir(), $id, $payload ?? ActivationPayload::current());
         $lock->activateExisting();
         $lock->release();
 
         return false;
+    }
+
+    /** 主实例取走一次待处理的激活载荷（短寿命 mailbox，读完即删）。 */
+    public static function nextActivation(): ?ActivationPayload
+    {
+        if (self::$held === null || self::$platform === null) {
+            return null;
+        }
+
+        return ActivationMailbox::take(self::$platform->configDir(), self::$id);
     }
 
     /** 测试用：放掉本进程持有的锁（生产不调，靠进程退出）。 */
@@ -52,5 +69,7 @@ final class SingleInstance
     {
         self::$held?->release();
         self::$held = null;
+        self::$platform = null;
+        self::$id = '';
     }
 }

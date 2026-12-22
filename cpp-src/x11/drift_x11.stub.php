@@ -6,6 +6,8 @@ declare(strict_types=1);
  */
 function drift_x11_create(string $title, int $width, int $height): int {}
 function drift_x11_show(int $hwnd): void {}
+function drift_x11_hide(int $hwnd): void {}
+function drift_x11_focus(int $hwnd): void {}
 function drift_x11_destroy(int $hwnd): void {}
 function drift_x11_is_alive(int $hwnd): bool {}
 function drift_x11_client_size(int $hwnd): array {}

@@ -37,6 +37,19 @@ final class Win32WindowCapabilitiesTest extends TestCase
     }
 
     #[Test]
+    public function testHideAndFocusReachTheBridge(): void
+    {
+        unset($GLOBALS['DRIFT_SMOKE_HIDE'], $GLOBALS['DRIFT_SMOKE_FOCUS']);
+        $host = new Win32WindowHost();
+
+        $host->hide(11);
+        $host->focus(11);
+
+        self::assertSame([11], $GLOBALS['DRIFT_SMOKE_HIDE'] ?? []);
+        self::assertSame([11], $GLOBALS['DRIFT_SMOKE_FOCUS'] ?? []);
+    }
+
+    #[Test]
     public function testAlwaysOnTopIsIndependentOfFullscreen(): void
     {
         $host = new Win32WindowHost();

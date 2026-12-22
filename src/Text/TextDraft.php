@@ -242,6 +242,7 @@ final class TextDraft
         }
 
         if ($this->composeBase === null) {
+            $this->breakMerge();
             $this->composeBase = $this->capture();
             $start = $this->selectionStart();
             $length = $this->selectionEnd() - $start;
@@ -333,6 +334,7 @@ final class TextDraft
         $this->caret = $base[1];
         $this->anchor = $base[2];
         $this->extent = $base[3];
+        $this->breakMerge();
 
         return TextChange::Compose;
     }

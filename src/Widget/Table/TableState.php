@@ -1236,9 +1236,14 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
             return false;
         }
 
-        $this->commitIme();
-
         $chord = $event->chord;
+        if ($draft->isComposing() && $chord->is(KeyChord::escape())) {
+            $this->settleDraft($draft->cancelComposing());
+
+            return true;
+        }
+
+        $this->commitIme();
 
         if ($chord->is(KeyChord::escape())) {
             $this->cancelEditing();

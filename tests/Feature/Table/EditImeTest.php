@@ -133,6 +133,31 @@ final class EditImeTest extends SmokeTestCase
         $this->flushChecks();
     }
 
+    public function testEscapeCancelsCompositionBeforeLeavingEdit(): void
+    {
+        $session = $this->enterEditingCell();
+        $session->app->dispatchInput(ImeEvent::preedit('ni'));
+        $session->tick();
+        $session->chord(KeyChord::escape());
+
+        check(
+            'Table · IME：Esc 先取消组字，仍留在编辑态',
+            $session->isEditing()
+                && $session->editWidget()?->text() === '甲'
+                && $session->app->editLog === [],
+            json_encode($session->app->editLog, JSON_UNESCAPED_UNICODE)
+                . ' editing=' . ($session->isEditing() ? '1' : '0')
+                . ' text=' . (string) $session->editWidget()?->text(),
+        );
+
+        $session->chord(KeyChord::escape());
+        check(
+            'Table · IME：组字已取消时再按 Esc 才退出编辑',
+            !$session->isEditing() && $session->app->editLog === [],
+        );
+        $this->flushChecks();
+    }
+
     private static function privateValue(object $object, string $property): mixed
     {
         $prop = new \ReflectionProperty($object, $property);

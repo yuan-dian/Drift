@@ -27,6 +27,12 @@ function drift_macos_create(string $title, int $width, int $height): int {}
 /** 让窗口可见并激活（`makeKeyAndOrderFront` + `activateIgnoringOtherApps`）。 */
 function drift_macos_show(int $hwnd): void {}
 
+/** 隐藏窗口但不销毁（`orderOut:`）。 */
+function drift_macos_hide(int $hwnd): void {}
+
+/** 请求置前；被系统拒绝时请求用户注意（Dock 弹跳）。 */
+function drift_macos_focus(int $hwnd): void {}
+
 /** **请求**关闭：只推 `close-requested` 事件，窗口还在（应用可拒绝）。 */
 function drift_macos_close(int $hwnd): void {}
 

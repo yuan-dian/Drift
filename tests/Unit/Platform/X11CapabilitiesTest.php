@@ -99,6 +99,19 @@ final class X11CapabilitiesTest extends TestCase
     }
 
     #[Test]
+    public function testHideAndFocusReachTheBridge(): void
+    {
+        unset($GLOBALS['DRIFT_FAKE_X11_HIDE'], $GLOBALS['DRIFT_FAKE_X11_FOCUS']);
+        $host = new X11WindowHost();
+
+        $host->hide(5);
+        $host->focus(5);
+
+        self::assertSame([5], $GLOBALS['DRIFT_FAKE_X11_HIDE'] ?? []);
+        self::assertSame([5], $GLOBALS['DRIFT_FAKE_X11_FOCUS'] ?? []);
+    }
+
+    #[Test]
     public function testFullscreenAndTopmostRoundTripThroughFakeBridge(): void
     {
         $host = new X11WindowHost();

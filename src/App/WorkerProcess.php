@@ -6,7 +6,7 @@ namespace Drift\App;
 /**
  * 同 exe 双角色的分流：一次启动要么是 worker，要么是 UI 进程。
  *
- * ★ 本类是**全框架唯一读 `$_SERVER['argv']` 的地方**，也是开关名的唯一定义处
+ * ★ 本类是**全框架唯一集中读 `$_SERVER['argv']` 的地方**，也是开关名的唯一定义处
  *   （UI 侧拼子进程命令与 worker 侧认身份共用 `SWITCH`）。
  *
  * ★ **内部类，不进契约面**：消费者只有 `AppEntry::run()` 与
@@ -28,6 +28,23 @@ final class WorkerProcess
         $argv = $_SERVER['argv'] ?? [];
 
         return is_array($argv) && isset($argv[0]) && is_string($argv[0]) ? $argv[0] : '';
+    }
+
+    /** @return list<string> 启动参数（不含程序名） */
+    public static function arguments(): array
+    {
+        $argv = $_SERVER['argv'] ?? [];
+        if (!\is_array($argv)) {
+            return [];
+        }
+        $out = [];
+        foreach (\array_slice($argv, 1) as $arg) {
+            if (\is_string($arg)) {
+                $out[] = $arg;
+            }
+        }
+
+        return $out;
     }
 
     /** 这次启动是不是 worker 角色 */

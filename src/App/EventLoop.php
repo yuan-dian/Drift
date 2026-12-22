@@ -91,6 +91,15 @@ final class EventLoop
                 //   ★ ④ 必须在 ⑤ 之前：`input()` 是队列，`pumpEvents()` 往里投、`poll()` 往外取。反了 = "取到空队列、帧里再无事件"（不报错，窗口就是不动）。
                 $platform->pumpEvents();
 
+                // 单实例激活：一个进程一份载荷，交给首个窗口所在应用处理。
+                $activation = SingleInstance::nextActivation();
+                if ($activation !== null) {
+                    $first = $apps[\array_key_first($apps)] ?? null;
+                    if ($first !== null) {
+                        $first->activateFromPayload($activation);
+                    }
+                }
+
                 // 模态时长读一次、逐窗都扣，不放在 `advance()` 实参里：同一次原生模态把整个循环挂起，对每个窗口都是真实发生的阻塞；读两次只会让第二个窗口拿到 0 ⇒ 白弹一次 RECOVERABLE（读后即清）。
                 $modal = $platform->consumeModalBlockedMs();
 

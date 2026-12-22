@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Unit\App;
 
+use Drift\App\ActivationPayload;
 use Drift\App\SingleInstance;
 use Drift\Dev\Tests\Support\HeadlessInstanceLock;
 use Drift\Dev\Tests\Support\HeadlessPlatform;
@@ -79,6 +80,34 @@ final class SingleInstanceTest extends SmokeTestCase
             '单实例 · 释放后可再拿（锁真的随句柄释放，不是"启动时写个 pid 文件"）',
             SingleInstance::claim($platform, 'x') === true,
         );
+
+        $this->flushChecks();
+    }
+
+    public function testActivationPayloadIsDeliveredOnce(): void
+    {
+        $dir = \sys_get_temp_dir() . '/drift-single-' . \bin2hex(\random_bytes(4));
+        \mkdir($dir, 0700, true);
+        try {
+            $primary = (new HeadlessPlatform())->withConfigDir($dir);
+            check('单实例 · 主实例起得来', SingleInstance::claim($primary, 'app') === true);
+
+            $secondary = (new HeadlessPlatform())->withConfigDir($dir);
+            $payload = ActivationPayload::of(['/tmp/report.txt'], '/work', 'tok');
+            check('单实例 · 第二实例被拒', SingleInstance::claim($secondary, 'app', $payload) === false);
+
+            $got = SingleInstance::nextActivation();
+            check(
+                '单实例 · 激活载荷 args/cwd/token 原样交付',
+                $got !== null && $got->args === ['/tmp/report.txt'] && $got->cwd === '/work' && $got->token === 'tok',
+                $got === null ? 'null' : \json_encode($got->toArray(), \JSON_UNESCAPED_UNICODE),
+            );
+            check('单实例 · 载荷只消费一次', SingleInstance::nextActivation() === null);
+        } finally {
+            @\unlink($dir . '/app/activation.json');
+            @\rmdir($dir . '/app');
+            @\rmdir($dir);
+        }
 
         $this->flushChecks();
     }

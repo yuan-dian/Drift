@@ -20,6 +20,14 @@ if (!function_exists('drift_x11_dpi')) {
 if (!function_exists('drift_x11_create')) {
     function drift_x11_create(string $title, int $width, int $height): int { return 1; }
     function drift_x11_show(int $hwnd): void {}
+    function drift_x11_hide(int $hwnd): void
+    {
+        $GLOBALS['DRIFT_FAKE_X11_HIDE'][] = $hwnd;
+    }
+    function drift_x11_focus(int $hwnd): void
+    {
+        $GLOBALS['DRIFT_FAKE_X11_FOCUS'][] = $hwnd;
+    }
     function drift_x11_destroy(int $hwnd): void {}
     function drift_x11_is_alive(int $hwnd): bool { return true; }
     function drift_x11_client_size(int $hwnd): array

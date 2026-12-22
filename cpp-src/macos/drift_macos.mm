@@ -15,7 +15,7 @@
  *   PHP 的五键标量数组，选中项按 `id` 回灌，与 Win32 同一套事件协议。
  * ★ 原生对话框（`NSOpenPanel` / `NSSavePanel` / `NSAlert`）、系统通知
  *   （`UNUserNotificationCenter`）、屏幕枚举、单实例唤起与文件拖放都走桥；
- *   未接：完整 IME、NSAccessibility（显式 no-op，不是静默降级）。
+ *   未接：NSAccessibility（显式 no-op，不是静默降级）；IME 的 surrounding / 替换范围仍有限。
  */
 
 #include <phpx.h>
@@ -336,6 +336,19 @@ static const char *keyNameFromEvent(NSEvent *event)
     return keyNameFromCode(event.keyCode);
 }
 
+// 可打印键在组字中归输入法：先发 key 会让框架误以为用户要提交预编辑串。
+static bool isPrintableKeyName(const char *name)
+{
+    if (name == nullptr) {
+        return false;
+    }
+    if (std::strcmp(name, "Space") == 0) {
+        return true;
+    }
+    const unsigned char c = (unsigned char)name[0];
+    return name[1] == '\0' && c >= 0x21 && c <= 0x7e;
+}
+
 // ── 视图：绘制 + 输入 ──────────────────────────────────────────────────────
 
 @interface DriftView : NSView <NSTextInputClient>
@@ -457,8 +470,9 @@ static const char *keyNameFromEvent(NSEvent *event)
     const bool alt = (flags & NSEventModifierFlagOption) != 0;
     const bool shift = (flags & NSEventModifierFlagShift) != 0;
 
+    const bool composing = self.composing || self.markedText.length > 0;
     const char *name = keyNameFromEvent(event);
-    if (name[0] != '\0') {
+    if (name[0] != '\0' && (!composing || ctrl || control || !isPrintableKeyName(name))) {
         MacEvent out;
         out.type = "key";
         out.hwnd = self.winId;
@@ -533,7 +547,7 @@ static int utf8ByteOffset(NSString *text, NSUInteger utf16Index)
 
     const NSUInteger selStart = MIN(selectedRange.location, text.length);
     const NSUInteger selEnd = MIN(selStart + selectedRange.length, text.length);
-    const int caret = utf8ByteOffset(text, selStart);
+    const int caret = utf8ByteOffset(text, selEnd);
     const int selection = (int)[[text substringWithRange:NSMakeRange(selStart, selEnd - selStart)]
         lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
     pushImeEvent(self.winId, "preedit", text, caret, selection);
@@ -867,6 +881,28 @@ void php_drift_macos_show(Int hwnd)
             return;
         }
 
+        [window makeKeyAndOrderFront:nil];
+        [NSApp activateIgnoringOtherApps:YES];
+    }
+}
+
+void php_drift_macos_hide(Int hwnd)
+{
+    @autoreleasepool {
+        NSWindow *window = g_windows[@(hwnd)];
+        if (window != nil) {
+            [window orderOut:nil];
+        }
+    }
+}
+
+void php_drift_macos_focus(Int hwnd)
+{
+    @autoreleasepool {
+        NSWindow *window = g_windows[@(hwnd)];
+        if (window == nil) {
+            return;
+        }
         [window makeKeyAndOrderFront:nil];
         [NSApp activateIgnoringOtherApps:YES];
     }
