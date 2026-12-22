@@ -80,6 +80,14 @@ final class HeadlessPlatform implements Platform
         return $this->window;
     }
 
+    /** 注入假屏幕刷新率（`null` = 未知）；只影响 `screen()->refreshRate()` */
+    public function withRefreshRate(?float $hz): self
+    {
+        $this->screen->withRefreshRate($hz);
+
+        return $this;
+    }
+
     public function surface(int $windowHandle): ?SurfaceProvider
     {
         $this->calls[] = __FUNCTION__;

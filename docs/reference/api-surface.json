@@ -1151,6 +1151,7 @@
         "Screen": "",
         "Screen::appearance()": "public function appearance(): SystemAppearance",
         "Screen::monitors()": "public function monitors(): array",
+        "Screen::refreshRate()": "public function refreshRate(): ?float",
         "Screen::scale()": "public function scale(): float",
         "Screen::systemTheme()": "public function systemTheme(): SystemTheme",
         "Screen::viewport()": "public function viewport(): BoxConstraints",

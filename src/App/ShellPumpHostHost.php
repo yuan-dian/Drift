@@ -27,4 +27,9 @@ final class ShellPumpHostHost implements PumpHostHost
     {
         return $this->shell->lastInputMs();
     }
+
+    public function frameBudgetMs(): float
+    {
+        return $this->shell->frameBudgetMs();
+    }
 }

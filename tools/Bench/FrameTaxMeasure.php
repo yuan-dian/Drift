@@ -101,6 +101,10 @@ final class FrameTaxMeasure
         $app->attach($surface, $tight);
         $cold = SurfaceProfile::$ns;
 
+        // ★ 稳态段刻意关掉计时器：生产默认 $on=false，开着会让每帧 8 个 stage()
+        //   各多做 2 次 hrtime + 2 次写账，量到的是量具自重而非生产真值。
+        SurfaceProfile::$on = false;
+
         for ($i = 1; $i <= 10; $i++) { // 再跑十帧预热，之后才是稳态
             $app->frame($i * 16.0, $tight);
         }
@@ -127,6 +131,7 @@ final class FrameTaxMeasure
         $sv = Pipeline::current()->structureVersion() - $sv0;
         $be = Pipeline::current()->layoutEpoch() - $be0;
         $mk = Pipeline::current()->rebuiltCount() - $mk0;
+        // 稳态段关着计时器 ⇒ seg 恒空（保留字段兼容返回结构，无消费者）。
         $seg = SurfaceProfile::perCall();
         // ★ 这两笔必须**现在**取：后面还要跑重建帧（每帧必画 10 次），
         //   放到 return 处取会把它们算进"稳态"（实测 10/30，看起来像门控退化）。
@@ -220,6 +225,8 @@ final class FrameTaxMeasure
         //     "谁占大头"，拼出来的比例没有意义。
         //   ★ 等价新树会被盒判等复用 ⇒ 这里 `layout` 段接近零是**对的**，不是门控退化。
         //     "内容真变了之后的重排"归 ③ 的走查段量。
+        // ★ 重建帧要按 settle/layout/paint 分三段，计时器在这里重新打开。
+        SurfaceProfile::$on = true;
         $rebuild = ['settle' => 0, 'layout' => 0, 'paint' => 0];
         // 配对次数在本段之外读会混进 attach / 稳态帧；复杂度判据只要重建帧这一份。
         $pairs0 = Pipeline::current()->pairChecks();

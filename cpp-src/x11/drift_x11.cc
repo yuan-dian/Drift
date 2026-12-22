@@ -1467,6 +1467,45 @@ struct X11XineramaScreen
     short height;
 };
 
+// Xrandr.h 的结构布局（ABI 稳定）：只按窗口所在 CRTC 的 mode 估算刷新率。
+struct X11RRModeInfo
+{
+    unsigned long id;
+    unsigned int width, height;
+    unsigned long dotClock;
+    unsigned int hSyncStart, hSyncEnd, hTotal, hSkew;
+    unsigned int vSyncStart, vSyncEnd, vTotal;
+    char *name;
+    unsigned int nameLength;
+    unsigned long modeFlags;
+};
+
+struct X11RRScreenResources
+{
+    Time timestamp;
+    Time configTimestamp;
+    int ncrtc;
+    unsigned long *crtcs;
+    int noutput;
+    unsigned long *outputs;
+    int nmode;
+    X11RRModeInfo *modes;
+};
+
+struct X11RRCrtcInfo
+{
+    Time timestamp;
+    int x, y;
+    unsigned int width, height;
+    unsigned long mode;
+    unsigned short rotation;
+    int noutput;
+    unsigned long *outputs;
+    unsigned short rotations;
+    int npossible;
+    unsigned long *possible;
+};
+
 static double x11MonitorScale()
 {
     Display *d = display();
@@ -1731,6 +1770,98 @@ Array php_drift_x11_monitors()
 
     emitMonitors(out, d, root, mons, scale);
     return out;
+}
+
+static double x11ModeRefresh(const X11RRScreenResources *res, unsigned long modeId)
+{
+    if (res == nullptr || res->modes == nullptr) {
+        return 0.0;
+    }
+    for (int i = 0; i < res->nmode; i++) {
+        const X11RRModeInfo &m = res->modes[i];
+        if (m.id != modeId) {
+            continue;
+        }
+        const double denom = (double)m.hTotal * (double)m.vTotal;
+        return denom > 0.0 ? (double)m.dotClock * 1000.0 / denom : 0.0;
+    }
+    return 0.0;
+}
+
+Float php_drift_x11_refresh_rate(Int hwnd)
+{
+    Display *d = display();
+    if (d == nullptr || hwnd <= 0) {
+        return (Float)0.0;
+    }
+    using GetResources = X11RRScreenResources *(*)(Display *, Window);
+    using FreeResources = void (*)(X11RRScreenResources *);
+    using GetCrtcInfo = X11RRCrtcInfo *(*)(Display *, X11RRScreenResources *, unsigned long);
+    using FreeCrtcInfo = void (*)(X11RRCrtcInfo *);
+    static bool tried = false;
+    static GetResources getResources = nullptr;
+    static FreeResources freeResources = nullptr;
+    static GetCrtcInfo getCrtcInfo = nullptr;
+    static FreeCrtcInfo freeCrtcInfo = nullptr;
+    if (!tried) {
+        tried = true;
+        void *lib = dlopen("libXrandr.so.2", RTLD_LAZY | RTLD_LOCAL);
+        if (lib != nullptr) {
+            getResources = (GetResources)dlsym(lib, "XRRGetScreenResourcesCurrent");
+            freeResources = (FreeResources)dlsym(lib, "XRRFreeScreenResources");
+            getCrtcInfo = (GetCrtcInfo)dlsym(lib, "XRRGetCrtcInfo");
+            freeCrtcInfo = (FreeCrtcInfo)dlsym(lib, "XRRFreeCrtcInfo");
+        }
+    }
+    if (getResources == nullptr || freeResources == nullptr || getCrtcInfo == nullptr
+        || freeCrtcInfo == nullptr) {
+        return (Float)0.0;
+    }
+
+    const Window win = (Window)(uintptr_t)hwnd;
+    const Window root = XDefaultRootWindow(d);
+    int rx = 0, ry = 0;
+    Window child = 0;
+    if (!XTranslateCoordinates(d, win, root, 0, 0, &rx, &ry, &child)) {
+        return (Float)0.0;
+    }
+    Window rootRet = 0;
+    int gx = 0, gy = 0;
+    unsigned int gw = 0, gh = 0, bw = 0, dep = 0;
+    if (XGetGeometry(d, win, &rootRet, &gx, &gy, &gw, &gh, &bw, &dep) == 0 || gw == 0 || gh == 0) {
+        return (Float)0.0;
+    }
+    const int px = rx + (int)(gw / 2);
+    const int py = ry + (int)(gh / 2);
+    X11RRScreenResources *res = getResources(d, root);
+    if (res == nullptr) {
+        return (Float)0.0;
+    }
+    double found = 0.0;
+    double fallback = 0.0;
+    for (int i = 0; i < res->ncrtc; i++) {
+        X11RRCrtcInfo *ci = getCrtcInfo(d, res, res->crtcs[i]);
+        if (ci == nullptr) {
+            continue;
+        }
+        if (ci->mode != 0) {
+            const double hz = x11ModeRefresh(res, ci->mode);
+            const bool contains = px >= ci->x && px < ci->x + (int)ci->width
+                && py >= ci->y && py < ci->y + (int)ci->height;
+            if (hz > 0.0 && contains) {
+                found = hz;
+                freeCrtcInfo(ci);
+                break;
+            }
+            if (hz > 0.0 && fallback <= 0.0) {
+                fallback = hz;
+            }
+        }
+        freeCrtcInfo(ci);
+    }
+    freeResources(res);
+    const double hz = found > 0.0 ? found : fallback;
+    return hz > 1.0 ? (Float)hz : (Float)0.0;
 }
 
 // ── 单实例唤起：按 pid 找顶层窗口并 `_NET_ACTIVE_WINDOW` 前置 ──────────────

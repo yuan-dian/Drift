@@ -159,6 +159,10 @@ if (!function_exists('drift_win_wait')) {
     {
         $GLOBALS['DRIFT_SMOKE_WAITS'][] = $timeoutMs;
 
+        if (!empty($GLOBALS['DRIFT_SMOKE_WAIT_ADVANCE']) && $timeoutMs > 0.0) {
+            $GLOBALS['DRIFT_SMOKE_NOW'] = (float) ($GLOBALS['DRIFT_SMOKE_NOW'] ?? 0.0) + $timeoutMs;
+        }
+
         return drift_win_pump();
     }
 }
@@ -625,6 +629,15 @@ if (!function_exists('drift_win_monitors')) {
     }
 }
 
+if (!function_exists('drift_win_refresh_rate')) {
+    function drift_win_refresh_rate(int $hwnd): float
+    {
+        $rates = $GLOBALS['DRIFT_SMOKE_REFRESH_RATES'] ?? [];
+
+        return (float) ($rates[$hwnd] ?? $GLOBALS['DRIFT_SMOKE_REFRESH_RATE'] ?? 0.0);
+    }
+}
+
 if (!function_exists('drift_win_instance_acquire')) {    /**
      * 单实例锁的假实现：`$GLOBALS['DRIFT_SMOKE_INSTANCE_TAKEN']` 是已占用的 id 表。
      *
@@ -725,6 +738,11 @@ function winLoopReset(): void
     $GLOBALS['DRIFT_SMOKE_TOPMOST'] = [];
     unset($GLOBALS['DRIFT_SMOKE_WIN_HANDLE'], $GLOBALS['DRIFT_SMOKE_CLIENT']);
     unset($GLOBALS['DRIFT_SMOKE_WIN_SEQ'], $GLOBALS['DRIFT_SMOKE_DEAD']);
+    unset(
+        $GLOBALS['DRIFT_SMOKE_REFRESH_RATE'],
+        $GLOBALS['DRIFT_SMOKE_REFRESH_RATES'],
+        $GLOBALS['DRIFT_SMOKE_WAIT_ADVANCE'],
+    );
 
     // ★ 时钟回到 0：每个用例都从同一个原点开始，`after(400)` 的到点时刻才可断言。
     $GLOBALS['DRIFT_SMOKE_NOW'] = 0.0;

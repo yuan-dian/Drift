@@ -53,6 +53,14 @@ interface Screen
     public function appearance(): SystemAppearance;
 
     /**
+     * 当前窗口所在显示器的刷新率（Hz，近似值）；`null` / 非法值 ⇒ 调用方按 60Hz 兜底。
+     *
+     * ★ 按窗口查询：多屏可不同刷新率。值只作帧节奏提示，不是 vsync 相位；
+     *   未知、虚拟屏、无头环境都允许答不上来。
+     */
+    public function refreshRate(): ?float;
+
+    /**
      * 枚举显示器（物理像素 + 每屏缩放）。
      *
       * ★ **进程级**事实（不随窗口变），归"屏幕"域，不为它另开 `Platform` 方法。

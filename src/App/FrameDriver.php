@@ -18,6 +18,9 @@ interface FrameDriver
     /** 跑一帧（时间戳由帧时钟注入，不读环境时钟） */
     public function frame(float $timestampMs, BoxConstraints $constraints): void;
 
+    /** 帧时钟把当前帧周期交给预算记账（随刷新率缩放） */
+    public function setFrameBudgetMs(float $budgetMs): void;
+
     /** 记一次帧耗时（帧时钟量，应用只收数字） */
     public function noteFrameCost(float $milliseconds): void;
 

@@ -78,6 +78,11 @@ if (!function_exists('drift_x11_create')) {
         return $GLOBALS['DRIFT_FAKE_X11_MONITORS'] ?? [];
     }
 
+    function drift_x11_refresh_rate(int $hwnd): float
+    {
+        return (float) ($GLOBALS['DRIFT_FAKE_X11_REFRESH_RATE'] ?? 0.0);
+    }
+
     function drift_x11_instance_activate(int $pid): bool
     {
         $GLOBALS['DRIFT_FAKE_X11_ACTIVATE'][] = $pid;

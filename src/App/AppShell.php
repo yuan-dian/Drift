@@ -122,6 +122,9 @@ final class AppShell
     /** 是否处于"超预算"状态（连续 {@see Application::OVER_BUDGET_FRAMES} 帧超了 ⇒ true） */
     private bool $overBudget = false;
 
+    /** 当前帧周期（毫秒；预算 / 诊断随刷新率缩放，默认 60Hz） */
+    private float $frameBudgetMs = Application::BUDGET_MS;
+
     /** 最近一帧的耗时（毫秒；0 = 还没量过） */
     private float $frameCostMs = 0.0;
 
@@ -700,20 +703,8 @@ final class AppShell
         $this->frameTrace = FramePhase::begin();
         $this->devFacts = Trace::installed() ? ['stages' => [], 'settleSkipped' => false, 'paintSkipped' => false, 'overlays' => []] : null;
 
-        // ① 外部数据先到，回调里 setState 的脏标记由紧随的 settle 消费。
-        $this->stage(FrameStage::PUMP_IO, function (): void {
-            $this->pumps->pumpIo();
-        });
-
-        // ② 必须在 settle 之前：回调只标脏，放到 settle 之后会让"loading → ready"多闪一帧空。
-        $this->stage(FrameStage::PUMP_TASKS, function (): void {
-            $this->pumps->pumpTasks();
-        });
-
-        // ③ 同理，`after()` 回调里的 `setState()` 同帧生效。
-        $this->stage(FrameStage::PUMP_TIMERS, function () use ($timestampMs): void {
-            $this->pumps->pumpTimers($timestampMs);
-        });
+        // ①~③ 外部数据先到，回调里 setState 的脏标记由紧随的 settle 消费。
+        $this->runPumps($timestampMs);
 
         // ④ 同理。busy 在帧末 `continueFrame()` 里转成 `scheduleNextFrame()`；`stage()` 返回
         // `mixed`，这里把类型收敛回 `bool`。
@@ -838,6 +829,45 @@ final class AppShell
     }
 
     /**
+     * 只跑 IO / 任务 / 定时器三个泵，不重建、不排版、不绘制。
+     *
+     * 帧时钟尚未到本窗下一帧时由 `EventLoop` 调：定时器与异步结果不能因为
+     * 没到动画帧点就不消费，但提前跑整套帧会让低刷窗在高刷唤醒下多画。
+     * 泵发生在两帧之间，不记入帧追踪 / 分阶段耗时（记进上一帧会污染阶段账）。
+     *
+     * @internal 框架主循环专用
+     */
+    public function pump(float $timestampMs): void
+    {
+        if ($this->root === null || $this->frame === null) {
+            return;
+        }
+
+        $this->assertUiThread('pump');
+        Pipeline::enter($this->pipeline);
+        $this->lastTimestampMs = $timestampMs;
+        $this->runPumps($timestampMs, false);
+    }
+
+    private function runPumps(float $timestampMs, bool $record = true): void
+    {
+        // ① 外部数据先到，回调里 setState 的脏标记由紧随的 settle 消费。
+        $this->stage(FrameStage::PUMP_IO, function (): void {
+            $this->pumps->pumpIo();
+        }, $record);
+
+        // ② 必须在 settle 之前：回调只标脏，放到 settle 之后会让"loading → ready"多闪一帧空。
+        $this->stage(FrameStage::PUMP_TASKS, function (): void {
+            $this->pumps->pumpTasks();
+        }, $record);
+
+        // ③ 同理，`after()` 回调里的 `setState()` 同帧生效。
+        $this->stage(FrameStage::PUMP_TIMERS, function () use ($timestampMs): void {
+            $this->pumps->pumpTimers($timestampMs);
+        }, $record);
+    }
+
+    /**
      * 零视口帧跳过的段：泵段已跑（动画与定时器照常推进），没有像素可布局/绘制/观察。
      *
      * @return list<string>
@@ -857,12 +887,17 @@ final class AppShell
      * 跑一段帧阶段：段名推进 trace + 交给 `SurfaceProfile` 计时。
      *
      * 两个出口只能在同一处写，否则清单会漂（trace 有、计时没有，成本落到「未归属」而无人报错）。
+     * `$record = false` 给帧间的 `pump()`：泵不属于任何一帧。
      *
      * @param string $stage `FrameStage` 的常量之一
      * @return mixed `$body` 的返回值
      */
-    private function stage(string $stage, \Closure $body): mixed
+    private function stage(string $stage, \Closure $body, bool $record = true): mixed
     {
+        if (!$record) {
+            return $body();
+        }
+
         if ($this->frameTrace !== null) {
             $this->frameTrace[] = $stage;
         }
@@ -1136,6 +1171,19 @@ final class AppShell
         );
     }
 
+    /** 当前帧预算（毫秒）：帧时钟按刷新率写入，直调默认 60Hz。 */
+    public function setFrameBudgetMs(float $budgetMs): void
+    {
+        if (\is_finite($budgetMs) && $budgetMs > 0.0) {
+            $this->frameBudgetMs = $budgetMs;
+        }
+    }
+
+    public function frameBudgetMs(): float
+    {
+        return $this->frameBudgetMs;
+    }
+
     /** 记一次帧耗时（诊断 / 语义推送节流的输入） */
     public function noteFrameCost(float $milliseconds): void
     {
@@ -1149,7 +1197,7 @@ final class AppShell
             $this->worstFrameMs = $milliseconds;
         }
 
-        if ($milliseconds <= Application::BUDGET_MS) {
+        if ($milliseconds <= $this->frameBudgetMs) {
             $this->overBudgetStreak = 0;
             $this->overBudget = false;
 
@@ -1168,10 +1216,10 @@ final class AppShell
                     . "\n" . '修法：① 打开分段计时看哪一段超了；'
                     . '② 检查本帧是否 rebuild 了整棵子树（动画应该用 setCompose 而不是 markDirty）。',
                 Application::OVER_BUDGET_FRAMES,
-                Application::BUDGET_MS,
+                $this->frameBudgetMs,
                 $milliseconds,
                 $this->worstFrameMs,
-                self::stageBudgetText(),
+                self::stageBudgetText($this->frameBudgetMs),
             ), Errors::DIAGNOSTIC);
         }
     }
@@ -1180,12 +1228,13 @@ final class AppShell
 
 
 
-    /** 耗时预算分组拼成一行（诊断文案用；数字的唯一来源是 {@see Application::STAGE_BUDGET_MS}） */
-    private static function stageBudgetText(): string
+    /** 耗时预算分组拼成一行（诊断文案用；60Hz 基表按当前周期缩放） */
+    private static function stageBudgetText(float $budgetMs): string
     {
+        $scale = $budgetMs / Application::BUDGET_MS;
         $parts = [];
         foreach (Application::STAGE_BUDGET_MS as $name => $ms) {
-            $parts[] = sprintf('%s %.1f', (string) $name, $ms);
+            $parts[] = sprintf('%s %.1f', (string) $name, $ms * $scale);
         }
 
         return implode(' / ', $parts);

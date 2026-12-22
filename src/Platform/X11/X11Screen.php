@@ -12,6 +12,7 @@ use Drift\Theme\SystemAppearance;
 use Drift\Theme\SystemTheme;
 
 use function drift_x11_monitors;
+use function drift_x11_refresh_rate;
 
 /**
  * X11 屏幕端口。缩放读 Xft.dpi / XSETTINGS（每屏一值，非 per-monitor），
@@ -58,6 +59,16 @@ final class X11Screen implements Screen
     public function appearance(): SystemAppearance
     {
         return X11Appearance::current();
+    }
+
+    public function refreshRate(): ?float
+    {
+        if ($this->handle <= 0 || !\function_exists('drift_x11_refresh_rate')) {
+            return null;
+        }
+        $hz = drift_x11_refresh_rate($this->handle);
+
+        return \is_finite($hz) && $hz > 1.0 ? $hz : null;
     }
 
     /**

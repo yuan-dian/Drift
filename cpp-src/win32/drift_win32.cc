@@ -2354,6 +2354,29 @@ Array php_drift_win_monitors() {
     return out;
 }
 
+Float php_drift_win_refresh_rate(Int hwnd) {
+    HMONITOR mon = MonitorFromWindow((HWND)(INT_PTR)hwnd, MONITOR_DEFAULTTONEAREST);
+    if (mon == NULL) {
+        return (Float)0.0;
+    }
+    MONITORINFOEXW mi;
+    memset(&mi, 0, sizeof(mi));
+    mi.cbSize = sizeof(mi);
+    if (!GetMonitorInfoW(mon, &mi)) {
+        return (Float)0.0;
+    }
+    DEVMODEW dm;
+    memset(&dm, 0, sizeof(dm));
+    dm.dmSize = sizeof(dm);
+    if (!EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm)) {
+        return (Float)0.0;
+    }
+    if ((dm.dmFields & DM_DISPLAYFREQUENCY) != 0 && dm.dmDisplayFrequency > 1) {
+        return (Float)dm.dmDisplayFrequency;
+    }
+    return (Float)0.0;
+}
+
 void php_drift_win_set_cursor(Int hwnd, Int shape) {
     WindowSlot &win = slotOf((HWND)(INT_PTR)hwnd);
     // ★ `shape` 是 `Drift\Input\CursorShape` 的 value（`src/Input/CursorShape.php`）；

@@ -38,7 +38,7 @@ PlatformFactory::create(RenderBackend::Skia);  // 强制 Skia；无桥时降级 
 
 每平台必有的五类子端口（+ `fatalBox` / `hooks`）：
 
-- `screen($windowHandle)`：`Screen`，给该窗口的 DPI / 视口 / 系统主题，每次现读、不缓存。
+- `screen($windowHandle)`：`Screen`，给该窗口的 DPI / 视口 / 系统主题 / 刷新率，每次现读、不缓存。
 - `window()`：`WindowHost`，管窗口"生"与"活"——`createWindow()` 给句柄，`show()` / `hide()` / `focus()` 管可见与置前，`close()` 是请求（`PostMessageW(WM_CLOSE)`，可被应用拒绝），`destroy()` 才是执行。
 - `surface($windowHandle)`：`?SurfaceProvider`，渲染表面提供者。
 - `input($windowHandle)`：`InputSource`，该窗口的原始事件队列。
@@ -100,6 +100,8 @@ PlatformFactory::create(RenderBackend::Skia);  // 强制 Skia；无桥时降级 
 - **复用**：该入口还被 clientSize / position / setMinSize / place / imeCaret / resize 事件复用——窗口级逻辑↔物理换算只此一处，别再写 `/ 1.0` 字面量。
 
 `Screen::viewport()` 是根约束的**唯一出处**：窗口客户区的逻辑尺寸、紧约束。物理像素的换算只发生在表面 resize 里。`scale()` 变化会产生 `DpiChanged` 事件，触发**全树重建**（不是 relayout）——它改的是 `build()` 的输入，字号与间距 token 都会变。
+
+`Screen::refreshRate()` 给当前窗口所在显示器的刷新率（Hz，近似值；`null` = 未知，调用方按 60Hz 兜底）。按窗口查询才能支持多屏不同刷新率；Win32 取 `EnumDisplaySettingsW`，X11 按 RandR CRTC mode 估算，macOS 取 `CGDisplayModeGetRefreshRate`（可变刷新屏回退 `maximumFramesPerSecond`）。它只作帧节奏提示，不是 vsync 相位；`EventLoop` 每秒重查并注入每窗 `FrameClock`。
 
 Win32 启动阶段的 DPI 感知级别必须是 `PER_MONITOR_AWARE_V2`：旧式进程级感知跨屏会被系统位图拉伸、画面发糊，而且收不到 `WM_DPICHANGED`。这条只能在真机上验（见[测试](./testing.md)）。
 

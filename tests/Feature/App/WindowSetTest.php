@@ -308,6 +308,8 @@ final class WindowSetTest extends SmokeTestCase
             return $app;
         }, '会炸的窗');
 
+        // 首页已 attach 过第一帧；要帧（急账）让循环立刻进帧，第 2 帧按预期抛出。
+        $app->pipeline()->scheduleFrame();
         winPumpScript([['type' => 'key', 'key' => 'A']]);
 
         $caught = null;

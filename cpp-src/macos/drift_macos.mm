@@ -1508,6 +1508,33 @@ Array php_drift_macos_monitors()
     }
 }
 
+Float php_drift_macos_refresh_rate(Int hwnd)
+{
+    @autoreleasepool {
+        NSWindow *window = g_windows[@(hwnd)];
+        NSScreen *screen = window.screen ?: NSScreen.mainScreen;
+        if (screen == nil) {
+            return (Float)0.0;
+        }
+        NSNumber *number = screen.deviceDescription[@"NSScreenNumber"];
+        const CGDirectDisplayID display = number != nil
+            ? (CGDirectDisplayID)number.unsignedIntValue
+            : CGMainDisplayID();
+        double hz = 0.0;
+        CGDisplayModeRef mode = CGDisplayCopyDisplayMode(display);
+        if (mode != nullptr) {
+            hz = (double)CGDisplayModeGetRefreshRate(mode);
+            CGDisplayModeRelease(mode);
+        }
+        if (hz <= 1.0) {
+            if (@available(macOS 12.0, *)) {
+                hz = (double)screen.maximumFramesPerSecond;
+            }
+        }
+        return hz > 1.0 ? (Float)hz : (Float)0.0;
+    }
+}
+
 static NSArray<NSString *> *allowedTypesFromFilters(const String &filters)
 {
     NSString *all = toNSString(filters);

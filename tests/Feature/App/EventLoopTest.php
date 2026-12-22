@@ -17,7 +17,11 @@ use Drift\Errors;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
 use Drift\Input\CursorShape;
+use Drift\Input\InputEvent;
 use Drift\Platform\Win32\Win32Platform;
+use Drift\Widget\Column;
+use Drift\Widget\Text;
+use Drift\Widget\Widget;
 
 /**
  * 主循环（`EventLoop::run()`）：**等 → 派发 → 跑帧 → 同步 IME**，一轮一次。
@@ -29,7 +33,7 @@ use Drift\Platform\Win32\Win32Platform;
  * | `Quit` **先于**派发 | 关窗那一轮还派发一次事件、跑一帧（对着死句柄画） |
  * | `pumpEvents()` 先于 `poll()` | 事件永不进队列 ⇒ 窗口**完全不动** |
  * | 每个事件后同步 IME | 输入法候选框晚一步，贴在旧位置 |
- * | 每轮跑一帧（含 Timeout） | 定时器到点了但没人消费 ⇒ Tooltip 不消失 |
+ * | 每轮泵定时器；只有急账或本窗帧点到点才跑帧 | 定时器到点了但没人消费 ⇒ Tooltip 不消失；提前画 ⇒ 多窗/定时器抖帧 |
  * | 帧末同步 IME | 候选框贴在窗口左上角（能打字、位置错） |
  * | 光标由循环喂 `WindowHost` | 指针形状永远不变（`dispatchInput` 的返回值被丢掉） |
  *
@@ -96,7 +100,7 @@ final class EventLoopTest extends SmokeTestCase
 
     public function testMessageIsDispatchedThenOneFrameRuns(): void
     {
-        [$platform, $app, $handle] = self::mount(new EchoApplication());
+        [$platform, $app, $handle] = self::mount(new PaintedEchoApplication());
         $frames = $app->frameStats()->frames;
 
         winPumpScript([
@@ -154,9 +158,9 @@ final class EventLoopTest extends SmokeTestCase
             \json_encode($waits),
         );
         check(
-            '主循环 · 等到点的那一轮照样跑帧（定时器要在帧里消费）',
-            $app->frameStats()->frames === $frames + 1,
-            \sprintf('frames=%d → %d', $frames, $app->frameStats()->frames),
+            '主循环 · 等到点只泵不画（没有视觉变更不产生空帧）',
+            $app->frameStats()->frames === $frames,
+            \sprintf('frames=%d（之前 %d）', $app->frameStats()->frames, $frames),
         );
         check(
             '主循环 · 等到点（时间戳没变）⇒ 回调**还没**触发（帧里按到点时刻判）',
@@ -249,7 +253,7 @@ final class EventLoopTest extends SmokeTestCase
     public function testModalOpenedWhileDispatchingIsNotAStall(): void
     {
         Errors::reset();
-        winDialogLatencyFake(80.0);   // > STALL_MS(60)：不剔除就一定报
+        winDialogLatencyFake(80.0);   // > 60Hz 的 4 帧阈值（66.7ms）：不剔除就一定报
 
         $diag = [];
 
@@ -410,8 +414,8 @@ final class EventLoopTest extends SmokeTestCase
         $one = $window->createWindow('窗 1', 640, 480);
         $two = $window->createWindow('窗 2', 320, 200);
 
-        $busy = new EchoApplication();
-        $closing = new CloseGuardApplication(allow: true);
+        $busy = new PaintedEchoApplication();
+        $closing = new PaintedEchoApplication();
         $busy->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(320.0, 240.0)));
         $closing->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(160.0, 120.0)));
 
@@ -437,18 +441,17 @@ final class EventLoopTest extends SmokeTestCase
             \json_encode(winCloseCalls()),
         );
         check(
-            '双窗 · 关掉窗 2 之后循环**继续**跑窗 1（三帧：key A / key B / 关窗那轮）',
-            $busy->frameStats()->frames === $framesBefore + 3,
+            '双窗 · 关掉窗 2 之后循环**继续**跑窗 1（各自只为自己那条事件跑帧）',
+            $busy->frameStats()->frames === $framesBefore + 1,
             \sprintf('frames=%d（之前 %d）', $busy->frameStats()->frames, $framesBefore),
         );
         check(
             '双窗 · 窗 2 收到关闭请求后**不再跑帧**',
-            $closing->frameStats()->frames === $closingBefore + 2,
+            $closing->frameStats()->frames === $closingBefore + 1,
             \sprintf('frames=%d（之前 %d）', $closing->frameStats()->frames, $closingBefore),
         );
 
-        // ★ IME 句柄账：窗 1 = 事件 1 次 + 帧末 3 次；窗 2 = 事件 1 次 + 帧末 2 次
-        //   （它在第 3 轮被关掉，那一轮不再跑帧）。串窗时两侧数字都会不对。
+        // ★ IME 句柄账：每窗 = 事件 1 次 + 自帧帧末 1 次。事件唤醒不再给另一窗带帧。
         $byHandle = [0, 0];
         foreach (winImeCalls() as $call) {
             if ($call[0] === $one) {
@@ -458,8 +461,8 @@ final class EventLoopTest extends SmokeTestCase
             }
         }
         check(
-            '双窗 · IME 上报各归各窗（窗 1 = 4 次，窗 2 = 3 次）',
-            $byHandle === [4, 3],
+            '双窗 · IME 上报各归各窗（窗 1 = 2 次，窗 2 = 2 次）',
+            $byHandle === [2, 2],
             \json_encode($byHandle),
         );
 
@@ -524,8 +527,8 @@ final class EventLoopTest extends SmokeTestCase
         $alive = $window->createWindow('活着', 640, 480);
         $dead = $window->createWindow('已销毁', 320, 200);
 
-        $keep = new EchoApplication();
-        $gone = new EchoApplication();
+        $keep = new PaintedEchoApplication();
+        $gone = new PaintedEchoApplication();
         $keep->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(320.0, 240.0)));
         $gone->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(160.0, 120.0)));
 
@@ -638,8 +641,8 @@ final class EventLoopTest extends SmokeTestCase
         );
         check('关窗 · 回调没跑在别人的帧里', $ran === 0, 'ran=' . $ran);
         check(
-            '关窗 · 存活窗口照常跑帧',
-            $live->frameStats()->frames === $framesBefore + 3,
+            '关窗 · 存活窗口照常跑帧（只为自己那两条事件）',
+            $live->frameStats()->frames === $framesBefore + 2,
             'frames+' . ($live->frameStats()->frames - $framesBefore),
         );
 
@@ -696,7 +699,7 @@ final class EventLoopTest extends SmokeTestCase
     /**
      * 两个窗口同属一个进程：共享 `AppScope` ⇒ 共享完成事件归属队列。
      *
-     * @return array{0: Win32Platform, 1: int, 2: int, 3: EchoApplication, 4: EchoApplication}
+     * @return array{0: Win32Platform, 1: int, 2: int, 3: PaintedEchoApplication, 4: PaintedEchoApplication}
      *         平台、要销毁的句柄、活着的句柄、对应应用
      */
     private static function pairOnOneScope(): array
@@ -707,8 +710,8 @@ final class EventLoopTest extends SmokeTestCase
         $deadHandle = $window->createWindow('要销毁', 320, 200);
         $liveHandle = $window->createWindow('活着', 640, 480);
 
-        $dead = new EchoApplication([], $scope);
-        $live = new EchoApplication([], $scope);
+        $dead = new PaintedEchoApplication([], $scope);
+        $live = new PaintedEchoApplication([], $scope);
         $dead->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(160.0, 120.0)));
         $live->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(320.0, 240.0)));
 
@@ -727,5 +730,27 @@ final class EventLoopTest extends SmokeTestCase
         }
 
         return false;
+    }
+}
+
+/** 每条输入后主动要一帧：把"事件→重绘"的链路显式化，不依赖旧版每消息必跑帧。 */
+final class PaintedEchoApplication extends Application
+{
+    public function __construct(iterable $handlers = [], ?AppScope $scope = null)
+    {
+        parent::__construct($handlers, $scope);
+    }
+
+    public function buildRoot(): Widget
+    {
+        return Column::make()->children([Text::make('第一行'), Text::make('第二行')]);
+    }
+
+    public function dispatchInput(InputEvent $event, ?float $timestampMs = null): ?CursorShape
+    {
+        $shape = parent::dispatchInput($event, $timestampMs);
+        $this->pipeline()->scheduleFrame();
+
+        return $shape;
     }
 }

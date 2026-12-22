@@ -14,6 +14,7 @@ use Drift\Theme\SystemAppearance;
 use Drift\Theme\SystemTheme;
 
 use function drift_macos_monitors;
+use function drift_macos_refresh_rate;
 use function drift_macos_system_color;
 
 /**
@@ -85,6 +86,16 @@ final class MacosScreen implements Screen
         }
 
         return Color::fromRgb(($rgb >> 16) & 0xFF, ($rgb >> 8) & 0xFF, $rgb & 0xFF);
+    }
+
+    public function refreshRate(): ?float
+    {
+        if ($this->handle <= 0 || !\function_exists('drift_macos_refresh_rate')) {
+            return null;
+        }
+        $hz = drift_macos_refresh_rate($this->handle);
+
+        return \is_finite($hz) && $hz > 1.0 ? $hz : null;
     }
 
     /**

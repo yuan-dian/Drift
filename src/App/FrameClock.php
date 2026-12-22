@@ -10,26 +10,36 @@ use Drift\Geometry\BoxConstraints;
  * 帧时钟：只出"何时跑下一帧、这一帧花了多久"的策略，**不持有平台资源**，叫醒归平台。
  * nextWaitMs(-1/0/>0) 告诉 Platform::waitEvents() 该等多久，advance() 跑一帧并记间隔/帧耗时。
  * 平台消息泵空闲时后台任务只能等用户消息捎带，故卡顿观测只看"两帧间隔"，且只在按帧节奏等的那轮量。
+ * 实例周期由所在显示器的刷新率改写（`setRefreshRate()`），默认 60Hz。
  * @api 组合根不直接用 —— `EventLoop` 每轮问一次
  */
 final class FrameClock
 {
+    /** 默认刷新率（Hz）。 */
+    public const float DEFAULT_HZ = 60.0;
+
     /**
-     * 帧间隔（毫秒）。60fps = 16.667ms。
+     * 60Hz 默认帧间隔（毫秒）＝ 16.667ms。实例周期用 `setRefreshRate()` 覆盖。
      * ★ 按真实帧率要时间：`SetTimer` 的超时会被系统 tick（~15.6ms）量化，
      *   请求 16 落到 31ms；等待层已换高精度定时器，不必再迁就。
      */
     public const float FRAME_MS = 1000.0 / 60.0;
 
-    /** 明显卡顿阈值：约 4 帧。低于它的间隔可能只是漏了一个 tick（量化噪声）。 */
-    public const float STALL_MS = 60.0;
+    /** 明显卡顿阈值：4 帧；随实例周期缩放。 */
+    private const float STALL_FRAMES = 4.0;
 
     /**
      * 冻结阈值：超过它就不是"抖了一下"，是"界面真的停了"。
      * 这一档走 `RECOVERABLE`（dev 弹框中止，release 只写日志），因为是应用有同步调用的确凿证据；
-     * 60–500ms 那档只记 `DIAGNOSTIC`（进环形缓冲，随任何一次中止一起落盘 —— 事后取证）。
+     * 阈值以上到 500ms 只记 `DIAGNOSTIC`（进环形缓冲，随任何一次中止一起落盘 —— 事后取证）。
      */
     public const float FREEZE_MS = 500.0;
+
+    /** 本窗帧周期（毫秒），由刷新率换算。 */
+    private float $periodMs = self::FRAME_MS;
+
+    /** 未跑帧的轮次里积累的原生模态挂起时长（毫秒），下次 advance 扣掉后清零 */
+    private float $suspendedMs = 0.0;
 
     /** 上一帧的时间戳（`null` = 还没跑过帧） */
     private ?float $lastTs = null;
@@ -52,24 +62,29 @@ final class FrameClock
 
     private float $worstGapMs = 0.0;
 
+    /** 未到帧点的轮次记下原生模态挂起时长（毫秒），下次 advance 扣除后清零。 */
+    public function noteSuspended(float $milliseconds): void
+    {
+        if (\is_finite($milliseconds) && $milliseconds > 0.0) {
+            $this->suspendedMs += $milliseconds;
+        }
+    }
+
     /**
      * 跑一帧并记账，**不碰任何平台资源**。
+     *
      * @param float $timestampMs 平台注入的单调毫秒（`Platform::now()`）
-     * @param float $suspendedMs 上一帧后**原生模态**挂起的时长（毫秒，`Platform::consumeModalBlockedMs()` 读后即清）。
-     *        ★ 这段必须**从间隔里剔除**：用户在原生对话框里停留的时间全被算进两帧间隔，
-     *        不剔就会"每次弹框白弹一个错误框"。剔除只对模态生效：慢处理器/慢帧照样报。
      */
-    public function advance(FrameDriver $app, float $timestampMs, BoxConstraints $constraints, float $suspendedMs = 0.0): void
+    public function advance(FrameDriver $app, float $timestampMs, BoxConstraints $constraints): void
     {
-        // 只在"上一轮是按帧节奏等的"时候量间隔：`-1`（无限等）与
-        // `> FRAME_MS`（等到一个定时器）都不算卡 —— 那是我们要的等待。
+        // 模态挂起先扣再比：不剔就会"弹一次框报一次卡顿"；只对模态生效，慢帧照样报。
+        $suspended = $this->suspendedMs;
+        $this->suspendedMs = 0.0;
+        // 只在"上一轮是按帧节奏等的"时候量间隔：`-1`（无限等）与 `> periodMs`（定时器）都不算卡。
         $waited = $this->lastWaitMs;
-        if ($waited !== null && $waited >= 0.0 && $waited <= self::FRAME_MS && $this->lastTs !== null) {
-            // 模态挂起的时间**先扣再比**：扣完还超阈值才是真卡
-            // （同步 IO / 重计算 / 忘了走 TaskHost）。负数不可能出现
-            // （模态时间 ⊆ 两帧之间），但夹到 0 便宜且免解释。
-            $gap = \max(0.0, $timestampMs - $this->lastTs - \max(0.0, $suspendedMs));
-            if ($gap > self::STALL_MS) {
+        if ($waited !== null && $waited >= 0.0 && $waited <= $this->periodMs && $this->lastTs !== null) {
+            $gap = \max(0.0, $timestampMs - $this->lastTs - $suspended);
+            if ($gap > $this->stallThresholdMs()) {
                 $this->observe($gap);
             }
         }
@@ -78,16 +93,54 @@ final class FrameClock
 
         // 到期才推进目标；落后超过一帧就重新对齐（不回补一串帧）
         if ($this->nextFrameAt !== null && $timestampMs >= $this->nextFrameAt) {
-            $this->nextFrameAt += self::FRAME_MS;
-            if ($timestampMs - $this->nextFrameAt >= self::FRAME_MS) {
-                $this->nextFrameAt = $timestampMs + self::FRAME_MS;
+            $this->nextFrameAt += $this->periodMs;
+            if ($timestampMs - $this->nextFrameAt >= $this->periodMs) {
+                $this->nextFrameAt = $timestampMs + $this->periodMs;
             }
         }
 
         // 帧耗时在这里量：应用只收一个数字（不自己读钟）。一对 `hrtime` 约 60ns，可忽略。
         $startedNs = \hrtime(true);
+        $app->setFrameBudgetMs($this->periodMs);
         $app->frame($timestampMs, $constraints);
         $app->noteFrameCost((float) (\hrtime(true) - $startedNs) / 1e6);
+    }
+
+    /**
+     * 跟随窗口所在显示器的刷新率（Hz）；`null` / 非法值回退 60Hz。
+     * 周期变化时清掉旧相位，下一帧按新周期重新起算（避免切屏瞬间挤出一帧）。
+     */
+    public function setRefreshRate(?float $hz): void
+    {
+        $periodMs = self::periodMsFor($hz);
+        if (\abs($periodMs - $this->periodMs) < 1e-9) {
+            return;
+        }
+        $this->periodMs = $periodMs;
+        $this->nextFrameAt = null;
+        $this->lastWaitMs = null;
+    }
+
+    /** @internal 刷新率 → 周期（1–1000Hz 之外或非法值回退 60Hz） */
+    public static function periodMsFor(?float $hz): float
+    {
+        if ($hz === null || !\is_finite($hz) || $hz < 1.0 || $hz > 1000.0) {
+            return self::FRAME_MS;
+        }
+
+        return 1000.0 / $hz;
+    }
+
+    /** 这一轮该跑帧吗：急账不等周期；节奏帧必须有欠账且到点（没欠账的旧相位不算）。 */
+    public function shouldAdvance(FrameDriver $app, float $nowMs): bool
+    {
+        if ($app->needsFrameImmediately()) {
+            return true;
+        }
+
+        return $app->wantsFrame()
+            && $this->nextFrameAt !== null
+            && $nowMs >= $this->nextFrameAt;
     }
 
     /**
@@ -102,10 +155,13 @@ final class FrameClock
         $pending = $app->wantsFrame();
         $due = $app->nextDeadlineMs();
 
+        // 没欠账就没有节奏相位：留着旧 nextFrameAt 会让下一轮定时器唤醒误判"到期"。
+        if (!$pending) {
+            $this->nextFrameAt = null;
+        }
+
         // 真的没事 —— 既没有欠账、也没有定时器在等
         if (!$pending && $due === null) {
-            $this->nextFrameAt = null;
-
             return $this->lastWaitMs = -1.0;
         }
 
@@ -116,7 +172,7 @@ final class FrameClock
             if ($app->needsFrameImmediately()) {
                 $wait = 0.0;
             } else {
-                $this->nextFrameAt ??= $nowMs + self::FRAME_MS;
+                $this->nextFrameAt ??= $nowMs + $this->periodMs;
                 $wait = \max(0.0, $this->nextFrameAt - $nowMs);
             }
         }
@@ -133,12 +189,17 @@ final class FrameClock
             }
         }
 
-        // 浮点归一：整帧的等待值精确等于常量（`目标 - 现在` 会引入 1 ulp 误差）
-        if ($wait > 0.0 && \abs($wait - self::FRAME_MS) < 1e-9) {
-            $wait = self::FRAME_MS;
+        // 浮点归一：整帧的等待值精确等于周期（`目标 - 现在` 会引入 1 ulp 误差）
+        if ($wait > 0.0 && \abs($wait - $this->periodMs) < 1e-9) {
+            $wait = $this->periodMs;
         }
 
         return $this->lastWaitMs = $wait;
+    }
+
+    private function stallThresholdMs(): float
+    {
+        return $this->periodMs * self::STALL_FRAMES;
     }
 
     /** @internal devtools / 自检：间隔超阈值的次数 */
@@ -169,7 +230,7 @@ final class FrameClock
                 '帧时钟：两帧间隔 %.0fms（阈值 %.0fms）—— 上一帧里有阻塞调用'
                 . '（同步 IO / 重计算 / 忘了走 TaskHost？）',
                 $gap,
-                self::STALL_MS,
+                $this->stallThresholdMs(),
             ),
             $gap >= self::FREEZE_MS ? Errors::RECOVERABLE : Errors::DIAGNOSTIC,
         );

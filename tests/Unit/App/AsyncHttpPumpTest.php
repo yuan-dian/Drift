@@ -155,6 +155,11 @@ final class StubPumpHost implements PumpHostHost
     {
         return 0.0;
     }
+
+    public function frameBudgetMs(): float
+    {
+        return 16.7;
+    }
 }
 
 /**

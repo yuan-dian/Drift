@@ -113,6 +113,9 @@ function drift_macos_ui_languages(): array {}
  */
 function drift_macos_monitors(): array {}
 
+/** 窗口所在显示器刷新率（Hz）；`0` = 未知（无屏 / 查询失败）。 */
+function drift_macos_refresh_rate(int $hwnd): float {}
+
 /** 窗口当前 DPR（backingScaleFactor；1.0 = 非 Retina）。 */
 function drift_macos_dpi(int $hwnd): float {}
 

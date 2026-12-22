@@ -33,6 +33,22 @@ final class HeadlessScreen implements Screen
         return SystemAppearance::light();
     }
 
+    /** `null` = 平台答不上来（按 60Hz 兜底） */
+    private ?float $refreshRate = null;
+
+    public function refreshRate(): ?float
+    {
+        return $this->refreshRate;
+    }
+
+    /** 注入假刷新率（`null` = 未知） */
+    public function withRefreshRate(?float $hz): self
+    {
+        $this->refreshRate = $hz;
+
+        return $this;
+    }
+
     /** @var list<Monitor> 默认空 = 平台没接；用例可塞一块假屏验枚举路径 */
     private array $monitors = [];
 

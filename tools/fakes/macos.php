@@ -175,6 +175,11 @@ if (!function_exists('drift_macos_set_fullscreen')) {
         return $GLOBALS['DRIFT_FAKE_MACOS_MONITORS'] ?? [];
     }
 
+    function drift_macos_refresh_rate(int $hwnd): float
+    {
+        return (float) ($GLOBALS['DRIFT_FAKE_MACOS_REFRESH_RATE'] ?? 0.0);
+    }
+
     function drift_macos_instance_activate(int $pid): bool
     {
         $GLOBALS['DRIFT_FAKE_MACOS_ACTIVATE'][] = $pid;

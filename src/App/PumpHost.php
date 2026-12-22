@@ -19,12 +19,11 @@ use Drift\Errors;
 final class PumpHost
 {
     /**
-     * 后台结果交付每帧的时间预算（毫秒）。
-     * 一帧 16.7ms，留 12ms 给布局 / 绘制 / 输入 ⇒ 异步最多吃掉四分之一帧。
+     * 后台结果交付每帧吃掉当前帧预算的固定比例（60Hz ⇒ 4ms）。
      * 必须给（不能传 `null` 沿用无限）：`Future::all()` 聚合几百请求一次回来
      *   几百条回调，每条都改 Store ⇒ 一帧几十毫秒的偶发卡顿。
      */
-    private const int TASK_BUDGET_MS = 4;
+    private const float TASK_BUDGET_FRACTION = 0.25;
 
     /**
      * 后台执行端口 —— `attach()` 时由**作用域**给一次并缓存。
@@ -329,7 +328,7 @@ final class PumpHost
                 function (Completion $completion): void {
                     $this->complete($completion);
                 },
-                self::TASK_BUDGET_MS,
+                (int) \max(1.0, \floor($this->host->frameBudgetMs() * self::TASK_BUDGET_FRACTION)),
             );
         });
     }

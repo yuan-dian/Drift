@@ -29,6 +29,9 @@ function drift_x11_window_state(int $hwnd): array {}
 /** 显示器列表（物理像素、左上原点）：['x','y','w','h','wx','wy','ww','wh','scale','primary']。 */
 function drift_x11_monitors(): array {}
 
+/** 窗口所在显示器刷新率（Hz，RandR mode 估算）；`0` = 未知（无 RandR / 查询失败）。 */
+function drift_x11_refresh_rate(int $hwnd): float {}
+
 /** 按 pid 找顶层窗口并 `_NET_ACTIVE_WINDOW` 前置；找不到返回 false。 */
 function drift_x11_instance_activate(int $pid): bool {}
 function drift_x11_wait(float $timeout_ms): array {}

@@ -192,7 +192,7 @@ final class FrameWaitTest extends SmokeTestCase
      * ★ 事故形状：用户在原生对话框里停留 8.3s ⇒ 下一帧的"两帧间隔"= 8344ms
      *   ⇒ RECOVERABLE 弹框。模态不是缺陷（"模态期间界面不重绘"是 `Dialog`
      *   的固有语义），这段时间是平台记的账（`Platform::consumeModalBlockedMs()`），
-     *   `advance()` 必须把它从判据里剔除。
+     *   帧时钟必须经 `noteSuspended()` 把它从判据里剔除。
      * ★ 两条都要有：剔除后不报（反例方向：漏传参数 ⇒ 红）；**没剔干净照样报**
      *   （正向证据：剔除只对模态生效，慢帧 / 慢处理器不受保护）。
      */
@@ -207,7 +207,8 @@ final class FrameWaitTest extends SmokeTestCase
         $clock->nextWaitMs($app, 1000.0);
 
         // 用户在对话框里停留了 8344ms，模态账本也记了 8344 ⇒ 扣完剩 0 ⇒ 不是卡
-        $clock->advance($app, 9344.0, $c, 8344.0);
+        $clock->noteSuspended(8344.0);
+        $clock->advance($app, 9344.0, $c);
         check(
             '卡顿 · 模态挂起的时长被剔除（用户停留 8.3s 不再弹 RECOVERABLE）',
             $clock->stallCount() === 0,
@@ -223,7 +224,8 @@ final class FrameWaitTest extends SmokeTestCase
         $clock2->nextWaitMs($app, 0.0);
         $clock2->advance($app, 1000.0, $c);
         $clock2->nextWaitMs($app, 1000.0);
-        $clock2->advance($app, 9400.0, $c, 8000.0);
+        $clock2->noteSuspended(8000.0);
+        $clock2->advance($app, 9400.0, $c);
         check(
             '卡顿 · 账本没记全 ⇒ 剩下的间隔**照报**（剔除不是豁免）',
             $clock2->stallCount() === 1 && $clock2->worstGapMs() >= 399.0,

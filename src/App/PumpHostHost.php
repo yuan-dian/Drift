@@ -26,4 +26,7 @@ interface PumpHostHost
     public function lastTimestampMs(): float;
 
     public function lastInputMs(): float;
+
+    /** 当前帧预算（毫秒）：异步交付按帧预算的固定比例分片 */
+    public function frameBudgetMs(): float;
 }

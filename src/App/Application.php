@@ -477,6 +477,26 @@ abstract class Application implements ApplicationHost, FrameDriver
         }
     }
 
+    /**
+     * 只跑 IO / 任务 / 定时器泵，不重建 / 排版 / 绘制。
+     *
+     * @internal 框架主循环在本窗未到帧点时调用
+     */
+    public function pump(float $timestampMs): void
+    {
+        $this->shell->pump($timestampMs);
+    }
+
+    /**
+     * 帧时钟周期交给预算记账（随刷新率缩放）。
+     *
+     * @internal FrameClock 调
+     */
+    public function setFrameBudgetMs(float $budgetMs): void
+    {
+        $this->shell->setFrameBudgetMs($budgetMs);
+    }
+
     /** 拖动 resize 专用的轻量重绘。 */
     public function repaintForResize(BoxConstraints $constraints): void
     {

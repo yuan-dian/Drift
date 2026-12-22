@@ -203,6 +203,9 @@ function drift_win_set_topmost(int $hwnd, bool $on): void {}
  */
 function drift_win_monitors(): array {}
 
+/** 窗口所在显示器的刷新率（Hz，近似值）；`0` = 未知（无头 / 远程 / 查询失败）。 */
+function drift_win_refresh_rate(int $hwnd): float {}
+
 /**
  * 客户区尺寸（**物理**像素，`['w'=>int,'h'=>int]`；失败为空数组）。
  *

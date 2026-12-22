@@ -10,9 +10,11 @@ use Drift\Platform\WakeReason;
 use Drift\Platform\WindowHost;
 
 /**
- * **框架侧的主循环**：等 → 派发 → 跑帧。组合根只剩一句 `EventLoop::run($platform, [$handle => $app])`。
+ * **框架侧的主循环**：等 → 派发 → 到期/急账跑帧，否则只泵。组合根只剩一句 `EventLoop::run($platform, [$handle => $app])`。
  * 本类只编排：等靠 `Platform::waitEvents()`、派发靠 `Platform::pumpEvents()`、`quit` 由平台给出，一行 OS 调用都没有（不违反"循环归平台"）。
- * 多窗口：`$apps` 是 `array<int, Application>`，**键即窗口句柄**；每窗一个 `FrameClock`，`nextWaitMs` 取最小（最急的窗口决定睡多久），关掉一个窗不退出循环、表空才走。
+ * 多窗口：`$apps` 是 `array<int, Application>`，**键即窗口句柄**；每窗一个 `FrameClock`，`nextWaitMs` 取最小（最急的窗口决定睡多久），
+ * 且只有自己的帧点到点且有欠账、或急账才 `advance()`，其余只 `pump()`（IO/任务/定时器照走，不提前重绘）；关掉一个窗不退出循环、表空才走。
+ * 刷新率按窗口从 `Screen::refreshRate()` 探测（每秒重查一次，未知回退 60Hz）。
  * **零窗口后台循环**：`$background` 是无窗口后台应用 —— 不跑帧，只跑异步泵与定时器、接应用级事件（队列 0：托盘 / 菜单 / 主题）；
  * 没有窗口时循环仍活着，直到显式 `Application::quit()` 或平台 `Quit`。两者都没有 ⇒ 立即返回（不进 wait）。
  * `CloseRequestedEvent` 不进 `dispatchInput()`：关闭无命中目标，是窗口级生命周期（与 `WakeReason::Quit` 同族），应用同意 ⇒ 框架 `destroy()` 并立刻收工。
@@ -20,6 +22,9 @@ use Drift\Platform\WindowHost;
  */
 final class EventLoop
 {
+    /** 刷新率探测间隔（毫秒）：跨屏 / 改显示模式不靠事件也能在 1s 内跟着换周期。 */
+    private const float REFRESH_PROBE_MS = 1000.0;
+
     /** 退出请求：`Application::quit()` 置位，`run()` 的 finally 清零（进程级）。 */
     private static bool $quitRequested = false;
 
@@ -60,6 +65,8 @@ final class EventLoop
 
         /** @var array<int, FrameClock> $clocks 每窗一个：帧记账 / 卡顿判据按窗口算 */
         $clocks = [];
+        /** @var array<int, float> $refreshAt 每窗下一次探测刷新率的时刻（单调毫秒） */
+        $refreshAt = [];
         $window = $platform->window();
 
         // 桥只在 dev 壳里装。工厂在循环开始前调用一次：窗口表此刻才齐。
@@ -79,6 +86,10 @@ final class EventLoop
                 $wait = -1.0;
                 foreach ($apps as $handle => $app) {
                     $clocks[$handle] ??= new FrameClock();
+                    if (!isset($refreshAt[$handle]) || $now >= $refreshAt[$handle]) {
+                        $refreshAt[$handle] = $now + self::REFRESH_PROBE_MS;
+                        $clocks[$handle]->setRefreshRate($platform->screen($handle)->refreshRate());
+                    }
                     $ms = $clocks[$handle]->nextWaitMs($app, $now);
                     if ($ms < 0.0) {
                         continue;   // 这个窗口没事可做 ⇒ 不投票（全部如此才是 -1）
@@ -126,8 +137,13 @@ final class EventLoop
                     $receiver?->activateFromPayload($activation);
                 }
 
-                // 模态时长读一次、逐窗都扣，不放在 `advance()` 实参里：同一次原生模态把整个循环挂起，对每个窗口都是真实发生的阻塞；读两次只会让第二个窗口拿到 0 ⇒ 白弹一次 RECOVERABLE（读后即清）。
+                // 模态时长读一次、逐窗记账：同一次原生模态把整个循环挂起，对每个窗口都是真实发生的阻塞；读后即清，漏记会让下一次渲染误报卡顿。
                 $modal = $platform->consumeModalBlockedMs();
+                if ($modal > 0.0) {
+                    foreach ($clocks as $clock) {
+                        $clock->noteSuspended($modal);
+                    }
+                }
 
                 $done = [];
 
@@ -198,29 +214,36 @@ final class EventLoop
                     }
 
                     // ⑥ 帧（顺序不可换：`wantsFrame()` 读的是跑完这一帧之后的状态）。
-                    //   第 ④ 个参数 = 这轮被原生模态挂起的时长（对话框 / fatalBox）；不剔除的话用户在对话框里停留几秒，下一帧就报一次"两帧间隔 N ms"的 RECOVERABLE。
-                    //   派发**期间**弹的模态必须在这里补读：上面那次读发生在派发之前，而原生模态几乎总发生在派发里（`Dialog::alert()` 同步阻塞到用户关框）。漏读 = 关掉系统提示窗后弹一条"两帧间隔 2297ms"，像框架自己出了问题。
-                    //   累加到同一个量上、逐窗都扣：这段挂起对每个窗都真实发生（循环串行，它们那一刻都没跑帧），与上面"读一次、逐窗都扣"同口径。
-                    $modal += $platform->consumeModalBlockedMs();
+                    //   派发期间弹的原生模态（`Dialog::alert()` 同步阻塞）在这里补读，逐窗记账；漏读会让关框后的下一帧误报"两帧间隔 N ms"。
+                    $more = $platform->consumeModalBlockedMs();
+                    if ($more > 0.0) {
+                        foreach ($clocks as $clock) {
+                            $clock->noteSuspended($more);
+                        }
+                    }
 
-                    $clocks[$handle]->advance(
-                        $app,
-                        $platform->now(),
-                        $platform->screen($handle)->viewport(),
-                        $modal,
-                    );
+                    $frameNow = $platform->now();
+                    if ($clocks[$handle]->shouldAdvance($app, $frameNow)) {
+                        $clocks[$handle]->advance(
+                            $app,
+                            $frameNow,
+                            $platform->screen($handle)->viewport(),
+                        );
+                        // ⑦ IME 定位：框架算几何（逻辑像素）、平台做量化。
+                        //   组合根不调这一行 = 输入法候选框贴在窗口左上角（能打字、候选框位置错）。
+                        $platform->imeCaret($handle, $app->imeCaretRect());
+                    } else {
+                        // 未到本窗帧点仍要泵：定时器 / 异步 / IO 不能因为高刷或别的窗叫醒就延迟消费。
+                        $app->pump($frameNow);
+                    }
 
                     // 单步预算在**帧真的跑完**之后扣：暂停请求本身不能算一帧。
                     $ticker?->afterFrame();
-
-                    // ⑦ IME 定位：框架算几何（逻辑像素）、平台做量化。
-                    //   组合根不调这一行 = 输入法候选框贴在窗口左上角（能打字、候选框位置错）。
-                    $platform->imeCaret($handle, $app->imeCaretRect());
                 }
 
                 // 摘掉已关掉的窗口：在 `foreach` 里改 `$apps` 会破坏遍历 ⇒ 循环后统一摘。
                 foreach ($done as $handle) {
-                    unset($apps[$handle], $clocks[$handle]);
+                    unset($apps[$handle], $clocks[$handle], $refreshAt[$handle]);
                 }
 
                 // 后台成员：不画帧，但异步泵（IO / 任务 / 定时器）要走；调试暂停与窗口同口径。
