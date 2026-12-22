@@ -298,6 +298,11 @@ final class BackgroundLoopTest extends SmokeTestCase
         winPumpScript([['type' => 'quit']]);
         EventLoop::run($platform, [], $bg);
         check(
+            '退出收尾 · EventLoop 直接调用时后台应用也 willDestroy（管线关闭）',
+            $bg->pipeline()->isClosed(),
+            'closed=' . var_export($bg->pipeline()->isClosed(), true),
+        );
+        check(
             '退出请求 · run() 前 quit() 首轮即退（不进 wait）',
             winWaitCalls() === [] && winPumpRemaining() === 1,
             'waits=' . \json_encode(winWaitCalls()) . ' remaining=' . winPumpRemaining(),

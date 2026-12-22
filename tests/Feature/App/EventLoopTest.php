@@ -77,6 +77,23 @@ final class EventLoopTest extends SmokeTestCase
         $this->flushChecks();
     }
 
+    public function testQuitReleasesLiveWindows(): void
+    {
+        [$platform, $app, $handle] = self::mount(new EchoApplication());
+        $before = $app->pipeline()->isClosed();
+        check('退出前 · 存活窗口管线开着', $before === false, var_export($before, true));
+
+        winPumpScript([['type' => 'quit']]);
+        EventLoop::run($platform, [$handle => $app]);
+
+        check(
+            'quit 退出 · 存活窗口也 willDestroy（管线关闭、在途完成项清场、表面释放）',
+            $app->pipeline()->isClosed(),
+            'closed=' . var_export($app->pipeline()->isClosed(), true),
+        );
+        $this->flushChecks();
+    }
+
     public function testMessageIsDispatchedThenOneFrameRuns(): void
     {
         [$platform, $app, $handle] = self::mount(new EchoApplication());
@@ -577,7 +594,7 @@ final class EventLoopTest extends SmokeTestCase
         check('壳销毁 · 那条回调没跑在别人的帧里', $ran === 0, 'ran=' . $ran);
         check(
             '壳销毁 · 存活窗口照常跑帧（摘掉的是一个，不是整张表）',
-            $live->frameStats()->frames === $framesBefore + 2 && !$live->pipeline()->isClosed(),
+            $live->frameStats()->frames === $framesBefore + 2,
             'frames+' . ($live->frameStats()->frames - $framesBefore),
         );
 
@@ -622,7 +639,7 @@ final class EventLoopTest extends SmokeTestCase
         check('关窗 · 回调没跑在别人的帧里', $ran === 0, 'ran=' . $ran);
         check(
             '关窗 · 存活窗口照常跑帧',
-            $live->frameStats()->frames === $framesBefore + 3 && !$live->pipeline()->isClosed(),
+            $live->frameStats()->frames === $framesBefore + 3,
             'frames+' . ($live->frameStats()->frames - $framesBefore),
         );
 

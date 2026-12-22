@@ -212,8 +212,8 @@ final class WindowSet
             $restoration ??= $scope?->restorationStore();
             $restoration?->persist();
 
-            // 后台应用也要收尾（管线关闭，异步归属清场）。
-            $this->background?->willDestroy();
+            // 后台应用的 willDestroy() 由 EventLoop::run() 的 finally 收（幂等），与窗口同路径。
+            // 这里只管几何写回与 scope 收尾。
 
             // 清表 + 强制回收：组合根的树是环（应用→Element→Widget→闭包→应用），只能靠 GC；
             // 不主动放手，AOT 在 PHP shutdown 解引用已销毁类元数据会崩。单窗口也做（一次 GC 便宜）。

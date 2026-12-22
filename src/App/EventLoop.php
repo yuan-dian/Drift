@@ -237,6 +237,15 @@ final class EventLoop
         } finally {
             // 关窗、Quit、异常都走这里：发现文件里的条目不能比窗口活得久。
             $ticker?->close();
+            // 仍在表里的窗口 = 没走过关窗路径（quit / 平台 Quit / 异常退出）。
+            // 必须补 willDestroy()：管线不 close ⇒ SettleQueue 的在途项钉住死窗、
+            // surface 不 release ⇒ A288「关窗随设备释放」在这些出口失效。
+            // 关窗路径的已 unset、不会再调；willDestroy() 幂等。
+            foreach ($apps as $app) {
+                $app->willDestroy();
+            }
+            // 后台成员同样收尾（幂等）：EventLoop 可被直接调用，不能依赖 WindowSet 的 finally。
+            $background?->willDestroy();
             self::$quitRequested = false;
         }
     }
