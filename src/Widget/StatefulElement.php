@@ -103,6 +103,8 @@ final class StatefulElement extends Element
         // 叶子：只换盒，不产子、不调 build()；盒里带 State 当前值。
         // `consumeDirty()`（上面那句）不能省，否则 settle() 的重建判据永远为真。
         if ($this->boxFromState) {
+            // 叶子不调 noteRebuilt()：rebuiltCount 量的是 build 次数，叶子只换盒不跑 build。
+            // LiveTextTest 钉住"值变零重建"，加计数会让它误判成走了通用 build 路径。
             $this->syncBox();
 
             return;
