@@ -50,7 +50,8 @@ final readonly class ActivationPayload
      */
     public static function fromArray(mixed $raw): ?self
     {
-        if (!\is_array($raw) || !isset($raw['args'], $raw['cwd']) || !\is_array($raw['args'])) {
+        if (!\is_array($raw) || !isset($raw['args'], $raw['cwd'])
+            || !\is_array($raw['args']) || !\is_string($raw['cwd'])) {
             return null;
         }
         $args = [];

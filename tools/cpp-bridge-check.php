@@ -311,6 +311,54 @@ function cpp_bridge_a11y_role_map(string $rolePhp, string $macosMm, string $atsp
     return $bad;
 }
 
+/**
+ * 无障碍 push 的**共同字段**对账：macOS / X11 两端的 `a.get()` 键必须覆盖三端
+ * 语义树都要用的核心字段（`parent` 漏读 ⇒ 层级全丢，读屏看到一棵平铺树，
+ * 且 C++ 那边不报错 —— 正是 A290 后 X11 漏读 parent 的形状）。
+ *
+ * ★ 只管**共同**字段：`scrollAxes` / `key` / `acceleratorKey` 是 UIA 专有，
+ *   不强制 macOS / X11 消费；反过来两端都读的字段漏一端就是结构错误。
+ *
+ * @return list<string> 违规项（空 = 全过）
+ */
+function cpp_bridge_a11y_common_fields(string $treePhp, string $macosMm, string $atspiCc): array
+{
+    $common = ['id', 'role', 'name', 'value', 'hint', 'automationId', 'enabled', 'focused',
+        'selectState', 'expandState', 'level', 'x', 'y', 'w', 'h', 'rangeMin', 'rangeMax', 'parent'];
+    $tree = cpp_bridge_code($treePhp);
+    if (!\preg_match('~public function toArrays\(\): array\s*\{(.*?)\n    \}~s', $tree, $m)) {
+        return ['找不到 SemanticsTree::toArrays()'];
+    }
+    \preg_match_all('~\'([A-Za-z][A-Za-z0-9]*)\'\s*=>\s*\$n->~', $m[1], $tm);
+    $exported = \array_values(\array_unique($tm[1] ?? []));
+    $bad = [];
+    foreach (\array_diff($common, $exported) as $f) {
+        $bad[] = '共同字段 ' . $f . ' 没被 SemanticsTree 导出';
+    }
+    if ($bad !== []) {
+        return $bad;
+    }
+
+    $pushers = [
+        'macOS' => [$macosMm, '~void php_drift_macos_a11y_push\([^)]*\)\s*\{(.*?)\n\}~s'],
+        'X11' => [$atspiCc, '~bool driftX11A11yPush\([^)]*\)\s*\{(.*?)\n\}~s'],
+    ];
+    foreach ($pushers as $name => [$src, $fnRe]) {
+        $code = cpp_bridge_code($src);
+        if (!\preg_match($fnRe, $code, $pm)) {
+            $bad[] = '找不到 ' . $name . ' push 函数体';
+            continue;
+        }
+        \preg_match_all('~a\.get\("([A-Za-z][A-Za-z0-9]*)"\)~', $pm[1], $cm);
+        $read = \array_values(\array_unique($cm[1] ?? []));
+        foreach (\array_diff($common, $read) as $f) {
+            $bad[] = $name . ' push 漏读共同字段 ' . $f . '（层级/语义会静默退化）';
+        }
+    }
+
+    return $bad;
+}
+
 /** @return array<string, string> 全绿的合成源码 */
 function cpp_bridge_good_sources(): array
 {
@@ -548,7 +596,39 @@ CPP;
     $a11yReport('AT-SPI 映射多一行 ⇒ 红', $a11yRoles, $goodMac,
         \str_replace("    return 39;", "    if (role == \"tab\") return 36;\n    return 39;", $goodAtspi));
 
-    echo $failures === 0 ? "--- cpp-bridge selftest 20/20 ---\n" : "--- cpp-bridge selftest FAIL ({$failures}) ---\n";
+    // ⑦ a11y push 共同字段：漏读 parent ⇒ 红（A290 后 X11 真实踩过的坑）
+    $goodFields = ['id', 'role', 'name', 'value', 'hint', 'automationId', 'enabled', 'focused',
+        'selectState', 'expandState', 'level', 'x', 'y', 'w', 'h', 'rangeMin', 'rangeMax', 'parent'];
+    $goodTreeFull = "final class SemanticsTree\n{\n    public function toArrays(): array\n    {\n"
+        . \implode("\n", \array_map(static fn(string $f): string =>
+            "        '{$f}' => \$n->{$f},", $goodFields)) . "\n    }\n}\n";
+    $goodPushMac = "void php_drift_macos_a11y_push(Int hwnd, Array nodes)\n{\n"
+        . \implode("\n", \array_map(static fn(string $f): string =>
+            "    nd.{$f} = a.get(\"{$f}\").toInt();", $goodFields)) . "\n}\n";
+    $goodPushX11 = "bool driftX11A11yPush(int hwnd, php::Array nodes)\n{\n"
+        . \implode("\n", \array_map(static fn(string $f): string =>
+            "    nd.{$f} = a.get(\"{$f}\").toInt();", $goodFields)) . "\n}\n";
+    $fieldBase = cpp_bridge_a11y_common_fields($goodTreeFull, $goodPushMac, $goodPushX11);
+    echo ($fieldBase === [] ? '  ✓ ' : '  ✗ ') . "a11y push 共同字段基线全绿\n";
+    if ($fieldBase !== []) {
+        $failures++;
+        \fwrite(STDERR, '    实得 ' . \json_encode($fieldBase) . "\n");
+    }
+    $fieldReport = static function (string $name, string $tree, string $mac, string $x11) use (&$failures): void {
+        $got = cpp_bridge_a11y_common_fields($tree, $mac, $x11);
+        $ok = \count($got) === 1;
+        echo ($ok ? '  ✓ ' : '  ✗ ') . $name . "\n";
+        if (!$ok) {
+            $failures++;
+            \fwrite(STDERR, '    实得 ' . \json_encode($got) . "\n");
+        }
+    };
+    $fieldReport('X11 push 漏读 parent ⇒ 红', $goodTreeFull, $goodPushMac,
+        \str_replace("    nd.parent = a.get(\"parent\").toInt();\n", '', $goodPushX11));
+    $fieldReport('macOS push 漏读 parent ⇒ 红', $goodTreeFull,
+        \str_replace("    nd.parent = a.get(\"parent\").toInt();\n", '', $goodPushMac), $goodPushX11);
+
+    echo $failures === 0 ? "--- cpp-bridge selftest 23/23 ---\n" : "--- cpp-bridge selftest FAIL ({$failures}) ---\n";
     exit($failures === 0 ? 0 : 1);
 }
 
@@ -565,6 +645,11 @@ $missing = \array_merge($missing, cpp_bridge_uia_role_map(
 ));
 $missing = \array_merge($missing, cpp_bridge_a11y_role_map(
     (string) \file_get_contents($root . '/src/Input/SemanticsRole.php'),
+    $sources['cpp-src/macos/drift_macos.mm'] ?? '',
+    $sources['cpp-src/x11/a11y.cc'] ?? '',
+));
+$missing = \array_merge($missing, cpp_bridge_a11y_common_fields(
+    $treePhp,
     $sources['cpp-src/macos/drift_macos.mm'] ?? '',
     $sources['cpp-src/x11/a11y.cc'] ?? '',
 ));

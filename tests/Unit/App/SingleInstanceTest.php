@@ -111,4 +111,13 @@ final class SingleInstanceTest extends SmokeTestCase
 
         $this->flushChecks();
     }
+
+    public function testMalformedActivationPayloadIsRejected(): void
+    {
+        check('载荷 · 坏 cwd（数组）不当字符串', ActivationPayload::fromArray(['args' => [], 'cwd' => ['bad']]) === null);
+        check('载荷 · 坏 args（非字符串元素）拒绝', ActivationPayload::fromArray(['args' => [1], 'cwd' => '/w']) === null);
+        check('载荷 · 缺字段拒绝', ActivationPayload::fromArray(['args' => []]) === null);
+        check('载荷 · 合法往返', ActivationPayload::fromArray(['args' => ['f'], 'cwd' => '/w'])?->cwd === '/w');
+        $this->flushChecks();
+    }
 }

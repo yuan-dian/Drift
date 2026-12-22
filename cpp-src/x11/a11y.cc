@@ -1161,6 +1161,7 @@ bool driftX11A11yPush(int hwnd, php::Array nodes, double originX, double originY
         php::Array a = v;
         A11yNode nd;
         nd.id = (long long)a.get("id").toInt();
+        nd.parent = (long long)a.get("parent").toInt();
         nd.winHwnd = hwnd;
         nd.role = std::string(a.get("role").toCString());
         nd.name = std::string(a.get("name").toCString());
