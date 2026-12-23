@@ -50,19 +50,34 @@ final class DeterministicShaper implements TextShaper
         $levels = $bidi->levels;
 
         // 第一步：按字素边界分组（整组是回退、run 切分与 bidi 级别的最小单位）
+        // 纯单码位簇文本（绝大多数）单遍直出：免逐偏移 isBoundary 重解两侧码位。
+        $decoded = Utf8::decode($text);
         $clusters = [];
-        $group = [];
-        $cpIndex = 0;
-        foreach (Utf8::decode($text) as [$codepoint, $offset, $size]) {
-            if ($group !== [] && Grapheme::isBoundary($text, $offset)) {
-                $clusters[] = $group;
-                $group = [];
+        $standalone = true;
+        foreach ($decoded as [$codepoint]) {
+            if (!Grapheme::isStandalone($codepoint)) {
+                $standalone = false;
+                break;
             }
-            $group[] = [$codepoint, $offset, $size, $cpIndex];
-            $cpIndex++;
         }
-        if ($group !== []) {
-            $clusters[] = $group;
+        if ($standalone) {
+            foreach ($decoded as $cpIndex => [$codepoint, $offset, $size]) {
+                $clusters[] = [[$codepoint, $offset, $size, $cpIndex]];
+            }
+        } else {
+            $group = [];
+            $cpIndex = 0;
+            foreach ($decoded as [$codepoint, $offset, $size]) {
+                if ($group !== [] && Grapheme::isBoundary($text, $offset)) {
+                    $clusters[] = $group;
+                    $group = [];
+                }
+                $group[] = [$codepoint, $offset, $size, $cpIndex];
+                $cpIndex++;
+            }
+            if ($group !== []) {
+                $clusters[] = $group;
+            }
         }
 
         // 脚本分段：Common/Inherited 继承前一个强脚本，开头则看后一个

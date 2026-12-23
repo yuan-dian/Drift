@@ -251,4 +251,17 @@ final class GraphemeTest extends TestCase
 
         return $out;
     }
+
+    /** `isStandalone` 快路判据：普通码位自成一簇，会黏连或参与特殊规则的一律排除 */
+    public function testStandalonePredicate(): void
+    {
+        self::assertTrue(Grapheme::isStandalone(0x61), 'ASCII 字母');
+        self::assertTrue(Grapheme::isStandalone(0x4E2D), 'CJK');
+        self::assertFalse(Grapheme::isStandalone(0x0301), '组合符 Extend');
+        self::assertFalse(Grapheme::isStandalone(0x200D), 'ZWJ');
+        self::assertFalse(Grapheme::isStandalone(0x0A), 'LF 控制符');
+        self::assertFalse(Grapheme::isStandalone(0x1100), '谚文 L');
+        self::assertFalse(Grapheme::isStandalone(0x1F1E8), '区域指示符');
+        self::assertFalse(Grapheme::isStandalone(0x0915), 'Indic 辅音（GB9c）');
+    }
 }

@@ -137,6 +137,12 @@ final class TextLayout
         $lineHeight = $metrics->lineHeight($style->size, $style->lineHeight);
         $baseline = $metrics->baselineOffset($style->size, $style->lineHeight);
 
+        // 单行直出：绝大多数单元格/标签（全 LTR、放得下、无硬换行）不必摊平与断行。
+        $single = $this->singleLine($text, $runs, $style, $maxWidth, $preserveTrailingWhitespace, $lineHeight, $baseline);
+        if ($single !== null) {
+            return $single;
+        }
+
         // 摊平成**平行数组**，不是「每字形一个 `['g'=>…, 'r'=>…]`」：断行、量宽、切 run
         // 要逐字走好几趟，每趟一次哈希查找 + 一次对象跳转就是每字符几百纳秒。
         // `$cum` 是前缀和 ⇒ 行宽 = `$cum[$end] - $cum[$start]`，不再多趟重新累加。
@@ -246,6 +252,67 @@ final class TextLayout
             count($lines) * $lineHeight,
             $style,
             $maxWidth
+        );
+    }
+
+    /**
+     * 单行整段直出：条件全满足时与通用路径逐字段同解。
+     *
+     * 条件：全 0 级（段方向 LTR）、无字距、无硬换行、总宽 ≤ maxWidth、无尾空白可裁。
+     * 不满足任一条落回通用路径（负责断行、裁剪、省略号、字距与 RTL 重排）。
+     *
+     * @param list<GlyphRun> $runs
+     */
+    private function singleLine(
+        string $text,
+        array $runs,
+        TextStyle $style,
+        float $maxWidth,
+        bool $preserveTrailingWhitespace,
+        float $lineHeight,
+        float $baseline,
+    ): ?Paragraph {
+        if ($runs === [] || $style->direction !== TextDirection::Ltr || LineBreaker::hasHardBreak($text)) {
+            return null;
+        }
+        $width = 0.0;
+        $last = null;
+        foreach ($runs as $run) {
+            if ($run->level !== 0 || $run->style->letterSpacing !== 0.0 || $run->glyphs === []) {
+                return null;
+            }
+            foreach ($run->glyphs as $glyph) {
+                $width += $glyph->advance;
+            }
+            $last = $run->glyphs[\count($run->glyphs) - 1];
+        }
+        if (!($maxWidth >= $width)) {
+            return null;
+        }
+        if (!$preserveTrailingWhitespace && $last !== null && Utf8::isWhitespace($last->codepoint)) {
+            return null;
+        }
+
+        $textStart = $runs[0]->glyphs[0]->cluster;
+        $textLength = \strlen($text) - $textStart;
+        $line = new TextLine(
+            $runs,
+            0.0,
+            $baseline,
+            $lineHeight,
+            $width,
+            $this->alignOffset($style->align, $width, $maxWidth, TextDirection::Ltr),
+            $textStart,
+            $textLength,
+        );
+
+        return new Paragraph(
+            $text,
+            [$line],
+            \is_infinite($maxWidth) ? $width : \min($maxWidth, $width),
+            $lineHeight,
+            $style,
+            $maxWidth,
         );
     }
 
@@ -522,6 +589,19 @@ final class TextLayout
         if ($runs === []) {
             return [];
         }
+        // 全 LTR 零级别（多数）：按 run 判，不必先摊平字形
+        if ($baseLevel === 0) {
+            $plain = true;
+            foreach ($runs as $run) {
+                if ($run->level !== 0) {
+                    $plain = false;
+                    break;
+                }
+            }
+            if ($plain) {
+                return $runs;
+            }
+        }
         $flatGlyphs = [];
         $flatRuns = [];
         $flatLevels = [];
@@ -542,9 +622,6 @@ final class TextLayout
         }
         $count = \count($flatGlyphs);
         if ($count === 0) {
-            return $runs;
-        }
-        if ($minOdd === \PHP_INT_MAX && $maxLevel === 0 && $baseLevel === 0) {
             return $runs;
         }
 

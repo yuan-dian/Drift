@@ -217,4 +217,24 @@ final class BidiTest extends TestCase
         self::assertGreaterThan(700000, $runs, '用例文件没被解析出来');
         self::assertSame([], $failures, \count($failures) . ' 处不符（前 12 条）');
     }
+
+    /**
+     * 纯 LTR 快路：只由 L/EN/中性行为正文时全 0 级、逻辑序即视觉序；
+     * 混入强 RTL 或显式 RTL 段方向时必须落回完整算法。
+     */
+    public function testPlainLtrFastPathResultsAndFallback(): void
+    {
+        $text = '用户 201 a+b@c.d';
+        $plain = BidiResolver::resolve($text, TextDirection::Ltr);
+        $n = \count(Utf8::decode($text));
+        self::assertSame(0, $plain->paragraphLevel);
+        self::assertSame(\array_fill(0, $n, 0), $plain->levels);
+        self::assertSame(\range(0, $n - 1), $plain->visualOrder);
+
+        $mixed = BidiResolver::resolve("ab \u{05D0}", TextDirection::Ltr);
+        self::assertSame([0, 0, 0, 1], $mixed->levels, '含强 RTL 不能进快路');
+
+        $rtlBase = BidiResolver::resolve('abc', TextDirection::Rtl);
+        self::assertSame([2, 2, 2], $rtlBase->levels, 'RTL 段方向下的 L 字符由完整算法给到 2 级');
+    }
 }

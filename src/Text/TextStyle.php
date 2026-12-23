@@ -24,6 +24,9 @@ final readonly class TextStyle
 {
     public readonly FontFamily $family;
 
+    /** 排版缓存键（构造期算一次；只读值对象永不变） */
+    private string $cacheKey;
+
     public function __construct(
         ?FontFamily $family = null,
         public float $size = 14.0,
@@ -46,6 +49,22 @@ final readonly class TextStyle
         public array $variations = [],
     ) {
         $this->family = $family ?? FontFamily::sans();
+        $this->cacheKey = \implode('|', [
+            $this->family->name,
+            $this->family->logical ? 'L' : 'N',
+            (string) $this->size,
+            (string) $this->weight->value,
+            $this->slant->value,
+            (string) $this->width->value,
+            (string) $this->lineHeight,
+            (string) $this->letterSpacing,
+            $this->align->value,
+            (string) $this->maxLines,
+            $this->ellipsize ? 'E' : '-',
+            $this->direction->value,
+            self::mapKey($this->features, static fn (bool $on): string => $on ? '1' : '0'),
+            self::mapKey($this->variations, static fn (float $v): string => (string) $v),
+        ]);
     }
 
     public static function of(float $size): self
@@ -141,22 +160,7 @@ final readonly class TextStyle
     /** 排版结果的缓存键分量（完整键 = (text, style, maxWidth, scale)）；**不含颜色** */
     public function cacheKey(): string
     {
-        return implode('|', [
-            $this->family->name,
-            $this->family->logical ? 'L' : 'N',
-            (string) $this->size,
-            (string) $this->weight->value,
-            $this->slant->value,
-            (string) $this->width->value,
-            (string) $this->lineHeight,
-            (string) $this->letterSpacing,
-            $this->align->value,
-            (string) $this->maxLines,
-            $this->ellipsize ? 'E' : '-',
-            $this->direction->value,
-            self::mapKey($this->features, static fn (bool $on): string => $on ? '1' : '0'),
-            self::mapKey($this->variations, static fn (float $v): string => (string) $v),
-        ]);
+        return $this->cacheKey;
     }
 
     /**

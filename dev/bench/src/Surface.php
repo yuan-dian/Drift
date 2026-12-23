@@ -3,7 +3,10 @@ declare(strict_types=1);
 
 namespace Drift\Bench;
 
+use Drift\Geometry\DamageRegion;
 use Drift\Rendering\Canvas;
+use Drift\Rendering\CanvasCapabilities;
+use Drift\Rendering\CapabilityTable;
 use Drift\Rendering\Color;
 use Drift\Rendering\DisplayList;
 use Drift\Rendering\RecordingCanvas;
@@ -66,7 +69,18 @@ final class Surface implements RenderSurface
         $this->background = $color;
     }
 
-    public function beginFrame(float $timestampMs): Canvas
+    public function capabilities(): CapabilityTable
+    {
+        return CanvasCapabilities::forProfile(CanvasCapabilities::PROFILE_SOFT_RASTER);
+    }
+
+    /** 无状态录制面：不跨帧保留像素，不能按损伤局部重绘 */
+    public function supportsDamage(): bool
+    {
+        return false;
+    }
+
+    public function beginFrame(float $timestampMs, ?DamageRegion $damage = null): Canvas
     {
         $this->frames++;
         $list = new DisplayList();

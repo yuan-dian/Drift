@@ -30,6 +30,9 @@ info:
 
 include: ../base.yml
 
+# 619 个翻译单元 × base.yml 的 job:12 ⇒ MSVC 单进程堆溢出（C1060）；降到 4 稳过。
+job: 4
+
 # ── 源码（路径相对**本文件所在目录**）──
 #   `.`                  main.php（全局 main()）+ src/（三个基准）
 #   `../../src`          Drift 框架（量的是真实现，不是仿写）

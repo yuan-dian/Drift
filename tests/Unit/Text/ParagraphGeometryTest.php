@@ -272,4 +272,28 @@ final class ParagraphGeometryTest extends TestCase
             'ratio 舍入成 1.0 时必须夹到簇尾，不能弹回簇首',
         );
     }
+
+    /** 单行直出（多 run，如 CJK+拉丁）仍保持完整行范围与对齐偏移 */
+    public function testSingleLineFastPathWithMultipleRuns(): void
+    {
+        $style = TextStyle::of(14.0)->withAlign(TextAlign::Center);
+        $p = smokeContext()->metrics()->layout('用户 abc', $style, 200.0);
+        $line = $p->lines[0];
+
+        self::assertSame(1, $p->lineCount());
+        self::assertSame(0, $line->textStart);
+        self::assertSame(\strlen('用户 abc'), $line->textLength);
+        self::assertGreaterThan(1, \count($line->runs), 'CJK 与拉丁按 script 分 run');
+        self::assertEqualsWithDelta((200.0 - $p->width) / 2.0, $line->offsetX, 0.001);
+    }
+
+    /** 字距非 0 必须走通用路径（把字距烘进字形步进），不能进直出快路 */
+    public function testLetterSpacingSkipsSingleLineFastPath(): void
+    {
+        $metrics = smokeContext()->metrics();
+        $spaced = $metrics->layout('ab', TextStyle::of(14.0)->withLetterSpacing(2.0), 200.0);
+        $plain = $metrics->layout('ab', TextStyle::of(14.0), 200.0);
+
+        self::assertEqualsWithDelta($plain->width + 4.0, $spaced->width, 0.001);
+    }
 }

@@ -62,7 +62,38 @@ final class BidiResolver
             return new BidiResult($base !== null && $base->isRtl() ? 1 : 0, [], [], []);
         }
 
+        if ($base === null || !$base->isRtl()) {
+            $plain = self::plainLtr($text);
+            if ($plain !== null) {
+                return $plain;
+            }
+        }
+
         return (new self())->run($text, $base);
+    }
+
+    /**
+     * 纯 LTR 快路：只有 L / EN / ES / ET / CS / WS / ON 且段落方向为 LTR ⇒
+     * 全 0 级、逻辑序即视觉序（W7、N1/N2、I1/I2 的直出结果）；其余类落回完整算法。
+     */
+    private static function plainLtr(string $text): ?BidiResult
+    {
+        $offsets = [];
+        foreach (Utf8::decode($text) as [$codepoint, $offset]) {
+            $class = UnicodeData::bidiClass($codepoint);
+            if ($class !== BidiData::L && $class !== BidiData::EN && $class !== BidiData::ES
+                && $class !== BidiData::ET && $class !== BidiData::CS && $class !== BidiData::WS
+                && $class !== BidiData::ON) {
+                return null;
+            }
+            $offsets[] = $offset;
+        }
+        $n = \count($offsets);
+        if ($n === 0) {
+            return null;
+        }
+
+        return new BidiResult(0, \array_fill(0, $n, 0), $offsets, \range(0, $n - 1));
     }
 
     private function run(string $text, ?TextDirection $base): BidiResult

@@ -152,6 +152,17 @@ final class Grapheme
     }
 
     /**
+     * 该码位能否独立成簇：GCB=Other 且不是 Indic 连写（GB9c）的辅音。
+     * 整段码位全为真 ⇒ 每个码位都是边界（GB999），批量扫描无需逐偏移 `isBoundary()`。
+     * @internal
+     */
+    public static function isStandalone(int $codepoint): bool
+    {
+        return UnicodeData::graphemeClass($codepoint) === GraphemeBreakData::OTHER
+            && UnicodeData::graphemeIncb($codepoint) !== GraphemeBreakData::INCB_CONSONANT;
+    }
+
+    /**
      * GB9c 的左看：`Consonant [Extend Linker]* Linker [Extend Linker]*` 是否就在边界左侧。
      *
      * ★ 跳过的必须是 InCB=Extend/Linker（**不是** GCB=Extend）：两条规则问的是两张表。

@@ -65,6 +65,14 @@ final class Runner
             exit(0);
         }
 
+        // ★★ 真机 Table 帧时档：`build/table-frame.on` 存在 ⇒ 量 TablePage 换窗与
+        //   HarfBuzz 塑形（与 M4 同链路，同为窗口档，互斥）。回答 P1 / A287 的触发判断。
+        if (\is_file('build/table-frame.on')) {
+            self::$lines = TableFrame::run();
+            \file_put_contents('build/table-frame.txt', \implode("\n", self::$lines) . "\n");
+            exit(0);
+        }
+
         self::line('════════════════════════════════════════════════════════════════');
         self::line(' Drift bench —— v7 阶段 0 微基准（AOT 产物）');
         self::line(' 规格：docs/decisions/README.md §3');
