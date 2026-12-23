@@ -10,17 +10,18 @@ use Drift\Geometry\Scale;
 use Drift\Rendering\Color;
 use Drift\Rendering\DisplayList;
 use Drift\Rendering\Paint;
+use Drift\Rendering\Path;
 use Drift\Rendering\RasterCanvas;
 use Drift\Rendering\RecordingCanvas;
 
 /**
- * `Canvas::transform()` 的三后端口径（A1c）。
+ * `Canvas::transform()` 的三后端口径（A1c / A293）。
  *
  * ## 判据分两块，各测各的
  *
  * | 块 | 判据 | 为什么不能互相替代 |
  * |---|---|---|
- * | 录制 `RecordingCanvas` | 纯平移**降级**成 `OP_TRANSLATE`，真变换才录 `OP_TRANSFORM` | 这是"平移路径零成本"的结构保证，像素看不出来 |
+ * | 录制 `RecordingCanvas` | 纯平移**折叠**进偏移，绘制 op 坐标直接带偏移；遇非平移才落地成 `OP_TRANSLATE` + `OP_TRANSFORM` | 这是"平移路径零成本"的结构保证，像素看不出来 |
  * | 光栅 `RasterCanvas` | 变换后的**落点**与公式推出来的一致 | 命令录对了不代表画对了（`toDevice` 漏一行就全偏） |
  *
  * ★ 像素判据全部**按公式推**：`scaling(2,2)` 把 `(10,10,20×10)` 变成
@@ -32,7 +33,7 @@ use Drift\Rendering\RecordingCanvas;
  */
 final class CanvasTransformTest extends SmokeTestCase
 {
-    public function testRecordingDowngradesPureTranslation(): void
+    public function testRecordingFoldsPureTranslation(): void
     {
         $list = new DisplayList();
         $canvas = new RecordingCanvas($list);
@@ -42,23 +43,73 @@ final class CanvasTransformTest extends SmokeTestCase
         $canvas->translate(1.0, 2.0);
 
         check(
-            'Transform · 纯平移录成 OP_TRANSLATE（走老路，像素零变化）',
-            $list->opAt(0) === DisplayList::OP_TRANSLATE,
-            'op=' . $list->opAt(0),
+            'Transform · 纯平移折叠，遇非平移才落地成 OP_TRANSLATE',
+            $list->count() === 2 && $list->opAt(0) === DisplayList::OP_TRANSLATE,
+            'count=' . $list->count() . ' op=' . $list->opAt(0),
         );
         check(
-            'Transform · 平移的两个数原样进槽',
-            $list->argAt(0, 0) === 7.0 && $list->argAt(0, 1) === -3.0,
+            'Transform · 非平移先落地累计偏移再录矩阵',
+            $list->argAt(0, 0) === 7.0 && $list->argAt(0, 1) === -3.0
+                && $list->opAt(1) === DisplayList::OP_TRANSFORM
+                && $list->argAt(1, 0) instanceof Matrix2D,
+            'op1=' . $list->opAt(1),
         );
         check(
-            'Transform · 真变换录成 OP_TRANSFORM（矩阵走引用槽）',
-            $list->opAt(1) === DisplayList::OP_TRANSFORM && $list->argAt(1, 0) instanceof Matrix2D,
-            'op=' . $list->opAt(1),
-        );
-        check(
-            'Transform · 原有的 translate() 不受影响（仍是第三条命令）',
-            $list->opAt(2) === DisplayList::OP_TRANSLATE && $list->count() === 3,
+            'Transform · 后续 translate() 仍折叠（不再追加命令）',
+            $list->count() === 2,
             'count=' . $list->count(),
+        );
+    }
+
+    public function testRecordingFoldsOffsetUntilCommandNeedsIt(): void
+    {
+        $list = new DisplayList();
+        $canvas = new RecordingCanvas($list);
+
+        $canvas->save();
+        $canvas->translate(5.0, 6.0);
+        $canvas->drawRect(new Rect(1.0, 2.0, 10.0, 10.0), Paint::fill(Color::fromRgb(255, 0, 0)));
+        $canvas->drawPath(Path::create()->moveTo(0.0, 0.0)->lineTo(10.0, 0.0), Paint::stroke(Color::fromRgb(0, 0, 0), 1.0));
+        $canvas->restore();
+
+        check(
+            'Transform · 纯平移绘制折叠成坐标（不产生 translate/save 命令）',
+            $list->count() === 5 && $list->opAt(0) === DisplayList::OP_DRAW_RECT,
+            'ops=' . $list->count(),
+        );
+        check(
+            'Transform · 折叠后的绘制坐标已含偏移',
+            ($r = $list->argAt(0, 0)) instanceof Rect && $r->left === 6.0 && $r->top === 8.0,
+            'rect=' . (($r = $list->argAt(0, 0)) instanceof Rect ? $r->left . ',' . $r->top : '?'),
+        );
+        check(
+            'Transform · 路径命令前落地偏移（补 OP_SAVE + OP_TRANSLATE）',
+            $list->opAt(1) === DisplayList::OP_SAVE
+                && $list->opAt(2) === DisplayList::OP_TRANSLATE
+                && $list->argAt(2, 0) === 5.0 && $list->argAt(2, 1) === 6.0
+                && $list->opAt(3) === DisplayList::OP_DRAW_PATH
+                && $list->opAt(4) === DisplayList::OP_RESTORE,
+            'op1=' . $list->opAt(1) . ' op4=' . $list->opAt(4),
+        );
+        check(
+            'Transform · 补录的 save/restore 配平',
+            $list->saveDepth() === 0,
+            'saveDepth=' . $list->saveDepth(),
+        );
+    }
+
+    public function testExtraRestoreStaysVisibleToBalanceCheck(): void
+    {
+        $list = new DisplayList();
+        $canvas = new RecordingCanvas($list);
+
+        $canvas->restore();
+
+        check(
+            'Transform · 多余的 restore 照录 OP_RESTORE（配平检查仍能响）',
+            $list->count() === 1 && $list->opAt(0) === DisplayList::OP_RESTORE
+                && $list->saveDepth() === -1,
+            'count=' . $list->count() . ' saveDepth=' . $list->saveDepth(),
         );
     }
 

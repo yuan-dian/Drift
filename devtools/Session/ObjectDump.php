@@ -213,6 +213,10 @@ final class ObjectDump
         }
         if (\is_string($value)) {
             $length = \strlen($value);
+            if (!\mb_check_encoding($value, 'UTF-8')) {
+                // 二进制串（如 Paragraph::$packed）让 json_encode 直接失败返回空 body
+                return ['kind' => 'binary', 'length' => $length, 'hex' => \bin2hex(\substr($value, 0, 16))];
+            }
             return $length <= self::STRING_LIMIT
                 ? ['kind' => 'string', 'value' => $value]
                 : ['kind' => 'string', 'value' => \mb_strcut($value, 0, self::STRING_LIMIT, 'UTF-8'), 'length' => $length, 'truncated' => true];

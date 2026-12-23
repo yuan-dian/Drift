@@ -950,7 +950,8 @@ $recorder->drawRect(new Rect(0.0, 0.0, 5.0, 5.0), Paint::fill($red));
 $recorder->popClip();
 $recorder->restore();
 
-check('Rendering · 录制命令数', $list->count() === 6, (string) $list->count());
+// 纯平移折叠进坐标：save/translate/restore 不占命令，只剩 pushClip + drawRect + popClip
+check('Rendering · 录制命令数', $list->count() === 3, (string) $list->count());
 check('Rendering · W8 栈平衡（save/clip 都归零）', $list->saveDepth() === 0 && $list->clipDepth() === 0);
 
 $raster = new RasterCanvas(32, 32, Color::white());

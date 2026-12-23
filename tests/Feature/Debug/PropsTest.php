@@ -129,6 +129,12 @@ final class PropsTest extends SmokeTestCase
             }
         }
         check('NAN 编成字符串', ($nan['value'] ?? null) === 'NAN', \json_encode($nan));
+        $binary = $this->field($answer, 'binary')['value'] ?? [];
+        check(
+            '二进制串编成 binary（不炸 JSON）',
+            ($binary['kind'] ?? null) === 'binary' && \str_starts_with((string) ($binary['hex'] ?? ''), '00ff80'),
+            \json_encode($binary),
+        );
         check('整份证据能跨 JSON 边界', \json_encode($answer) !== false);
 
         $color = $this->field($answer, 'color')['value'] ?? [];
@@ -316,6 +322,9 @@ final class OddWidget extends StatelessWidget
     public string $password = '';
 
     public string $note = '';
+
+    /** 非法 UTF-8 的二进制串（如 `Paragraph::$packed`）：直接 json_encode 会失败 */
+    public string $binary = "\x00\xff\x80bin";
 
     public \Closure $callback;
 

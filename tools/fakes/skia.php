@@ -134,6 +134,41 @@ if (!function_exists('drift_skia_canvas_create')) {
         }
     }
 
+    function drift_skia_draw_glyphs_packed(
+        int $canvas,
+        string $fontKey,
+        float $fontSize,
+        int $rgba,
+        string $data,
+        int $count,
+        float $originX,
+        float $originY,
+        float $dpr,
+    ): void {
+        $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['draw_glyphs', $fontKey, $fontSize, $rgba, $count];
+
+        $sabotage = !empty($GLOBALS['DRIFT_SMOKE_SKIA_SABOTAGE']);
+
+        for ($i = 0; $i < $count; $i++) {
+            $gid = (int) (\unpack('l', \substr($data, $i * 20, 4))[1] ?? 0);
+            $relX = (float) (\unpack('d', \substr($data, $i * 20 + 4, 8))[1] ?? 0.0);
+            $relY = (float) (\unpack('d', \substr($data, $i * 20 + 12, 8))[1] ?? 0.0);
+            $penX = \round(($originX + $relX) * $dpr);
+            if ($sabotage) {
+                $penX += 1.0; // 已知违规件：只服务量具反例自检
+            }
+            $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = [
+                'draw_glyph',
+                $fontKey,
+                $fontSize,
+                $penX,
+                \round(($originY + $relY) * $dpr),
+                $gid,
+                $rgba,
+            ];
+        }
+    }
+
     function drift_skia_draw_ellipse(
         int $canvas,
         float $x,

@@ -369,10 +369,18 @@ final class DefectCorpus
                 'from'  => 'IR · op 顺序：save/restore 录制反了',
                 'note'  => '`save()` 录成 RESTORE、`restore()` 录成 SAVE ⇒ 命令流栈序倒置，像素可能恰好不变',
                 'op'    => [
-                    'kind' => 'replace',
-                    'path' => 'src/Rendering/RecordingCanvas.php',
-                    'from' => "    public function save(): void\n    {\n        \$this->list->record(DisplayList::OP_SAVE);\n    }\n\n    public function restore(): void\n    {\n        \$this->list->record(DisplayList::OP_RESTORE);\n    }\n",
-                    'to'   => "    public function save(): void\n    {\n        \$this->list->record(DisplayList::OP_RESTORE);\n    }\n\n    public function restore(): void\n    {\n        \$this->list->record(DisplayList::OP_SAVE);\n    }\n",
+                    'kind'  => 'replace-set',
+                    'path'  => 'src/Rendering/RecordingCanvas.php',
+                    'edits' => [
+                        [
+                            'from' => "        if (\$top >= 0 && \$this->stack[\$top][2] === false) {\n            \$this->list->record(DisplayList::OP_SAVE);\n            \$this->stack[\$top][2] = true;\n        }\n",
+                            'to'   => "        if (\$top >= 0 && \$this->stack[\$top][2] === false) {\n            \$this->list->record(DisplayList::OP_RESTORE);\n            \$this->stack[\$top][2] = true;\n        }\n",
+                        ],
+                        [
+                            'from' => "        if (\$frame[2] === true) {\n            \$this->list->record(DisplayList::OP_RESTORE);\n        }\n",
+                            'to'   => "        if (\$frame[2] === true) {\n            \$this->list->record(DisplayList::OP_SAVE);\n        }\n",
+                        ],
+                    ],
                 ],
             ],
             [
@@ -409,8 +417,8 @@ final class DefectCorpus
                 'op'    => [
                     'kind' => 'replace',
                     'path' => 'src/Rendering/RecordingCanvas.php',
-                    'from' => "    public function transform(Matrix2D \$matrix): void\n    {\n        if (\$matrix->isTranslationOnly()) {\n            \$this->list->record(DisplayList::OP_TRANSLATE, \$matrix->tx, \$matrix->ty);\n\n            return;\n        }\n\n        \$this->list->record(DisplayList::OP_TRANSFORM, \$matrix);\n    }\n",
-                    'to'   => "    public function transform(Matrix2D \$matrix): void\n    {\n        \$this->list->record(DisplayList::OP_TRANSFORM, \$matrix);\n    }\n",
+                    'from' => "        if (\$matrix->isTranslationOnly()) {\n            \$this->offsetX += (float) \$matrix->tx;\n            \$this->offsetY += (float) \$matrix->ty;\n\n            return;\n        }\n        \$this->emitTranslate();\n        \$this->list->record(DisplayList::OP_TRANSFORM, \$matrix);\n",
+                    'to'   => "        \$this->emitTranslate();\n        \$this->list->record(DisplayList::OP_TRANSFORM, \$matrix);\n",
                 ],
             ],
         ];

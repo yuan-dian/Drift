@@ -212,10 +212,15 @@ final class SegmentedControlTest extends SmokeTestCase
         }
         $pillW = $boxW - 2.0 * $inset;
         $pillH = $boxH - 2.0 * $inset;
+        // 录制期折叠平移 ⇒ 命令里的 rect 是绝对坐标（含盒内容原点 + 选中段起点偏移）
+        $segStart = $boxW + $this->m['gap'];
+        $originX = $box?->contentOriginX() ?? 0.0;
+        $originY = $box?->contentOriginY() ?? 0.0;
         check(
-            'Seg · 选中块命令参数：rect = 段盒内缩 inset、radius = min(宽,高)/2、色 = Accent',
+            'Seg · 选中块命令参数：rect = 内容原点 + 段起点 + 内缩 inset、radius = min(宽,高)/2、色 = Accent',
             $pillRect instanceof Rect
-                && \abs($pillRect->left - $inset) < 0.01 && \abs($pillRect->top - $inset) < 0.01
+                && \abs($pillRect->left - ($originX + $segStart + $inset)) < 0.01
+                && \abs($pillRect->top - ($originY + $inset)) < 0.01
                 && \abs($pillRect->width - $pillW) < 0.01 && \abs($pillRect->height - $pillH) < 0.01
                 && \abs($pillRadius - \min($pillW, $pillH) / 2.0) < 0.01,
             $pillRect instanceof Rect

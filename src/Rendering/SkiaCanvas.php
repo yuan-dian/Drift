@@ -23,6 +23,7 @@ use function drift_skia_clear_rect;
 use function drift_skia_concat;
 use function drift_skia_clear_source;
 use function drift_skia_draw_glyphs;
+use function drift_skia_draw_glyphs_packed;
 use function drift_skia_draw_image;
 use function drift_skia_draw_layer_image;
 use function drift_skia_draw_path;
@@ -433,30 +434,50 @@ final class SkiaCanvas implements SurfaceCanvas
         //   （与 RasterCanvas 同一条坑）。
         $originX = $x + $this->offsetX;
         $originY = $y + $this->offsetY;
-
+        $dpr = (float) $this->scale->dpr;
         $paintArgb = $paint->color->toArgb();
+        $packed = $paragraph->packed;
 
-        foreach ($paragraph->lines as $line) {
+        foreach ($paragraph->lines as $li => $line) {
+            $linePacked = $packed[$li] ?? null;
+            // 笔位是行级状态：同行多 run 共享累加（回退路径也要同口径）
             $baselineLogical = $originY + $line->baseline;
             $pen = $originX + $line->offsetX;
 
-            foreach ($line->runs as $run) {
+            foreach ($line->runs as $ri => $run) {
                 $count = \count($run->glyphs);
                 if ($count === 0) {
                     continue;
                 }
 
                 // 每个 run 自己的颜色与字号（富文本）；`-1` = 用整段 Paint。
-                //   单段路径恒 `-1` 且 style === 段落 style ⇒ 逐字节不变。
                 $pixelSize = $this->scale->deviceLength((float) $run->style->size);
                 $argb = $run->argb >= 0 ? $run->argb : $paintArgb;
+                $fontKey = $run->face->fontKey();
+                $data = $linePacked !== null ? ($linePacked[$ri] ?? null) : null;
 
+                // 排版期预打包（逻辑坐标）⇒ 桥里按 (origin + rel) × dpr 取整建 blob
+                if (\is_string($data) && \strlen($data) === $count * 20) {
+                    $t = SurfaceProfile::$on ? \hrtime(true) : 0;
+                    drift_skia_draw_glyphs_packed(
+                        $this->handle,
+                        $fontKey,
+                        $pixelSize,
+                        $argb,
+                        $data,
+                        $count,
+                        $originX,
+                        $originY,
+                        $dpr,
+                    );
+                    $runArea = (int) \round($this->scale->deviceLength((float) $run->width) * $pixelSize);
+                    $this->opAdd('op:glyph', $t, $runArea);
+                    continue;
+                }
+
+                // 回退：没有预打包（外部伪造 packed / 旧构造）⇒ 现打包。
                 // ★ 数组攒 + implode，不能 `$data .= pack(...)`：二进制串在 AOT 下
                 //   循环内累加拼接会写坏（同 `packPath()` 那条坑）⇒ 真机字全没、解释器全过。
-                // ★ 与 `RasterCanvas::blendBitmap()` 同口径：字形原点量化到设备像素，
-                //   字形的 offsetX/offsetY 在逻辑空间叠加后**一次**量化。
-                // ★ 字形身份由文本系统给：run 的 `fontKey` 定字体文件，每字 `glyphId`
-                //   定该面内的字形；本类不传 family / bold / 码位，桥不选面。
                 $tp = SurfaceProfile::$on ? \hrtime(true) : 0;
                 $parts = [];
                 $penStart = $pen;
@@ -470,13 +491,8 @@ final class SkiaCanvas implements SurfaceCanvas
                     $pen += $glyph->advance;
                 }
                 $data = \implode('', $parts);
-                // 面积用 run 的步进宽 × 设备字号：字形盒高约等于字号，够量具分档
                 $runArea = (int) \round($this->scale->deviceLength($pen - $penStart) * $pixelSize);
-                // 打包是纯 PHP（每字一次 round+pack）⇒ 与跨界分开记：
-                //   合在一起就分不清"该少画字"还是"该少跨界"。
                 $this->opAdd('op:glyph-pack', $tp);
-
-                $fontKey = $run->face->fontKey();
 
                 $t = SurfaceProfile::$on ? \hrtime(true) : 0;
                 drift_skia_draw_glyphs(

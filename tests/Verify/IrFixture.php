@@ -24,7 +24,7 @@ use Drift\Widget\Widget;
  *   ① op 顺序 —— `save()` 必须包住所有绘制、`restore()` 在最后；
  *   ② 裁剪    —— `pushClip()` 必须配 `popClip()`（漏弹 ⇒ clipDepth 失衡）；
  *   ③ 两色    —— 红先绿后，色值与顺序都是判据；
- *   ④ 变换分叉 —— 纯平移走 `OP_TRANSLATE` 快路，真变换走 `OP_TRANSFORM`。
+ *   ④ 变换分叉 —— 纯平移折叠进偏移，遇非平移才落地成 `OP_TRANSLATE` + `OP_TRANSFORM`。
  *
  * ★ 不画文字：段落要加载字体（TtfFace），会让快照依赖字体文件与度量实现，
  *   而 IR 快照要的是「命令流形状」，不是「字体排得对不对」—— 后者归像素 golden。
@@ -45,10 +45,10 @@ final class IrFixturePainter extends CustomPainter
         $canvas->drawRect(new Rect(10.0, 10.0, 100.0, 60.0), Paint::fill(Color::fromRgb(0xC0, 0x10, 0x20)));
         $canvas->drawRect(new Rect(20.0, 80.0, 120.0, 60.0), Paint::fill(Color::fromRgb(0x10, 0xC0, 0x30)));
 
-        // ④ 变换分叉：纯平移走 OP_TRANSLATE 快路，真变换走 OP_TRANSFORM。
+        // ④ 变换分叉：纯平移折叠进偏移，遇真变换落地成 OP_TRANSLATE + OP_TRANSFORM。
         $canvas->translate(5.0, 7.0);
-        $canvas->transform(Matrix2D::translation(3.0, 4.0));   // isTranslationOnly ⇒ OP_TRANSLATE
-        $canvas->transform(Matrix2D::rotation(15.0));          // 真变换 ⇒ OP_TRANSFORM
+        $canvas->transform(Matrix2D::translation(3.0, 4.0));   // 仍折叠（累计 8,11）
+        $canvas->transform(Matrix2D::rotation(15.0));          // 非平移 ⇒ 先落地再录矩阵
 
         $canvas->drawLine(0.0, 0.0, 50.0, 50.0, Paint::stroke(Color::fromRgb(0x00, 0x00, 0x00), 1.0));
 

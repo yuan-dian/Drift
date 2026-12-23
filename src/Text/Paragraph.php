@@ -17,7 +17,19 @@ use Drift\Geometry\TextDirection;
  */
 final readonly class Paragraph
 {
-    /** @param list<TextLine> $lines */
+    /**
+     * 逐 run 预打包：每字 20 字节（`l` 字形号 + 两个 `d` 逻辑坐标），坐标已含行对齐偏移
+     * 与基线、不含段落原点 —— 绘制端按 `(origin + rel) × dpr` 取整，排版期只做一次。
+     *
+     * @internal 文本系统与回放端的内部表示，格式随实现变
+     * @var list<list<string>>
+     */
+    public readonly array $packed;
+
+    /**
+     * @param list<TextLine> $lines
+     * @param list<list<string>> $packed 空数组 = 构造时自动生成（`@internal` 参数，应用不传）
+     */
     public function __construct(
         public string $text,
         public array $lines,
@@ -25,7 +37,34 @@ final readonly class Paragraph
         public float $height,
         public TextStyle $style,
         public float $maxWidth,
+        array $packed = [],
     ) {
+        $this->packed = $packed !== [] ? $packed : self::packLines($lines);
+    }
+
+    /** @param list<TextLine> $lines @return list<list<string>> */
+    private static function packLines(array $lines): array
+    {
+        $out = [];
+        foreach ($lines as $line) {
+            $baseline = (float) $line->baseline;
+            // 笔位是**行级**状态：同行的多个 run（拉丁/CJK 回退链）共享累加，不能每 run 重置
+            $pen = (float) $line->offsetX;
+            $runs = [];
+            foreach ($line->runs as $run) {
+                $parts = [];
+                foreach ($run->glyphs as $glyph) {
+                    $gx = (float) $glyph->offsetX;
+                    $gy = (float) $glyph->offsetY;
+                    $parts[] = \pack('ldd', $glyph->glyphId, $pen + $gx, $baseline + $gy);
+                    $pen += (float) $glyph->advance;
+                }
+                $runs[] = \implode('', $parts);
+            }
+            $out[] = $runs;
+        }
+
+        return $out;
     }
 
     /**

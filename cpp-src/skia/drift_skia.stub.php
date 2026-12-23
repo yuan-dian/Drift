@@ -296,6 +296,25 @@ function drift_skia_draw_glyphs(
 ): void {}
 
 /**
+ * 画一段**预打包**的 run：`$data` 是 `$count` 条 20 字节记录（`l` 字形号 + 两个 `d` 逻辑坐标）。
+ *
+ * 坐标相对段落原点（已含行对齐偏移与基线），桥按 `round((origin + rel) × dpr)` 取整后
+ * 建 TextBlob —— 与 `draw_glyphs`（PHP 侧打包设备坐标）逐字节等价，只是把每字的
+ * 取整与打包从每帧 PHP 循环挪到排版期一次 + 桥内解包。
+ */
+function drift_skia_draw_glyphs_packed(
+    int $canvas,
+    string $fontKey,
+    float $fontSize,
+    int $rgba,
+    string $data,
+    int $count,
+    float $originX,
+    float $originY,
+    float $dpr,
+): void {}
+
+/**
  * 取回本帧像素：**逐像素 RGBA、自上而下、无行填充**（与 `RasterCanvas::toRgba()` 同格式）。
  *
  * ★ 与 `drift_win_present()` 的入参**逐字同格式**，所以取回之后直接转交即可 ——

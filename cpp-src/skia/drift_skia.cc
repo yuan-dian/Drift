@@ -26,6 +26,7 @@
 
 #include <phpx.h>
 
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -1375,6 +1376,115 @@ void php_drift_skia_draw_glyphs(
         fprintf(
             stderr,
             "drift_skia_draw_glyphs: TextBlob 建不出来（%d 字形）—— 这一段不画\n",
+            (int)glyphs.size()
+        );
+    }
+}
+
+// 预打包 run：20 字节/字（int32 字形号 + double 相对 x + double 相对 y）。
+// 坐标是相对段落原点的逻辑坐标 ⇒ 这里一次施加 `(origin + rel) × dpr` 再取整，
+// 与 PHP 侧旧 `round(deviceX(pen + offset))` 同式（origin 参与取整，不先取整再平移）。
+void php_drift_skia_draw_glyphs_packed(
+    Int canvas,
+    String fontKey,
+    Float fontSize,
+    Int rgba,
+    String data,
+    Int count,
+    Float originX,
+    Float originY,
+    Float dpr
+) {
+    SkCanvas *c = canvasFor(canvas);
+    const int n = (int)count;
+    if (c == NULL || n <= 0 || fontSize <= 0.0 || dpr <= 0.0) {
+        return;
+    }
+
+    const size_t stride = 20u;
+    if (data.length() < (size_t)n * stride) {
+        fprintf(
+            stderr,
+            "drift_skia_draw_glyphs_packed: 缓冲短于 %d×%zu（实际 %zu 字节）—— 整段不画\n",
+            n,
+            stride,
+            (size_t)data.length()
+        );
+        return;
+    }
+
+    const std::string key(fontKey.data(), fontKey.length());
+    sk_sp<SkTypeface> face = typefaceForKey(key);
+    if (!face) {
+        return;
+    }
+
+    const SkColor color = (SkColor)(uint32_t)rgba;
+    const double ox = (double)originX;
+    const double oy = (double)originY;
+    const double d = (double)dpr;
+
+    static std::vector<SkGlyphID> glyphs;
+    static std::vector<SkPoint> points;
+    glyphs.clear();
+    points.clear();
+
+    const char *p = data.data();
+    for (int i = 0; i < n; i++) {
+        int32_t glyphId;
+        double relX;
+        double relY;
+        memcpy(&glyphId, p, 4u);
+        memcpy(&relX, p + 4u, 8u);
+        memcpy(&relY, p + 12u, 8u);
+        p += stride;
+        if (glyphId == 0) {
+            continue;
+        }
+        glyphs.push_back((SkGlyphID)(uint32_t)glyphId);
+        points.push_back(SkPoint::Make(
+            (SkScalar)std::round((ox + relX) * d),
+            (SkScalar)std::round((oy + relY) * d)
+        ));
+    }
+    if (glyphs.empty()) {
+        return;
+    }
+
+    SkFont font(face, (SkScalar)fontSize);
+    font.setSubpixel(true);
+    font.setEdging(SkFont::Edging::kAntiAlias);
+
+    SkPaint paint;
+    paint.setAntiAlias(true);
+    paint.setColor(color);
+
+    // 与 `draw_glyphs` 同口径的 A/B 开关：`DRIFT_NO_TEXTBLOB=1` 退回逐字
+    static const bool noTextBlob = envDisabled("DRIFT_NO_TEXTBLOB");
+    if (noTextBlob) {
+        for (size_t i = 0; i < glyphs.size(); i++) {
+            c->drawGlyphs(
+                SkSpan<const SkGlyphID>(&glyphs[i], 1),
+                SkSpan<const SkPoint>(&points[i], 1),
+                SkPoint::Make(0, 0),
+                font,
+                paint
+            );
+        }
+        return;
+    }
+
+    sk_sp<SkTextBlob> blob = SkTextBlob::MakeFromPosGlyphs(
+        SkSpan<const SkGlyphID>(glyphs.data(), glyphs.size()),
+        SkSpan<const SkPoint>(points.data(), points.size()),
+        font
+    );
+    if (blob) {
+        c->drawTextBlob(blob.get(), 0, 0, paint);
+    } else {
+        fprintf(
+            stderr,
+            "drift_skia_draw_glyphs_packed: TextBlob 建不出来（%d 字形）—— 这一段不画\n",
             (int)glyphs.size()
         );
     }
