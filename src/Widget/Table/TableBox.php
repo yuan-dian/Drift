@@ -3,10 +3,10 @@ declare(strict_types=1);
 
 namespace Drift\Widget\Table;
 
-use Drift\Geometry\Rect;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderTable;
-use Drift\Rendering\ColorToken;
+use Drift\Layout\TableChrome;
+use Drift\Rendering\Color;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Element;
 use Drift\Widget\RenderBoxWidget;
@@ -25,7 +25,8 @@ use Drift\Widget\Widget;
  *   所以本控件有自己的 Element。这是"子有名字"的那个形态（无名的多子走
  *   `MultiChildElement`）。
  *
- * ★ 字段全 readonly：Widget 不可变 ⇒ 参数只会整体换新，不存在半同步。
+ * ★ 几何不变时复用旧盒（`updateRenderObject()`）：悬停 / 选中 / 焦点框只是绘制量，
+ *   就地换 `TableChrome` 即可，不丢重排边界与层缓存。
  *
  * @internal 应用只认 `Table`
  */
@@ -41,8 +42,8 @@ final class TableBox extends RenderBoxWidget
         private readonly Widget $headerChild,
         private readonly Widget $bodyChild,
         private readonly float $barOpacity,
-        private readonly ?Rect $focusRect,
-        private readonly ?Rect $headerFocusRect,
+        private readonly Color $thumb,
+        private readonly TableChrome $chrome,
     ) {
         parent::__construct();
     }
@@ -58,8 +59,8 @@ final class TableBox extends RenderBoxWidget
         Widget $headerChild,
         Widget $bodyChild,
         float $barOpacity,
-        ?Rect $focusRect = null,
-        ?Rect $headerFocusRect = null,
+        Color $thumb,
+        TableChrome $chrome,
     ): self {
         return new self(
             $offsetX,
@@ -71,8 +72,8 @@ final class TableBox extends RenderBoxWidget
             $headerChild,
             $bodyChild,
             $barOpacity,
-            $focusRect,
-            $headerFocusRect,
+            $thumb,
+            $chrome,
         );
     }
 
@@ -85,9 +86,6 @@ final class TableBox extends RenderBoxWidget
 
     public function createRenderObject(BuildContext $context): RenderBox
     {
-        // ★ 主题色由 Widget 侧查、递进构造 —— 盒不找主题（§13.2 契约）。
-        //   `Surface` 是表格底、`Chrome` 比它深一档（与 `AppBar` 同色系）、
-        //   `Border` 画表头下那条线、`Muted` 画滚动条（与 `ScrollView` 同一个）。
         return new RenderTable(
             $this->offsetX,
             $this->offsetY,
@@ -95,15 +93,40 @@ final class TableBox extends RenderBoxWidget
             $this->headerHeight,
             $this->contentHeight,
             $this->sliceOrigin,
-            $context->color(ColorToken::Surface),
-            $context->color(ColorToken::Chrome),
-            $context->color(ColorToken::Border),
-            $context->color(ColorToken::Muted),
-            $context->color(ColorToken::Accent),
-            $this->focusRect,
+            $this->thumb,
             $this->barOpacity,
-            $this->headerFocusRect,
+            $this->chrome,
         );
+    }
+
+    /**
+     * 几何一像素没变 ⇒ 复用旧盒，只把纯绘制配置写进去；否则换盒重排。
+     * 颜色由 `TableBuilder` 按主题解析好递进来，盒不找主题（§13.2 契约）。
+     */
+    #[\Override]
+    public function updateRenderObject(RenderBox $box, BuildContext $context): bool
+    {
+        if (!$box instanceof RenderTable) {
+            return false;
+        }
+
+        if (!$box->matchesGeometry(
+            $this->offsetX,
+            $this->offsetY,
+            $this->contentWidth,
+            $this->headerHeight,
+            $this->contentHeight,
+            $this->sliceOrigin,
+            $this->chrome->rowHeight,
+        )) {
+            return false;
+        }
+
+        $box->setThumb($this->thumb);
+        $box->setBarOpacity($this->barOpacity);
+        $box->setChrome($this->chrome);
+
+        return true;
     }
 
     #[\Override]

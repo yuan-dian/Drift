@@ -16,9 +16,11 @@ use Drift\Rendering\Paint;
  * 表格盒：固定表头 + 双向平移 + 双向裁剪。
  *
  * 表头与行区共享同一个 x 偏移；行虚拟化在 `TableState::build()` 里算窗口，
- * 本盒只负责"固定表头 + 平移 + 裁剪 + 滚动条"。
+ * 本盒只负责"固定表头 + 平移 + 裁剪 + 行底色 + 滚动条"。
  * ★ 偏移进子盒的 `offsetX/offsetY`，不是 paint 期的额外 `translate()`：
  *   否则 `hitTest()` 与 `absoluteOrigin()` 会比画出来的位置差一个滚动量（滚动后点击错位）。
+ * ★ 行底色（斑马 / 选中 / 悬停）画在行区子盒**之下**：交互只改 `TableChrome` 重绘，
+ *   不重建整棵行控件树。
  *
  * @internal 应用只认 `Table`
  */
@@ -52,25 +54,14 @@ final class RenderTable extends RenderBox implements ScrollBarHost
     /** 本次布局生效的表头高（可能被视口夹短；paint / hitTest 都用它） */
     private float $headerBoxH = 0.0;
 
-    /**
-     * 光标格（行区内容坐标；null = 不画）。
-     *
-     * 由 `TableState` 算好递进来：列宽只有 `resolveWidths()` 一处真相，本盒不重算。
-     */
-    private ?Rect $focusRect;
+    /** 滚动条色 */
+    private Color $thumb;
+
+    /** 行底色 / 焦点框 / 配色（纯绘制量，可就地替换） */
+    private TableChrome $chrome;
 
     /**
-     * 表头光标格（**表头区坐标**；null = 不画）。
-     *
-     * 与 `$focusRect` 互斥，但**坐标系不同**：表头 y 从 0、不随 `scrollY` 动，
-     * 所以不能合成一个字段 —— 那会让绘制端去猜"这个 rect 属于哪个裁剪区"。
-     */
-    private ?Rect $headerFocusRect;
-
-    private Color $focusInk;
-
-    /**
-     * 构造：两轴偏移 + 完整内容尺寸 + 各色 + 光标格。
+     * 构造：几何 + 滚动条 + 绘制配置。
      *
      * @param float $scrollX       横向偏移（表头与行区共享的视口坐标）
      * @param float $scrollY       纵向偏移（行区坐标）
@@ -78,13 +69,6 @@ final class RenderTable extends RenderBox implements ScrollBarHost
      * @param float $headerHeight  表头期望高
      * @param float $contentHeight 完整内容高（= 表头 + 行数 × 行高）
      * @param float $sliceOrigin   行区窗起点在完整内容里的 y
-     * @param Color $paneInk       行区背景
-     * @param Color $headerInk     表头底
-     * @param Color $borderInk     表头下方 1px 分隔线
-     * @param Color $thumb         滚动条色
-     * @param Color $focusInk      光标格描边色
-     * @param ?Rect $focusRect     光标格（行区内容坐标；null = 失焦）
-     * @param ?Rect $headerFocusRect 表头光标格（表头区坐标；null = 光标不在表头）
      */
     public function __construct(
         float $scrollX,
@@ -93,21 +77,87 @@ final class RenderTable extends RenderBox implements ScrollBarHost
         private readonly float $headerHeight,
         private readonly float $contentHeight,
         private readonly float $sliceOrigin,
-        private readonly Color $paneInk,
-        private readonly Color $headerInk,
-        private readonly Color $borderInk,
-        private readonly Color $thumb,
-        Color $focusInk,
-        ?Rect $focusRect,
-        float $barOpacity = 1.0,
-        ?Rect $headerFocusRect = null,
+        Color $thumb,
+        float $barOpacity,
+        TableChrome $chrome,
     ) {
         $this->scrollX = $scrollX;
         $this->scrollY = $scrollY;
+        $this->thumb = $thumb;
         $this->barOpacity = $barOpacity;
-        $this->focusInk = $focusInk;
-        $this->focusRect = $focusRect;
-        $this->headerFocusRect = $headerFocusRect;
+        $this->chrome = $chrome;
+    }
+
+    /**
+     * 几何与本盒现场一致吗？不一致必须换盒（`updateRenderObject()` 返回 false），
+     * 一致才允许就地替换绘制配置。
+     */
+    public function matchesGeometry(
+        float $scrollX,
+        float $scrollY,
+        float $contentWidth,
+        float $headerHeight,
+        float $contentHeight,
+        float $sliceOrigin,
+        float $rowHeight,
+    ): bool {
+        return $this->scrollX === $scrollX
+            && $this->scrollY === $scrollY
+            && $this->contentWidth === $contentWidth
+            && $this->headerHeight === $headerHeight
+            && $this->contentHeight === $contentHeight
+            && $this->sliceOrigin === $sliceOrigin
+            && $this->chrome->rowHeight === $rowHeight;
+    }
+
+    /** 纯绘制配置就地替换（值没变不重绘） */
+    public function setChrome(TableChrome $chrome): void
+    {
+        if ($chrome->equals($this->chrome)) {
+            return;
+        }
+
+        $this->chrome = $chrome;
+        $this->markPaintChanged();
+    }
+
+    public function setThumb(Color $thumb): void
+    {
+        if ($thumb->equals($this->thumb)) {
+            return;
+        }
+
+        $this->thumb = $thumb;
+        $this->markPaintChanged();
+    }
+
+    /** 悬停行（绝对行号；`null` = 无悬停）—— 只重绘，不重建树 */
+    public function setHoverRow(?int $row): void
+    {
+        if ($this->chrome->hoverRow === $row) {
+            return;
+        }
+
+        $this->chrome = $this->chrome->withHoverRow($row);
+        $this->markPaintChanged();
+    }
+
+    /** 焦点框变更（行区内容坐标 / 表头区坐标）—— 只重绘 */
+    public function setFocusRects(?Rect $focus, ?Rect $headerFocus): void
+    {
+        $oldFocus = $this->chrome->focusRect;
+        $oldHeader = $this->chrome->headerFocusRect;
+        $same = (($oldFocus === null && $focus === null)
+                || ($oldFocus !== null && $focus !== null && $oldFocus->equals($focus)))
+            && (($oldHeader === null && $headerFocus === null)
+                || ($oldHeader !== null && $headerFocus !== null && $oldHeader->equals($headerFocus)));
+
+        if ($same) {
+            return;
+        }
+
+        $this->chrome = $this->chrome->withFocusRects($focus, $headerFocus);
+        $this->markPaintChanged();
     }
 
     /**
@@ -126,6 +176,13 @@ final class RenderTable extends RenderBox implements ScrollBarHost
 
         if (!$this->hasSize()) {
             return $value;
+        }
+
+        // 存夹取后的值：盒与 State 的偏移永远同一口径（否则过冲值会在长内容变长时复活）。
+        if ($axis === Axis::Vertical) {
+            $this->scrollY = $this->appliedOffsetY();
+        } else {
+            $this->scrollX = $this->appliedOffsetX();
         }
 
         $this->applyScrollOffsets();
@@ -203,13 +260,13 @@ final class RenderTable extends RenderBox implements ScrollBarHost
      */
     public function focusRect(): ?Rect
     {
-        return $this->focusRect;
+        return $this->chrome->focusRect;
     }
 
     /** @internal 表头光标格（表头区坐标；null = 光标不在表头） */
     public function headerFocusRect(): ?Rect
     {
-        return $this->headerFocusRect;
+        return $this->chrome->headerFocusRect;
     }
 
     /** @internal 见 `ScrollBarHost` —— 表格是双轴盒，两根条都可能出现 */
@@ -395,9 +452,11 @@ final class RenderTable extends RenderBox implements ScrollBarHost
             BoxConstraints::INFINITY,
         ));
 
-        // 夹取
+        // 夹取：偏移也写回夹后值（与 `setScrollOffset()` 同一口径）。
         $this->maxScroll = max(0.0, $this->contentHeight - $viewportH);
         $this->maxScrollX = max(0.0, $this->contentWidth - $viewportW);
+        $this->scrollY = $this->appliedOffsetY();
+        $this->scrollX = $this->appliedOffsetX();
 
         // 偏移进子盒 offset（非 paint 期 translate），见类注释。
         $this->applyScrollOffsets();
@@ -420,7 +479,7 @@ final class RenderTable extends RenderBox implements ScrollBarHost
 
         $canvas->drawRect(
             new Rect(0.0, 0.0, $size->width, $size->height),
-            Paint::fill($this->paneInk),
+            Paint::fill($this->chrome->paneInk),
         );
 
         $hh = $this->headerBoxH;
@@ -428,11 +487,11 @@ final class RenderTable extends RenderBox implements ScrollBarHost
             return;
         }
 
-        $canvas->drawRect(new Rect(0.0, 0.0, $size->width, $hh), Paint::fill($this->headerInk));
+        $canvas->drawRect(new Rect(0.0, 0.0, $size->width, $hh), Paint::fill($this->chrome->headerInk));
         // 分隔线画在表头内侧最后一行像素上（不占额外空间 ⇒ 行区起点不偏移）。
         $canvas->drawRect(
             new Rect(0.0, $hh - 1.0, $size->width, 1.0),
-            Paint::fill($this->borderInk),
+            Paint::fill($this->chrome->borderInk),
         );
     }
 
@@ -454,7 +513,7 @@ final class RenderTable extends RenderBox implements ScrollBarHost
             $canvas->pushClip(new Rect(0.0, 0.0, $size->width, $hh));
             $this->paintChildAt($canvas, $header);
             // 表头光标框：同一裁剪区、同一段描边代码，只是基准 y 为 0、不随竖滚
-            $this->paintFocusRing($canvas, $this->headerFocusRect, 0.0, $this->appliedOffsetX(), 0.0);
+            $this->paintFocusRing($canvas, $this->chrome->headerFocusRect, 0.0, $this->appliedOffsetX(), 0.0);
             $canvas->popClip();
             $canvas->restore();
         }
@@ -463,10 +522,12 @@ final class RenderTable extends RenderBox implements ScrollBarHost
         if ($body !== null && $size->height > $hh) {
             $canvas->save();
             $canvas->pushClip(new Rect(0.0, $hh, $size->width, $size->height - $hh));
+            // 行底色在行区子盒之下：子盒是重绘边界，悬停只重绘本盒而不重建树。
+            $this->paintRowBands($canvas);
             $this->paintChildAt($canvas, $body);
 
             // 光标框画在行区内容之上、回到视口坐标：内容→屏幕 = 减偏移、加表头高。
-            $this->paintFocusRing($canvas, $this->focusRect, $hh, $this->appliedOffsetX(), $this->appliedOffsetY());
+            $this->paintFocusRing($canvas, $this->chrome->focusRect, $hh, $this->appliedOffsetX(), $this->appliedOffsetY());
 
             $canvas->popClip();
             $canvas->restore();
@@ -480,6 +541,58 @@ final class RenderTable extends RenderBox implements ScrollBarHost
         }
         $canvas->popClip();
         $canvas->restore();
+    }
+
+    /**
+     * 行底色：整行选中 > 悬停 > 斑马（与旧 `TableBuilder::rowBackground()` 同序）。
+     * 只画视口内、且在当前行窗口内的行；坐标由内容坐标直接换到本盒视口坐标。
+     */
+    private function paintRowBands(Canvas $canvas): void
+    {
+        $chrome = $this->chrome;
+        $rowH = $chrome->rowHeight;
+        $size = $this->size;
+        if ($rowH <= 0.0 || $size === null || $this->body === null) {
+            return;
+        }
+
+        $boundaryH = $this->headerHeight;
+        $rowCount = (int) \round(\max(0.0, $this->contentHeight - $boundaryH) / $rowH);
+        if ($rowCount <= 0) {
+            return;
+        }
+
+        $top = $this->headerBoxH;
+        $viewH = $size->height - $top;
+        if ($viewH <= 0.0) {
+            return;
+        }
+
+        $offsetY = $this->appliedOffsetY();
+        $offsetX = $this->appliedOffsetX();
+        $first = (int) \floor($offsetY / $rowH);
+        $last = (int) \ceil(($offsetY + $viewH) / $rowH);
+        $first = $first < 0 ? 0 : $first;
+        $last = $last > $rowCount ? $rowCount : $last;
+        $x = -$offsetX;
+        $w = $this->contentWidth;
+
+        for ($i = $first; $i < $last; $i++) {
+            if (isset($chrome->selectedRows[$i])) {
+                $ink = $chrome->selectedInk;
+            } elseif ($chrome->hoverRow === $i) {
+                $ink = $chrome->hoverInk;
+            } elseif ($chrome->striped && ($i & 1) === 1) {
+                $ink = $chrome->stripeInk;
+            } else {
+                continue;
+            }
+
+            $canvas->drawRect(
+                new Rect($x, $top + $i * $rowH - $offsetY, $w, $rowH),
+                Paint::fill($ink),
+            );
+        }
     }
 
     /**
@@ -504,7 +617,7 @@ final class RenderTable extends RenderBox implements ScrollBarHost
 
         // 格子比描边还窄时按半宽收敛（否则左右两条叠成一片实心，像选中）。
         $t = min(self::FOCUS_RING_W, $w / 2.0, $h / 2.0);
-        $paint = Paint::fill($this->focusInk);
+        $paint = Paint::fill($this->chrome->focusInk);
 
         $canvas->drawRect(new Rect($x, $y, $w, $t), $paint);
         $canvas->drawRect(new Rect($x, $y + $h - $t, $w, $t), $paint);

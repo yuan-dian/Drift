@@ -493,13 +493,16 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
             $this->editSession->setTextDragging(false);
         }
 
-        $this->setState(function () use ($focused): void {
-            $this->hasFocus = $focused;
-        });
+        $this->hasFocus = $focused;
 
         if ($focused) {
             // 光标可能在视口外（上次滚走过 / 行了变化）⇒ 进来就把它带回来
             $this->revealFocus();
+        }
+
+        // 焦点只影响描边：直接改盒（不重建、不重排）；还没几何时才标脏等下帧。
+        if (!$this->syncFocusRing()) {
+            $this->markDirty();
         }
     }
 
@@ -751,12 +754,45 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
         return [$spec->rowCount(), \count($spec->columns)];
     }
 
-    /** 光标落点 + 标脏。`$headerCol` 非 null ⇒ 光标在表头（`null` ⇒ 回行区，行号列号不动则传现值）。 */
+    /**
+     * 光标落点 + 刷新焦点框。只改盒上的描边（不重建、不重排）；
+     * 还没布局过（无几何/无盒）才标脏由下帧 build 补上。
+     */
     private function moveCursor(int $row, int $col, ?int $headerCol = null): void
     {
-        $this->setState(function () use ($row, $col, $headerCol): void {
-            $this->placeCursor($row, $col, $headerCol);
-        });
+        $this->placeCursor($row, $col, $headerCol);
+
+        if (!$this->syncFocusRing()) {
+            $this->markDirty();
+        }
+    }
+
+    /** 把当前光标/焦点状态推到 `RenderTable` 的焦点框（返回 false = 还没有盒或几何） */
+    private function syncFocusRing(): bool
+    {
+        $box = $this->element()?->effectiveBoxOf(RenderTable::class);
+        $g = $this->geometry;
+        if (!$box instanceof RenderTable || $g === null) {
+            return false;
+        }
+
+        if (!$this->hasFocus) {
+            $box->setFocusRects(null, null);
+
+            return true;
+        }
+
+        $headerCol = $this->cursor->headerCol();
+        if ($headerCol !== null) {
+            $box->setFocusRects(null, $g->headerRect($headerCol));
+
+            return true;
+        }
+
+        $pos = $this->cursor->position();
+        $box->setFocusRects($g->cellRect($pos['row'], $pos['col']), null);
+
+        return true;
     }
 
     /** 把光标格移到 `(row, col)`（夹取后）；不动选择，只动光标 */
@@ -1549,17 +1585,16 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
 
     // ── 指针（悬停 / 拖选 / 多击；拖选刻意不逐帧上报）──────────────────────
 
-    /** 悬停进入/离开——只在**目标真的变了**时才 setState（指针在一行内移动不重建） */
-    public function rowHover(string|int $key, bool $entered): void
+    /** 悬停进入/离开——只在**目标真的变了**时推给盒重绘（不重建、不重排） */
+    public function rowHover(string|int $key, int $index, bool $entered): void
     {
         if ($entered) {
             if ($this->hoverKey === $key) {
                 return;
             }
 
-            $this->setState(function () use ($key): void {
-                $this->hoverKey = $key;
-            });
+            $this->hoverKey = $key;
+            $this->pushHoverRow($index);
 
             return;
         }
@@ -1569,9 +1604,17 @@ final class TableState extends State implements Scrollable, ScrollMetrics, Edita
             return;
         }
 
-        $this->setState(function (): void {
-            $this->hoverKey = null;
-        });
+        $this->hoverKey = null;
+        $this->pushHoverRow(null);
+    }
+
+    /** 把悬停行推到盒（`null` = 无悬停）；盒不在 ⇒ 下帧 build 会按 `hoverKey` 重新算 */
+    private function pushHoverRow(?int $row): void
+    {
+        $box = $this->element()?->effectiveBoxOf(RenderTable::class);
+        if ($box instanceof RenderTable) {
+            $box->setHoverRow($row);
+        }
     }
 
     public function hoverKey(): string|int|null

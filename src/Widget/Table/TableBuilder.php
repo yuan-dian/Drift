@@ -10,7 +10,9 @@ use Drift\Geometry\Rect;
 use Drift\Input\CursorShape;
 use Drift\Input\PointerEvent;
 use Drift\Input\SemanticsRole;
+use Drift\Layout\TableChrome;
 use Drift\Rendering\Color;
+use Drift\Rendering\ColorToken;
 use Drift\Text\TextAlign;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Column;
@@ -51,14 +53,18 @@ final class TableBuilder
     /**
      * 本帧的交互态快照（拖动区间 / 悬停行 / 主题）——一帧只取一次。
      *
-     * ★ 原先在 `rowBackground()` 每行、`cellTint()` 每格现问宿主：`dragCellRange()`
-     *   每次还新建数组，可见区一帧就是几百次调用。交互态在 build 期内不会变。
+     * ★ 一次取齐：交互态在 build 期内不会变，逐行/逐格现问宿主会让可见区一帧几百次调用。
      */
     private ?array $dragCellRange;
 
     private ?array $dragRowSpan;
 
     private string|int|null $hoverKey;
+
+    /** @var array<int, true> 整行选中的绝对行号集（交给 `RenderTable` 画底色） */
+    private array $selectedRows = [];
+
+    private ?int $hoverRow = null;
 
     /** 本帧表格配色（解析成 Rendering 的 `Color` 落字段；Widget 层不得 import Theme） */
     private Color $selectedFill;
@@ -85,7 +91,7 @@ final class TableBuilder
         $this->hoverKey = $host->hoverKey();
     }
 
-    /** 一帧的总装：表头 + 行区 → `TableBox`（含两个互斥的焦点框）。 */
+    /** 一帧的总装：表头 + 行区 → `TableBox`（行底色/焦点框随 `TableChrome` 进盒）。 */
     public function build(BuildContext $ctx, float $barOpacity): Widget
     {
         // 主题解析一帧一次：颜色落到字段，后续每行 / 每格不再回调主题。
@@ -98,26 +104,41 @@ final class TableBuilder
         $this->divider = $palette->divider($theme);
         $this->activeDivider = $palette->activeDivider($theme);
 
+        $header = $this->headerRow();
+        $body = $this->buildBody($ctx);
+        $chrome = new TableChrome(
+            $this->g->rowHeight,
+            $this->spec->striped,
+            $this->selectedRows,
+            $this->hoverRow,
+            $ctx->color(ColorToken::Surface),
+            $ctx->color(ColorToken::Chrome),
+            $ctx->color(ColorToken::Border),
+            $ctx->color(ColorToken::Accent),
+            $this->stripedFill,
+            $this->hoverFill,
+            $this->selectedFill,
+            $this->focusRect(),
+            $this->headerFocusRect(),
+        );
+
         return TableBox::make(
             $this->g->offsetX,
             $this->g->offsetY,
             $this->g->contentW,
             $this->g->headerHeight,
             $this->g->contentH,
-            // 窗的起点 = 行区内容坐标里"第 rowFirst 行"的 y —— 与 `RenderScrollView`
-            // 的 `sliceOrigin` 同一含义（**行区**坐标，不含表头高；见 `TableGeometry::$bodyH`）。
+            // 窗的起点 = 行区内容坐标里"第 rowFirst 行"的 y（不含表头高）。
             $this->g->rowFirst * $this->g->rowHeight,
-            $this->headerRow(),
-            $this->buildBody($ctx),
+            $header,
+            $body,
             $barOpacity,
-            $this->focusRect(),
-            $this->headerFocusRect(),
+            $ctx->color(ColorToken::Muted),
+            $chrome,
         );
     }
 
-    /**
-     * 行区：只造窗口内的行，每行 = 格子 ＋ 行容器装饰。
-     */
+    /** 行区：只造窗口内的行；行底色（选中 / 悬停 / 斑马）交给 `RenderTable` 画。 */
     private function buildBody(BuildContext $ctx): Widget
     {
         $spec = $this->spec;
@@ -125,9 +146,7 @@ final class TableBuilder
         $model = $spec->model;
         $columns = $spec->columns;
         $spacing = $g->spacing;
-        // 交互行 = 可选中 / 有 tap / 有可编辑列；都没有 ⇒ 纯展示表，不挂 hover、不算 key。
-        // 可编辑列必须算进来：双击进编辑走行容器 pointer，行不交互 ⇒ `editable()`
-        // 声明了却进不去（不报错，只有 Tab+Enter 能用）。
+        // 交互行 = 可选中 / 有 tap / 有可编辑列；都没有 ⇒ 纯展示表不挂 hover、不算 key。
         $interactive = $spec->interactive();
 
         $lines = [];
@@ -135,10 +154,22 @@ final class TableBuilder
             $row = $model->rowAt($i);
             $rowKey = null;
 
-            // 行身份按需算：`rowKey()` 是应用模型的回调，纯展示表不该付这笔钱；
-            // 编辑中的表也要算（定位靠 row key），即使 `$interactive` 为 false。
+            // 行身份按需算：纯展示表不付回调钱；编辑中也要算（定位靠 row key）。
             if (($interactive || $this->draft !== null) && $spec->hasIdentity) {
                 $rowKey = $model->rowKey($i);
+            }
+
+            if ($spec->selectionBehavior === TableSelectionBehavior::Rows) {
+                $span = $this->dragRowSpan;
+                if ($span !== null && $i >= $span[0] && $i <= $span[1]) {
+                    $this->selectedRows[$i] = true;
+                } elseif ($rowKey !== null && $this->selection !== null && $this->selection->has($rowKey)) {
+                    $this->selectedRows[$i] = true;
+                }
+            }
+
+            if ($rowKey !== null && $this->hoverKey === $rowKey) {
+                $this->hoverRow = $i;
             }
 
             $cells = [];
@@ -147,39 +178,26 @@ final class TableBuilder
                     $this->cellContent($ctx, $row, $i, $columns[$j], $rowKey),
                     $g->widths[$j],
                     $columns[$j],
-                    // ★ 格级选中的底色按格加在这一层：`cellBuilder` 完全不知道
-                    //   自己被选中（加选择不用改每列 cell）。
                     $this->cellTint($i, $j, $rowKey, $columns[$j]->keyName()),
                 );
             }
 
-            // ★ key = **绝对序号**（不是窗内序号）：窗口滑动一格时第 k 行仍是第 k 行
-            //   ⇒ diff 只增删两端各一个 Element，中间全部复用（同 LazyListState）。
-            $rowWidget = Row::make()->children($cells)->spacing($spacing)->cross(FlexAlign::Center);
-
-            // 被裁掉的前缀列用左内边距撑住（`colLeading`）：否则横向越滚越偏。
-            // 用内边距而非 `SizedBox` 占位：`Row` 的 spacing 会在占位与首格间多添一个 gap。
-            if ($g->colLeading > 0.0) {
-                $rowWidget = $rowWidget->padding(EdgeInsets::only(left: $g->colLeading));
-            }
-
-            $line = SizedBox::make($rowWidget)
+            // key = 绝对序号：窗口滑动时 diff 只增删两端，中间全部复用（同 LazyListState）。
+            $line = Row::make()
+                ->children($cells)
+                ->spacing($spacing)
+                ->cross(FlexAlign::Center)
                 ->width($g->contentW)
                 ->height($g->rowHeight)
                 ->key($i);
 
-            $bg = $this->rowBackground($i, $rowKey);
-            if ($bg !== null) {
-                $line = $line->background($bg);
+            // 被裁掉的前缀列用左内边距撑住（colLeading），否则横向越滚越偏。
+            if ($g->colLeading > 0.0) {
+                $line = $line->padding(EdgeInsets::only(left: $g->colLeading));
             }
 
             if ($interactive) {
-                // 行级输入声明挂在行容器（不是每个 cell）：`hover()` / `pointer()` 沿父链
-                // 找最深声明者 ⇒ cell 里的按钮自己声明时自然赢。
-                //
-                // 必须 `ownsPress: true`：行没有激活语义，不抢按下则回调收不到 down；
-                // 捕获期派发固定给两参 `(PointerEvent, Element)`，少一个 AOT 下 Fatal
-                // （被捕获期 try/catch 接住 ⇒ 现象是整页错误占位）。
+                // 行级输入挂行容器（不是每格）：cell 里的按钮自己声明时自然赢。
                 $line = $line->pointer(
                     function (PointerEvent $event, Element $self) use ($row, $i): ?CursorShape {
                         $this->host->rowPointer($row, $i, $event);
@@ -190,16 +208,13 @@ final class TableBuilder
                 );
 
                 if ($rowKey !== null) {
-                    $line = $line->hover(function (bool $entered) use ($rowKey): void {
-                        $this->host->rowHover($rowKey, $entered);
+                    $line = $line->hover(function (bool $entered) use ($rowKey, $i): void {
+                        $this->host->rowHover($rowKey, $i, $entered);
                     });
                 }
             }
 
-            // 语义声明放在链末尾只是阅读顺序 —— `background()` / `pointer()` / `hover()`
-            // 都 `return $this`（实测三处同一实例），先声明也读得到。
-            // 真正的约束是**只有"可选中 + 整行选择"才声明**：纯展示表挂
-            // `SelectionItemPattern` 是假承诺；格级行为下整行报"已选"与画面只亮两格矛盾。
+            // 只有"可选中 + 整行选择"才声明语义选中态（格级行为下整行报已选与画面矛盾）。
             if ($this->selection !== null && $rowKey !== null) {
                 $line->semantics(
                     SemanticsRole::Row,
@@ -214,35 +229,6 @@ final class TableBuilder
         }
 
         return Column::make()->children($lines);
-    }
-
-    /**
-     * 行的底色：选中 > 悬停 > 斑马，都不适用才 `null`（透出表格底）。
-     * 三态合成在一处：行容器只收一个颜色，`cellBuilder` 不知道自己被选中。
-     * 不叠加（选中色 + 悬停色）：叠出的颜色在两套主题下都不可控。
-     */
-    private function rowBackground(int $index, string|int|null $key): ?Color
-    {
-        // ★ 格级行为下，拖动与选中都按**格**染（见 `cellTint()`）—— 整行不再染，
-        //   否则"选了 2 格"会表现成"整行都选中了"，那是另一套语义。
-        if ($this->spec->selectionBehavior === TableSelectionBehavior::Rows) {
-            // ★ 拖动中的区间**压过**受控选中集：选区是受控的（应用收到上报才会变），
-            //   而拖动中刻意不逐帧上报 ⇒ 不叠这一层的话高亮不跟手。
-            $span = $this->dragRowSpan;
-            if ($span !== null && $index >= $span[0] && $index <= $span[1]) {
-                return $this->selectedFill;
-            }
-
-            if ($key !== null && $this->selection !== null && $this->selection->has($key)) {
-                return $this->selectedFill;
-            }
-        }
-
-        if ($key !== null && $this->hoverKey === $key) {
-            return $this->hoverFill;
-        }
-
-        return $this->spec->striped && $index % 2 === 1 ? $this->stripedFill : null;
     }
 
     /**
@@ -445,14 +431,34 @@ final class TableBuilder
     }
 
     /**
-     * 一格的容器：**定宽 + 左右内边距 + 可选对齐**。
+     * 一格的容器：**定宽 + 左右内边距 + 可选对齐 + 可选选中底色**。
      *
-     * ★ 对齐用 `Spacer` 推开而不是改文本样式：`cell()` 给的是任意 Widget，
-     *   改不到它内部的 `Text`。★ `Start`（绝大多数列）**零额外包装**。
+     * ★ `Text`、未封存、未带修饰 ⇒ 直接落在文本盒的 `mods` 上（`align()` 改文本对齐），
+     *   省掉 `SizedBox`/`Padding`/`Row+Spacer` 壳节点；其余任意控件保留旧包装
+     *   （`cell()` 可能自带尺寸语义 / 共享已挂载实例，对齐只能靠 `Spacer`）。
+     * ★ 修饰就地写 ⇒ 先 `clone` 一份自己的副本：`cell()` 可以返回复用的 `Text`，
+     *   直接改会把宽/内边距串到别格、下次 build 还多包一层（见 `Widget::__clone()`）。
      */
     private function cellShell(Widget $content, float $width, TableColumn $column, ?Color $tint = null): Widget
     {
         $align = $column->alignMode();
+
+        if ($content instanceof Text && !$content->isSealed() && $content->mods()->isDefault()) {
+            $content = clone $content;
+
+            if ($align !== TextAlign::Start) {
+                $content = $content->align($align);
+            }
+
+            $pad = $column->paddingX();
+            if ($pad > 0.0) {
+                $content = $content->padding(EdgeInsets::symmetric($pad, 0.0));
+            }
+
+            $content = $content->width($width);
+
+            return $tint === null ? $content : $content->background($tint);
+        }
 
         if ($align === TextAlign::End) {
             return $this->paddedCell(
@@ -475,7 +481,7 @@ final class TableBuilder
         return $this->paddedCell($content, $width, $column, $tint);
     }
 
-    /** 内边距 + 定宽（`0` 内边距时省掉一层 `Padding`）+ 可选选中底色 */
+    /** 非 `Text` 格的包装：内边距 + 定宽（`0` 内边距时省掉一层 `Padding`）+ 可选选中底色 */
     private function paddedCell(Widget $inner, float $width, TableColumn $column, ?Color $tint = null): Widget
     {
         $pad = $column->paddingX();
@@ -485,8 +491,7 @@ final class TableBuilder
             $box = SizedBox::make(Padding::make($inner)->symmetric($pad, 0.0))->width($width);
         }
 
-        // ★ 底色加在**格子这一层**（不是内层内容）：内边距与对齐都在它里面，
-        //   选中色因此正好铺满"这一格"，不会溢到列间缝隙。
+        // 底色加在格子这一层：内边距与对齐都在它里面，选中色正好铺满这一格。
         return $tint === null ? $box : $box->background($tint);
     }
 

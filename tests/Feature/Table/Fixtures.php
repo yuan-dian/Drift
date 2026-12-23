@@ -20,7 +20,6 @@ use Drift\Rendering\RecordingCanvas;
 use Drift\Widget\Column;
 use Drift\Widget\Element;
 use Drift\Widget\Row;
-use Drift\Widget\SizedBox;
 use Drift\Widget\Stack;
 use Drift\Widget\StatefulElement;
 use Drift\Widget\Table\Table;
@@ -202,13 +201,12 @@ final class Fixtures
         return $out;
     }
 
-    /** 按行的身份标识找行盒（`SizedBox` 的 `identity()` 就是行下标） */
+    /** 按行的身份标识找行盒（行容器的 `identity()` 就是行下标） */
     public static function rowBoxOf(Element $root, int $index): ?RenderBox
     {
         $el = findElement(
             $root,
-            static fn(Element $e): bool => $e->widget() instanceof SizedBox
-                && $e->widget()->identity()?->value === $index,
+            static fn(Element $e): bool => $e->widget()->identity()?->value === $index,
         );
         $box = $el?->effectiveBox();
 

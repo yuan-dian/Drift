@@ -91,6 +91,25 @@ final class MetricsCacheTest extends TestCase
         self::assertSame($hot, $p->layout('hot', $style, 400.0), '上一代里的常用键仍要命中');
     }
 
+    public function testAdvanceIsCachedAndBounded(): void
+    {
+        $p = $this->provider();
+        $style = TextStyle::of(14.0);
+
+        $first = $p->advance('hello', $style);
+        $again = $p->advance('hello', $style);
+        self::assertSame($first, $again);
+        self::assertSame(1, $p->cachedCount(), 'advance 命中缓存（不重复塑形）');
+
+        for ($i = 0; $i < 1500; $i++) {
+            $p->advance('t' . $i, $style);
+        }
+        self::assertLessThanOrEqual(1024, $p->cachedCount(), '单行宽度缓存同样有界');
+
+        $p->clearCache();
+        self::assertSame(0, $p->cachedCount(), 'clearCache 一并清掉宽度缓存');
+    }
+
     public function testClearCacheDropsBothGenerations(): void
     {
         $p = $this->provider();

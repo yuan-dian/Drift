@@ -9,12 +9,13 @@ use Drift\Rendering\ColorToken;
 use Drift\Text\FontSlant;
 use Drift\Text\FontWeight;
 use Drift\Text\FontWidth;
+use Drift\Text\TextAlign;
 use Drift\Text\TextRole;
 use Drift\Text\TextStyle;
 use Drift\Widget\TextStyleSpec;
 
 /**
- * 文本外观的写侧：18 个链式 setter，落到一份 {@see TextStyleSpec}。
+ * 文本外观的写侧：链式 setter，落到一份 {@see TextStyleSpec}。
  *
  * ★ 声明只存一份（`$textSpec`），派生只在一处（`TextStyleSpec::resolve()`）⇒
  *   "加一根轴要改 5 个地方"退化成两处：这里加一个 setter、spec 里加一个 `with*`。
@@ -60,6 +61,9 @@ trait TextStyleSetters
 
     /** 显式书写方向（默认跟随 `Directionality` 语境） */
     public function direction(TextDirection $direction): static { return $this->edit(static fn (TextStyleSpec $s): TextStyleSpec => $s->withDirection($direction)); }
+
+    /** 内容盒内的水平对齐；需有界宽（如 `->width(W)`），`INF` 宽度不生效 */
+    public function align(TextAlign $align): static { return $this->edit(static fn (TextStyleSpec $s): TextStyleSpec => $s->withAlign($align)); }
 
     /** 声明的角色（未设 ⇒ `Unset`，由主题给默认） */
     public function role(): TextRole

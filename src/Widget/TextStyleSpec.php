@@ -10,6 +10,7 @@ use Drift\Text\FontSlant;
 use Drift\Text\FontWeight;
 use Drift\Text\FontWidth;
 use Drift\Text\TextRole;
+use Drift\Text\TextAlign;
 use Drift\Text\TextStyle;
 
 /**
@@ -21,7 +22,7 @@ use Drift\Text\TextStyle;
  * ★ 不可变 ⇒ 整体替换、可共享。`ReactiveText` 转交给内部 `Text` 直接传指针，
  *   不必逐轴 replay（那种复写在加轴时必然漂移）。
  * ★ {@see applyTo()} 是纯函数：逐轴矩阵不碰 `BuildContext`，一张表就能判完。
- * ★ 应用不直接传它：公开面只有 `TextStyleSetters` 那 12 个链式方法（A165），本类
+ * ★ 应用不直接传它：公开面只有 `TextStyleSetters` 的链式方法（A165），本类
  *   只是它们的载体 —— 再开一个"传整份 spec"的入口就是同一件事的第二种写法。
  *
  * @internal
@@ -51,6 +52,8 @@ final class TextStyleSpec
         public readonly ?ColorToken $tone = null,
         /** 显式书写方向；`null` = 跟随 `Directionality` 语境 */
         public readonly ?TextDirection $direction = null,
+        /** 内容盒内的水平对齐（需有界宽；`INF` 宽度不生效） */
+        public readonly ?TextAlign $align = null,
     ) {
     }
 
@@ -132,6 +135,11 @@ final class TextStyleSpec
         return $this->copy(['direction' => $direction]);
     }
 
+    public function withAlign(TextAlign $align): self
+    {
+        return $this->copy(['align' => $align]);
+    }
+
     /**
      * 逐轴覆盖：**只落"设过的"**（`0` / `false` 也是设过）。
      *
@@ -187,6 +195,10 @@ final class TextStyleSpec
             $style = $style->withDirection($this->direction);
         }
 
+        if ($this->align !== null) {
+            $style = $style->withAlign($this->align);
+        }
+
         return $style;
     }
 
@@ -212,6 +224,7 @@ final class TextStyleSpec
             $changes['color'] ?? $this->color,
             $changes['tone'] ?? $this->tone,
             $changes['direction'] ?? $this->direction,
+            $changes['align'] ?? $this->align,
         );
     }
 }

@@ -10,8 +10,8 @@ use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Input\PointerEvent;
 use Drift\Rendering\Color;
+use Drift\Rendering\ColorToken;
 use Drift\Widget\Element;
-use Drift\Widget\SizedBox;
 use Drift\Widget\Table\TableSelectionMode;
 
 /**
@@ -54,8 +54,13 @@ final class DragSelectTest extends SmokeTestCase
         $app->dispatchInput(PointerEvent::move(150.0, self::y(4)), 1100.0);
         $this->tick($app);
 
-        $midBg = self::rowBgOf($app->root(), 3);
+        $midPx = self::rowPixelOf($app->root(), 3);
         $midNotify = $host->notifyCount;
+        $theme = $app->theme();
+        $expectedMid = self::over(
+            $theme->color(ColorToken::Surface),
+            $theme->tableTheme()->selectedFill($theme),
+        );
 
         check(
             'Table · 拖动框选：拖动中**不逐帧上报**（只有按下那一次）',
@@ -64,8 +69,12 @@ final class DragSelectTest extends SmokeTestCase
         );
         check(
             'Table · 拖动框选：拖过的行立刻高亮（受控值还没变 ⇒ 靠拖动区间自己画）',
-            $midBg !== null && $midBg->a === 36,
-            $midBg === null ? '无底色' : 'alpha=' . $midBg->a,
+            $midPx !== null && $midPx->equals($expectedMid),
+            $midPx === null ? '无表格' : \sprintf(
+                'rgb(%d,%d,%d) 期望 rgb(%d,%d,%d)',
+                $midPx->r, $midPx->g, $midPx->b,
+                $expectedMid->r, $expectedMid->g, $expectedMid->b,
+            ),
         );
 
         $app->dispatchInput(PointerEvent::up(150.0, self::y(4)), 1150.0);
@@ -156,12 +165,17 @@ final class DragSelectTest extends SmokeTestCase
         $app->dispatchInput(PointerEvent::up(150.0, self::y(1)), 1200.0);
         $this->tick($app);
 
-        $bg = self::rowBgOf($app->root(), 4);
+        $px = self::rowPixelOf($app->root(), 4);
+        $pane = $app->theme()->color(ColorToken::Surface);
 
         check(
-            'Table · 拖动框选：松手后行 4（没被选中、也没斑马）不再有底色 —— 拖动区间不残留',
-            $bg === null,
-            $bg === null ? '无底色' : '仍有底色',
+            'Table · 拖动框选：松手后行 4（没被选中、也没斑马）回到表格底 —— 拖动区间不残留',
+            $px !== null && $px->equals($pane),
+            $px === null ? '无表格' : \sprintf(
+                'rgb(%d,%d,%d) 期望 rgb(%d,%d,%d)',
+                $px->r, $px->g, $px->b,
+                $pane->r, $pane->g, $pane->b,
+            ),
         );
 
         $this->flushChecks();
@@ -203,15 +217,31 @@ final class DragSelectTest extends SmokeTestCase
         return Fixtures::HEADER_H + Fixtures::ROW_H * $index + Fixtures::ROW_H / 2.0;
     }
 
-    /** 行容器的底色（`null` = 没底色 / 该行没造出来） */
-    private static function rowBgOf(Element $root, int $index): ?Color
+    /**
+     * 行底色的采样像素（取行中心右侧空白 x=305；`null` = 没有表格盒）。
+     * 行底色由 `RenderTable` 画在行区子盒之下，不再挂在行控件上。
+     */
+    private static function rowPixelOf(Element $root, int $index): ?Color
     {
-        $element = findElement(
-            $root,
-            static fn(Element $e): bool => $e->widget() instanceof SizedBox
-                && $e->widget()->identity()?->value === $index,
-        );
+        $box = Fixtures::boxOf($root);
+        if ($box === null) {
+            return null;
+        }
 
-        return $element?->widget()->mods()->boxSpec()?->background;
+        return Fixtures::rasterOf($box, 320, 240)->pixelAt(305, (int) self::y($index));
+    }
+
+    /** 按渲染器同口径把半透明 `$top` 叠到 `$base` 上（`RasterCanvas::blend()`） */
+    private static function over(Color $base, Color $top): Color
+    {
+        $a = $top->a;
+        $inv = 255 - $a;
+
+        return Color::fromRgba(
+            (int) \round(($top->r * $a + $base->r * $inv) / 255),
+            (int) \round(($top->g * $a + $base->g * $inv) / 255),
+            (int) \round(($top->b * $a + $base->b * $inv) / 255),
+            \min(255, $a + (int) \round($base->a * $inv / 255)),
+        );
     }
 }

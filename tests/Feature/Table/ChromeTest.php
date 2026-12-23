@@ -5,11 +5,9 @@ namespace Drift\Dev\Tests\Feature\Table;
 
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\Axis;
-use Drift\Layout\RenderFlex;
 use Drift\Layout\ScrollBarHost;
 use Drift\Rendering\ColorToken;
 use Drift\Theme\ThemeData;
-use Drift\Widget\Element;
 
 /**
  * 表格的**外观层**：斑马行、滚动条可见性、以及"画出来的位置"。
@@ -38,37 +36,23 @@ use Drift\Widget\Element;
  */
 final class ChromeTest extends SmokeTestCase
 {
-    /** `RenderTable` 的行区（= `Column` 的盒），取不到返回 null */
-    private static function bodyOf(Element $root): ?RenderFlex
-    {
-        $el = findElement(
-            $root,
-            static fn(Element $e): bool => $e->widget() instanceof \Drift\Widget\Column,
-        );
-        $box = $el?->renderObject();
-
-        return $box instanceof RenderFlex ? $box : null;
-    }
-
     public function testZebraOnlyOnOddRows(): void
     {
-        // ★ 必须用未滚动的小表（见类注释的"顺序陷阱"）
+        // 行底色由 RenderTable 画（不在行控件上挂 background）；斑马只给奇数行。
         $root = Fixtures::mount(Fixtures::build(2));
-        $body = self::bodyOf($root);
-        $line0 = $body?->children()[0] ?? null;
-        $line1 = $body?->children()[1] ?? null;
+        $raster = Fixtures::rasterOf(Fixtures::boxOf($root), 320, 240);
+        $surfaceInk = ThemeData::light()->color(ColorToken::Surface);
+        $paneInk = ThemeData::light()->color(ColorToken::Pane);
 
+        $row0 = $raster->pixelAt(305, 50);
+        $row1 = $raster->pixelAt(305, 90);
         check(
-            'Table · 斑马行只给奇数行（第 0 行无背景、第 1 行有）',
-            $line0 !== null && $line1 !== null
-                && $line0->mods()?->hasVisual() === false
-                && $line1->mods()?->hasVisual() === true,
-            \sprintf(
-                '%s / %s',
-                $line0?->mods()?->hasVisual() === true ? '有' : '无',
-                $line1?->mods()?->hasVisual() === true ? '有' : '无',
-            ),
+            'Table · 斑马行只给奇数行（第 0 行透出表格底、第 1 行是斑马色）',
+            $row0->equals($surfaceInk) && $row1->equals($paneInk),
+            \sprintf('%s / %s', Fixtures::pxOf($raster, 305, 50), Fixtures::pxOf($raster, 305, 90)),
         );
+
+        $this->flushChecks();
     }
 
     public function testNoScrollBarWhenContentFits(): void

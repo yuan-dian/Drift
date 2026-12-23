@@ -10,6 +10,7 @@ use Drift\Layout\RenderText;
 use Drift\Theme\ThemeData;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Text;
+use Drift\Text\TextAlign;
 use Drift\Text\TextRole;
 use Drift\Text\TextStyle;
 
@@ -159,6 +160,19 @@ final class TextTest extends SmokeTestCase
             $box instanceof RenderText
                 ? \sprintf('%d / %s', $box->style()->maxLines, $box->style()->ellipsize ? 'true' : 'false')
                 : '不是 RenderText',
+        );
+
+        $this->flushChecks();
+    }
+
+    public function testAlignReachesTextStyle(): void
+    {
+        $box = Text::make('右侧')->align(TextAlign::End)->createRenderObject(smokeContext());
+
+        check(
+            'Text · align() 活到渲染盒样式（对齐进 TextStyle，参与排版缓存键）',
+            $box instanceof RenderText && $box->style()->align === TextAlign::End,
+            $box instanceof RenderText ? $box->style()->align->value : '不是 RenderText',
         );
 
         $this->flushChecks();

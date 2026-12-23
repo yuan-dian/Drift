@@ -28,6 +28,8 @@ Text::make('标题')->title()->style(TextStyle::of(22.0));       // 整份替换
 
 "没设"与"设成默认值"是两件事：`maxLines(0)` 表示不限行、`bold(false)` 表示不粗，它们都是能声明出来的取值，不会被当成"没设"。`Text` / `ReactiveText` / `LiveText` / `RichText` 共用这一份声明（`TextStyleSetters` + `TextStyleSpec`），所以段落级样式在富文本上同样可用，`Span` 仍只给增量。
 
+- **水平对齐**：`Text::make(...)->align(TextAlign::End)` 写进 `TextStyle::$align`（参与排版缓存键，多行逐行对齐），需有界宽（如 `->width(200)`）；`INF` 宽度时对齐偏移恒 0。表格的 `field()` 列与返回裸 `Text` 的 `cell()` 列同样走这条（列 `align()` 不再套 `Row`+`Spacer`）。
+
 要**同一行里多处换色**用 `RichText` + `Span`，别给 `Text` 塞数组。
 
 `Text` 是纯展示，不进语义树（叶子内容不给角色）；可访问名由包住它的按钮给。可编辑用 `TextField` / `TextArea`，它们有 `TextFieldState` 与 IME。

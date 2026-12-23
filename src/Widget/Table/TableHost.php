@@ -56,7 +56,8 @@ interface TableHost
     /** 行容器的指针事件（点击交 `noteRowTap()`，拖动框选在这里收） */
     public function rowPointer(mixed $row, int $index, PointerEvent $event): void;
 
-    public function rowHover(string|int $key, bool $entered): void;
+    /** 行悬停进/出（`$index` = 该行的绝对行号，供 `RenderTable` 就地重绘底色） */
+    public function rowHover(string|int $key, int $index, bool $entered): void;
 
     /** 表头格被按下（排序点击，指针与键盘共用） */
     public function headerPointer(TableColumn $column, int $columnIndex, bool $shift): void;

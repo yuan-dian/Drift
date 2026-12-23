@@ -8,6 +8,7 @@ use Drift\Rendering\Color;
 use Drift\Text\FontSlant;
 use Drift\Text\FontWeight;
 use Drift\Text\FontWidth;
+use Drift\Text\TextAlign;
 use Drift\Text\TextRole;
 use Drift\Text\TextStyle;
 use Drift\Widget\TextStyleSpec;
@@ -77,6 +78,20 @@ final class TextStyleSpecTest extends SmokeTestCase
             'color() 落成硬色（不查主题）',
             TextStyleSpec::blank()->withColor($hard)->applyTo(self::base())->argb === $hard->toArgb()
         );
+
+        check(
+            'align() 盖过基线对齐',
+            TextStyleSpec::blank()->withAlign(TextAlign::End)->applyTo(self::base()->withAlign(TextAlign::Start))->align === TextAlign::End
+        );
+
+        $this->flushChecks();
+    }
+
+    public function testAlignAxisLeavesUnsetBaseAlone(): void
+    {
+        $base = self::base()->withAlign(TextAlign::Center);
+
+        check('没设 align ⇒ 基线对齐不动', TextStyleSpec::blank()->applyTo($base)->align === TextAlign::Center);
 
         $this->flushChecks();
     }

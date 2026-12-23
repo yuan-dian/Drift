@@ -174,8 +174,8 @@ final class TableColumn
      * 单元格内的水平对齐。
      * 用 `TextAlign` 而非 `FlexAlign`：后者是交叉轴对齐（含 `Stretch`），
      * 表格要的是内容在格内的水平位置（`Start`/`Center`/`End` 是书写方向的函数）。
-     * 实现是给单元格容器加 `Spacer` 而非改文本样式（`cell()` 给的是任意 Widget）；
-     * 因此 `Start` 时零额外包装（绝大多数列），仅 `Center` / `End` 多一层 `Row`。
+     * `Text` 格落到 `Text::align()`（写进 `TextStyle::$align`，无额外包装）；
+     * 其余控件（`cell()` 给任意 Widget）才在容器里加 `Spacer` 摊开。
      */
     public function align(TextAlign $align): static
     {

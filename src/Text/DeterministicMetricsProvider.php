@@ -36,6 +36,13 @@ final class DeterministicMetricsProvider implements TextMetricsProvider
     /** @var array<string, Paragraph> */
     private array $previous = [];
 
+    /** 单行宽度缓存（同两代上限；布局期 `intrinsicWidth` 反复问同一段文字不再每次塑形） */
+    /** @var array<string, float> */
+    private array $advanceCache = [];
+
+    /** @var array<string, float> */
+    private array $advancePrevious = [];
+
     public function __construct(
         private readonly FontCollection $collection,
         private readonly TextShaper $shaper,
@@ -85,22 +92,45 @@ final class DeterministicMetricsProvider implements TextMetricsProvider
     public function advance(string $text, TextStyle $style): float
     {
         // 不折行的便捷入口：只量一行的宽度，不产生段落
+        $key = $text . "\x1f" . $style->cacheKey();
+
+        $hit = $this->advanceCache[$key] ?? null;
+        if ($hit !== null) {
+            return $hit;
+        }
+
+        $stale = $this->advancePrevious[$key] ?? null;
+        if ($stale !== null) {
+            $this->advanceCache[$key] = $stale;
+
+            return $stale;
+        }
+
+        if (\count($this->advanceCache) >= self::CACHE_LIMIT) {
+            $this->advancePrevious = $this->advanceCache;
+            $this->advanceCache = [];
+        }
+
         $total = 0.0;
         foreach ($this->shaper->shape($text, $style, $this->collection) as $run) {
             $total += $run->width;
         }
-        return $total;
+
+        return $this->advanceCache[$key] = $total;
     }
 
     /** 当前缓存条目数（诊断用，不属于接口契约） */
     public function cachedCount(): int
     {
-        return \count($this->cache) + \count($this->previous);
+        return \count($this->cache) + \count($this->previous)
+            + \count($this->advanceCache) + \count($this->advancePrevious);
     }
 
     public function clearCache(): void
     {
         $this->cache = [];
         $this->previous = [];
+        $this->advanceCache = [];
+        $this->advancePrevious = [];
     }
 }
