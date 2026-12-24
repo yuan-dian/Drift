@@ -303,6 +303,14 @@ final class VerifyPlan
                 'label'   => '图片通道序（WIC 缩放器不认 RGBA）',
                 'command' => [$php, $root . '/tools/decode-selftest/run.php'],
             ],
+            'bridge' => [
+                'id'      => 'bridge',
+                'layer'   => 'device',
+                'tier'    => 'manual',
+                'class'   => 'device',
+                'label'   => 'Skia / 文本桥并发绘制（多线程像素与整形输出一致）',
+                'command' => [$php, $root . '/tools/skia-bridge-selftest/run.php'],
+            ],
             // ★ 原 `m2`（M2 conformance，W1–W8）已退役（2026-12-04）：静态那半场
             //   （W1–W3）迁进 `lint` 的三条规则 —— 从 manual 提到 **fast**；
             //   运行时那半场（W4–W8）迁进 `smoke` —— 从 manual 提到 **pr**。

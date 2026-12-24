@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -199,9 +200,13 @@ struct TextFaceSlot {
     uint64_t lastUse = 0;
 };
 
+// 整形入口的互斥锁：`g_textFaces` 的查/插/逐出与 `hb_font_t` 的使用都在锁内
+// （`slotForKey` 只从 `php_drift_text_shape` 调用；单次整形 ~1µs，粗锁足够）。
+std::mutex g_textMutex;
+
 // 字体面跨窗口共享（进程级），按字体文件字节预算 + 条数上限做 LRU：
 // 一个 `hb_face_t` 持有整份字体文件，系统字体与可变轴实例不能无限累积。
-// 整形在 UI 线程单线程调用，`hb_font_t` 不做跨线程共享。
+// 调用方持 `g_textMutex`；`hb_font_t` 不做跨线程共享。
 std::unordered_map<std::string, TextFaceSlot> g_textFaces;
 size_t g_textFaceBytes = 0;
 uint64_t g_textFaceTick = 0;
@@ -317,6 +322,7 @@ String php_drift_text_shape(
     String features,
     String script
 ) {
+    std::lock_guard<std::mutex> lock(g_textMutex);
     const int offset = (int)start;
     const int count = (int)length;
     if (count <= 0 || offset < 0 || (size_t)(offset + count) > (size_t)text.length()) {
