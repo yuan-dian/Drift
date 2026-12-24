@@ -42,6 +42,7 @@
         "AppBar": "",
         "AppBar::make()": "public static function make(): self",
         "AppEntry": "",
+        "AppEntry::isDevShell()": "protected function isDevShell(): bool",
         "AppEntry::run()": "final public function run(): void",
         "AppEntry::start()": "abstract protected function start(): void",
         "AppEnvironment": "",

@@ -123,4 +123,33 @@ final class AppEntryTest extends TestCase
             }
         }
     }
+
+    /** 覆写 `isDevShell()` 可显式指定模式，不依赖环境变量嗅探 */
+    #[Test]
+    public function overriddenIsDevShellSelectsModeWithoutEnv(): void
+    {
+        $entry = new class extends AppEntry {
+            public bool $dev = false;
+
+            protected function isDevShell(): bool
+            {
+                return $this->dev;
+            }
+
+            protected function start(): void
+            {
+            }
+        };
+
+        \putenv('DRIFT_DEV_SHELL');   // 环境变量故意不置
+        Errors::setDebug(true);
+        $entry->dev = false;
+        $entry->run();
+        self::assertFalse(Errors::isDebug(), '覆写返回 false ⇒ 发布态（不受环境变量影响）');
+
+        Errors::setDebug(true);
+        $entry->dev = true;
+        $entry->run();
+        self::assertTrue(Errors::isDebug(), '覆写返回 true ⇒ 开发态（保留 debug）');
+    }
 }

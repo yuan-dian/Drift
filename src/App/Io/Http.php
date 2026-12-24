@@ -400,8 +400,10 @@ final class Http
 
         // 自己收 body 的两类失败先判：curl 对它们只会给 errno 23（写失败），
         //   不翻译的话调用方看到的是 "Failed writing body"，归因跑偏。
+        // ★ 失败都 discard：sink 只写临时文件，目标路径不留半截、已有旧内容不被覆盖。
         if ($prepared->body !== null) {
             if ($prepared->body->overflowed()) {
+                $prepared->body->discard();
                 throw new HttpException(
                     \sprintf(
                         '%s %s → 响应体超过 maxBytes 上限 %d 字节（传输已中止）',
@@ -413,6 +415,7 @@ final class Http
                 );
             }
             if ($prepared->body->writeFailed()) {
+                $prepared->body->discard();
                 throw new HttpException(
                     \sprintf('%s %s → sink 写入失败（磁盘满 / 路径不可写？传输已中止）', $method, $url),
                     $url,
@@ -422,8 +425,20 @@ final class Http
 
         if ($errno !== 0 || !\is_string($raw)) {
             // 传输层失败没有状态码（与"服务端说 500"是两回事，见 HttpException）。
+            $prepared->body?->discard();
             throw new HttpException(
                 \sprintf('%s %s → %s', $method, $url, $error !== '' ? $error : '传输失败（curl 没给出原因）'),
+                $url,
+            );
+        }
+
+        // 传输完整 ⇒ 提交 sink（临时文件原子换到目标路径；之前 `Http::request()` /
+        //   `CurlMultiTransport::drop()` 可能已 close 句柄，commit 会先关再 rename）。
+        //   放在构造 HttpResponse / expectOk 检查之前：非 2xx 抛 HttpException 时
+        //   响应体确实完整落盘（调用方可能用 expectOk=false 读错误体）。
+        if ($prepared->body !== null && !$prepared->body->commit()) {
+            throw new HttpException(
+                \sprintf('%s %s → sink 落盘失败（无法把临时文件换到目标路径）', $method, $url),
                 $url,
             );
         }

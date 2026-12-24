@@ -48,6 +48,8 @@ dev 壳的 `--selftest` 做指纹 + 壳红线自检（含反例），其中一�
 
 入口本身并不固定：壳端只读 `DRIFT_DEV_ENTRY`，运行器默认写 Drift 包内的 `dev/dev-entry.php`。`--project=<目录>` 指定宿主项目根（composer 包引入时必需），`--entry=<路径>` 相对它解析；热更监听包含 `--project/src`、入口及其同级 PHP，Drift 包自身源码不热更。CI 发布包整包解压到 `_build/dev-shell/` 后用 `php tools/drift-dev.php <app>` 启动；同 tag 时指纹匹配、自动跳过编译。只有跨版本使用现成壳才加 `--prebuilt` 显式接受错位，这不是兼容性承诺。`php8ts.dll` / `phpx.dll` 都在包内，本机只需 PHP 8.4 CLI 跑启动器，不需要 ZTS PHP。
 
+错误级别也按同一条边界分：`AppEntry::run()` 在非开发壳下把 `Errors` 置为发布态（`RECOVERABLE` 只留痕、不中止）；开发壳靠 `DRIFT_DEV_SHELL=1` 保留开发态（用户回调异常响亮中止）。自定义入口要显式指定模式时覆写 `AppEntry::isDevShell()`，不要靠环境变量嗅探。
+
 ## 典型静默失败
 
 **组合根 / 控件构造器漏 `parent::__construct()`。** 基类在构造里初始化 `$mods` 等字段，漏调后字段未初始化，到 `syncBox()` 读它才炸，栈顶看不出是哪一层。AOT 下的表现是 `The parameter object must be object, got null`。lint 有 `app-subclass-ctor-parent` 规则守这一类。

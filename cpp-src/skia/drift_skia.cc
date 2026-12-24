@@ -1584,6 +1584,10 @@ String php_drift_skia_read_pixels(Int canvas) {
 //
 // ★ 返回的指针在**下一次绘制或 destroy 之前**有效。调用方必须在同一帧内用完 ——
 //   直贴路径立刻拷进 `g_frame`（WM_PAINT 重贴缓存还要用），符合这个约束。
+// ★ 锁只保护到这里为止（取指针 + 尺寸）：释放后若别的线程对同一画布绘制/销毁，
+//   指针内容会变。当前唯一调用方是 UI 线程的 present（与绘制同线程串行）⇒ 安全；
+//   将来若出现并发绘制线程，需在此处锁内拷贝或改成调用方持画布级锁。
+//   拆 per-slot 锁也列为未来演进（见 g_skiaMutex 注释），现在单线程无争用不拆。
 extern "C" bool drift_skia_surface_pixels(
     int canvas,
     const unsigned char **data,

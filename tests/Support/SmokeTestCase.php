@@ -53,6 +53,9 @@ abstract class SmokeTestCase extends TestCase
     {
         self::$current = null;
         parent::tearDown();
+        // 收尾再清一次：后续用例若是不继承本类、不走 `setUp()` 的 PHPUnit TestCase，
+        // 就不会从本用例的残留静态状态（Errors 环 / Pipeline 默认实例 / 退出请求…）起步。
+        ProcessState::reset();
     }
 
     final public static function currentCase(): ?self

@@ -39,6 +39,14 @@ final class ProcessTaskHost implements TaskHost
     private const int MAX_READ_CHUNKS = 64;
 
     /**
+     * 单次 pumpOutbox() 里每个 worker 最多写几轮（硬上限）。
+     *
+     * 与读侧 `MAX_READ_CHUNKS` 同量级：写侧也要在预算内循环写，不能按「每帧只
+     * 一次 fwrite」把大参数线性摊成几十帧；上限防无限预算时拖住整帧。
+     */
+    private const int MAX_WRITE_ROUNDS = 64;
+
+    /**
      * 在跑的 worker 池。
      *
      * 索引自增、不重用：否则老 worker 的迟到回复会被算到新 worker 头上（错误归属错乱）。
@@ -579,29 +587,35 @@ final class ProcessTaskHost implements TaskHost
     /**
      * 把 worker 的 outbox 尽量写进 stdin（非阻塞）；返回 false = 管道写失败（由 reap 收尸）。
      *
+     * ★ 循环写直到写完 / EAGAIN（返回 0）/ 断管（false）/ 轮数上限 —— 与读侧
+     *   `readReplies()` 的循环读对称。每轮 fwrite 会写满管道缓冲为止，一帧只写一次
+     *   会让大参数按「每帧一个缓冲」摊成几十帧（1MiB / 64KB ≈ 16 帧）。
      * ★ 部分写必须按字节续写（`substr($pending, $written)`）：重新编码或丢弃都会
      *   破坏 JSONL 行协议（粘包 / 截断，worker 侧整行解析失败）。
      * ★ `fwrite` 返回 0 = 管道暂时满（EAGAIN），保留 outbox 下帧再试，不算失败。
      */
     private function pumpOutbox(int $index): bool
     {
-        $worker = $this->workers[$index] ?? null;
-        if ($worker === null) {
+        if (($this->workers[$index] ?? null) === null) {
             return false;
         }
 
-        $pending = $worker['outbox'];
-        if ($pending === '') {
-            return true;
-        }
+        for ($round = 0; $round < self::MAX_WRITE_ROUNDS; $round++) {
+            $pending = $this->workers[$index]['outbox'];
+            if ($pending === '') {
+                return true;
+            }
 
-        $written = @fwrite($worker['in'], $pending);
-        if ($written === false) {
-            $this->workers[$index]['outbox'] = '';
+            $written = @fwrite($this->workers[$index]['in'], $pending);
+            if ($written === false) {
+                $this->workers[$index]['outbox'] = '';
 
-            return false;
-        }
-        if ($written > 0) {
+                return false;
+            }
+            if ($written === 0) {
+                return true;   // 管道暂时满：保留剩余，下帧再试
+            }
+
             $this->workers[$index]['outbox'] = (string) \substr($pending, $written);
         }
 

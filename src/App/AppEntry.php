@@ -36,13 +36,29 @@ abstract class AppEntry
     /** UI 进程的装配：建窗 / 开槽位 / `WindowSet::run()` */
     abstract protected function start(): void;
 
+    /**
+     * 本进程是否开发态：`true` 保留 `Errors` 的 debug 语义（`RECOVERABLE` 响亮中止）；
+     * `false` 按发布态跑（`RECOVERABLE` 只写日志继续）。
+     *
+     * 默认：`DRIFT_DEV_SHELL=1`（开发壳 `dev/dev-entry.php` 置入；AOT 产物没有该变量
+     * ⇒ 发布态）。需要显式指定模式（自定义入口 / 嵌入 / 测试）时覆写本方法，
+     * 不依赖环境变量嗅探。
+     *
+     * @return bool true = 开发态
+     * @api
+     */
+    protected function isDevShell(): bool
+    {
+        return \getenv('DRIFT_DEV_SHELL') === '1';
+    }
+
     final public function run(): void
     {
         // ★ 发布态与开发壳的分界：AOT 产物默认按发布态跑 —— `RECOVERABLE` 只写日志、
-        //   不杀进程（`Errors` 的分级承诺，见 `Errors` 类注释）。开发壳
-        //   （`dev/dev-entry.php`）置 `DRIFT_DEV_SHELL=1`，保留"回调异常响亮中止"的开发态。
+        //   不杀进程（`Errors` 的分级承诺，见 `Errors` 类注释）。判定在 `isDevShell()`
+        //   （默认读 `DRIFT_DEV_SHELL=1`，子类可覆写）。
         //   测试直接 `new Application()`，不经这里，`Errors::$debug` 默认仍是 true。
-        if (\getenv('DRIFT_DEV_SHELL') !== '1') {
+        if (!$this->isDevShell()) {
             Errors::setDebug(false);
         }
 
