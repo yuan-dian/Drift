@@ -17,7 +17,7 @@
 | 级别 | 常量 | 行为 |
 |---|---|---|
 | 致命 | `Errors::FATAL` | 写 `Errors.log`、弹原生错误框、`exit(3)`；不传级别时默认就是它 |
-| 可恢复 | `Errors::RECOVERABLE` | dev 中止；release 追加日志，并给当前应用的黑匣子写一条可恢复面包屑（无活跃应用时只有日志） |
+| 可恢复 | `Errors::RECOVERABLE` | dev 中止；release 追加日志，并给当前应用的黑匣子写一条可恢复面包屑（无活跃应用时只有日志）；用户回调（定时器 / IO / 后台结果 / 窗口拖动）的未捕获异常走这一级，同批回调逐条隔离 |
 | 诊断 | `Errors::DIAGNOSTIC` | 进环形缓冲，并写一条 framework 通道的 warn |
 
 几个要点：

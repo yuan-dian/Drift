@@ -6,6 +6,7 @@ namespace Drift\App\Io;
 use Drift\Async\Future;
 use Drift\Core\Pipeline;
 use Drift\Diagnostics;
+use Drift\Errors;
 
 /**
  * 帧内 curl_multi 传输后端 —— UI 主线程零改动，请求在帧里推进。
@@ -119,7 +120,16 @@ final class CurlMultiTransport implements HttpTransport
             if (!\is_array($info) || $info['msg'] !== CURLMSG_DONE) {
                 continue;
             }
-            $this->settleOne($info['handle'], (int) $info['result'], $current);
+            // 逐条隔离：一个完成项的用户回调抛异常不打断同批其余完成项的结算
+            //   （`RECOVERABLE`：debug 中止、release 留痕继续）。
+            try {
+                $this->settleOne($info['handle'], (int) $info['result'], $current);
+            } catch (\Throwable $e) {
+                Errors::report(\sprintf(
+                    '帧循环：异步 HTTP 结算回调未捕获异常 —— %s',
+                    Errors::describe($e),
+                ), Errors::RECOVERABLE);
+            }
         }
     }
 

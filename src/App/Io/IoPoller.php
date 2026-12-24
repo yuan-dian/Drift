@@ -5,6 +5,7 @@ namespace Drift\App\Io;
 
 use Drift\Core\Pipeline;
 use Drift\Diagnostics;
+use Drift\Errors;
 
 /**
  * 非阻塞 I/O 的每帧轮询器 —— 把"等待"从线程里拿出来。
@@ -126,8 +127,9 @@ final class IoPoller
      *
      * ★ `stream_select(..., 0)`：超时 0 ⇒ 立即返回，这是与 Swoole 阻塞派发的根本差别。
      * ★ 只看本窗的 watcher（见类注释的"归属"）：别的窗的流留给它自己的帧问。
-     * ★ 回调抛异常不在这里吞：冒到 `PumpHost::pumpIo()` 的 try/catch
-     *   （与 `pumpTasks()` 同一策略）。
+     * ★ **逐条隔离**：一个 watcher 的回调抛异常不饿死同批后面的 watcher ——
+     *   否则一个每帧都炸的坏监听排在前面，后面所有监听永远收不到（`RECOVERABLE`：
+     *   debug 中止、release 留痕继续）。
      */
     public function poll(): void
     {
@@ -176,7 +178,14 @@ final class IoPoller
                 // 用 `===` 比较（resource 是身份）：`(int) $stream` 在 PHP 8 有 deprecated，
                 // 且 tpc 没验过 resource 转 int。
                 if ($watcher['stream'] === $stream) {
-                    ($watcher['callback'])($stream);
+                    try {
+                        ($watcher['callback'])($stream);
+                    } catch (\Throwable $e) {
+                        Errors::report(\sprintf(
+                            '帧循环：IO 就绪回调未捕获异常 —— %s',
+                            Errors::describe($e),
+                        ), Errors::RECOVERABLE);
+                    }
 
                     break; // 一个 watcher 一轮只回调一次
                 }

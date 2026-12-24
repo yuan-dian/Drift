@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Unit\App;
 
 use Drift\App\AppEntry;
+use Drift\Errors;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -23,14 +24,19 @@ final class AppEntryTest extends TestCase
     /** @var array<mixed>|null */
     private mixed $savedArgv = null;
 
+    private bool $savedDebug = true;
+
     protected function setUp(): void
     {
         $this->savedArgv = $_SERVER['argv'] ?? null;
         $_SERVER['argv'] = ['/app.exe'];
+        $this->savedDebug = Errors::isDebug();
+        Errors::setDebug(true);
     }
 
     protected function tearDown(): void
     {
+        Errors::setDebug($this->savedDebug);
         if ($this->savedArgv === null) {
             unset($_SERVER['argv']);
 
@@ -83,5 +89,38 @@ final class AppEntryTest extends TestCase
         };
 
         self::assertSame([], $entry->peek());
+    }
+
+    /**
+     * 发布态与开发壳的分界：AOT 产物（没有 `DRIFT_DEV_SHELL=1`）默认按发布态跑，
+     * 回调异常（`RECOVERABLE`）只留痕继续；开发壳保留 debug 语义（响亮中止）。
+     */
+    #[Test]
+    public function runSelectsReleaseErrorModeUnlessDevShell(): void
+    {
+        $shellWas = \getenv('DRIFT_DEV_SHELL');
+        $entry = new class extends AppEntry {
+            protected function start(): void
+            {
+            }
+        };
+
+        try {
+            \putenv('DRIFT_DEV_SHELL');   // 未置 = AOT 产物 ⇒ 发布态
+            Errors::setDebug(true);
+            $entry->run();
+            self::assertFalse(Errors::isDebug(), 'AOT 产物按发布态跑（RECOVERABLE 留痕继续）');
+
+            \putenv('DRIFT_DEV_SHELL=1'); // 开发壳 ⇒ 保留 debug
+            Errors::setDebug(true);
+            $entry->run();
+            self::assertTrue(Errors::isDebug(), '开发壳保留 debug 语义（回调异常响亮中止）');
+        } finally {
+            if ($shellWas === false) {
+                \putenv('DRIFT_DEV_SHELL');
+            } else {
+                \putenv('DRIFT_DEV_SHELL=' . $shellWas);
+            }
+        }
     }
 }

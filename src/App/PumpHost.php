@@ -245,7 +245,8 @@ final class PumpHost
      * 推进到期的延时回调（每帧一次，在 `settle()` 之前）。
      * **先摘再调**：回调里可以安全地 `after()` 新定时器 / `cancelAfter()` 别的
      *   —— 否则遍历中改 `$this->timers` 会漏掉或重复触发。
-     * 回调抛异常**不吞**，走与另两个泵同一个出口（{@see self::guarded()}）⇒ Fatal 序列。
+     * 回调抛异常**不吞**，走与另两个泵同一个出口（{@see self::guarded()}）——
+     * `RECOVERABLE`：debug 中止、release 留痕继续。
      */
     public function pumpTimers(float $timestampMs): void
     {
@@ -263,21 +264,25 @@ final class PumpHost
             }
         }
 
-        $this->guarded('定时器回调未捕获异常', function () use ($due): void {
-            foreach ($due as $id => $callback) {
-                // 先摘再调：回调里可以安全地 `after()` / `cancelAfter()` 别的
-                unset($this->timers[$id]);
+        foreach ($due as $id => $callback) {
+            // 先摘再调：回调里可以安全地 `after()` / `cancelAfter()` 别的
+            unset($this->timers[$id]);
+            // ★ 逐条隔离：一条回调炸了不该吞掉同批其余到期定时器（它们已从表里摘走，
+            //   不跑就是丢）。debug 下 `guarded` 仍走中止序列，行为不变。
+            $this->guarded('定时器回调未捕获异常', static function () use ($callback): void {
                 $callback();
-            }
-        });
+            });
+        }
     }
 
     /**
-     * 三个泵的**唯一异常出口**：跑"会调用户回调"的活，异常不吞、不让裸栈冒到组合根
-     *   （`Errors::report()` ⇒ Fatal 序列）。
-     * ★ 不许改成"吞掉 + 记一条 Diagnostic"：那是半静默
-     *   （界面停在上一次的样子，且没人知道）。这里只是把**同一条 Fatal**
-     *   补上一句"是哪个泵抛的"。
+     * 三个泵的**唯一异常出口**：跑"会调用户回调"的活，异常不吞、不让裸栈冒到组合根。
+     *
+     * ★ 级别是 `RECOVERABLE`（用户回调异常）：**debug 中止**（响亮失败、带完整诊断），
+     *   **release 留痕继续**（写日志 + 进诊断环，一次回调炸掉不杀整个应用 —— 与 Qt /
+     *   JavaFX 的事件循环口径一致）。不是静默：有日志、有诊断。
+     * ★ 框架不变式被破坏（`Frame::run()` 的 settle / layout / paint 段无边界冒泡）仍是
+     *   `FATAL`：那是"继续跑必然错"，不是"用户代码写错"。
      */
     private function guarded(string $what, callable $work): void
     {
@@ -288,7 +293,7 @@ final class PumpHost
                 '帧循环：%s —— %s',
                 $what,
                 Errors::describe($e),
-            ));
+            ), Errors::RECOVERABLE);
         }
     }
 
@@ -309,8 +314,8 @@ final class PumpHost
     /**
      * 取后台结果并分派。
      * 队列只能由 UI 线程消费 ⇒ 断言在这里。
-     * 整体包一层 try/catch：用户回调抛异常**不许**穿过帧循环的剩余阶段；
-     *   策略与 `Frame::run()` 的 settle 段一致 ⇒ Fatal 序列 —— **不吞**。
+     * 用户回调异常**不许**穿过帧循环的剩余阶段：逐条隔离（`RECOVERABLE`：
+     *   debug 中止、release 留痕继续），一条完成项炸了不丢同批其余完成项。
      */
     public function pumpTasks(): void
     {
@@ -326,7 +331,10 @@ final class PumpHost
             //   `pending()` 仍 > 0 是这件事成立的前提，否则帧时钟判"没活了"就睡死。
             $tasks->drain(
                 function (Completion $completion): void {
-                    $this->complete($completion);
+                    // 逐条隔离：`drain` 的循环不因一条回调炸了而中断。
+                    $this->guarded('后台结果回调未捕获异常', function () use ($completion): void {
+                        $this->complete($completion);
+                    });
                 },
                 (int) \max(1.0, \floor($this->host->frameBudgetMs() * self::TASK_BUDGET_FRACTION)),
             );
@@ -335,7 +343,7 @@ final class PumpHost
 
     /**
      * 问一轮非阻塞 I/O —— 每帧一次，在 `settle()` 之前。
-     * 与 `pumpTasks()` 同策略：回调异常不吞（⇒ Fatal 序列），
+     * 与 `pumpTasks()` 同策略：回调异常不吞（`RECOVERABLE`），
      *   但用 try/catch 把它变成"指明来源的错误"，而非裸栈冒到组合根。
      */
     public function pumpIo(): void
@@ -344,7 +352,9 @@ final class PumpHost
         $http = $this->http;
         if ($io === null && $http === null) {
             // 没有 IO 也不能跳过：后台任务的归属队列由这里出队（见 `complete()`）。
-            $this->settles->drain($this->pipeline);
+            $this->guarded('归属结算回调未捕获异常', function (): void {
+                $this->settles->drain($this->pipeline);
+            });
 
             return;
         }
@@ -353,7 +363,9 @@ final class PumpHost
 
         // 归属本窗的完成事件先落地：`pumpTasks()` 路由过来的、以及别的窗 pump 到
         //   别人窗口的那条都属于这里。本轮之后的回调再由本帧的 settle 消费。
-        $this->settles->drain($this->pipeline);
+        $this->guarded('归属结算回调未捕获异常', function (): void {
+            $this->settles->drain($this->pipeline);
+        });
 
         if ($io !== null) {
             $this->guarded('IO 就绪回调未捕获异常', static function () use ($io): void {

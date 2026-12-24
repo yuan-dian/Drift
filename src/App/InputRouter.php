@@ -650,7 +650,7 @@ final class InputRouter
             Errors::report(sprintf(
                 '窗口拖动：回调未捕获异常 —— %s',
                 Errors::describe($e),
-            ));
+            ), Errors::RECOVERABLE);
         }
     }
 
@@ -758,7 +758,7 @@ final class InputRouter
             Errors::report(sprintf(
                 '指针捕获：回调未捕获异常 —— %s',
                 Errors::describe($e),
-            ));
+            ), Errors::RECOVERABLE);
             $this->releasePointer();
 
             return null;

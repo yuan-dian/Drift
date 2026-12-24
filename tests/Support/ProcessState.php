@@ -31,6 +31,7 @@ final class ProcessState
     public static function reset(): void
     {
         Errors::reset();
+        Errors::setDebug(true);
         Diagnostics::reset();
         Pipeline::resetDefault();
         Trace::uninstall();

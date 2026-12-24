@@ -689,6 +689,107 @@ $cases = [
 
         $page->host()->createElement()->mount(null, fatalContext());
     },
+
+    // ── 回调异常边界：用户回调抛异常在 debug 仍走中止序列（exit 3）─────────
+    // release（`Errors::setDebug(false)`）同一条只留痕继续，见
+    // `tests/Unit/App/CallbackExceptionBoundaryTest.php`。
+
+    // 定时器回调抛异常 ⇒ `PumpHost::guarded()` 报 RECOVERABLE ⇒ debug 中止。
+    'timer-callback-boom' => static function (): void {
+        $pumps = new \Drift\App\PumpHost(
+            new class implements \Drift\App\PumpHostHost {
+                public function assertUiThread(string $where): void
+                {
+                }
+
+                public function lastTimestampMs(): float
+                {
+                    return 0.0;
+                }
+
+                public function lastInputMs(): float
+                {
+                    return 0.0;
+                }
+
+                public function frameBudgetMs(): float
+                {
+                    return 16.7;
+                }
+            },
+            new \Drift\Core\Pipeline(),
+        );
+        $pumps->after(0, static function (): void {
+            throw new \RuntimeException('定时器回调炸了');
+        });
+        $pumps->pumpTimers(1000.0);
+        echo "no-fatal\n";
+        exit(0);
+    },
+
+    // 任务队列本身抛异常 ⇒ 同一个出口（`pumpTasks()` 外层 guarded）⇒ debug 中止。
+    'task-drain-boom' => static function (): void {
+        $pumps = new \Drift\App\PumpHost(
+            new class implements \Drift\App\PumpHostHost {
+                public function assertUiThread(string $where): void
+                {
+                }
+
+                public function lastTimestampMs(): float
+                {
+                    return 0.0;
+                }
+
+                public function lastInputMs(): float
+                {
+                    return 0.0;
+                }
+
+                public function frameBudgetMs(): float
+                {
+                    return 16.7;
+                }
+            },
+            new \Drift\Core\Pipeline(),
+        );
+        $pumps->attach(
+            new class implements \Drift\App\TaskHost {
+                public function submit(\Drift\App\Job $job): \Drift\Async\Future
+                {
+                    return \Drift\Async\Future::pending();
+                }
+
+                public function cancelSupport(): \Drift\App\CancelSupport
+                {
+                    return \Drift\App\CancelSupport::AlreadyDone;
+                }
+
+                public function pending(): int
+                {
+                    return 0;
+                }
+
+                public function needsPolling(): bool
+                {
+                    return false;
+                }
+
+                public function drain(callable $onEach, ?int $budgetMs = null): void
+                {
+                    throw new \RuntimeException('任务队列炸了');
+                }
+
+                public function shutdown(): void
+                {
+                }
+            },
+            null,
+            null,
+        );
+        $pumps->pumpTasks();
+        echo "no-fatal\n";
+        exit(0);
+    },
 ];
 
 if (!isset($cases[$case])) {

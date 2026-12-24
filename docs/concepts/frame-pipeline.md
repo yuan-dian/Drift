@@ -69,7 +69,7 @@ waitEvents(nextWaitMs) → 判断唤醒原因 → pumpEvents
 
 UI 单线程亲和：后台结果不直接碰树。`TaskHost` 有同步 / 线程 / 进程三后端，作业是 `Job` 类；发出的结果回贴到 UI 线程后 `setState()` 标脏，由同帧或下一帧的 `settle` 消费。作业在后台线程运行时不许碰 Widget、Element、State。定时器与 `after()` 的回调在 UI 线程上跑，因此可以直接 `setState`。
 
-错误按「谁的错」分流：框架契约被破坏走 `Errors::report()` 并中止；子树渲染失败走 `ErrorBoundary` 只坏那一块；外部 IO 慢操作走 `Job` + `after()`，不在 UI 线程同步等。
+错误按「谁的错」分流：框架契约被破坏走 `Errors::report()` 并中止；用户回调（定时器 / 后台结果 / IO / 窗口拖动）的未捕获异常走 `RECOVERABLE` —— debug 中止、release 留痕继续，且同批回调逐条隔离（一条炸了不丢其余）；子树渲染失败走 `ErrorBoundary` 只坏那一块；外部 IO 慢操作走 `Job` + `after()`，不在 UI 线程同步等。
 
 ## 跳帧闸门
 
