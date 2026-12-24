@@ -35,6 +35,19 @@ final class EventLoop
     }
 
     /**
+     * @internal 测试夹具：清掉跨用例残留的退出请求与调试桥工厂。
+     *
+     * `run()` 的 finally 已清退出请求，但 `quit()` 在**循环外**调用（例如用例里
+     * `$app->quit()` 后没进 `run()`）会把置位留到下一个用例 —— 下一个 `run()` 一进
+     * 循环就 break、一帧都不跑。工厂同理：`setTickerFactory()` 是进程级配置。
+     */
+    public static function reset(): void
+    {
+        self::$quitRequested = false;
+        self::$tickerFactory = null;
+    }
+
+    /**
      * dev-only 的调试桥工厂；`null` = 不装桥（发布态路径，与加桥前一字节不差）。
      *
      * 唯一安装点是 `dev/dev-entry.php`：它比组合根先跑，而 `AppEntry::run()`
