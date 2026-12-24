@@ -141,7 +141,7 @@ final class X11Platform implements Platform
     {
         // xclip 桥在纯 PHP 单测里不存在函数，此时退回 null（与 Win32 的 M2 降级同口径）。
         // 真机 / AOT 工程里三个函数都在，返回实现、让 Ctrl+C/V/X 端到端可用。
-        if (!\function_exists('drift_x11_clipboard_read_text')) {
+        if (!\function_exists('drift_x11_clipboard_formats')) {
             return null;
         }
         return $this->clipboard ??= new X11Clipboard();

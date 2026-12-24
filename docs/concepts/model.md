@@ -69,7 +69,7 @@ flowchart LR
 需要能力时走 `Drift\Widget\Environment`（`Application::environment()` 的实现）。**契约住 Widget 层，实现住 App 层** —— 反过来就是 `Widget → App` 成环，那等于让控件 import 帧循环。三条判据：
 
 1. **一个对象，不是一串闭包**：应用侧从"每加一项能力就多一个 `\Closure` 参数"变成只收一个门面；同型闭包写反是静默 bug，而门面的方法各有名字与类型。
-2. **端口被投影成值参数**：`openFile(string, array): ?string`、`clipboardText(): ?string` —— 签名里没有 `Dialog` / `Clipboard`，那两个类型住 `Drift\Platform`，写进来就等于为"控件能拿平台实现"放开整层。缺端口返回空值 + 一条 Diagnostic，不抛异常。
+2. **端口被投影成值参数**：`openFile(string, array): ?string`、`clipboardText(): ?string`、`clipboardRead(string): ?string`、`setClipboard(array): bool` —— 签名里没有 `Dialog` / `Clipboard`，那两个类型住 `Drift\Platform`，写进来就等于为"控件能拿平台实现"放开整层。缺端口返回空值 + 一条 Diagnostic，不抛异常。
 3. **门面上没有 `frame()` / `attach()` / `input()`**：Store 拿到它也摸不到应用运行时。
 
 框架已经接好线的声明式缝（`overlayPanel()` / `tooltip()`）仍然有效，那些能力不需要门面。

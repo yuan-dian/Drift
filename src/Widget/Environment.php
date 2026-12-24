@@ -104,6 +104,24 @@ interface Environment
     public function hasClipboardText(): bool;
 
     /**
+     * 剪贴板当前可用格式（MIME 名，见 `\Drift\Platform\Clipboard::TEXT/HTML`）。
+     * 无端口 / 空剪贴板 ⇒ 空数组。
+     *
+     * @return list<string>
+     */
+    public function clipboardFormats(): array;
+
+    /** 读指定格式的内容；无端口 / 没有该格式 ⇒ `null`（空内容为 `''` 时不在此列） */
+    public function clipboardRead(string $format): ?string;
+
+    /**
+     * 一次写多格式（`MIME => 原始字节`）：不支持则 `false`（无端口 / 一个都没写进）。
+     *
+     * @param array<string, string> $formats
+     */
+    public function setClipboard(array $formats): bool;
+
+    /**
      * 能否把地址交给系统默认处理器（build 期据此画不画入口）。
      * 比 `openUrl()` 多一个读点：按钮要先禁用，不能等点了才失败。
      */

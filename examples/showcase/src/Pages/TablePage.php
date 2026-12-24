@@ -12,6 +12,7 @@ use Drift\Geometry\EdgeInsets;
 use Drift\State\Cell;
 use Drift\Text\TextAlign;
 use Drift\Input\KeyChord;
+use Drift\Platform\Clipboard;
 use Drift\Widget\Bind;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Button;
@@ -226,10 +227,16 @@ final class TablePage extends ShowcasePage
         if ($this->clipboard !== null) {
             $clipboard = $this->clipboard;
             $table->onCopy(static function (string $tsv) use ($clipboard): void {
-                $clipboard->setClipboardText($tsv);
+                $clipboard->setClipboard([
+                    Clipboard::TEXT => $tsv,
+                    Clipboard::HTML => Table::tsvToHtml($tsv),
+                ]);
             });
             $table->onCut(function (string $tsv, array $cells) use ($clipboard): void {
-                $clipboard->setClipboardText($tsv);
+                $clipboard->setClipboard([
+                    Clipboard::TEXT => $tsv,
+                    Clipboard::HTML => Table::tsvToHtml($tsv),
+                ]);
 
                 $changed = false;
                 foreach ($cells as $rowKey => $colKeys) {

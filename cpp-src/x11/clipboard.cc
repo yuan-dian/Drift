@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cerrno>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <fcntl.h>
@@ -195,48 +196,53 @@ int runXclip(char *const argv[], const std::string &input, std::string *output, 
     return 0;
 }
 
-}   // namespace
-
-std::string clipboardReadText()
+/** TARGETS 按行输出原子名；整行相等才算命中（`text/plain` 不会误配 `text/plain;charset=utf-8`） */
+static bool targetListed(const std::string &targets, const char *name)
 {
-    // ★ 显式 -t UTF8_STRING：不指定时 xclip 默认按 STRING(Latin-1) 回答，
-    //   中文会变问号（WSL Xvfb 实测）。无 owner 时 xclip 立即 exit 1 ⇒ 空串。
-    char *const argv[] = {
-        const_cast<char *>("xclip"),
-        const_cast<char *>("-o"),
-        const_cast<char *>("-selection"),
-        const_cast<char *>("clipboard"),
-        const_cast<char *>("-t"),
-        const_cast<char *>("UTF8_STRING"),
-        nullptr,
-    };
-    std::string out;
-    if (runXclip(argv, std::string(), &out, kClipTimeoutMs) != 0) {
-        return std::string();
+    const std::string needle(name);
+    size_t pos = 0;
+    while (pos <= targets.size()) {
+        const size_t eol = targets.find('\n', pos);
+        std::string line = targets.substr(pos, eol == std::string::npos ? std::string::npos : eol - pos);
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        if (line == needle) {
+            return true;
+        }
+        if (eol == std::string::npos) {
+            break;
+        }
+        pos = eol + 1;
     }
-    return out;
+    return false;
 }
 
-void clipboardWriteText(const std::string &text)
+static const char *const kTextTargets[] = {
+    "UTF8_STRING", "text/plain;charset=utf-8", "text/plain",
+};
+
+/**
+ * TARGETS 里第一个**我们能正确解码**的文本 target（按优先级）；没有 ⇒ 空串。
+ *
+ * ★ 白名单只收 UTF-8 类 target：`STRING` / `TEXT` 是 Latin-1，中文按 UTF-8 读会乱码；
+ *   旧 `hasText()` 是"读得出非空"才算有，这里把"有"与"读"钉在同一个 target 上，
+ *   不会出现 `has()` 真而 `read()` 请求一个 owner 没提供的 target。
+ */
+static std::string firstTextTarget(const std::string &targets)
+{
+    for (const char *target : kTextTargets) {
+        if (targetListed(targets, target)) {
+            return std::string(target);
+        }
+    }
+    return std::string();
+}
+
+/** 读 TARGETS 原文（无 owner / 超时 ⇒ 空串） */
+static std::string clipboardTargets()
 {
     char *const argv[] = {
-        const_cast<char *>("xclip"),
-        const_cast<char *>("-selection"),
-        const_cast<char *>("clipboard"),
-        const_cast<char *>("-t"),
-        const_cast<char *>("UTF8_STRING"),
-        nullptr,
-    };
-    // 失败静默：端口契约 writeText(): void 没有错误通道；xclip 缺失 / DISPLAY 不对
-    // 都会走 exec 失败或退出码非 0，这里不向上抛（与 Win32Clipboard 同口径）。
-    runXclip(argv, text, nullptr, kClipTimeoutMs);
-}
-
-bool clipboardHasText()
-{
-    // 先问 TARGETS：没有文本 target 就别读正文。这样"无 owner / 只有图片"是一条
-    // 独立判断，不再把"剪贴板里是空串"与"压根没有 owner"混成同一次 readText。
-    char *const targetsArgv[] = {
         const_cast<char *>("xclip"),
         const_cast<char *>("-o"),
         const_cast<char *>("-selection"),
@@ -246,25 +252,109 @@ bool clipboardHasText()
         nullptr,
     };
     std::string targets;
-    if (runXclip(targetsArgv, std::string(), &targets, kClipTimeoutMs) != 0) {
-        return false;
+    if (runXclip(argv, std::string(), &targets, kClipTimeoutMs) != 0) {
+        return std::string();
     }
-    static const char *const kTextTargets[] = {
-        "UTF8_STRING", "text/plain;charset=utf-8", "text/plain", "STRING", "TEXT",
+    return targets;
+}
+
+}   // namespace
+
+std::string clipboardReadText()
+{
+    // ★ 显式 -t <TARGETS 命中的 target>（优先 UTF8_STRING）：不指定时 xclip 默认按
+    //   STRING(Latin-1) 回答，中文会变问号（WSL Xvfb 实测）。没有可读文本 target ⇒
+    //   直接空串，不白起一次子进程。无 owner 时 xclip 立即 exit 1 ⇒ 空串。
+    const std::string target = firstTextTarget(clipboardTargets());
+    if (target.empty()) {
+        return std::string();
+    }
+    char *const argv[] = {
+        const_cast<char *>("xclip"),
+        const_cast<char *>("-o"),
+        const_cast<char *>("-selection"),
+        const_cast<char *>("clipboard"),
+        const_cast<char *>("-t"),
+        const_cast<char *>(target.c_str()),
+        nullptr,
     };
-    bool textTarget = false;
-    for (const char *target : kTextTargets) {
-        if (targets.find(target) != std::string::npos) {
-            textTarget = true;
-            break;
+    std::string out;
+    if (runXclip(argv, std::string(), &out, kClipTimeoutMs) != 0) {
+        return std::string();
+    }
+    return out;
+}
+
+bool clipboardWriteText(const std::string &text)
+{
+    char *const argv[] = {
+        const_cast<char *>("xclip"),
+        const_cast<char *>("-selection"),
+        const_cast<char *>("clipboard"),
+        const_cast<char *>("-t"),
+        const_cast<char *>("UTF8_STRING"),
+        nullptr,
+    };
+    // xclip 缺失 / DISPLAY 不对 / 超时都走 exec 失败或退出码非 0 ⇒ false（不抛）。
+    return runXclip(argv, text, nullptr, kClipTimeoutMs) == 0;
+}
+
+std::vector<std::string> clipboardFormats()
+{
+    std::vector<std::string> out;
+    const std::string targets = clipboardTargets();
+    if (targets.empty()) {
+        return out;
+    }
+    if (!firstTextTarget(targets).empty()) {
+        out.emplace_back("text/plain");
+    }
+    if (targetListed(targets, "text/html")) {
+        out.emplace_back("text/html");
+    }
+    return out;
+}
+
+std::string clipboardReadFormat(const std::string &format)
+{
+    if (format == "text/plain") {
+        return clipboardReadText();
+    }
+    if (format == "text/html") {
+        char *const argv[] = {
+            const_cast<char *>("xclip"),
+            const_cast<char *>("-o"),
+            const_cast<char *>("-selection"),
+            const_cast<char *>("clipboard"),
+            const_cast<char *>("-t"),
+            const_cast<char *>("text/html"),
+            nullptr,
+        };
+        std::string out;
+        if (runXclip(argv, std::string(), &out, kClipTimeoutMs) != 0) {
+            return std::string();
+        }
+        return out;
+    }
+    return std::string();
+}
+
+bool clipboardWriteFormats(const std::vector<std::pair<std::string, std::string>> &formats)
+{
+    // xclip 一次只当一个 target 的 owner ⇒ 只有 text/plain 写得了（HTML 等忽略）。
+    // 返回值透传 xclip 是否真的起来：xclip 缺失 / DISPLAY 不对 ⇒ false，不谎报成功。
+    for (const auto &entry : formats) {
+        std::string mime = entry.first;
+        for (char &c : mime) {
+            if (c >= 'A' && c <= 'Z') {
+                c = (char)(c - 'A' + 'a');
+            }
+        }
+        if (mime == "text/plain") {
+            return clipboardWriteText(entry.second);
         }
     }
-    if (!textTarget) {
-        return false;
-    }
-
-    // Clipboard 端口只有三方法：hasText 仍按"可读且非空"回答，保留 Fake/Win32 契约。
-    return !clipboardReadText().empty();
+    return false;
 }
 
 }   // namespace x11

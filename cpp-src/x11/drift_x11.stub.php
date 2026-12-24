@@ -80,11 +80,12 @@ function drift_io_stop(): int {}
 // 返回 ['w'=>int, 'h'=>int, 'rgba'=>string]，解不出时空数组（不抛）。
 function drift_image_decode(string $path, int $maxWidth = 0): array {}
 
-// 剪贴板纯文本三件套（与 win32 同名同契约，平台二选一编入）。
-// 空 / 无 owner / 超时 ⇒ readText 空串、hasText false；writeText 失败静默。
-function drift_x11_clipboard_read_text(): string {}
-function drift_x11_clipboard_write_text(string $text): void {}
-function drift_x11_clipboard_has_text(): bool {}
+// 剪贴板多格式（与 win32 / macos 同名同契约，平台二选一编入）。
+// 读按 MIME 选 target（text/plain → UTF8_STRING，text/html → text/html）；
+// 写只支持 text/plain（xclip 一次只当一个 target 的 owner）；空 / 无 owner / 超时 ⇒ 空串。
+function drift_x11_clipboard_formats(): array {}
+function drift_x11_clipboard_read_format(string $format): string {}
+function drift_x11_clipboard_write_formats(array $formats): bool {}
 
 // 系统外观：XSettings 的亮/暗与高对比度两轴；桥不返回系统色（X11 没有统一 API）。
 // 返回 ['dark' => bool, 'high_contrast' => bool]。

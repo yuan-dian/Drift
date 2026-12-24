@@ -1348,7 +1348,7 @@ if (!str_contains($hBody, 'WindowDeactivatedEvent')
 }
 fwrite(STDOUT, '  ok     X11 窗口失活 deactivate：' . count($x11DeactivateAnchors) . " 个链路环节 + 3 个反向判据\n");
 
-// ── X11 剪贴板：xclip 子进程 + UTF8_STRING + 有界超时 + 同步三件套 ────
+// ── X11 剪贴板：xclip 子进程 + UTF8_STRING + 有界超时 + 多格式读 / 纯文本写 ────
 // 剪贴板是 X11 上最容易"看起来有、实际读不到"的壳服务：owner 异步 selection
 // 往返 + headless 无 manager + STRING/Latin-1 默认 target 让中文变问号。
 // 这里从实现 TU / ABI / stub / PHP 实现 / 接线 / probe / build.sh / CI 装包
@@ -1359,26 +1359,27 @@ $x11ClipboardPhp = (string) @file_get_contents($root . '/src/Platform/X11/X11Cli
 $x11ClipAnchors = [
     // 实现 TU：独立进程隔离异步 + 三条硬纪律
     [$x11ClipboardCc, 'execvp("xclip", argv)', '剪贴板没用 xclip 子进程 —— 桥内自实现会撞同 connection 自死锁'],
-    [$x11ClipboardCc, 'fork()', '没有 fork ⇒ 不是独立进程，同步 readText 会自死锁'],
+    [$x11ClipboardCc, 'fork()', '没有 fork ⇒ 不是独立进程，同步读会自死锁'],
     [$x11ClipboardCc, 'const_cast<char *>("UTF8_STRING")', '没显式指定 UTF8_STRING target —— 中文会按 Latin-1 变问号'],
     [$x11ClipboardCc, 'kClipTimeoutMs', '缺读取超时预算 —— owner 不回通知会永久 hang（Chromium 571343363）'],
     [$x11ClipboardCc, 'kill(pid, SIGKILL)', '超时没 kill 子进程 —— 挂死的 xclip 会留着'],
     [$x11ClipboardCc, 'waitpid(pid, &status, 0)', '没回收子进程 —— 每次 Ctrl+V 留一个僵尸'],
     [$x11ClipboardCc, 'signal(SIGPIPE, SIG_IGN)', '没忽略 SIGPIPE —— xclip 提前退出会杀掉宿主'],
-    [$x11ClipboardCc, 'const_cast<char *>("TARGETS")', 'hasText 没先问 TARGETS —— 无 owner 与空串被混成一态'],
+    [$x11ClipboardCc, 'const_cast<char *>("TARGETS")', 'formats/read 没先问 TARGETS —— 无 owner 与空串被混成一态'],
     [$x11ClipboardCc, 'kTextTargets', '文本 target 白名单缺失 —— TARGETS 探测变成永远 false'],
+    [$x11ClipboardCc, 'targetListed(targets, "text/html")', 'X11 读多格式缺 text/html target'],
     [$x11ClipboardCc, 'std::chrono::steady_clock', '超时用了会被系统调时的时钟 —— 与 now() 单调纪律冲突'],
     [$x11ClipboardH, 'clipboardReadText', '剪贴板 TU 缺读接口声明'],
     // ABI + stub
-    [$x11PresentCc, 'php_drift_x11_clipboard_read_text', 'drift_x11.cc 没做剪贴板 ABI 包装'],
-    [$x11PresentCc, 'drift::x11::clipboardReadText()', 'ABI 没转发到剪贴板实现'],
-    [$x11StubPhp, 'function drift_x11_clipboard_read_text(): string', 'x11 stub 没声明读函数'],
-    [$x11StubPhp, 'function drift_x11_clipboard_write_text(string $text): void', 'x11 stub 没声明写函数'],
-    [$x11StubPhp, 'function drift_x11_clipboard_has_text(): bool', 'x11 stub 没声明 hasText'],
+    [$x11PresentCc, 'php_drift_x11_clipboard_formats', 'drift_x11.cc 没做剪贴板 ABI 包装'],
+    [$x11PresentCc, 'drift::x11::clipboardFormats()', 'ABI 没转发到剪贴板实现'],
+    [$x11StubPhp, 'function drift_x11_clipboard_formats(): array', 'x11 stub 没声明格式枚举'],
+    [$x11StubPhp, 'function drift_x11_clipboard_read_format(string $format): string', 'x11 stub 没声明按格式读'],
+    [$x11StubPhp, 'function drift_x11_clipboard_write_formats(array $formats): bool', 'x11 stub 没声明多格式写'],
     // PHP 实现 + 接线（不许再恒 null）
     [$x11ClipboardPhp, 'implements Clipboard', 'X11Clipboard 没实现 Clipboard 端口'],
-    [$x11ClipboardPhp, 'drift_x11_clipboard_write_text($text)', 'X11Clipboard 没接写桥'],
-    [$x11PlatformPhp, 'function_exists(\'drift_x11_clipboard_read_text\')', '平台没做桥函数探测 —— 纯 PHP 单测会调不存在的函数'],
+    [$x11ClipboardPhp, 'drift_x11_clipboard_write_formats', 'X11Clipboard 没接写桥'],
+    [$x11PlatformPhp, 'function_exists(\'drift_x11_clipboard_formats\')', '平台没做桥函数探测 —— 纯 PHP 单测会调不存在的函数'],
     [$x11PlatformPhp, 'new X11Clipboard()', 'X11Platform::clipboard() 没返回真实现'],
     // probe + build.sh + CI 装包
     [$linuxMainPhp, 'probeClipboard($platform)', 'probe 没跑剪贴板判据'],

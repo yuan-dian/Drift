@@ -170,14 +170,14 @@ function drift_macos_instance_activate(int $pid): bool {}
 
 // ---- 剪贴板 / 外部打开（§5.1 壳服务） ----
 
-/** 读纯文本（NSPasteboard）；无内容 / 非文本 ⇒ 空串。 */
-function drift_macos_clipboard_read_text(): string {}
+/** 可用格式（MIME：text/plain ↔ NSPasteboardTypeString；text/html ↔ NSPasteboardTypeHTML）。 */
+function drift_macos_clipboard_formats(): array {}
 
-/** 写纯文本；覆盖前清空 pasteboard（与 Win32 / X11 同契约）。 */
-function drift_macos_clipboard_write_text(string $text): void {}
+/** 读指定格式；无内容 / 无该格式 ⇒ 空串。 */
+function drift_macos_clipboard_read_format(string $format): string {}
 
-/** 是否有可读文本（只看类型，不取内容）。 */
-function drift_macos_clipboard_has_text(): bool {}
+/** 一次写多格式（MIME => 字节）；不支持的忽略，至少写进一种 ⇒ true。 */
+function drift_macos_clipboard_write_formats(array $formats): bool {}
 
 /**
  * 交给系统默认程序打开 URL。`false` = 系统拒绝（NSWorkspace 的同步返回值），

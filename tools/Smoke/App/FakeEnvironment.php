@@ -40,6 +40,12 @@ final class FakeEnvironment implements Environment
 
     public string $clipboard = '';
 
+    /** @var array<string, string> 非纯文本格式（`text/html` 等；`clipboard` 是纯文本镜像） */
+    public array $clipboardFormats = [];
+
+    /** `text/plain` 是否**存在**（内容可为空串；直接赋值 `$clipboard = 'x'` 仍按非空视作存在） */
+    private bool $textPresent = false;
+
     /** @var list<string> 交给系统的地址 */
     public array $openedUrls = [];
 
@@ -167,17 +173,73 @@ final class FakeEnvironment implements Environment
 
     public function clipboardText(): ?string
     {
-        return $this->clipboard === '' ? null : $this->clipboard;
+        return $this->clipboard === '' && !$this->textPresent ? null : $this->clipboard;
     }
 
     public function setClipboardText(string $text): void
     {
         $this->clipboard = $text;
+        $this->clipboardFormats = [];
+        $this->textPresent = true;
     }
 
     public function hasClipboardText(): bool
     {
-        return $this->clipboard !== '';
+        return $this->textPresent || $this->clipboard !== '';
+    }
+
+    public function clipboardFormats(): array
+    {
+        $out = [];
+        if ($this->textPresent || $this->clipboard !== '') {
+            $out[] = \Drift\Platform\Clipboard::TEXT;
+        }
+        foreach ($this->clipboardFormats as $mime => $body) {
+            if (\is_string($mime) && \is_string($body)) {
+                $out[] = $mime;
+            }
+        }
+
+        return $out;
+    }
+
+    public function clipboardRead(string $format): ?string
+    {
+        $mime = \strtolower($format);
+        if ($mime === \Drift\Platform\Clipboard::TEXT) {
+            return $this->clipboardText();
+        }
+
+        return \array_key_exists($mime, $this->clipboardFormats) ? $this->clipboardFormats[$mime] : null;
+    }
+
+    public function setClipboard(array $formats): bool
+    {
+        $text = '';
+        $extra = [];
+        $wrote = false;
+        $textWritten = false;
+        foreach ($formats as $mime => $body) {
+            if (!\is_string($mime) || !\is_string($body)) {
+                continue;
+            }
+            $normalized = \strtolower($mime);
+            if ($normalized === \Drift\Platform\Clipboard::TEXT) {
+                $text = $body;
+                $textWritten = true;
+            } else {
+                $extra[$normalized] = $body;
+            }
+            $wrote = true;
+        }
+        if (!$wrote) {
+            return false;
+        }
+        $this->clipboard = $text;
+        $this->clipboardFormats = $extra;
+        $this->textPresent = $textWritten;
+
+        return true;
     }
 
     public function canOpenUrl(): bool

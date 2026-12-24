@@ -32,7 +32,8 @@ final class RasterCanvas implements SurfaceCanvas
     /** @var array<string, true> 非 COLR 彩色字形只提示一次 */
     private static array $colorFallbackWarned = [];
 
-    private string $pixels;
+    /** 可变字节缓冲：TypePHP 0.12.0 起 string 不可变，逐字节写走 std::buffer() */
+    private \buffer $pixels;
     private float $offsetX = 0.0;
     private float $offsetY = 0.0;
 
@@ -77,7 +78,7 @@ final class RasterCanvas implements SurfaceCanvas
      * 换成一块同尺寸全透明缓冲，弹出时把本层缓冲按不透明度合成回父缓冲；
      * 裁剪矩形是压栈那一刻的裁剪（层内内容只落在其中）⇒ 弹出只扫那一块。
      *
-     * @var list<array{string, float, int, int, int, int}>
+     * @var list<array{\buffer, float, int, int, int, int}>
      */
     private array $layers = [];
 
@@ -105,7 +106,7 @@ final class RasterCanvas implements SurfaceCanvas
         ?Scale $scale = null,
         private readonly ?RasterCache $rasterCache = null,
     ) {
-        $this->pixels = str_repeat("\x00", $width * $height * 4);
+        $this->pixels = \std::buffer(str_repeat("\x00", $width * $height * 4));
         $this->clip = new Rect(0.0, 0.0, (float) $width, (float) $height);
         $this->scale = $scale ?? Scale::identity();
 
@@ -133,7 +134,13 @@ final class RasterCanvas implements SurfaceCanvas
      */
     public function toRgba(): string
     {
-        return $this->pixels;
+        return $this->pixels->toString();
+    }
+
+    /** 读像素缓冲的一段字节；省略长度时读到末尾（对齐 substr 语义）。 */
+    private function readBytes(int $offset, ?int $length = null): string
+    {
+        return $this->pixels->read($offset, $length ?? ($this->pixels->length() - $offset));
     }
 
     /** 软光栅没有原生资源：永远可用、无直贴句柄、释放是空操作 */
@@ -194,32 +201,20 @@ final class RasterCanvas implements SurfaceCanvas
         $px = $c0 . $c1 . $c2 . $c3;
         $w = $this->width;
         if ($x0 === 0 && $y0 === 0 && $x1 === $w && $y1 === $this->height) {
-            $this->pixels = \str_repeat($px, $w * $this->height);
+            $this->pixels = \std::buffer(\str_repeat($px, $w * $this->height));
 
             return;
         }
-        // 按整行切片拼一次（每字节只拷一次）：逐像素写 480k 像素是几十毫秒，
-        // 会把局部帧真正的重放成本盖住。小损伤区反过来逐像素原地写更省（不拷整张画布）。
+        // 按整行切片拼一次（每字节只拷一次）：TypePHP 0.12.0 起 string 不可变，
+        // 逐像素写偏移已不支持，统一走按行拼装（原生 PHP 与 AOT 同口径）。
         $stride = $w * 4;
-        if (($x1 - $x0) * ($y1 - $y0) * 8 < $w * $this->height) {
-            for ($y = $y0; $y < $y1; $y++) {
-                $base = $y * $w;
-                for ($x = $x0; $x < $x1; $x++) {
-                    $i = ($base + $x) * 4;
-                    $this->pixels[$i] = $c0;
-                    $this->pixels[$i + 1] = $c1;
-                    $this->pixels[$i + 2] = $c2;
-                    $this->pixels[$i + 3] = $c3;
-                }
-            }
-
-            return;
-        }
         if ($x0 === 0 && $x1 === $w) {
             $mid = \str_repeat($px, ($y1 - $y0) * $w);
-            $this->pixels = ($y0 > 0 ? \substr($this->pixels, 0, $y0 * $stride) : '')
+            $this->pixels = \std::buffer(
+                ($y0 > 0 ? $this->readBytes(0, $y0 * $stride) : '')
                 . $mid
-                . ($y1 < $this->height ? \substr($this->pixels, $y1 * $stride) : '');
+                . ($y1 < $this->height ? $this->readBytes($y1 * $stride) : '')
+            );
 
             return;
         }
@@ -229,22 +224,22 @@ final class RasterCanvas implements SurfaceCanvas
         $rightBytes = ($w - $x1) * 4;
         $parts = [];
         if ($y0 > 0) {
-            $parts[] = \substr($this->pixels, 0, $y0 * $stride);
+            $parts[] = $this->readBytes(0, $y0 * $stride);
         }
         for ($y = $y0; $y < $y1; $y++) {
             $rowStart = $y * $stride;
             if ($leftBytes > 0) {
-                $parts[] = \substr($this->pixels, $rowStart, $leftBytes);
+                $parts[] = $this->readBytes($rowStart, $leftBytes);
             }
             $parts[] = $span;
             if ($rightBytes > 0) {
-                $parts[] = \substr($this->pixels, $rowStart + $rightStart, $rightBytes);
+                $parts[] = $this->readBytes($rowStart + $rightStart, $rightBytes);
             }
         }
         if ($y1 < $this->height) {
-            $parts[] = \substr($this->pixels, $y1 * $stride);
+            $parts[] = $this->readBytes($y1 * $stride);
         }
-        $this->pixels = \implode('', $parts);
+        $this->pixels = \std::buffer(\implode('', $parts));
     }
 
     public function save(): void
@@ -1664,25 +1659,20 @@ final class RasterCanvas implements SurfaceCanvas
 
         $rgba = $image->rgba();
         $stride = $iw * 4;
-        $out = \str_repeat("\x00", $dw * $dh * 4);
+        $out = [];
         $opaque = true;
-        $o = 0;
         foreach ($rows as $sy) {
             $srcRow = $sy * $stride;
             foreach ($cols as $sx) {
                 $si = $srcRow + $sx * 4;
-                $out[$o] = $rgba[$si];
-                $out[$o + 1] = $rgba[$si + 1];
-                $out[$o + 2] = $rgba[$si + 2];
-                $out[$o + 3] = $rgba[$si + 3];
+                $out[] = $rgba[$si] . $rgba[$si + 1] . $rgba[$si + 2] . $rgba[$si + 3];
                 if ($rgba[$si + 3] !== "\xFF") {
                     $opaque = false;
                 }
-                $o += 4;
             }
         }
 
-        return new ImageTile($dw, $dh, $out, $opaque);
+        return new ImageTile($dw, $dh, \implode('', $out), $opaque);
     }
 
     /** 无缓存 / 超大图直画（每帧重算采样表）。 */
@@ -1784,22 +1774,22 @@ final class RasterCanvas implements SurfaceCanvas
             $ty0 = $y0 - $dy0;
             $parts = [];
             if ($y0 > 0) {
-                $parts[] = \substr($this->pixels, 0, $y0 * $canvasStride);
+                $parts[] = $this->readBytes(0, $y0 * $canvasStride);
             }
             for ($y = $y0; $y < $y1; $y++) {
                 $rowStart = $y * $canvasStride;
                 if ($leftBytes > 0) {
-                    $parts[] = \substr($this->pixels, $rowStart, $leftBytes);
+                    $parts[] = $this->readBytes($rowStart, $leftBytes);
                 }
                 $parts[] = \substr($pixels, ($ty0 + ($y - $y0)) * $stride + $tx0 * 4, $copyLen);
                 if ($rightBytes > 0) {
-                    $parts[] = \substr($this->pixels, $rowStart + $rightStart, $rightBytes);
+                    $parts[] = $this->readBytes($rowStart + $rightStart, $rightBytes);
                 }
             }
             if ($y1 < $this->height) {
-                $parts[] = \substr($this->pixels, $y1 * $canvasStride);
+                $parts[] = $this->readBytes($y1 * $canvasStride);
             }
-            $this->pixels = \implode('', $parts);
+            $this->pixels = \std::buffer(\implode('', $parts));
 
             return;
         }
@@ -1962,22 +1952,22 @@ final class RasterCanvas implements SurfaceCanvas
             $copyLen = ($x1 - $x0) * 4;
             $parts = [];
             if ($y0 > 0) {
-                $parts[] = \substr($this->pixels, 0, $y0 * $canvasStride);
+                $parts[] = $this->readBytes(0, $y0 * $canvasStride);
             }
             for ($y = $y0; $y < $y1; $y++) {
                 $rowStart = $y * $canvasStride;
                 if ($leftBytes > 0) {
-                    $parts[] = \substr($this->pixels, $rowStart, $leftBytes);
+                    $parts[] = $this->readBytes($rowStart, $leftBytes);
                 }
                 $parts[] = \substr($src, ($y - $py) * $stride + ($x0 - $px) * 4, $copyLen);
                 if ($rightBytes > 0) {
-                    $parts[] = \substr($this->pixels, $rowStart + $rightStart, $rightBytes);
+                    $parts[] = $this->readBytes($rowStart + $rightStart, $rightBytes);
                 }
             }
             if ($y1 < $this->height) {
-                $parts[] = \substr($this->pixels, $y1 * $canvasStride);
+                $parts[] = $this->readBytes($y1 * $canvasStride);
             }
-            $this->pixels = \implode('', $parts);
+            $this->pixels = \std::buffer(\implode('', $parts));
 
             return;
         }
@@ -2039,7 +2029,7 @@ final class RasterCanvas implements SurfaceCanvas
             \min($this->width, (int) $this->clip->right()),
             \min($this->height, (int) $this->clip->bottom()),
         ];
-        $this->pixels = str_repeat("\x00", $this->width * $this->height * 4);
+        $this->pixels = \std::buffer(str_repeat("\x00", $this->width * $this->height * 4));
     }
 
     /**

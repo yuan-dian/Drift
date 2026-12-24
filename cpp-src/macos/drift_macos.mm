@@ -29,6 +29,7 @@
 #include <pthread.h>
 
 #include <chrono>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <deque>
@@ -2041,11 +2042,37 @@ void php_drift_macos_fatal_box(String title, String body, String okLabel)
 
 // ── 剪贴板 / 外部打开 ─────────────────────────────────────────────────────
 
-String php_drift_macos_clipboard_read_text()
+Array php_drift_macos_clipboard_formats()
+{
+    Array out;
+    @autoreleasepool {
+        NSArray<NSPasteboardType> *types = [NSPasteboard generalPasteboard].types;
+        zend_ulong index = 0;
+        if (types != nil && [types containsObject:NSPasteboardTypeString]) {
+            out.set((zend_ulong)index++, String("text/plain"));
+        }
+        if (types != nil && [types containsObject:NSPasteboardTypeHTML]) {
+            out.set((zend_ulong)index++, String("text/html"));
+        }
+    }
+    return out;
+}
+
+String php_drift_macos_clipboard_read_format(String format)
 {
     @autoreleasepool {
-        NSString *text = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
-        const char *utf8 = text == nil ? nullptr : text.UTF8String;
+        const std::string fmt(format.data(), format.length());
+        NSPasteboardType type = nil;
+        if (fmt == "text/plain") {
+            type = NSPasteboardTypeString;
+        } else if (fmt == "text/html") {
+            type = NSPasteboardTypeHTML;
+        }
+        if (type == nil) {
+            return String("");
+        }
+        NSString *value = [[NSPasteboard generalPasteboard] stringForType:type];
+        const char *utf8 = value == nil ? nullptr : value.UTF8String;
         if (utf8 == nullptr) {
             return String("");
         }
@@ -2053,20 +2080,48 @@ String php_drift_macos_clipboard_read_text()
     }
 }
 
-void php_drift_macos_clipboard_write_text(String text)
+Bool php_drift_macos_clipboard_write_formats(Array formats)
 {
     @autoreleasepool {
-        NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
-        [pasteboard clearContents];
-        [pasteboard setString:toNSString(text) forType:NSPasteboardTypeString];
-    }
-}
+        std::string text;
+        std::string html;
+        bool hasText = false;
+        bool hasHtml = false;
+        for (const auto &entry : formats) {
+            String key = entry.key;
+            String value = entry.value;
+            std::string mime(key.data(), key.length());
+            for (char &c : mime) {
+                c = (char)std::tolower((unsigned char)c);
+            }
+            const std::string body(value.data(), value.length());
+            if (mime == "text/plain") {
+                text = body;
+                hasText = true;
+            } else if (mime == "text/html") {
+                html = body;
+                hasHtml = true;
+            }
+        }
+        if (!hasText && !hasHtml) {
+            return Bool(false);
+        }
 
-Bool php_drift_macos_clipboard_has_text()
-{
-    @autoreleasepool {
-        NSArray<NSPasteboardType> *types = [NSPasteboard generalPasteboard].types;
-        return Bool(types != nil && [types containsObject:NSPasteboardTypeString]);
+        NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
+        // clearContents 只能调一次：每调一次清掉前面刚写的 type。
+        [pasteboard clearContents];
+        bool wrote = false;
+        if (hasText) {
+            if ([pasteboard setString:toNSString(String(text)) forType:NSPasteboardTypeString]) {
+                wrote = true;
+            }
+        }
+        if (hasHtml) {
+            if ([pasteboard setString:toNSString(String(html)) forType:NSPasteboardTypeHTML]) {
+                wrote = true;
+            }
+        }
+        return Bool(wrote);
     }
 }
 

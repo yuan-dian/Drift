@@ -5,36 +5,56 @@ namespace Drift\Platform\Macos;
 
 use Drift\Platform\Clipboard;
 
-use function drift_macos_clipboard_has_text;
-use function drift_macos_clipboard_read_text;
-use function drift_macos_clipboard_write_text;
+use function drift_macos_clipboard_formats;
+use function drift_macos_clipboard_read_format;
+use function drift_macos_clipboard_write_formats;
 
 /**
- * macOS 剪贴板端口（§5.1 壳服务）：只做 UTF-8 纯文本，与 Win32 / X11 同契约。
+ * macOS 剪贴板端口：`text/plain`（`NSPasteboardTypeString`）+ `text/html`
+ * （`NSPasteboardTypeHTML`）。
  *
- * ★ 比 X11 那条链路短得多：`NSPasteboard` 本身就是同步的，不需要 xclip 那种
- *   子进程去持有 selection owner。三个方法直接过桥。
- * ★ **UTF-8 直通**：`NSPasteboardTypeString` 就是 UTF-8；没有 Win32 的
- *   UTF-16 转换负担，也不需要 X11 那样显式指定 `UTF8_STRING` target。
- * ★ **失败语义**：空 / 无内容 / 非文本 ⇒ `readText()` 空串、`hasText()` false；
- *   `writeText()` 失败静默（`clearContents` 之后的写入在系统层面不会失败）。
+ * ★ `NSPasteboard` 本身就是同步的，不需要 xclip 那种子进程去持有 selection
+ *   owner；`formats()` 读 `types`，`write()` 一次 `clearContents` 后连写多个 type。
+ * ★ 读取 `public.html` 拿到的是片段/文档原文，直接返回；写多 type 由系统按
+ *   粘贴方偏好选用。
  *
  * @internal 平台实现；应用只认 `Drift\Platform\Clipboard`
  */
 final class MacosClipboard implements Clipboard
 {
-    public function readText(): string
+    public function formats(): array
     {
-        return drift_macos_clipboard_read_text();
+        return drift_macos_clipboard_formats();
     }
 
-    public function writeText(string $text): void
+    public function has(string $format): bool
     {
-        drift_macos_clipboard_write_text($text);
+        return \in_array(\strtolower($format), $this->formats(), true);
     }
 
-    public function hasText(): bool
+    public function read(string $format): string
     {
-        return drift_macos_clipboard_has_text();
+        return drift_macos_clipboard_read_format(\strtolower($format));
+    }
+
+    public function write(array $formats): bool
+    {
+        return drift_macos_clipboard_write_formats(self::normalized($formats));
+    }
+
+    /**
+     * @param array<string, string> $formats
+     * @return array<string, string>
+     */
+    private static function normalized(array $formats): array
+    {
+        $out = [];
+        foreach ($formats as $mime => $body) {
+            if (\is_string($mime) && \is_string($body)) {
+                $out[\strtolower($mime)] = $body;
+            }
+        }
+
+        return $out;
     }
 }

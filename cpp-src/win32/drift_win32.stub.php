@@ -507,21 +507,22 @@ function drift_win_tray_set_menu(array $items): bool {}
  */
 function drift_win_notify(string $title, string $body, string $icon = 'info'): bool {}
 
-// ---- 剪贴板（§5.1 壳服务，M3 文本编辑三件套；只做纯文本 CF_UNICODETEXT） ----
+// ---- 剪贴板（§5.1 壳服务；`Drift\Platform\Clipboard` 的 Win32 实现） ----
+//
+// 格式名为跨平台 MIME：text/plain ↔ CF_UNICODETEXT；text/html ↔ "HTML Format"（CF_HTML）。
+
+/** 当前可用格式的 MIME 名列表（text/plain / text/html） */
+function drift_win_clipboard_formats(): array {}
 
 /**
- * 读纯文本；剪贴板为空 / 不是文本 / 被别的进程占着（重试后仍打不开）⇒ 空串。
+ * 读指定格式的原始字节；无该格式 / 被别的进程占着（重试后仍打不开）⇒ 空串。
  *
- * ★ **空串不是错误**（端口契约）：调用方无法区分"真为空"与"读失败"——
- *   这个区分对上层没有价值（粘贴一个空串 = 什么都不做）。
+ * ★ **空串不是错误**（端口契约）：`has()` 先判可区分"没有"与"空内容"。
  */
-function drift_win_clipboard_read_text(): string {}
+function drift_win_clipboard_read_format(string $format): string {}
 
-/** 写纯文本（覆盖现有内容）。失败静默 —— 端口契约是 `void`，见 .cc 注释 */
-function drift_win_clipboard_write_text(string $text): void {}
-
-/** 剪贴板上有没有纯文本 —— 让"粘贴"能先判可用性再改状态 */
-function drift_win_clipboard_has_text(): bool {}
+/** 一次写多格式（MIME => 字节）；不支持的忽略，至少写进一种才 true */
+function drift_win_clipboard_write_formats(array $formats): bool {}
 
 // ---- 原生对话框（§5.1 壳服务，A5-①；`Drift\Platform\Dialog` 的 Win32 实现） ----
 //

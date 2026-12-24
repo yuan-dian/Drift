@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\App;
 
 use Drift\Errors;
+use Drift\Platform\Clipboard;
 use Drift\Widget\Element;
 use Drift\Widget\Environment;
 use Drift\Widget\Modal;
@@ -173,17 +174,37 @@ final class AppEnvironment implements Environment
     {
         $clipboard = $this->clipboard();
 
-        return $clipboard?->hasText() === true ? $clipboard->readText() : null;
+        return $clipboard?->has(Clipboard::TEXT) === true ? $clipboard->read(Clipboard::TEXT) : null;
     }
 
     public function setClipboardText(string $text): void
     {
-        $this->clipboard()?->writeText($text);
+        $this->clipboard()?->write([Clipboard::TEXT => $text]);
     }
 
     public function hasClipboardText(): bool
     {
-        return $this->clipboard()?->hasText() ?? false;
+        return $this->clipboard()?->has(Clipboard::TEXT) ?? false;
+    }
+
+    public function clipboardFormats(): array
+    {
+        return $this->clipboard()?->formats() ?? [];
+    }
+
+    public function clipboardRead(string $format): ?string
+    {
+        $clipboard = $this->clipboard();
+        if ($clipboard === null || !$clipboard->has($format)) {
+            return null;
+        }
+
+        return $clipboard->read($format);
+    }
+
+    public function setClipboard(array $formats): bool
+    {
+        return $this->clipboard()?->write($formats) ?? false;
     }
 
     public function canOpenUrl(): bool
@@ -308,7 +329,7 @@ final class AppEnvironment implements Environment
         if ($clipboard === null && !$this->clipboardMissingReported) {
             $this->clipboardMissingReported = true;
             Errors::report(
-                '本平台没有剪贴板实现：Environment::clipboardText 返回 null',
+                '本平台没有剪贴板实现：Environment 剪贴板投影返回空值（clipboardText=null / clipboardFormats=[] / setClipboard=false）',
                 Errors::DIAGNOSTIC,
             );
         }

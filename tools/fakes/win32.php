@@ -710,9 +710,57 @@ if (!function_exists('drift_win_notify')) {
     }
 }
 
+// 剪贴板（多格式）：内存替身，签名与 drift_win32.stub.php 一致（abi-check 校验）。
+if (!function_exists('drift_win_clipboard_formats')) {
+    /** @return list<string> */
+    function drift_win_clipboard_formats(): array
+    {
+        $data = $GLOBALS['DRIFT_FAKE_WIN_CLIPBOARD'] ?? [];
+        if (!is_array($data)) {
+            $data = [];
+        }
+        $out = [];
+        foreach (['text/plain', 'text/html'] as $mime) {
+            if (array_key_exists($mime, $data)) {
+                $out[] = $mime;
+            }
+        }
+
+        return $out;
+    }
+
+    function drift_win_clipboard_read_format(string $format): string
+    {
+        $data = $GLOBALS['DRIFT_FAKE_WIN_CLIPBOARD'] ?? [];
+
+        return (string) ($data[strtolower($format)] ?? '');
+    }
+
+    function drift_win_clipboard_write_formats(array $formats): bool
+    {
+        $data = [];
+        foreach ($formats as $mime => $body) {
+            if (!is_string($mime) || !is_string($body)) {
+                continue;
+            }
+            $normalized = strtolower($mime);
+            if ($normalized === 'text/plain' || $normalized === 'text/html') {
+                $data[$normalized] = $body;
+            }
+        }
+        if ($data === []) {
+            return false;
+        }
+        $GLOBALS['DRIFT_FAKE_WIN_CLIPBOARD'] = $data;
+
+        return true;
+    }
+}
+
 /** 清空泵剧本 / 等待 / 光标 / IME 记录（每个用例前必调） */
 function winLoopReset(): void
 {
+    $GLOBALS['DRIFT_FAKE_WIN_CLIPBOARD'] = [];
     $GLOBALS['DRIFT_SMOKE_TRAY_INSTALLS'] = [];
     $GLOBALS['DRIFT_SMOKE_TRAY_REMOVALS'] = 0;
     $GLOBALS['DRIFT_SMOKE_TRAY_MENUS'] = [];

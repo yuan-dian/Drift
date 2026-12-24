@@ -161,7 +161,7 @@ final class TextEditingBridge
     /**
      * 编辑命令环：`Ctrl+C` 复制 / `Ctrl+X` 剪切 / `Ctrl+V` 粘贴。位置在最前面（第 ⓪ 环），因它要平台剪贴板而 `State` 拿不到。
      * 返回 `false` = 这一环没吃，事件原样继续往焦点链走；四条门控任一不满足都放行（不吞键）：
-     *   ① 不是 C/X/V ② 焦点里没有在编辑的输入框（也没有可粘贴面，见下） ③ 平台没递剪贴板（`clipboard()` 为 null） ④ C/X 没有选区、V 没有文本。
+     *   ① 不是 C/X/V ② 焦点里没有在编辑的输入框（也没有可粘贴面，见下） ③ 平台没递剪贴板（`clipboard()` 为 null） ④ C/X 没有选区、V 没有 `text/plain` 格式（格式存在但内容为空串仍算"有"，与端口 `has()` 同口径）。
      * 没有剪贴板时 `Ctrl+C` 不是死键，回落给加速键，应用可把它绑成"复制选中行"等命令。
      *
      * ★ **没有编辑会话时 `V` 还有第二个落点**（A102）：焦点 state 实现 `PasteTarget`
@@ -191,11 +191,11 @@ final class TextEditingBridge
         }
 
         if ($paste) {
-            if (!$clipboard->hasText()) {
+            if (!$clipboard->has(Clipboard::TEXT)) {
                 return false;
             }
 
-            $state->replaceSelection($clipboard->readText());
+            $state->replaceSelection($clipboard->read(Clipboard::TEXT));
 
             return true;
         }
@@ -204,7 +204,7 @@ final class TextEditingBridge
             return false;
         }
 
-        $clipboard->writeText($state->selectedText());
+        $clipboard->write([Clipboard::TEXT => $state->selectedText()]);
 
         if ($cut) {
             $state->deleteSelection();
@@ -216,7 +216,7 @@ final class TextEditingBridge
     /** 没在编辑时的 `Ctrl+V`：只有 `PasteTarget` 接得住，其余一律放行 */
     private function pasteWithoutSession(bool $paste, Clipboard $clipboard): bool
     {
-        if (!$paste || !$clipboard->hasText()) {
+        if (!$paste || !$clipboard->has(Clipboard::TEXT)) {
             return false;
         }
 
@@ -225,7 +225,7 @@ final class TextEditingBridge
             return false;
         }
 
-        return $target->pasteText($clipboard->readText());
+        return $target->pasteText($clipboard->read(Clipboard::TEXT));
     }
 
     /** 焦点里的可粘贴面（`null` = 没有） */

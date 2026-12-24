@@ -266,20 +266,52 @@ if (!function_exists('drift_macos_begin_drag')) {
     }
 }
 
-if (!function_exists('drift_macos_clipboard_read_text')) {
-    function drift_macos_clipboard_read_text(): string
+if (!function_exists('drift_macos_clipboard_formats')) {
+    /** @return list<string> */
+    function drift_macos_clipboard_formats(): array
     {
-        return (string) ($GLOBALS['DRIFT_FAKE_MACOS_CLIPBOARD'] ?? '');
+        $data = $GLOBALS['DRIFT_FAKE_MACOS_CLIPBOARD'] ?? [];
+        if (!is_array($data)) {
+            $data = [];
+        }
+        $out = [];
+        foreach (['text/plain', 'text/html'] as $mime) {
+            if (array_key_exists($mime, $data)) {
+                $out[] = $mime;
+            }
+        }
+
+        return $out;
     }
 
-    function drift_macos_clipboard_write_text(string $text): void
+    function drift_macos_clipboard_read_format(string $format): string
     {
-        $GLOBALS['DRIFT_FAKE_MACOS_CLIPBOARD'] = $text;
+        $data = $GLOBALS['DRIFT_FAKE_MACOS_CLIPBOARD'] ?? [];
+        if (!is_array($data)) {
+            return '';
+        }
+
+        return (string) ($data[strtolower($format)] ?? '');
     }
 
-    function drift_macos_clipboard_has_text(): bool
+    function drift_macos_clipboard_write_formats(array $formats): bool
     {
-        return ($GLOBALS['DRIFT_FAKE_MACOS_CLIPBOARD'] ?? '') !== '';
+        $data = [];
+        foreach ($formats as $mime => $body) {
+            if (!is_string($mime) || !is_string($body)) {
+                continue;
+            }
+            $normalized = strtolower($mime);
+            if ($normalized === 'text/plain' || $normalized === 'text/html') {
+                $data[$normalized] = $body;
+            }
+        }
+        if ($data === []) {
+            return false;
+        }
+        $GLOBALS['DRIFT_FAKE_MACOS_CLIPBOARD'] = $data;
+
+        return true;
     }
 
     function drift_macos_open_url(string $url): bool

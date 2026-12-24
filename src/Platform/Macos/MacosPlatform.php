@@ -151,7 +151,7 @@ final class MacosPlatform implements Platform
     public function clipboard(): ?Clipboard
     {
         // 桥函数缺失 = 纯 PHP 单测（没有 AOT 产物），退回 null 让调用方走降级。
-        if (!\function_exists('drift_macos_clipboard_read_text')) {
+        if (!\function_exists('drift_macos_clipboard_formats')) {
             return null;
         }
 

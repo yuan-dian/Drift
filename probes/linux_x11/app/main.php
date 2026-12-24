@@ -14,6 +14,7 @@ use Drift\Input\InputEvent;
 use Drift\Input\KeyEvent;
 use Drift\Input\ScrollEvent;
 use Drift\Input\WindowDeactivatedEvent;
+use Drift\Platform\Clipboard;
 use Drift\Platform\WakeReason;
 use Drift\Platform\X11\X11Platform;
 use Drift\Theme\SystemTheme;
@@ -440,26 +441,28 @@ function probeClipboard(X11Platform $platform): void
     }
 
     // J1 跨应用读：外部 xclip owner 的值，必须读得到。
-    $external = $clipboard->readText();
+    $external = $clipboard->read(Clipboard::TEXT);
     echo "[CLIP] external read={$external}\n";
     if ($external !== CLIP_EXTERNAL_TEXT) {
         echo '[FAIL] 跨进程读剪贴板失败：期望 ' . CLIP_EXTERNAL_TEXT . "，读到 {$external}\n";
         exit(1);
     }
 
-    // J2 应用内往返（中文验 UTF-8 target）+ hasText + 覆盖写。
+    // J2 应用内往返（中文验 UTF-8 target）+ has + formats + 覆盖写。
     $text = 'drift-剪贴板-中文-ok';
-    $clipboard->writeText($text);
-    $got = $clipboard->readText();
+    $clipboard->write([Clipboard::TEXT => $text]);
+    $got = $clipboard->read(Clipboard::TEXT);
     echo "[CLIP] roundtrip got={$got}\n";
-    $has = $clipboard->hasText();
-    echo '[CLIP] hasText=' . ($has ? '1' : '0') . "\n";
-    $clipboard->writeText('second-copy');
-    $over = $clipboard->readText();
+    $has = $clipboard->has(Clipboard::TEXT);
+    echo '[CLIP] has=' . ($has ? '1' : '0') . "\n";
+    $formats = $clipboard->formats();
+    echo '[CLIP] formats=' . implode(',', $formats) . "\n";
+    $clipboard->write([Clipboard::TEXT => 'second-copy']);
+    $over = $clipboard->read(Clipboard::TEXT);
     echo "[CLIP] overwrite got={$over}\n";
 
-    if ($got !== $text || !$has || $over !== 'second-copy') {
-        echo "[FAIL] 剪贴板往返 / hasText / 覆盖写判据失败\n";
+    if ($got !== $text || !$has || $over !== 'second-copy' || !in_array(Clipboard::TEXT, $formats, true)) {
+        echo "[FAIL] 剪贴板往返 / has / formats / 覆盖写判据失败\n";
         exit(1);
     }
     echo "[CLIP] RESULT: PASS\n";

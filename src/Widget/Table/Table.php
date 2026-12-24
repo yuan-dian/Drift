@@ -573,4 +573,15 @@ final class Table extends StatefulWidget
         return $this->selectionSource;
     }
 
+    /**
+     * 选区 TSV ⇒ HTML 片段（`<table>`）—— 与 `onCopy`/`onCut` 的 TSV 配对，写多格式剪贴板用。
+     *
+     * ★ 只从 TSV 反推网格：TSV 没有列头 / 列类型 ⇒ 全是 `<td>`（不猜 `<th>`）。
+     *   要表头由应用按自己的列定义拼；本函数给"贴进 Excel / Word / 浏览器能识成表"的通用形态。
+     */
+    public static function tsvToHtml(string $tsv): string
+    {
+        return TableClipboard::tsvToHtml($tsv);
+    }
+
 }

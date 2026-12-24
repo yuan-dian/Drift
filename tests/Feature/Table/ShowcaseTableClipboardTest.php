@@ -13,6 +13,7 @@ use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
+use Drift\Platform\Clipboard;
 use Drift\State\Cell;
 use Drift\Widget\Table\TableSelection;
 use Drift\Widget\Table\TableState;
@@ -44,7 +45,7 @@ final class ShowcaseTableClipboardTest extends SmokeTestCase
         $app = new FrameTaxApp(static fn(): Widget => $page->host());
         if ($clipboard !== '') {
             $clip = new FakeClipboard();
-            $clip->writeText($clipboard);
+            $clip->write([Clipboard::TEXT => $clipboard]);
             $app->scope()->setClipboard($clip);
         }
         $surface = new SurfaceProbe();
@@ -112,6 +113,12 @@ final class ShowcaseTableClipboardTest extends SmokeTestCase
             'showcase · 复制经门面而非直连平台（hasText 同步为真）',
             $env->hasClipboardText(),
         );
+        $html = $env->clipboardRead(Clipboard::HTML);
+        check(
+            'showcase · 表格 Ctrl+C 同写 HTML 表（plain + html 双格式）',
+            $html !== null && \str_contains($html, '<table>') && \str_contains($html, '<td>用户 1</td>'),
+            'html=' . \json_encode(\substr((string) $html, 0, 90), \JSON_UNESCAPED_UNICODE),
+        );
 
         $this->flushChecks();
     }
@@ -148,6 +155,11 @@ final class ShowcaseTableClipboardTest extends SmokeTestCase
                 && $after[0]['id'] === $before[0]['id']
                 && $after[0]['city'] === $before[0]['city'],
             'after=' . \json_encode(\array_slice($after, 0, 2), \JSON_UNESCAPED_UNICODE),
+        );
+        check(
+            'showcase · 表格 Ctrl+X 同写 HTML 表（与 C 同源）',
+            $env->clipboardRead(Clipboard::HTML) === '<table><tr><td>用户 1</td></tr><tr><td>用户 2</td></tr></table>',
+            'html=' . \json_encode($env->clipboardRead(Clipboard::HTML), \JSON_UNESCAPED_UNICODE),
         );
 
         $this->flushChecks();

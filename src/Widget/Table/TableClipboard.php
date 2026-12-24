@@ -56,6 +56,47 @@ final class TableClipboard
     }
 
     /**
+     * TSV ⇒ HTML 片段（`<table>`）—— 与 `selectionAsTsv()` 配对的剪贴板多格式输出。
+     *
+     * ★ 只能从 TSV 反推网格：TSV 协议里没有列头/列类型，所以全是 `<td>`（不猜 `<th>`）。
+     *   要 `<th>` 由应用按自己的列定义拼；这里给"贴进 Excel / Word / 浏览器"能识成表的通用形态。
+     * ★ 换行归一（`\r\n` / 孤立 `\r` ⇒ `\n`），末尾最多剥一个 `\n`：Excel 复制出的 TSV
+     *   以 `\r\n` 结尾，不剥会多出一个空 `<tr>` 幽灵行。
+     */
+    public static function tsvToHtml(string $tsv): string
+    {
+        if ($tsv === '') {
+            return '';
+        }
+        $normalized = \str_replace("\r", "\n", \str_replace("\r\n", "\n", $tsv));
+        if (\substr($normalized, -1) === "\n") {
+            $normalized = \substr($normalized, 0, -1);
+        }
+        if ($normalized === '') {
+            return '';
+        }
+        $rows = [];
+        foreach (\explode("\n", $normalized) as $line) {
+            $cells = [];
+            foreach (\explode("\t", $line) as $cell) {
+                $cells[] = '<td>' . self::escapeHtml($cell) . '</td>';
+            }
+            $rows[] = '<tr>' . \implode('', $cells) . '</tr>';
+        }
+
+        return '<table>' . \implode('', $rows) . '</table>';
+    }
+
+    private static function escapeHtml(string $text): string
+    {
+        return \str_replace(
+            ['&', '<', '>', '"'],
+            ['&amp;', '&lt;', '&gt;', '&quot;'],
+            $text,
+        );
+    }
+
+    /**
      * 选区覆盖的格，按行分组（`rowKey => list<colKey>`）—— `onCut` 的第二参。
      *
      * @return array<string|int, list<string>>

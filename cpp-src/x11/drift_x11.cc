@@ -14,6 +14,7 @@
 #include <deque>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 #include <phpx.h>
 
@@ -2482,22 +2483,34 @@ Array php_drift_image_decode(String path, Int maxWidth)
     return out;
 }
 
-// ── 剪贴板纯文本三件套（与 win32 同名同契约，平台二选一编入）──
+// ── 剪贴板多格式（与 win32 / macos 同名同契约，平台二选一编入）──
 // UTF-8 直达：X11/xclip 原生 UTF-8，没有 Win32 的 UTF-16 转换负担。
 // 异步 selection 协议隔离在 clipboard.cc 的 xclip 子进程里，这里只做 ABI 包装。
-String php_drift_x11_clipboard_read_text()
+Array php_drift_x11_clipboard_formats()
 {
-    return String(drift::x11::clipboardReadText());
+    Array out;
+    zend_ulong index = 0;
+    for (const std::string &mime : drift::x11::clipboardFormats()) {
+        out.set((zend_ulong)index++, String(mime.c_str()));
+    }
+    return out;
 }
 
-void php_drift_x11_clipboard_write_text(String text)
+String php_drift_x11_clipboard_read_format(String format)
 {
-    drift::x11::clipboardWriteText(std::string(text.data(), text.length()));
+    const std::string fmt(format.data(), format.length());
+    return String(drift::x11::clipboardReadFormat(fmt));
 }
 
-Bool php_drift_x11_clipboard_has_text()
+Bool php_drift_x11_clipboard_write_formats(Array formats)
 {
-    return (Bool)drift::x11::clipboardHasText();
+    std::vector<std::pair<std::string, std::string>> list;
+    for (const auto &entry : formats) {
+        String key = entry.key;
+        String value = entry.value;
+        list.emplace_back(std::string(key.data(), key.length()), std::string(value.data(), value.length()));
+    }
+    return (Bool)drift::x11::clipboardWriteFormats(list);
 }
 
 // ── 系统外观：亮/暗 + 高对比度两轴，不伪造 X11 不存在的系统色 ──

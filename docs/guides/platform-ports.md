@@ -118,8 +118,9 @@ Win32 启动阶段的 DPI 感知级别必须是 `PER_MONITOR_AWARE_V2`：旧式�
 
 壳服务按平台不同：
 
+- **剪贴板多格式（A297）**：`Clipboard` 按 MIME 协商——`formats()` 列可用格式，`has/read/write`（`Clipboard::TEXT` = `text/plain`、`Clipboard::HTML` = `text/html`）。Win32 走 `CF_UNICODETEXT` + `RegisterClipboardFormat("HTML Format")`（写 CF_HTML 头、读剥头取片段）；macOS 走 `NSPasteboardTypeString` / `NSPasteboardTypeHTML`；X11 读经 `TARGETS` 枚举并可按 `text/html` 读，**写只 `text/plain`**（xclip 一次只当一个 target 的 owner，其它格式忽略）。`Environment` 投影成值（`clipboardText` / `clipboardRead(string)` / `setClipboard(array)`）；`TextEditingBridge` 的 Ctrl+C/V/X 仍只读写 `text/plain`，表格等应用把 `Table::tsvToHtml()` 一起写进 `text/html`。
 - **Win32**：剪贴板 / 对话框 / 托盘（`Shell_NotifyIconW`）懒建具体实现；系统通知走同一枚图标的 `NIF_INFO` 气泡（未装托盘时自动补默认图标）。
-- **X11**：剪贴板由 `xclip` 子进程实现 UTF-8 纯文本（`hasText()` 先问 `TARGETS`），对话框走 zenity / yad，托盘走 yad `--notification`，系统通知走独立进程 `notify-send`。助手或托盘宿主不在时对应端口返回 `null`——"没有剪贴板/对话框"不是"空串/空操作"，静默吞掉只会让用户以为操作成功了。
+- **X11**：剪贴板由 `xclip` 子进程实现（`TARGETS` 枚举 / 按格式读、写只 `text/plain`），对话框走 zenity / yad，托盘走 yad `--notification`，系统通知走独立进程 `notify-send`。助手或托盘宿主不在时对应端口返回 `null`——"没有剪贴板/对话框"不是"空串/空操作"，静默吞掉只会让用户以为操作成功了。
 - **托盘事件**：`click` / `double-click` / `context` 与窗口级系统事件同路：WndProc 入队 → `Input\TrayActivatedEvent` → `Application::onTrayActivated()`。
 - **托盘菜单**：由 `Environment::setTrayMenu()` 下发（系统原生菜单、非窗口内浮层；X11 经 yad 菜单，缺 yad / 托盘宿主时返回 `false`）；选中项回灌 `Input\TrayMenuItemActivatedEvent`（带 `id`，框架分配，不依赖列表下标），由 `AppShell` 查应用侧回调表调用，设了菜单时右键不再发 `context`。
 - **macOS**：托盘与菜单同走原生，`NSStatusItem` 进程级存活，`NSMenu` 由 AppKit 管跟踪（不在 PHP 泵里造嵌套 RunLoop）；系统通知走 `UNUserNotificationCenter`（无 bundle id 的裸可执行文件返回 `false`）。
@@ -152,7 +153,7 @@ Win32 启动阶段的 DPI 感知级别必须是 `PER_MONITOR_AWARE_V2`：旧式�
 组合根把端口装进 `AppScope`（`setDialog()` / `setClipboard()` / `setTray()` / `setNotifier()` / `setTaskHost()`），应用侧一律从 `Application::environment()` 取 —— 它是 `Drift\Widget\Environment` 的唯一实现。分两层看：
 
 - **Widget 与 Store 只认识 `Environment`**。它是 `Drift\Widget` 的**接口**，不是 `Drift\App` 的类 —— 契约必须住下层，否则 `Widget → App` 成环，而那意味着控件能 import 帧循环。
-- **端口方法在门面上被投影成值参数**：`openFile(string, array): ?string`、`clipboardText(): ?string`。`Dialog` / `Clipboard` 住 `Drift\Platform`，把它们写进签名等于为"控件能拿平台实现"放开整层；投影之后 `Widget` 层的 Platform 依赖仍是 0。
+- **端口方法在门面上被投影成值参数**：`openFile(string, array): ?string`、`clipboardText(): ?string`、`clipboardRead(string): ?string`、`setClipboard(array): bool`。`Dialog` / `Clipboard` 住 `Drift\Platform`，把它们写进签名等于为"控件能拿平台实现"放开整层；投影之后 `Widget` 层的 Platform 依赖仍是 0。
 
 缺端口不算异常：`?T` 返回 `null`、`array` 返回 `[]`、`bool` 返回 `false`，同时留**一条** Diagnostic（只报一次，反复刷会把别的线索挤出环形缓冲）。"平台确实没有"与"越界"是两件事，前者不该崩。
 

@@ -11,6 +11,7 @@ use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
+use Drift\Platform\Clipboard;
 use Drift\Widget\Table\TableState;
 use Drift\Widget\Widget;
 
@@ -39,7 +40,7 @@ final class PasteTest extends SmokeTestCase
         $app = new FrameTaxApp(static fn(): Widget => $page->host());
 
         $clip = new FakeClipboard();
-        $clip->writeText($clipboard);
+        $clip->write([Clipboard::TEXT => $clipboard]);
         $app->scope()->setClipboard($clip);
 
         $surface = new SurfaceProbe();

@@ -193,9 +193,54 @@ function x11PlaceCalls(): array
     return $GLOBALS['DRIFT_FAKE_X11_PLACE'] ?? [];
 }
 
+// 剪贴板（多格式）：内存替身，签名与 drift_x11.stub.php 一致（abi-check 校验）。
+if (!function_exists('drift_x11_clipboard_formats')) {
+    /** @return list<string> */
+    function drift_x11_clipboard_formats(): array
+    {
+        $data = $GLOBALS['DRIFT_FAKE_X11_CLIPBOARD'] ?? [];
+        if (!is_array($data)) {
+            $data = [];
+        }
+        $out = [];
+        foreach (['text/plain', 'text/html'] as $mime) {
+            if (array_key_exists($mime, $data)) {
+                $out[] = $mime;
+            }
+        }
+
+        return $out;
+    }
+
+    function drift_x11_clipboard_read_format(string $format): string
+    {
+        $data = $GLOBALS['DRIFT_FAKE_X11_CLIPBOARD'] ?? [];
+
+        return (string) ($data[strtolower($format)] ?? '');
+    }
+
+    function drift_x11_clipboard_write_formats(array $formats): bool
+    {
+        // xclip 一次只当一个 target 的 owner：X11 写只支持 text/plain（其余忽略）。
+        $data = [];
+        foreach ($formats as $mime => $body) {
+            if (is_string($mime) && is_string($body) && strtolower($mime) === 'text/plain') {
+                $data['text/plain'] = $body;
+            }
+        }
+        if ($data === []) {
+            return false;
+        }
+        $GLOBALS['DRIFT_FAKE_X11_CLIPBOARD'] = $data;
+
+        return true;
+    }
+}
+
 /** 清空所有 X11 桥调用记录，供测试间隔离。 */
 function x11FakeReset(): void
 {
+    $GLOBALS['DRIFT_FAKE_X11_CLIPBOARD'] = [];
     unset(
         $GLOBALS['DRIFT_FAKE_X11_CURSOR'],
         $GLOBALS['DRIFT_FAKE_X11_FRAMELESS'],

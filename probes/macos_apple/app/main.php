@@ -27,6 +27,7 @@ use Drift\Input\InputEvent;
 use Drift\Input\KeyEvent;
 use Drift\Input\ScrollEvent;
 use Drift\Input\WindowDeactivatedEvent;
+use Drift\Platform\Clipboard;
 use Drift\Platform\Macos\MacosPlatform;
 use Drift\Platform\WakeReason;
 use Drift\Theme\SystemTheme;
@@ -250,17 +251,24 @@ function probeClipboard(MacosPlatform $platform): void
     }
 
     $text = 'drift-剪贴板-中文-ok';
-    $clipboard->writeText($text);
-    $got = $clipboard->readText();
+    $html = '<b>drift-剪贴板-HTML</b>';
+    $clipboard->write([Clipboard::TEXT => $text, Clipboard::HTML => $html]);
+    $got = $clipboard->read(Clipboard::TEXT);
+    $gotHtml = $clipboard->read(Clipboard::HTML);
     echo "[CLIP] roundtrip got={$got}\n";
-    $has = $clipboard->hasText();
-    echo '[CLIP] hasText=' . ($has ? '1' : '0') . "\n";
-    $clipboard->writeText('second-copy');
-    $over = $clipboard->readText();
+    echo "[CLIP] html got={$gotHtml}\n";
+    $has = $clipboard->has(Clipboard::TEXT);
+    echo '[CLIP] has=' . ($has ? '1' : '0') . "\n";
+    $formats = $clipboard->formats();
+    echo '[CLIP] formats=' . implode(',', $formats) . "\n";
+    $clipboard->write([Clipboard::TEXT => 'second-copy']);
+    $over = $clipboard->read(Clipboard::TEXT);
     echo "[CLIP] overwrite got={$over}\n";
 
-    if ($got !== $text || !$has || $over !== 'second-copy') {
-        echo "[FAIL] 剪贴板往返 / hasText / 覆盖写判据失败\n";
+    if ($got !== $text || $gotHtml !== $html || !$has || $over !== 'second-copy'
+        || !in_array(Clipboard::TEXT, $formats, true)
+        || !in_array(Clipboard::HTML, $formats, true)) {
+        echo "[FAIL] 剪贴板往返 / 多格式 / 覆盖写判据失败\n";
         exit(1);
     }
     echo "[CLIP] RESULT: PASS\n";
