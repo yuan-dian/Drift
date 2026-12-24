@@ -89,6 +89,23 @@
 | 示例、教程、控件图鉴与完整业务的定位 | [`examples/` 示例总览](../examples/README.md) |
 | 量具与开发壳 | [`dev/`](../dev/README.md) |
 
+### 核心类 API 参考（生成）
+
+逐成员的签名、参数与说明，由 `php tools/api-doc.php --write` 从源码 `@api` 标注生成，勿手改；口径与审查流程见[公开 API 面](reference/api-surface.md)。
+
+| 类 | 是什么 |
+|---|---|
+| [Widget](reference/api/Widget.md) | 控件根基类：链式修饰、交互、焦点与语义 |
+| [State](reference/api/State.md) | `StatefulWidget` 的纯 UI 态：只标脏、帧末统一重建 |
+| [BuildContext](reference/api/BuildContext.md) | `build()` 的入参：本次构建的渲染环境 |
+| [Application](reference/api/Application.md) | 应用声明与公共门面：`buildRoot()` / `title()` / `commands()` |
+| [ThemeData](reference/api/ThemeData.md) | 一份解析完成的主题：颜色、排版与间距 token |
+| [Table](reference/api/Table.md) | 表格声明入口：列定义 + 数据源 + 行为回调 |
+| [TextField](reference/api/TextField.md) | 单行输入框 |
+| [LazyColumn](reference/api/LazyColumn.md) | 按视口造子层的纵向虚拟化列表 |
+| [Text](reference/api/Text.md) | 文本控件：内容来自字面量或 `Readable` |
+| [Canvas](reference/api/Canvas.md) | 绘制目标：Skia / 软光栅 / 录制三种实现 |
+
 ## 维护纪律
 
 1. **一页一主题**：新增主题先加导航，再写页面；不写跨主题的大杂烩。

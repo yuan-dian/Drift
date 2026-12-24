@@ -51,6 +51,22 @@ PHP 不能给参数起别名，改名即断下游的命名实参，没有中间�
 
 composer 侧没有单独的 API 脚本，直接用 `php tools/lint.php --api`。命令入口见[命令速查](./cli.md)。
 
+## 逐类参考（生成）
+
+`lint --api` 的清单适合机读与审查；面向读者的逐成员说明由同一个 `ApiSurface::scan()` 渲染成 `docs/reference/api/<Class>.md`：
+
+```bash
+php tools/api-doc.php            # 打印将生成的文件与行数
+php tools/api-doc.php --write    # 写入 / 刷新（多余页删除）
+php tools/api-doc.php --check    # 与磁盘比对，缺文件 / 过期 / 多余即退出 1
+```
+
+首批覆盖十个核心类（`ApiReference::CORE_CLASSES`）：`Widget` / `State` / `BuildContext` / `Application` / `ThemeData` / `Table` / `TextField` / `LazyColumn` / `Text` / `Canvas`，入口见[文档总览](../README.md)。
+
+- 生成页**不含行号、不手改**：改了 `@api` 成员的 docblock 或签名后跑 `--write`；`--check` 是 `bin/drift verify` 的 `apidoc` step。
+- **成员集合仍以 `@api` 为准**：没标 `@api` 的成员（例如所在 trait 整体标 `@internal` 的链式 setter）不会出现在参考里——与 `lint --api` 同源，不另立口径。
+- 排序稳定：自有成员按声明顺序在前，trait 成员按 trait 名分组在后，并标注来源 trait。
+
 ## 不要手抄快照
 
 不要在文档里维护一份 `@api` 清单的拷贝，也不要抄某次生成的数量。原因有三：
@@ -98,6 +114,7 @@ php tools/lint.php --api-check      # 与基线比对，有差异即退出 1
 
 ## 相关
 
+- [核心类 API 参考（生成）](./api/Widget.md)
 - [命令速查](./cli.md)
 - [AOT 约束与代码纪律](./aot-constraints.md)
 - [协作流程](../contributing/workflow.md)

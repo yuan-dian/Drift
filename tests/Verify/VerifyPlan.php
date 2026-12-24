@@ -89,6 +89,16 @@ final class VerifyPlan
                 'label'   => '@api 面与基线一致（符号 => 签名；破坏性变更须更新基线并记 CHANGELOG Breaking）',
                 'command' => [$php, $root . '/tools/lint.php', '--api-check'],
             ],
+            // 生成页是签进仓库的产物：与 `@api` 面同源渲染，改标注 / docblock 后不刷新
+            // 就过期。判据只在 `tools/api-doc.php --check`（生成与比对同一份生成器）。
+            'apidoc' => [
+                'id'      => 'apidoc',
+                'layer'   => 'static',
+                'tier'    => 'fast',
+                'class'   => 'static',
+                'label'   => '生成式 API 参考与源码一致（docs/reference/api/*.md 过期须跑 php tools/api-doc.php --write）',
+                'command' => [$php, $root . '/tools/api-doc.php', '--check'],
+            ],
             'workflows' => [
                 'id'      => 'workflows',
                 'layer'   => 'static',
