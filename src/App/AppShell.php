@@ -338,14 +338,24 @@ final class AppShell
         ?BuildContext $context = null,
         float $timestampMs = 0.0,
     ): void {
+        // 挂载期就写这条管线：`createElement()` / `mount()` 会推结构版本号，不切会记到别的应用账上。
+        Pipeline::scoped($this->pipeline, function () use ($surface, $constraints, $context, $timestampMs): void {
+            $this->attachInScope($surface, $constraints, $context, $timestampMs);
+        });
+    }
+
+    /** `attach()` 的本体：调用方已把上下文切到本窗管线（`scoped()` 退出恢复）。 */
+    private function attachInScope(
+        RenderSurface $surface,
+        BoxConstraints $constraints,
+        ?BuildContext $context,
+        float $timestampMs,
+    ): void {
         // 之后的任何线程断言都以此为准。
         $this->uiThreadId = \drift_thread_id();
 
         // 挂载期就可能排定时器 / 起动画 ⇒ 先记首帧时基，别让它们按 0 起算。
         $this->lastTimestampMs = $timestampMs;
-
-        // 挂载期就写这条管线：`createElement()` / `mount()` 会推结构版本号，不切会记到别的应用账上。
-        Pipeline::enter($this->pipeline);
 
         // 焦点宿主记在**管线**上（不是 `Element` 的字段）⇒ 顺序无关，且浮层那棵
         //   独立的根自动共用同一份 ⇒ 不需要在 `OverlayManager` 里再设一次。
@@ -388,8 +398,9 @@ final class AppShell
         // 时间戳用挂载时给的那把尺子（0.0 会让真机首帧把动画钉到 0、下一帧直接跳终点）。
         $this->app->frame($timestampMs, $constraints);
 
-        // 焦点链要在挂载之后建（此刻才有树可走）。
-        $this->focus = new FocusManager();
+        // 焦点链要在挂载之后建（此刻才有树可走）。显式注入本窗管线：
+        // 焦点变化排帧 / 收链判版本都记在本窗账上，不读进程级上下文。
+        $this->focus = new FocusManager($this->pipeline);
         $this->focus->onHoverChanged(function (?Element $hit): void {
             $this->overlayHost->onHoverHit($hit);
         });
@@ -431,11 +442,13 @@ final class AppShell
             Errors::report('后台应用：已有窗口的应用不能再作后台应用（请给后台用途单独的 Application 实例）');
         }
 
-        $this->uiThreadId = \drift_thread_id();
-        $this->lastTimestampMs = $timestampMs;
-        $this->pumps->attach($this->scope->taskHost(), $this->scope->io(), $this->scope->asyncHttp());
-        $this->pumps->startClock($timestampMs);
-        $this->registerCommands();
+        Pipeline::scoped($this->pipeline, function () use ($timestampMs): void {
+            $this->uiThreadId = \drift_thread_id();
+            $this->lastTimestampMs = $timestampMs;
+            $this->pumps->attach($this->scope->taskHost(), $this->scope->io(), $this->scope->asyncHttp());
+            $this->pumps->startClock($timestampMs);
+            $this->registerCommands();
+        });
     }
 
     /** 后台 tick 需要的异步轮询判据（给 EventLoop 的等待层与自身续帧用）。 */
@@ -456,20 +469,21 @@ final class AppShell
         }
 
         $this->assertUiThread('tick');
-        Pipeline::enter($this->pipeline);
-        $this->pipeline->beginFrame();
-        $this->lastTimestampMs = $timestampMs;
+        Pipeline::scoped($this->pipeline, function () use ($timestampMs): void {
+            $this->pipeline->beginFrame();
+            $this->lastTimestampMs = $timestampMs;
 
-        $this->pumps->pumpIo();
-        $this->pumps->pumpTasks();
-        $this->pumps->pumpTimers($timestampMs);
+            $this->pumps->pumpIo();
+            $this->pumps->pumpTasks();
+            $this->pumps->pumpTimers($timestampMs);
 
-        // 只能轮询的后端（IO / HTTP / 拉取型任务）在途 ⇒ 按帧节奏续跑。
-        if ($this->pumps->hasPolledAsync()) {
-            $this->pipeline->scheduleNextFrame();
-        }
+            // 只能轮询的后端（IO / HTTP / 拉取型任务）在途 ⇒ 按帧节奏续跑。
+            if ($this->pumps->hasPolledAsync()) {
+                $this->pipeline->scheduleNextFrame();
+            }
 
-        $this->pipeline->endFrame();
+            $this->pipeline->endFrame();
+        });
     }
 
     /** 根 Element（挂载后才有）—— 测试与 devtools 读它 */
@@ -625,9 +639,10 @@ final class AppShell
 
         $this->envValues = $values;
 
-        // 重建会推结构版本号 ⇒ 先切到本应用的管线，否则记到别的窗口账上。
-        Pipeline::enter($this->pipeline);
-        $this->applyNewContext();
+        // 重建会推结构版本号 ⇒ 在本应用管线作用域内下发，否则记到别的窗口账上。
+        Pipeline::scoped($this->pipeline, function (): void {
+            $this->applyNewContext();
+        });
     }
 
     /**
@@ -648,14 +663,14 @@ final class AppShell
             return;
         }
 
-        // `rebuild()` 会推结构版本号 ⇒ 先切到本应用的管线，否则记到别的窗口账上。
-        Pipeline::enter($this->pipeline);
-
-        $this->pushContext(fn(BuildContext $context): BuildContext => $context->withWindow(
-            $constraints->maxWidth,
-            $constraints->maxHeight,
-            $next,
-        ));
+        // `rebuild()` 会推结构版本号 ⇒ 在本应用管线作用域内下发，否则记到别的窗口账上。
+        Pipeline::scoped($this->pipeline, function () use ($constraints, $next): void {
+            $this->pushContext(fn(BuildContext $context): BuildContext => $context->withWindow(
+                $constraints->maxWidth,
+                $constraints->maxHeight,
+                $next,
+            ));
+        });
     }
 
     /**
@@ -675,10 +690,20 @@ final class AppShell
         // 成本 = 读一次 TEB + 一次整数比较。
         $this->assertUiThread('frame');
 
-        // 树里的节点没有指向应用的引用，经 `Pipeline::current()` 找本帧的记账本；
-        // 切了不恢复 —— 帧后测试/探针读的正是刚跑完这一帧的计数。
-        Pipeline::enter($this->pipeline);
+        // 帧入口一次性进入本应用管线作用域（退出恢复）：泵 / 输入 / 回调里的
+        // 帧外写与异步归属都记在本窗账上；嵌套驱动别的窗口不会劫持本帧上下文。
+        Pipeline::scoped($this->pipeline, function () use ($root, $frame, $constraints, $timestampMs): void {
+            $this->frameInScope($root, $frame, $constraints, $timestampMs);
+        });
+    }
 
+    /** `frame()` 的本体：调用方已把上下文切到本窗管线（`scoped()` 退出恢复）。 */
+    private function frameInScope(
+        Element $root,
+        Frame $frame,
+        BoxConstraints $constraints,
+        float $timestampMs,
+    ): void {
         // 绘制域是可选预算：只有当前录制器显式开了它，才把观察者接到管线上。
         // 每帧设一次而不是安装时设一次：会话可能在两个帧之间开 / 关。
         // Core 只认 PaintObserver；总线按帧压栈，这里把当前 sink 投影过去。
@@ -844,9 +869,10 @@ final class AppShell
         }
 
         $this->assertUiThread('pump');
-        Pipeline::enter($this->pipeline);
-        $this->lastTimestampMs = $timestampMs;
-        $this->runPumps($timestampMs, false);
+        Pipeline::scoped($this->pipeline, function () use ($timestampMs): void {
+            $this->lastTimestampMs = $timestampMs;
+            $this->runPumps($timestampMs, false);
+        });
     }
 
     private function runPumps(float $timestampMs, bool $record = true): void
@@ -1016,12 +1042,17 @@ final class AppShell
         }
 
         // 拖动中的重排同样是窗口帧：裁剪 + 留痕，不弹 Fatal 打断拖动。
-        // ★ 必须先切管线：下面的 `placeOverlays()` 会经 `RenderBox::setBase()` /
-        //   `bumpStructure()` 往 `Pipeline::current()` 记账。多窗口下若不切，这一轮
-        //   重排的 paintEpoch 记到**上一个跑帧的窗口**账上 ⇒ 本窗静默不重绘
-        //   （补：这是「进帧必 enter」铁律漏的第 5 个入口）。
-        Pipeline::enter($this->pipeline);
+        // ★ 必须在管线作用域内：`placeOverlays()` 会经 `RenderBox::setBase()` /
+        //   `bumpStructure()` 往管线记账。多窗口下若不切，这一轮重排的 paintEpoch
+        //   记到**上一个跑帧的窗口**账上 ⇒ 本窗静默不重绘。
+        Pipeline::scoped($this->pipeline, function () use ($constraints, $frame, $root): void {
+            $this->repaintForResizeInScope($root, $frame, $constraints);
+        });
+    }
 
+    /** `repaintForResize()` 的本体（零视口已在外层早退；上下文已切到本窗管线）。 */
+    private function repaintForResizeInScope(Element $root, Frame $frame, BoxConstraints $constraints): void
+    {
         // 档位若变了得先重建树 —— 放在跑帧之前，同帧生效（否则会闪一帧旧布局）。
         $this->adoptWindowSize($constraints);
 
@@ -1145,9 +1176,12 @@ final class AppShell
      */
     public function willDestroy(): void
     {
-        $this->surface?->release();
-        $this->surface = null;
-        $this->pipeline->close();
+        // 关窗清场钩子里的错误 / 诊断要归本窗（上下文可能停在上一个跑帧的窗口）。
+        Pipeline::scoped($this->pipeline, function (): void {
+            $this->surface?->release();
+            $this->surface = null;
+            $this->pipeline->close();
+        });
     }
 
     /**
@@ -1444,6 +1478,14 @@ final class AppShell
      */
     public function handleSystemEvent(InputEvent $event, ?float $timestampMs = null): bool
     {
+        // 平台循环在帧外派发系统事件；应用钩子里的记账 / 异步提交要归本窗。
+        return (bool) Pipeline::scoped($this->pipeline, function () use ($event, $timestampMs): bool {
+            return $this->handleSystemEventInScope($event, $timestampMs);
+        });
+    }
+
+    private function handleSystemEventInScope(InputEvent $event, ?float $timestampMs): bool
+    {
         if ($event instanceof WindowDeactivatedEvent) {
             Trace::input($event, $timestampMs);
 
@@ -1511,6 +1553,18 @@ final class AppShell
      */
     public function dispatchInput(InputEvent $event, ?float $timestampMs = null): ?CursorShape
     {
+        // 整个输入入口一个作用域：`handleSystemEvent` 钩子、语义事件与命中回调里的
+        // `setState()` 都是帧外写，必须记到本窗账上；退出恢复外层上下文。
+        /** @var ?CursorShape $result */
+        $result = Pipeline::scoped($this->pipeline, function () use ($event, $timestampMs): ?CursorShape {
+            return $this->dispatchInputInScope($event, $timestampMs);
+        });
+
+        return $result;
+    }
+
+    private function dispatchInputInScope(InputEvent $event, ?float $timestampMs): ?CursorShape
+    {
         $epochBefore = $this->pipeline->paintEpoch();
 
         try {
@@ -1576,7 +1630,13 @@ final class AppShell
     public function dispatch(string $name, ?CommandArg $arg = null): bool
     {
         // ★ 同 `dispatchInput()`：命令 handler 里的 `setState()` 也是帧外写。
-        Pipeline::enter($this->pipeline);
+        return (bool) Pipeline::scoped($this->pipeline, function () use ($name, $arg): bool {
+            return $this->dispatchInScope($name, $arg);
+        });
+    }
+
+    private function dispatchInScope(string $name, ?CommandArg $arg): bool
+    {
         $arg ??= CommandArg::none();
 
         if (!$this->router->enabled($name, $arg)) {

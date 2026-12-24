@@ -81,9 +81,20 @@ final class CurlMultiTransport implements HttpTransport
         // 归属窗关闭时就地摘 handle；已关闭时**当场**跑 —— 这条请求没人会结算。
         $owner?->onClose($this, [$this, 'releaseOwner']);
 
+        if ($owner === null) {
+            // 没有归属窗就没有可唤醒的帧：不造默认管线（同 `IoPoller::watch()` 的判据）。
+            Diagnostics::degraded(
+                'http/submit-without-owner',
+                '在窗口作用域外提交了帧内 HTTP 请求：不会自动唤醒帧（空闲时请求永不推进）。'
+                . '请在事件回调 / attach 内提交，或先让窗口跑一帧。',
+            );
+
+            return $future;
+        }
+
         // 注册即要帧：只有 submit 那一帧没人再举手 ⇒ 帧时钟睡死，结果永远不结算。
-        // ★ 唤醒**提交它的窗**（与 IoPoller 同一条归属规则）。
-        ($owner ?? Pipeline::current())->scheduleNextFrame();
+        // 唤醒**提交它的窗**（与 IoPoller 同一条归属规则）。
+        $owner->scheduleNextFrame();
 
         return $future;
     }

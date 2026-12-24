@@ -4930,8 +4930,11 @@ $ioApp->attach(new SurfaceProbe(), $rhythmConstraints);
 $ioApp->frame(16.0, $rhythmConstraints);
 [$ioRead] = stream_socket_pair(2, 1, 0);
 stream_set_blocking($ioRead, false);
-$ioApp->io()?->watch($ioRead, true, function (): void {
-    // 判据只看"有没有一路在轮询"，回调体不参与
+// 真实调用点在事件回调 / attach 内（窗口作用域内）：归属窗才会被举手排帧。
+Pipeline::scoped($ioApp->pipeline(), static function () use ($ioApp, $ioRead): void {
+    $ioApp->io()?->watch($ioRead, true, function (): void {
+        // 判据只看"有没有一路在轮询"，回调体不参与
+    });
 });
 $ioWait = (new FrameClock())->nextWaitMs($ioApp, 16.0);
 

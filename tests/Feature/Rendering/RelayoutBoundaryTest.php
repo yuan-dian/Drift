@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Rendering;
 
-use Drift\Core\Pipeline;
 use Drift\Dev\Bench\FrameTaxApp;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
@@ -63,7 +62,7 @@ final class RelayoutBoundaryTest extends SmokeTestCase
             return;
         }
 
-        $pipeline = Pipeline::current();
+        $pipeline = $app->pipeline();
         $pipeline->takeDirtyLayout();
 
         // 显式两轴尺寸 ⇒ 边界：标脏只登记自己，不上传根
@@ -114,7 +113,7 @@ final class RelayoutBoundaryTest extends SmokeTestCase
             return;
         }
 
-        $pipeline = Pipeline::current();
+        $pipeline = $app->pipeline();
         $layoutsBefore = $pipeline->layoutCount();
         $state->innerWidth = 60.0;
         $state->innerHeight = 30.0;

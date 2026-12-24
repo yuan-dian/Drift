@@ -124,7 +124,8 @@ final class AnimatedValue
         if ($host !== null) {
             $host->pipelineOf()->noteActiveAnimation($host);
         } else {
-            Pipeline::current()->requestAnimationScan();
+            // 没有宿主 / 不在任何窗口作用域内时没有可登记的账本：不惰性造默认管线。
+            Pipeline::active()?->requestAnimationScan();
         }
     }
 

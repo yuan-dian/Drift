@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Rendering;
 
-use Drift\Core\Pipeline;
 use Drift\Dev\Bench\FrameTaxApp;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
@@ -89,12 +88,12 @@ final class StaleLayerInvalidationTest extends SmokeTestCase
             return;
         }
 
-        $paintBefore = Pipeline::current()->paintCount();
+        $paintBefore = $app->pipeline()->paintCount();
         $st->label = 'BBBB';   // 同字节数 ⇒ 同排版尺寸，尺寸判据不会变
         $st->markDirty();
         $app->frame(32.0, $tight);
 
-        $painted = Pipeline::current()->paintCount() - $paintBefore;
+        $painted = $app->pipeline()->paintCount() - $paintBefore;
         check('P1 · 同尺寸换内容触发重录（不许重放旧命令 = 陈旧帧）', $painted > 0, "paint=+{$painted}");
 
         $this->flushChecks();

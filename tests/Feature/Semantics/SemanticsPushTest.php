@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Semantics;
 
-use Drift\Core\Pipeline;
 use Drift\Dev\Smoke\App\EchoApplication;
 use Drift\Dev\Smoke\App\FocusTwoApplication;
 use Drift\Dev\Smoke\App\GestureApplication;
@@ -42,7 +41,7 @@ final class SemanticsPushTest extends SmokeTestCase
         //   （旧写法 `$sv0 < $sv1` 在新实现下会读到两个不同应用的两条号。）
         $app = new EchoApplication();
         $app->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(120.0, 120.0)));
-        $sv = Pipeline::current()->structureVersion();
+        $sv = $app->pipeline()->structureVersion();
         check(
             '语义两档 · 结构版本号随挂载增长（mount() 里 +1）',
             $sv > 0 && $sv === $app->pipeline()->structureVersion(),
@@ -68,13 +67,13 @@ final class SemanticsPushTest extends SmokeTestCase
         );
 
         $pushes = 0;
-        $svBefore = Pipeline::current()->structureVersion();
+        $svBefore = $app->pipeline()->structureVersion();
         $ts = 0.0;
         for ($i = 0; $i < 8; $i++) {
             $ts += 16.0;
             $app->frame($ts, BoxConstraints::tight(new Size(120.0, 120.0)));
         }
-        $svAfter = Pipeline::current()->structureVersion();
+        $svAfter = $app->pipeline()->structureVersion();
         check(
             '语义两档 · coalesce：动画中 8 帧 ⇒ 推 2 次（每 4 帧一次）',
             $pushes === 2 && $app->semanticsMode() === 'coalesce',
@@ -117,7 +116,7 @@ final class SemanticsPushTest extends SmokeTestCase
         });
         $app->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(400.0, 200.0)));
         $pushes = 0;
-        $verBefore = Pipeline::current()->structureVersion();
+        $verBefore = $app->pipeline()->structureVersion();
         $app->dispatchInput(ScrollEvent::make(200.0, 100.0, 3.0)); // 3 格 = 144px ⇒ 窗口换行
 
         // ★ 滚轮是**带动画**的（`glideByAxis` 摊成若干帧）⇒ 结构变发生在**换行那一帧**，
@@ -133,7 +132,7 @@ final class SemanticsPushTest extends SmokeTestCase
             $prev = $pushes;
             $ts += 16.0;
             $app->frame($ts, $c);
-            if (Pipeline::current()->structureVersion() > $verBefore) {
+            if ($app->pipeline()->structureVersion() > $verBefore) {
                 $deltaAtChange = $pushes - $prev;
                 $modeAtChange = $app->semanticsMode();
             }
@@ -142,7 +141,7 @@ final class SemanticsPushTest extends SmokeTestCase
         check(
             '语义两档 · 虚拟列表滚动换了行 ⇒ 结构变 ⇒ 立即 full（不攒）',
             $deltaAtChange === 1 && $modeAtChange === 'full',
-            'ver=' . $verBefore . '->' . Pipeline::current()->structureVersion()
+            'ver=' . $verBefore . '->' . $app->pipeline()->structureVersion()
                 . ' delta=' . ($deltaAtChange ?? -1) . ' mode=' . $modeAtChange,
         );
     }
@@ -168,7 +167,7 @@ final class SemanticsPushTest extends SmokeTestCase
         $app->frame(16.0, BoxConstraints::tight(new Size(320.0, 200.0)));
         $pushes = 0;
         $labelBefore = $app->focusedLabel();
-        $verBefore = Pipeline::current()->structureVersion();
+        $verBefore = $app->pipeline()->structureVersion();
         $app->dispatchInput(KeyEvent::down(KeyChord::tab()));
         $labelAfter = $app->focusedLabel();
         $app->frame(16.0, BoxConstraints::tight(new Size(320.0, 200.0)));
@@ -178,10 +177,10 @@ final class SemanticsPushTest extends SmokeTestCase
                 && $app->semanticsMode() === 'full'
                 && $labelBefore === '甲'
                 && $labelAfter === '乙'
-                && Pipeline::current()->structureVersion() === $verBefore,
+                && $app->pipeline()->structureVersion() === $verBefore,
             'pushes=' . $pushes . ' mode=' . $app->semanticsMode()
                 . ' focus=' . $labelBefore . '->' . $labelAfter
-                . ' ver=' . $verBefore . '->' . Pipeline::current()->structureVersion(),
+                . ' ver=' . $verBefore . '->' . $app->pipeline()->structureVersion(),
         );
     }
 
@@ -246,7 +245,7 @@ final class SemanticsPushTest extends SmokeTestCase
         );
 
         // 内容版本变（文本 / disabled / 标签）⇒ 下一帧推一次；再空闲又停。
-        Pipeline::current()->bumpContent();
+        $app->pipeline()->bumpContent();
         $app->frame(9 * 16.0, $tight);
         check('语义推送 · 内容版本变了 ⇒ 推一次', $pushes === 2, 'pushes=' . $pushes);
 
@@ -269,7 +268,7 @@ final class SemanticsPushTest extends SmokeTestCase
         check(
             '语义推送 · resize 真重排 ⇒ 推一次',
             $pushes === 1,
-            'pushes=' . $pushes . ' layout=' . Pipeline::current()->layoutCount(),
+            'pushes=' . $pushes . ' layout=' . $app->pipeline()->layoutCount(),
         );
 
         $app->frame(32.0, BoxConstraints::tight(new Size(160.0, 120.0)));

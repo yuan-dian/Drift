@@ -272,13 +272,27 @@ abstract class Application implements ApplicationHost, FrameDriver
     /** 提交一个后台任务，策略从 `AppScope` 读取。 */
     final public function submit(Job $job): Future
     {
-        return $this->scope()->dispatch()->submit($job);
+        return $this->submitInScope($this->scope()->dispatch(), $job);
     }
 
     /** 显式策略提交口：调用点自己决定同步 / 拒绝 / 后台。 */
     final public function submitWith(TaskDispatch $dispatch, Job $job): Future
     {
-        return $dispatch->submit($job);
+        return $this->submitInScope($dispatch, $job);
+    }
+
+    /**
+     * 提交时的归属 = 正在执行的窗口作用域；从帧外（初始化 / 测试）调时显式进入
+     * 本应用管线，别让归属落到上一个跑帧的窗口或为空（否则完成事件会跑在别人的帧里）。
+     */
+    private function submitInScope(TaskDispatch $dispatch, Job $job): Future
+    {
+        /** @var Future $future */
+        $future = Pipeline::scoped($this->pipeline(), function () use ($dispatch, $job): Future {
+            return $dispatch->submit($job);
+        });
+
+        return $future;
     }
 
     /** 上一帧的时间戳。 */

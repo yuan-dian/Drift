@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Feature\Rendering;
 
 use Drift\Dev\Bench\FrameTaxApp;
-use Drift\Core\Pipeline;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
@@ -73,11 +72,11 @@ final class LiveTextTest extends SmokeTestCase
         check('直写 · 找到文本盒', $boxBefore instanceof RenderText);
         check('直写 · 初始值入盒', $boxBefore?->content() === '1');
 
-        $before = Pipeline::current()->rebuiltCount();
+        $before = $app->pipeline()->rebuiltCount();
         $cell->set(2);
         $app->frame(32.0, $tight);
 
-        $rebuilt = Pipeline::current()->rebuiltCount() - $before;
+        $rebuilt = $app->pipeline()->rebuiltCount() - $before;
         check('直写 · 值变零重建（Leaf 路径，不跑 build）', $rebuilt === 0, "rebuilt=+{$rebuilt}");
 
         $siblingAfter = $this->findBox($app->root(), RenderProxy::class);
@@ -95,10 +94,10 @@ final class LiveTextTest extends SmokeTestCase
         $cell = Cell::of(1)->named('count');
         [$app, $tight] = $this->frame(new ReactiveTextRoot($cell));
 
-        $before = Pipeline::current()->rebuiltCount();
+        $before = $app->pipeline()->rebuiltCount();
         $cell->set(2);
         $app->frame(32.0, $tight);
-        $rebuilt = Pipeline::current()->rebuiltCount() - $before;
+        $rebuilt = $app->pipeline()->rebuiltCount() - $before;
 
         check('对照 · ReactiveText 值变确实重建（证明判据能区分两条路径）', $rebuilt > 0, "rebuilt=+{$rebuilt}");
         $this->flushChecks();

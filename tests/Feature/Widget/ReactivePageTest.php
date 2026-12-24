@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Feature\Widget;
 
 use App\Showcase\Pages\ReactivePage;
-use Drift\Core\Pipeline;
 use Drift\Dev\Bench\FrameTaxApp;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Tests\Support\SmokeTestCase;
@@ -131,10 +130,10 @@ final class ReactivePageTest extends SmokeTestCase
         //   把它算进基线会把 ticks 的功劳/过错混在一起。这一帧也顺带建立 tick 基准。
         $app->frame(64.0, $tight);
 
-        $before = Pipeline::current()->rebuiltCount();
+        $before = $app->pipeline()->rebuiltCount();
         $app->frame(120.0, $tight);  // 120-64=56 < 100 ⇒ 不推进
         $app->frame(240.0, $tight);  // 240-64=176 ≥ 100 ⇒ ticks 0 → 1
-        $rebuilt = Pipeline::current()->rebuiltCount() - $before;
+        $rebuilt = $app->pipeline()->rebuiltCount() - $before;
 
         check(
             '高频值推进 · 整页零重建（LiveText 走叶子路径）',
@@ -155,10 +154,10 @@ final class ReactivePageTest extends SmokeTestCase
             $this->clicks->update(static fn(int $n): int => $n + 1);
         }, $page, ReactivePage::class);
 
-        $before = Pipeline::current()->rebuiltCount();
+        $before = $app->pipeline()->rebuiltCount();
         $bump();
         $app->frame(32.0, $tight);
-        $rebuilt = Pipeline::current()->rebuiltCount() - $before;
+        $rebuilt = $app->pipeline()->rebuiltCount() - $before;
 
         check(
             '对照 · 低频源（页级读点）变确实重建（证明判据能区分两条路径）',

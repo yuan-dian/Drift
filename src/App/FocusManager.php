@@ -52,9 +52,18 @@ final class FocusManager
      */
     private const float SCORE_TIE = 0.5;
 
-    public function __construct()
+    /**
+     * @param ?Pipeline $pipeline 所属窗口的管线；`null` = 回落进程级 `Pipeline::current()`（纯单测）
+     */
+    public function __construct(private readonly ?Pipeline $pipeline = null)
     {
         $this->keyboardScroll = new KeyboardScroll();
+    }
+
+    /** 焦点链记账 / 排帧落在这条管线上（显式注入优先；纯单测无注入时回落默认管线）。 */
+    private function pipeline(): Pipeline
+    {
+        return $this->pipeline ?? Pipeline::current();
     }
 
     /** @var list<Element> 文档序（深度优先），同容器内按 `focusOrder` 稳定排序 */
@@ -164,7 +173,7 @@ final class FocusManager
         foreach ($effective as $root) {
             $rootIds[] = \spl_object_id($root);
         }
-        $version = Pipeline::current()->contentVersion();
+        $version = $this->pipeline()->contentVersion();
         if ($version === $this->collectedVersion && $rootIds === $this->collectedRoots) {
             return;
         }
@@ -185,7 +194,7 @@ final class FocusManager
             $this->focused = null;
 
             // 焦点因元素卸载而丢失 ⇒ 焦点环还留在旧位置，必须再画一帧擦掉；这一帧的 paint 已算完，只能要下一帧。
-            Pipeline::current()->scheduleFrame();
+            $this->pipeline()->scheduleFrame();
         }
 
         // 自动聚焦：焦点空着就交给 Tab 序里第一个声明 `autoFocus()` 的节点。
@@ -284,7 +293,7 @@ final class FocusManager
 
         // 焦点变了 ⇒ 立刻要一帧：焦点环是应用级叠加，不经过 `setState` ⇒ 没有脏信号，
         // 不在这里举手就要等下一次鼠标移动才出现（真机现象）。
-        Pipeline::current()->scheduleFrame();
+        $this->pipeline()->scheduleFrame();
     }
 
     /**
@@ -884,7 +893,7 @@ final class FocusManager
      */
     private function ownersOf(Element $root): array
     {
-        $version = Pipeline::current()->contentVersion();
+        $version = $this->pipeline()->contentVersion();
         if ($version !== $this->ownerVersion) {
             $this->ownerVersion = $version;
             $this->ownersByRoot = [];

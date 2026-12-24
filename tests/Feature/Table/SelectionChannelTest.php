@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Table;
 
-use Drift\Core\Pipeline;
 use Drift\Dev\Bench\FrameTaxApp;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Tests\Support\SmokeTestCase;
@@ -53,13 +52,13 @@ final class SelectionChannelTest extends SmokeTestCase
         $keys = $page->table?->selectionSet()?->keys() ?? [];
         check('通道形态 · 表格读到的是通道里的新值（不是首帧的快照）', $keys === [2], \json_encode($keys));
 
-        $rebuilt = Pipeline::current()->rebuiltCount();
+        $rebuilt = $app->pipeline()->rebuiltCount();
         $page->selection->set(TableSelection::of([2]));
         $app->frame(48.0, $tight);
         check(
             '通道形态 · 语义相同的选中集不触发重建（Cell 门控按值）',
-            Pipeline::current()->rebuiltCount() === $rebuilt,
-            'rebuilt=' . (Pipeline::current()->rebuiltCount() - $rebuilt),
+            $app->pipeline()->rebuiltCount() === $rebuilt,
+            'rebuilt=' . ($app->pipeline()->rebuiltCount() - $rebuilt),
         );
 
         $this->flushChecks();

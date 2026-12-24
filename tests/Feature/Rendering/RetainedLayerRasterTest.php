@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Rendering;
 
-use Drift\Core\Pipeline;
 use Drift\Dev\Bench\FrameTaxApp;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
@@ -55,7 +54,7 @@ final class RetainedLayerRasterTest extends SmokeTestCase
         }
         $cache = $surface->rasterCache();
         $cache->resetStats();
-        $pipeline = Pipeline::current();
+        $pipeline = $app->pipeline();
         $paintBefore = $pipeline->paintCount();
 
         // 帧 1（首次合成）：只登记，直画；帧 2：光栅成位图；帧 3：命中位图

@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\App;
 
-use Drift\Core\Pipeline;
 use Drift\Dev\Smoke\App\ScrollApplication;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Tests\Support\SmokeTestCase;
@@ -54,7 +53,7 @@ final class OwnerMapCacheTest extends SmokeTestCase
         );
 
         // 内容版本变了 = 树重建过 ⇒ 必须作废，否则映射指向已卸载的根
-        Pipeline::current()->bumpContent();
+        $app->pipeline()->bumpContent();
         $focus->elementAt($root, $hit);
         check(
             'Element 映射 · 内容版本变 ⇒ 重建一次（不作废会指向死根）',

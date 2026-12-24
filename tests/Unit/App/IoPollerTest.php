@@ -6,6 +6,8 @@ namespace Drift\Dev\Tests\Unit\App;
 use Drift\App\Io\IoPoller;
 use Drift\Core\Pipeline;
 use Drift\Dev\Tests\Support\SmokeTestCase;
+use Drift\Diagnostics;
+use Drift\Errors;
 
 /**
  * `IoPoller` 的两条判据（都是"静默错"，线上没有报错可看）。
@@ -145,6 +147,37 @@ final class IoPollerTest extends SmokeTestCase
         $this->flushChecks();
     }
 
+    public function testWatchWithoutOwnerReportsDegradedAndDoesNotCreateDefaultPipeline(): void
+    {
+        [$self, $peer] = $this->pair();
+        $poller = new IoPoller();
+        Diagnostics::reset();
+        $prev = self::swapCurrent(null);
+
+        try {
+            $before = \count(Errors::recentDiagnostics());
+            $token = $poller->watch($self, false, static function (): void {
+            });
+
+            $ring = \array_slice(Errors::recentDiagnostics(), $before);
+            check(
+                '无主注册留 [DX] io/watch-without-owner',
+                \count($ring) === 1 && \str_contains($ring[0], 'io/watch-without-owner'),
+                \json_encode($ring, \JSON_UNESCAPED_UNICODE),
+            );
+            check('无主注册仍登记监听（首个 poll 可认领）', $token > 0 && $poller->watchCount() === 1,
+                'token=' . $token . ' count=' . $poller->watchCount());
+            check('无主注册不惰性造默认管线（不假装有帧可唤醒）', Pipeline::active() === null,
+                \var_export(Pipeline::active(), true));
+        } finally {
+            self::swapCurrent($prev);
+            \fclose($self);
+            \fclose($peer);
+        }
+
+        $this->flushChecks();
+    }
+
     /** 把唯一一条 watcher 的归属改写成 `$owner`（模拟"注册在首帧之前"） */
     private static function forceOwner(IoPoller $poller, ?Pipeline $owner): void
     {
@@ -153,5 +186,15 @@ final class IoPollerTest extends SmokeTestCase
         $token = \array_key_first($watchers);
         $watchers[$token]['owner'] = $owner;
         $property->setValue($poller, $watchers);
+    }
+
+    /** @return ?Pipeline 之前的当前管线（测试需要"无活跃窗口"上下文） */
+    private static function swapCurrent(?Pipeline $next): ?Pipeline
+    {
+        $property = new \ReflectionProperty(Pipeline::class, 'current');
+        $prev = $property->getValue();
+        $property->setValue(null, $next);
+
+        return $prev;
     }
 }

@@ -109,25 +109,26 @@ final class PaintPathTest extends SmokeTestCase
         $box = Fixtures::boxOf($root);
         $state = Fixtures::stateOf($root);
 
-        $rebuilds = Pipeline::current()->rebuiltCount();
-        $layouts = Pipeline::current()->layoutCount();
-        $paints = Pipeline::current()->paintRunCount();
+        $pipeline = $app->pipeline();
+        $rebuilds = $pipeline->rebuiltCount();
+        $layouts = $pipeline->layoutCount();
+        $paints = $pipeline->paintRunCount();
         $app->focus()?->dispatchKey(KeyEvent::down(KeyChord::down()));
         $app->frame(17.0, $tight);
 
         check(
             'Table · 光标下移 ⇒ 重建 0 / 重排 0 / 重绘 1，且不换盒',
-            Pipeline::current()->rebuiltCount() === $rebuilds
-                && Pipeline::current()->layoutCount() === $layouts
-                && Pipeline::current()->paintRunCount() === $paints + 1
+            $pipeline->rebuiltCount() === $rebuilds
+                && $pipeline->layoutCount() === $layouts
+                && $pipeline->paintRunCount() === $paints + 1
                 && Fixtures::boxOf($root) === $box
                 && $state?->focusedCell() === ['row' => 1, 'col' => 0]
                 && $box?->focusRect()?->top === 40.0,
             \sprintf(
                 'rebuild=%d layout=%d paint=%d top=%s',
-                Pipeline::current()->rebuiltCount() - $rebuilds,
-                Pipeline::current()->layoutCount() - $layouts,
-                Pipeline::current()->paintRunCount() - $paints,
+                $pipeline->rebuiltCount() - $rebuilds,
+                $pipeline->layoutCount() - $layouts,
+                $pipeline->paintRunCount() - $paints,
                 $box?->focusRect() === null ? 'null' : (string) $box->focusRect()->top,
             ),
         );

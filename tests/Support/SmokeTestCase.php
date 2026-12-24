@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Support;
 
+use Drift\Core\Pipeline;
 use Drift\Errors;
 use PHPUnit\Framework\TestCase;
 
@@ -47,6 +48,11 @@ abstract class SmokeTestCase extends TestCase
         //   不清的话"没走 Fatal"这类断言会被前一个测试类的噪音染红
         //   （真发生过：命令门控拒绝的探针命令串进了另一条用例）。
         Errors::reset();
+
+        // ★ 每个方法从干净的默认管线开始：进程默认实例跨用例共享会把上一个用例
+        //   挂在上面的观察者登记（约束观察者 / 黑匣子）串进下一个用例
+        //   （真发生过：Table 用例留下的观察者让 LayoutBuilder 轮数多跑一轮）。
+        Pipeline::resetDefault();
     }
 
     protected function tearDown(): void

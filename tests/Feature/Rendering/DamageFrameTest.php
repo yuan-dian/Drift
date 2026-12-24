@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Rendering;
 
-use Drift\Core\Pipeline;
 use Drift\Dev\Bench\FrameTaxApp;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
@@ -104,7 +103,7 @@ final class DamageFrameTest extends SmokeTestCase
             return;
         }
 
-        $pipeline = Pipeline::current();
+        $pipeline = $app->pipeline();
         $paintBefore = $pipeline->paintCount();
         $replayBefore = $pipeline->replayCount();
         $runBefore = $pipeline->paintRunCount();
@@ -162,7 +161,7 @@ final class DamageFrameTest extends SmokeTestCase
             return;
         }
 
-        $pipeline = Pipeline::current();
+        $pipeline = $app->pipeline();
         $paintBefore = $pipeline->paintCount();
         $replayBefore = $pipeline->replayCount();
 

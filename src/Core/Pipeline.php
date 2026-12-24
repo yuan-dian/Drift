@@ -16,35 +16,45 @@ use Drift\Geometry\Rect;
 final class Pipeline
 {
     /**
-     * 最近一次进入帧的管线（帧入口切换它）。
-     * `current()` 可能在帧之前被调（纯单测直接 `layout()`），此时没有
-     * 本应用的管线，惰性建一份进程默认实例顶上。
+     * 当前执行上下文的管线（帧 / 输入 / 命令 / 后台 tick 等入口经 `scoped()` 设置）。
+     * 作用域外为 `null` —— `active()` 只看它，不把"默认实例存在"误当成"有活跃窗口"。
      */
     private static ?Pipeline $current = null;
 
-    /** 当前管线（没有帧跑过时返回进程默认实例，见 `$current`）。
+    /**
+     * 进程默认管线：只给树外观察者 / 纯单测兜底（`current()` 惰性建），
+     * 与作用域上下文分开存 —— 否则任何一次 `current()` 都会把 `active()` 变成非 null，
+     * 帧外提交的 IO / 任务会被错记到一条没人驱动的默认管线上。
+     */
+    private static ?Pipeline $default = null;
+
+    /** `scoped()` 的嵌套深度（仅调试 / 判据读：退出时用于确认作用域成对） */
+    private static int $scopeDepth = 0;
+
+    /** 当前管线（作用域外没有时惰性建一份进程默认实例，见 `$current`）。
      *
-     * 只给**树外观察者**用（`FocusManager` / 探针 / 纯单测）。树内对象
+     * 只给**树外观察者**用（探针 / 纯单测）与未绑定管线的树节点兜底。树内对象
      *   （`Element` / `State` / `RenderObject`）自带所属管线引用，多窗口交错
      *   时记账永远落到自己那棵树 —— 不依赖"帧入口记得 `enter()`"。
+     * ★ 帧后读某一应用的计数请用 `$app->pipeline()`：生产入口退出作用域后
+     *   上下文已恢复（通常为 `null`），再读 `current()` 会造一条新的默认管线。
      */
     public static function current(): Pipeline
     {
         $pipeline = self::$current;
-        if ($pipeline === null) {
-            $pipeline = new Pipeline();
-            self::$current = $pipeline;
+        if ($pipeline !== null) {
+            return $pipeline;
         }
 
-        return $pipeline;
+        return self::$default ??= new Pipeline();
     }
 
     /**
      * 已进入过应用入口的管线；**不惰性建**。
      *
-     * `current()` 是给树里节点记账用的，没有帧跑过时会造一条默认管线；错误出口
-     * 不能这么做，否则一条无归属的后台告警会凭空造出一个窗口的黑匣子文件。
-     * 没有活跃应用就返回 null，通用日志仍是兜底出口。
+     * 只反映**当前正在执行的作用域**：入口（帧 / 输入 / 命令 / 后台 tick）退出后
+     *   恢复为进入前的值（顶层通常为 `null`）。错误出口 / 异步归属不能用 `current()`
+     *   的"残留"猜窗口 —— 没有活跃应用就返回 null，通用日志仍是兜底出口。
      */
     public static function active(): ?Pipeline
     {
@@ -52,16 +62,70 @@ final class Pipeline
     }
 
     /**
-     * 把"当前管线"切到 `$pipeline`（帧入口调）。
-     * 只影响树外观察者读到的默认值 —— 树内对象读自己的引用，漏调 enter
-     * 不再造成记账错树（这是把引用下沉到节点之后换来的保险）。
-     * 不恢复上一个：帧内测试/探针要读的是刚跑完那一帧的计数；恢复会
-     * 把读打回默认管线（读回 0）。多应用交错只发生在测试里，用
-     * `$app->pipeline()` 显式读。
+     * 把"当前管线"直接切到 `$pipeline`（不恢复）。
+     *
+     * ★ **只留给测试夹具**：生产入口一律用 `scoped()`。裸切换没有退出恢复，
+     *   嵌套调用（A 窗帧内的回调驱动 B 窗）会把外层上下文永久劫持到 B，
+     *   这正是 `scoped()` 要堵的洞。
      */
     public static function enter(Pipeline $pipeline): void
     {
         self::$current = $pipeline;
+    }
+
+    /**
+     * 在 `$pipeline` 的记账上下文里执行 `$fn`，退出（含异常）恢复调用前的上下文。
+     *
+     * 生产入口（帧 / 输入 / 命令 / 后台 tick / 挂载 …）一律经这里进入本应用的管线：
+     * - **嵌套**（A 窗帧内的回调驱动 B 窗的输入 / 帧）：退出时恢复外层 A，不会把
+     *   外层后续记账劫持到 B；
+     * - **异常路径**同样恢复（`finally`），不会把脏上下文留给下一帧；
+     * - 退出前若发现当前管线不是本作用域的（闭包里直接调了 `enter()`），记一条
+     *   `[DX] pipeline/scope-leak` —— 那是两种切换方式混用，后续归属会错。
+     *
+     * @param \Closure(): mixed $fn
+     * @internal 框架入口专用；测试夹具可用（`enter()` 仍保留直接切换）
+     */
+    public static function scoped(Pipeline $pipeline, \Closure $fn): mixed
+    {
+        $prev = self::$current;
+        self::$current = $pipeline;
+        ++self::$scopeDepth;
+
+        try {
+            return $fn();
+        } finally {
+            --self::$scopeDepth;
+            if (self::$current !== $pipeline) {
+                Diagnostics::degraded(
+                    'pipeline/scope-leak',
+                    'scoped() 内直接调了 Pipeline::enter()（退出时当前管线不是本作用域的）：'
+                    . '入口请用 scoped()，裸 enter() 只留给测试夹具。',
+                );
+            }
+            self::$current = $prev;
+        }
+    }
+
+    /** @internal 判据用：`scoped()` 嵌套深度（正常应回到进入前的值） */
+    public static function scopeDepth(): int
+    {
+        return self::$scopeDepth;
+    }
+
+    /**
+     * @internal 测试夹具：丢弃进程默认管线（`SmokeTestCase` 每个用例开始调一次）。
+     *
+     * 默认实例只给树外观察者 / 纯单测兜底；跨用例共享它会把前一个用例留在
+     * 上面的观察者登记（约束观察者 / 黑匣子）串进下一个用例。作用域内调用是
+     * 编程错误（会把当前帧的管线指针清掉），这里直接忽略。
+     */
+    public static function resetDefault(): void
+    {
+        if (self::$scopeDepth === 0) {
+            self::$current = null;
+        }
+        self::$default = null;
     }
 
     // ─────────────────────────────────────────────────────────────────

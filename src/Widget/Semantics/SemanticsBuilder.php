@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace Drift\Widget\Semantics;
 
-use Drift\Core\Pipeline;
 use Drift\Geometry\Axis;
 use Drift\Input\SemanticsNode;
 use Drift\Input\SemanticsTree;
@@ -143,7 +142,8 @@ final class SemanticsBuilder
             $n = new SemanticsNode();
             // 节点 id 挂在 Element 上（不是每次现发）—— 平台按它寻址，跨推送必须不变。
             if ($el->semanticsId === 0) {
-                $el->semanticsId = Pipeline::current()->nextSemanticsId();
+                // 发号器归节点所属的管线：多窗口交错时不会把号发到别的窗口账上。
+                $el->semanticsId = $el->pipelineOf()->nextSemanticsId();
             }
             $n->id = $el->semanticsId;
             // 12 个声明字段的映射只在 `SemanticsSpec::fill()` 一处。

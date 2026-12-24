@@ -53,4 +53,43 @@ final class CurlMultiTransportTest extends SmokeTestCase
 
         $this->flushChecks();
     }
+
+    public function testSubmitWithoutOwnerReportsDegradedAndDoesNotCreateDefaultPipeline(): void
+    {
+        Diagnostics::reset();
+        $transport = new CurlMultiTransport();
+        $prev = self::swapCurrent(null);
+
+        try {
+            $before = \count(Errors::recentDiagnostics());
+            $future = $transport->submit('GET', 'http://127.0.0.1:1/never', ['timeout' => 5.0]);
+
+            $ring = \array_slice(Errors::recentDiagnostics(), $before);
+            check(
+                '无主提交留 [DX] http/submit-without-owner',
+                \count($ring) === 1 && \str_contains($ring[0], 'http/submit-without-owner'),
+                \json_encode($ring, \JSON_UNESCAPED_UNICODE),
+            );
+            check('无主提交仍登记在途', $transport->inFlight() === 1, 'inFlight=' . $transport->inFlight());
+            check('无主提交不惰性造默认管线（不假装有帧可推进）', Pipeline::active() === null,
+                \var_export(Pipeline::active(), true));
+
+            $future->cancel();
+            check('取消后摘掉在途项', $transport->inFlight() === 0, 'inFlight=' . $transport->inFlight());
+        } finally {
+            self::swapCurrent($prev);
+        }
+
+        $this->flushChecks();
+    }
+
+    /** @return ?Pipeline 之前的当前管线（测试需要"无活跃窗口"上下文） */
+    private static function swapCurrent(?Pipeline $next): ?Pipeline
+    {
+        $property = new \ReflectionProperty(Pipeline::class, 'current');
+        $prev = $property->getValue();
+        $property->setValue(null, $next);
+
+        return $prev;
+    }
 }

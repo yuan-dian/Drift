@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\App\Io;
 
 use Drift\Core\Pipeline;
+use Drift\Diagnostics;
 
 /**
  * 非阻塞 I/O 的每帧轮询器 —— 把"等待"从线程里拿出来。
@@ -54,7 +55,7 @@ final class IoPoller
         $token = $this->next;
         $this->next = $this->next + 1;
 
-        // 归属 = 注册时那一帧的窗口（没有活跃应用 ⇒ null，任何窗的帧都可以派发它）。
+        // 归属 = 注册时正在执行的窗口作用域（没有活跃应用 ⇒ null，任何窗的帧都可以派发它）。
         $owner = Pipeline::active();
 
         $this->watchers[$token] = [
@@ -67,10 +68,22 @@ final class IoPoller
         // 归属窗关闭时就地摘掉；已关闭时**当场**跑 —— 这条监听不会有人问。
         $owner?->onClose($this, [$this, 'releaseOwner']);
 
+        if ($owner === null) {
+            // 没有归属窗就没有可唤醒的帧：不造一条没人驱动的默认管线（那样只是假装成功）。
+            // 首帧之前 / 窗口作用域外的监听仍会被第一个轮询它的窗认领，但应用此刻若空闲
+            // （没有任何帧请求），它不会自己醒 —— 留一条诊断，别静默死等。
+            Diagnostics::degraded(
+                'io/watch-without-owner',
+                '在窗口作用域外注册了 IO 监听：不会自动唤醒帧（空闲时回调永不触发）。'
+                . '请在事件回调 / attach 内注册，或先让窗口跑一帧。',
+            );
+
+            return $token;
+        }
+
         // 注册即要帧：`poll()` 只在帧里跑，注册后若应用空闲就没人要帧 ⇒
-        // 这个流永远不会被问（死锁）。按帧节奏举手，不立刻。
-        // ★ 唤醒**归属窗**：`current()` 是进程级的"最后进入的管线"，多窗口下它可能已经是别人。
-        ($owner ?? Pipeline::current())->scheduleNextFrame();
+        // 这个流永远不会被问（死锁）。按帧节奏举手，不立刻；只唤醒**归属窗**。
+        $owner->scheduleNextFrame();
 
         return $token;
     }

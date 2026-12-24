@@ -224,7 +224,7 @@ final class AnimationActiveSetTest extends SmokeTestCase
         for ($i = 1; $i <= $frames; $i++) {
             if ($forceScan) {
                 // 帧外请求 ⇒ 下一帧走全树发现（与"首帧 / 结构变化"同一条路）
-                Pipeline::current()->requestAnimationScan();
+                $app->pipeline()->requestAnimationScan();
             }
             $app->frame((float) ($i * 16), $c);
             $out[] = [$state->value, $app->wantsFrame()];

@@ -90,9 +90,18 @@ final class InteractionRuntime
      */
     public function dispatch(InputEvent $event, ?float $timestampMs = null): ?CursorShape
     {
-        // 输入入口也要切管线：回调里的 `setState()` 是帧外写，不切会记到别的窗口账上
-        Pipeline::enter($this->pipeline);
+        // 输入入口一个作用域：回调里的 `setState()` 是帧外写，不切会记到别的窗口账上；
+        // 退出恢复外层（嵌套驱动别的窗口时不会把本窗后续记账劫持过去）。
+        /** @var ?CursorShape $result */
+        $result = Pipeline::scoped($this->pipeline, function () use ($event, $timestampMs): ?CursorShape {
+            return $this->dispatchInScope($event, $timestampMs);
+        });
 
+        return $result;
+    }
+
+    private function dispatchInScope(InputEvent $event, ?float $timestampMs): ?CursorShape
+    {
         if ($timestampMs !== null) {
             $this->lastInputMs = $timestampMs;
         }

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Animation;
 
+use Drift\Core\Pipeline;
 use Drift\Dev\Smoke\App\MotionApplication;
 use Drift\Dev\Smoke\App\MotionFixtureState;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
@@ -61,13 +62,23 @@ final class AnimationChainTest extends SmokeTestCase
         unset($fixture);
     }
 
+    /**
+     * 模拟用户点播放：事件回调总在窗口作用域内执行（帧外直调没有可唤醒的窗口）。
+     */
+    private function pressPlay(MotionApplication $app, MotionFixtureState $fixture): void
+    {
+        Pipeline::scoped($app->pipeline(), static function () use ($fixture): void {
+            $fixture->ctl->forward();
+        });
+    }
+
     public function testForwardArmsAnimating(): void
     {
         $app = $this->openMotionApp();
         $fixture = $this->locateFixture($app);
         $buildsAtRest = $fixture->builds;
 
-        $fixture->ctl->forward();
+        $this->pressPlay($app, $fixture);
         // ★ 起手那一帧就把 animating 立起来 —— 否则"点了播放但时钟没上膛"，
         //   界面静止且**没有任何报错**（§17.4.9 的同一条缺陷）。
         $app->frame(16.0, BoxConstraints::tight(new Size(200.0, 60.0)));
@@ -91,7 +102,7 @@ final class AnimationChainTest extends SmokeTestCase
         $app = $this->openMotionApp();
         $fixture = $this->locateFixture($app);
 
-        $fixture->ctl->forward();
+        $this->pressPlay($app, $fixture);
         $app->frame(16.0, BoxConstraints::tight(new Size(200.0, 60.0)));
         $app->frame(32.0, BoxConstraints::tight(new Size(200.0, 60.0)));
         $app->frame(2000.0, BoxConstraints::tight(new Size(200.0, 60.0)));

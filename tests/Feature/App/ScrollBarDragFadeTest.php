@@ -190,7 +190,7 @@ final class ScrollBarDragFadeTest extends SmokeTestCase
         $x = self::barColumn();
 
         $t = 0.0;
-        $rebuiltBefore = \Drift\Core\Pipeline::current()->rebuiltCount();
+        $rebuiltBefore = $app->pipeline()->rebuiltCount();
         $state->scrollBy(200.0);
         self::advance($app, $t, 60.0);
 
@@ -205,7 +205,7 @@ final class ScrollBarDragFadeTest extends SmokeTestCase
         $idle = self::barReading($probe, $x);
         // ★ 另一半契约（`b7257bf`）：滚动**不该重建**。用 `markDirty()` 也能让条淡下去，
         //   但那会把整棵滚动内容每帧重建一遍 —— 这条挡的就是那种"图省事"的修法。
-        $rebuilt = \Drift\Core\Pipeline::current()->rebuiltCount() - $rebuiltBefore;
+        $rebuilt = $app->pipeline()->rebuiltCount() - $rebuiltBefore;
         check(
             'ScrollView 拖条 · 全程**零重建**（淡出要帧，但不要重建）',
             $rebuilt === 0,
