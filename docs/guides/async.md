@@ -244,6 +244,8 @@ $http->get('https://api.example/user')->then(
 
 两条路共用 `Http::prepare()` / `Http::finish()` —— 校验、TLS 信任根、头解析、错误分类（`status === null` = 传输失败）只有一份。进度用 `Future::onProgress()`，与 Job 的进度同一通道。
 
+**响应体上限与落盘**：`$opts` 可带 `maxBytes`（字节，0 = 不限）与 `sink`（文件路径）。给了任一项就走分块写回调：`maxBytes` 超限当场中止传输并抛带明确文案的 `HttpException`；`sink` 边收边写文件、不在内存攒 body（此时 `HttpResponse::body()` 为空串）；两项都不给保持原路径不变。
+
 **带进度的上传**（`onProgress` 只在 multipart 有意义，普通 body 没有中途观察点，传了当场抛）：
 
 ```php

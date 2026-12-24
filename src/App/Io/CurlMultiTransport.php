@@ -69,7 +69,7 @@ final class CurlMultiTransport implements HttpTransport
         // add 失败不能登记：否则 Future 永不结算、inFlight 恒 > 0 ⇒ 帧时钟永久空转。
         $added = \curl_multi_add_handle($this->multi, $prepared->handle);
         if ($added !== CURLM_OK) {
-            $prepared->closeMultipart();
+            $prepared->close();
             $future->reject(new \RuntimeException('curl_multi_add_handle 失败（code ' . $added . '）：' . $url));
 
             return $future;
@@ -140,7 +140,8 @@ final class CurlMultiTransport implements HttpTransport
         $prepared = $item['prepared'];
 
         // 先读完 curl 能回答的，再摘 handle（摘掉后 getinfo 是未定义行为）。
-        $raw = \curl_multi_getcontent($handle);
+        // 自己收 body 的路径（maxBytes / sink）：体在收集器里；否则走 RETURNTRANSFER。
+        $raw = $prepared->body !== null ? $prepared->body->body() : \curl_multi_getcontent($handle);
         $errno = $result !== 0 ? $result : (int) \curl_errno($handle);
         $error = (string) \curl_error($handle);
         $status = (int) \curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
@@ -214,7 +215,7 @@ final class CurlMultiTransport implements HttpTransport
         if (isset($this->inflight[$id])) {
             $prepared = $this->inflight[$id]['prepared'];
             \curl_multi_remove_handle($this->multi, $prepared->handle);
-            $prepared->closeMultipart();
+            $prepared->close();
             unset($this->inflight[$id]);
         }
 

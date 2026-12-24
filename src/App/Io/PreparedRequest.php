@@ -20,6 +20,7 @@ final class PreparedRequest
      * @param mixed $handle curl handle（PHP 8 的 \CurlHandle 对象；用 mixed 避免
      *        AOT 对扩展类名的解析，调用点就是 curl_* 系列）
      * @param bool $expectOk 非 2xx 是否抛
+     * @param null|BodyCollector $body 设了 `maxBytes` / `sink` 才有；否则走 RETURNTRANSFER
      */
     public function __construct(
         public readonly mixed $handle,
@@ -28,12 +29,14 @@ final class PreparedRequest
         public readonly bool $expectOk,
         public readonly HeaderCollector $headers,
         public readonly ?MultipartBody $multipart,
+        public readonly ?BodyCollector $body = null,
     ) {
     }
 
-    /** curl 提前失败时文件句柄不会吐完 —— 必须由调用方在收尾时调一次 */
-    public function closeMultipart(): void
+    /** 收尾：关 multipart 与 sink 文件句柄（幂等）—— 提前失败时句柄不会自己吐完 */
+    public function close(): void
     {
         $this->multipart?->close();
+        $this->body?->close();
     }
 }

@@ -23,7 +23,7 @@ final class Http
     private const array METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'];
 
     /** 合法的 `$opts` 键 —— 拼错的键当场抛，不静默忽略 */
-    private const array OPT_KEYS = ['body', 'headers', 'connectTimeout', 'timeout', 'followRedirects', 'expectOk', 'fields', 'files', 'onProgress'];
+    private const array OPT_KEYS = ['body', 'headers', 'connectTimeout', 'timeout', 'followRedirects', 'expectOk', 'fields', 'files', 'onProgress', 'maxBytes', 'sink'];
 
     /**
      * 上传体积上限（字节）。超过 ⇒ 抛，不静默截断、不静默换路。
@@ -102,6 +102,8 @@ final class Http
      *        · expectOk 非 2xx 是否抛，默认 true
      *        · fields / files multipart 普通字段 / 文件字段
      *        · onProgress 上传进度回调（仅 multipart）
+     *        · maxBytes 响应体上限（字节，0 = 不限）；超限当场中止传输并抛 HttpException
+     *        · sink 响应体落盘路径（边收边写文件，不在内存攒 body；此时 body() 为空串）
      *
      * fields / files 与 body 互斥，且此时不许在 headers 里手设 Content-Type
      * （boundary 由本类生成，手设会顶掉）。
@@ -124,7 +126,12 @@ final class Http
             //   原文挂 previous：AOT 下 `curl_exec` 抛的那层才带真实调用点。
             throw new HttpException($prepared->method . ' ' . $prepared->url . ' → ' . $e->getMessage(), $prepared->url, null, $e);
         } finally {
-            $prepared->closeMultipart();
+            $prepared->close();
+        }
+
+        // 自己收 body 的路径（maxBytes / sink）：curl_exec 只回 true，体在收集器里。
+        if ($prepared->body !== null) {
+            $raw = $prepared->body->body();
         }
 
         $status = (int) \curl_getinfo($prepared->handle, CURLINFO_RESPONSE_CODE);
@@ -258,6 +265,21 @@ final class Http
             throw new \InvalidArgumentException('Http：multipart 上传不支持 followRedirects（307/308 需要回卷流，本类没有 SEEKFUNCTION）');
         }
 
+        // ── 响应体上限 / 落盘（可选）────────────────────────────────────
+        // 给了任一选项 ⇒ 走 WRITEFUNCTION 分块收（超限当场中止，不先收完整段）；
+        // 都没给 ⇒ 既有 RETURNTRANSFER 路径逐字节不变。
+        $maxBytes = $opts['maxBytes'] ?? 0;
+        if (!\is_int($maxBytes) || $maxBytes < 0) {
+            throw new \InvalidArgumentException('Http：maxBytes 必须是非负整数（0 = 不限）');
+        }
+        $sink = $opts['sink'] ?? null;
+        if ($sink !== null && (!\is_string($sink) || \trim($sink) === '')) {
+            throw new \InvalidArgumentException('Http：sink 必须是非空文件路径');
+        }
+        $bodyCollector = ($maxBytes > 0 || $sink !== null)
+            ? new BodyCollector($maxBytes, \is_string($sink) ? $sink : null)
+            : null;
+
         $ch = \curl_init($url);
         if ($ch === false) {
             // curl 初始化失败通常是部署包缺 extension=curl（安装问题，不是网络问题）。
@@ -285,8 +307,7 @@ final class Http
             $lines[] = 'Expect:';
         }
 
-        \curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
+        $curlOpts = [
             // 用毫秒版：秒版只表达整数，2.5s 会被截成 2s。
             CURLOPT_CONNECTTIMEOUT_MS => (int) \round($connectS * 1000.0),
             CURLOPT_TIMEOUT_MS => (int) \round($timeoutS * 1000.0),
@@ -298,7 +319,16 @@ final class Http
             CURLOPT_HEADERFUNCTION => static function ($_handle, string $raw) use ($headersBox): int {
                 return $headersBox->ingest($raw);
             },
-        ]);
+        ];
+        if ($bodyCollector === null) {
+            $curlOpts[CURLOPT_RETURNTRANSFER] = true;
+        } else {
+            // 设了 maxBytes / sink ⇒ 自己收 body（分块进内存或落盘；超限 / 写失败返回 0 中止）
+            $curlOpts[CURLOPT_WRITEFUNCTION] = static function ($_handle, string $chunk) use ($bodyCollector): int {
+                return $bodyCollector->ingest($chunk);
+            };
+        }
+        \curl_setopt_array($ch, $curlOpts);
 
         // ── TLS 信任根 ──────────────────────────────────────────────────
         // ★ 随 exe 分发的 php.ini 只写了 extension=…，没有 curl.cainfo /
@@ -345,7 +375,7 @@ final class Http
             \curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
         }
 
-        return new PreparedRequest($ch, $method, $url, $expectOk, $headersBox, $multipart);
+        return new PreparedRequest($ch, $method, $url, $expectOk, $headersBox, $multipart, $bodyCollector);
     }
 
     /**
@@ -367,6 +397,28 @@ final class Http
     ): HttpResponse {
         $method = $prepared->method;
         $url = $prepared->url;
+
+        // 自己收 body 的两类失败先判：curl 对它们只会给 errno 23（写失败），
+        //   不翻译的话调用方看到的是 "Failed writing body"，归因跑偏。
+        if ($prepared->body !== null) {
+            if ($prepared->body->overflowed()) {
+                throw new HttpException(
+                    \sprintf(
+                        '%s %s → 响应体超过 maxBytes 上限 %d 字节（传输已中止）',
+                        $method,
+                        $url,
+                        $prepared->body->maxBytes(),
+                    ),
+                    $url,
+                );
+            }
+            if ($prepared->body->writeFailed()) {
+                throw new HttpException(
+                    \sprintf('%s %s → sink 写入失败（磁盘满 / 路径不可写？传输已中止）', $method, $url),
+                    $url,
+                );
+            }
+        }
 
         if ($errno !== 0 || !\is_string($raw)) {
             // 传输层失败没有状态码（与"服务端说 500"是两回事，见 HttpException）。

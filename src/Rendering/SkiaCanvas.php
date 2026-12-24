@@ -436,7 +436,7 @@ final class SkiaCanvas implements SurfaceCanvas
         $originY = $y + $this->offsetY;
         $dpr = (float) $this->scale->dpr;
         $paintArgb = $paint->color->toArgb();
-        $packed = $paragraph->packed;
+        $packed = $paragraph->packedRuns();
 
         foreach ($paragraph->lines as $li => $line) {
             $linePacked = $packed[$li] ?? null;

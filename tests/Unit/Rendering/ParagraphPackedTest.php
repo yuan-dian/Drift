@@ -37,13 +37,13 @@ final class ParagraphPackedTest extends SmokeTestCase
 
         check(
             'Packed · 每个 line 都有对应的 run 打包',
-            \count($p->packed) === \count($p->lines)
-                && \count($p->packed[0]) === \count($p->lines[0]->runs),
-            'lines=' . \count($p->packed),
+            \count($p->packedRuns()) === \count($p->lines)
+                && \count($p->packedRuns()[0]) === \count($p->lines[0]->runs),
+            'lines=' . \count($p->packedRuns()),
         );
 
         $run = $p->lines[0]->runs[0];
-        $data = $p->packed[0][0];
+        $data = $p->packedRuns()[0][0];
         check(
             'Packed · 每字 20 字节（l + d + d）',
             \strlen($data) === \count($run->glyphs) * 20,

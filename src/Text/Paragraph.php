@@ -21,10 +21,12 @@ final readonly class Paragraph
      * 逐 run 预打包：每字 20 字节（`l` 字形号 + 两个 `d` 逻辑坐标），坐标已含行对齐偏移
      * 与基线、不含段落原点 —— 绘制端按 `(origin + rel) × dpr` 取整，排版期只做一次。
      *
-     * @internal 文本系统与回放端的内部表示，格式随实现变
+     * ★ 私有：这是文本系统与回放端的**内部二进制格式**，不是 `@api` 承诺的一部分。
+     *   后端经 `@internal packedRuns()` 读；公开字段会让外部 `Canvas` 实现绑死格式。
+     *
      * @var list<list<string>>
      */
-    public readonly array $packed;
+    private array $packed;
 
     /**
      * @param list<TextLine> $lines
@@ -40,6 +42,17 @@ final readonly class Paragraph
         array $packed = [],
     ) {
         $this->packed = $packed !== [] ? $packed : self::packLines($lines);
+    }
+
+    /**
+     * 逐 run 的预打包字节（每字 20 字节；`l` 字形号 + 两个 `d` 相对段落原点的逻辑坐标）。
+     *
+     * @internal 文本系统与回放端的内部表示，格式随实现变；后端只读不改。
+     * @return list<list<string>>
+     */
+    public function packedRuns(): array
+    {
+        return $this->packed;
     }
 
     /** @param list<TextLine> $lines @return list<list<string>> */
