@@ -52,45 +52,27 @@ trait WidgetModifiers
         return $this;
     }
 
-    /** 四边等距（`padding()` 的简写） */
+    /** 四边等距（`padding()` 的简写，走虚方法 ⇒ 容器覆写 `padding()` 即全家族生效） */
     public function paddingAll(float $all): static
     {
-        $this->mutate();
-        $this->mods = $this->mods->withPadding($all, $all, $all, $all);
-
-        return $this;
+        return $this->padding(EdgeInsets::all($all));
     }
 
-    /** 逐边设置；`null` = 不动这一边（便于分次补设） */
+    /**
+     * 逐边设置（逻辑像素）；**没给的边 = 0**，与 `EdgeInsets::only()` / `Padding::only()` 同口径。
+     *
+     * ★ 同样经 `$this->padding()` 而不是直写 `$mods`：`Flex` / `LazyList` / `LazyGrid` /
+     *   `PopupPanel` 覆写 `padding()` 把内距交给自己的排布数学（主轴长度 / 行让开 /
+     *   面板留白）—— 直写 `$mods` 会绕过覆写，与 `padding()` 落进两个字段
+     *   （同一控件两处内距，或内距不进排布）。三个入口都收敛到同一个虚方法。
+     */
     public function paddingOnly(
-        ?float $left = null,
-        ?float $top = null,
-        ?float $right = null,
-        ?float $bottom = null
+        float $left = 0.0,
+        float $top = 0.0,
+        float $right = 0.0,
+        float $bottom = 0.0,
     ): static {
-        $this->mutate();
-
-        $l = $this->mods->padLeft();
-        $t = $this->mods->padTop();
-        $r = $this->mods->padRight();
-        $b = $this->mods->padBottom();
-
-        if ($left !== null) {
-            $l = $left;
-        }
-        if ($top !== null) {
-            $t = $top;
-        }
-        if ($right !== null) {
-            $r = $right;
-        }
-        if ($bottom !== null) {
-            $b = $bottom;
-        }
-
-        $this->mods = $this->mods->withPadding($l, $t, $r, $b);
-
-        return $this;
+        return $this->padding(EdgeInsets::only($left, $top, $right, $bottom));
     }
 
     /**

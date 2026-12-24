@@ -228,12 +228,36 @@ final class NonBoxDecoration implements Rule
     }
 
     /**
+     * 这个类体是否声明了该修饰的**消费点**。
+     *
+     * `paddingAll()` / `paddingOnly()` 是 `padding()` 的糖（都走虚方法 `padding()`）⇒
+     * 覆写了 `padding()` 的容器（`Flex` / `LazyList` / `LazyGrid` / `PopupPanel`）同样
+     * 消费这两个入口。
+     *
+     * @param array<string, mixed> $methods
+     */
+    private function declaresModifier(array $methods, string $method): bool
+    {
+        if (isset($methods[$method])) {
+            return true;
+        }
+        if ($method === 'paddingall' || $method === 'paddingonly') {
+            return isset($methods['padding']);
+        }
+
+        return false;
+    }
+
+    /**
      * 这个类能否把修饰交给盒。
      *
-     * 三种"能"：
+     * 四种"能"：
      *   ① 继承 `RenderBoxWidget`（盒就是自己）；
-     *   ② **自己声明了这个修饰方法** —— 覆写 = 自己消费（`Card` 是 `StatelessWidget`，
-     *      但它把 `padding/shadow/background/…` 转发给内部代理盒 `SizedBox`）；
+     *   ② **自己或父类声明了这个修饰方法** —— 覆写 = 自己消费（`Card` 是 `StatelessWidget`，
+     *      但它把 `padding/shadow/background/…` 转发给内部代理盒 `SizedBox`；
+     *      `LazyColumn` 的 `padding()` 声明在父类 `LazyList` 上、由 build 透传给内层容器）；
+     *      只沿 `extends` 走，**不看 trait**：`Widget` 经 `WidgetModifiers` 拿到的 `padding()`
+     *      不是"自己消费"；
      *   ③ `StatefulWidget` 子类声明了 `createRenderObjectFromState()`
      *      （静态只看"有没有声明"就够；少报远好过多报）。
      */
@@ -241,8 +265,26 @@ final class NonBoxDecoration implements Rule
     {
         $all = $table->all();
 
-        if (isset($all[$fqn]['methods'][$method])) {
-            return true;
+        $seen = [];
+        $queue = [$fqn];
+
+        while ($queue !== []) {
+            $current = array_pop($queue);
+            if (isset($seen[$current])) {
+                continue;
+            }
+            $seen[$current] = true;
+
+            $info = $all[$current] ?? null;
+            if ($info === null) {
+                continue;
+            }
+            if ($current !== self::WIDGET && $this->declaresModifier($info['methods'], $method)) {
+                return true;
+            }
+            foreach ($info['extends'] as $parent) {
+                $queue[] = $parent;
+            }
         }
 
         if ($table->descendsFrom($fqn, self::RENDER_BOX_WIDGET)) {

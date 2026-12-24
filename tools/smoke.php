@@ -2976,10 +2976,10 @@ check(
     'Modifier · 值对象换新：旧对象不动',
     $mods0->hasPadding() === false && $modProbe->mods()->hasPadding()
 );
-$modProbe->paddingOnly(null, null, 2.0);
+$modProbe->paddingOnly(right: 2.0);
 check(
-    'Modifier · paddingOnly 只动给了的那一边',
-    $modProbe->mods()->padLeft() === 8.0 && $modProbe->mods()->padRight() === 2.0
+    'Modifier · paddingOnly 没给的边 = 0（与 EdgeInsets::only 同口径）',
+    $modProbe->mods()->padLeft() === 0.0 && $modProbe->mods()->padRight() === 2.0
 );
 
 // 尺寸：NAN = 未设，与"设为 0"必须是两件事（`02` §3.2）

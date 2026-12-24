@@ -529,7 +529,6 @@
         "Flex::main()": "public function main(MainAlign $value): static",
         "Flex::overflow()": "public function overflow(Overflow $value): static",
         "Flex::padding()": "public function padding(EdgeInsets|EdgeInsetsDirectional $value): static",
-        "Flex::paddingAll()": "public function paddingAll(float $value): static",
         "Flex::spacing()": "public function spacing(float $value): static",
         "Flex::updateRenderObject()": "public function updateRenderObject(RenderBox $box, BuildContext $context): bool",
         "FlexAlign": "",

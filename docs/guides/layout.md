@@ -44,6 +44,7 @@ DIP → 设备像素有三类量，口径不同，别混：
 - `Row` / `Column` / `Each` 继承 `Flex`。**骨架走构造**：`Column::make(children: [...], spacing: 12.0)`（位置写法 `Column::make([...], 12.0)` 等价，`Row` 同；`Wrap` 另收 `runSpacing`，`Stack` 收 `children`）。**调参走链**：`paddingAll(float)` 给内边距，`cross(FlexAlign)` 定交叉轴对齐（`FlexAlign` 有 `Start` / `Center` / `End` / `Stretch` / `Baseline`），`main(MainAlign)` 定**主轴剩余空间**放哪里（`MainAlign` 有 `Start` / `Center` / `End` / `SpaceBetween` / `SpaceAround` / `SpaceEvenly`），`overflow()` 定策略。链式 `children()` / `spacing()` 仍然可用 —— 子列表要按条件追加时只能用它。
 - **`main()` 不是 `Expanded` 的替代**：`grow` 是"占剩余"，`main()` 是"剩余没人要时放哪里"。有 `grow` 子时剩余已被分光，`main()` 自然什么都不做；溢出时也不参与（仍从起点排）。
 - `Padding::make($child)->all()` / `symmetric()` / `only()`：只加内边距，尺寸由子决定。
+- **内距三入口同口径**：`padding(EdgeInsets|EdgeInsetsDirectional)` / `paddingAll(float)` / `paddingOnly(l, t, r, b)`（没给的边 = 0，与 `EdgeInsets::only()`、`Padding::only()` 一致）。三者都经虚方法 `padding()` ⇒ `Column` / `Row` / `LazyColumn` / `LazyGrid` / `PopupPanel` 覆写一处即全家族生效，内距进各自的排布数学，不写进 `$mods`。
 - `Center::make($child, $alignment?)`：居中或按 `Alignment` 放。
 - **定尺寸直接设在控件上**：`$child->width($w)` / `->height($h)` / `->boxSize($w, $h)`。它们写进 `Modifier`，任何产盒的控件都能用。**不要**再包一层 `SizedBox::make($child)->width(…)` —— 多一层 Element，布局结果一样。
 - **要区间而不是定值**：`->widthIn($min, $max)` / `->heightIn($min, $max)`（`null` = 该端不设）。子仍可在区间内按内容取尺寸；父约束更紧时听父的，与 `width()` 同一条规则。**没有 `ConstrainedBox`**：约束是修饰字段，不是包装控件（做成包装器会引入 `Expanded(ConstrainedBox(x))` 与 `ConstrainedBox(Expanded(x))` 的顺序陷阱）。

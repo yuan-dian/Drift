@@ -13,6 +13,22 @@
 
 ## 应用侧
 
+### `paddingOnly()` 没给的边改为 0
+
+`Widget::paddingOnly()` 从"`null` = 保留上一次的那一边"改为"没给的边 = 0"，与 `EdgeInsets::only()` / `Padding::only()` 同口径；参数类型也从 `?float` 变为 `float`（默认 `0.0`）。要一次写全就用它，要合并请显式给值：
+
+```php
+// 旧：null 保留之前的 8，只把右边改成 2
+$w->paddingAll(8.0)->paddingOnly(null, null, 2.0);
+
+// 新：左边 8 / 右边 2，其余边为 0
+$w->paddingOnly(left: 8.0, right: 2.0);
+// 或直接写整份内距
+$w->padding(EdgeInsets::only(left: 8.0, right: 2.0));
+```
+
+同批修正：`paddingAll()` / `paddingOnly()` 改为经虚方法 `padding()`，`Column` / `Row` / `LazyColumn` / `LazyGrid` / `PopupPanel` 上不再绕过覆写落进 `$mods`（之前 `PopupPanel::paddingAll(8)` 会与默认内距 4 叠加）。`Flex::paddingAll()` 的覆写删除（继承基类同一实现）。
+
 ### 零窗口后台循环
 
 `EventLoop::run()` 多了一个可选第三参，两参调用仍然合法，但**事件归属变了**：`Platform::input(0)` 现在是独立的应用级队列，不再回落主窗。

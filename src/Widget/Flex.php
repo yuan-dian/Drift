@@ -101,12 +101,6 @@ abstract class Flex extends MultiChildRenderObjectWidget
         return $this;
     }
 
-    /** 四边同值的便捷写法 —— 几何面，不是盒样式（§15.7） */
-    public function paddingAll(float $value): static
-    {
-        return $this->padding(EdgeInsets::all($value));
-    }
-
     public function cross(FlexAlign $value): static
     {
         $this->mutate();
