@@ -15,6 +15,8 @@ require __DIR__ . '/../tools/autoload.php';
 use Drift\Dev\Support\CheckItem;
 use Drift\Dev\Support\CheckReport;
 use Drift\Dev\Support\SceneSet;
+use Drift\Dev\Golden\GoldenEnvironment;
+use Drift\Dev\Golden\GoldenSurface;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Scale;
@@ -26,10 +28,13 @@ use Drift\Rendering\Gradient;
 use Drift\Rendering\Paint;
 use Drift\Rendering\Path;
 use Drift\Rendering\RasterCanvas;
-use Drift\Rendering\RenderSurface;
+use Drift\Rendering\RenderBackend;
+use Drift\Rendering\SkiaCanvas;
 use Drift\Text\DeterministicFontManager;
 use Drift\Text\DeterministicMetricsProvider;
 use Drift\Text\DeterministicShaper;
+use Drift\Text\NativeTextShaping;
+use Drift\Text\TtfFace;
 use Drift\Theme\ThemeData;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Card;
@@ -51,6 +56,159 @@ use Drift\Widget\Widget;
 
 $W = 900;
 $H = 640;
+
+// ─────────────────── 命令行：后端 / 模式 / 场景层 ───────────────────
+//
+// ★ 参考档是 `--backend=skia`（生产渲染 + 生产文本栈：Skia CPU + 真字体 + HarfBuzz 整形）；
+//   `--backend=soft` 是无桥开发替身（纯 PHP 软光栅 + 内置位图字模），保留本机无依赖包时用。
+// ★ 两个后端的基线**分开存**（`expected.<backend>.rgba.gz` + `meta.<backend>.json`）：
+//   抗锯齿边缘 / 阴影 / 字体形状本就不同，混一份基线必然恒红。
+$backendName = 'soft';
+$mode = 'text';
+$json = false;
+$onlyPages = false;
+$onlyCanvas = false;
+foreach (\array_slice($argv, 1) as $arg) {
+    if ($arg === '--update') {
+        $mode = 'update';
+    } elseif ($arg === '--check') {
+        $mode = 'check';
+    } elseif ($arg === '--png') {
+        $mode = 'png';
+    } elseif ($arg === '--json') {
+        $json = true;
+    } elseif ($arg === '--pages') {
+        $onlyPages = true;
+    } elseif ($arg === '--canvas') {
+        $onlyCanvas = true;
+    } elseif (\str_starts_with($arg, '--backend=')) {
+        $backendName = \substr($arg, 10);
+    }
+}
+try {
+    $backend = RenderBackend::from($backendName);
+} catch (\ValueError) {
+    fwrite(STDERR, "未知后端：{$backendName}（可选 skia / soft）\n");
+    exit(2);
+}
+
+/**
+ * 当前进程有没有**真** Skia 桥（不是 `tools/fakes/skia.php` 的替身）。
+ * 替身的 read_pixels 恒空串 ⇒ 探一张 1×1 画布看字节数，不靠开关变量自报。
+ */
+function goldenSkiaNative(): bool
+{
+    if (!\function_exists('drift_skia_canvas_create') || !\function_exists('drift_skia_read_pixels')) {
+        return false;
+    }
+    $probe = new SkiaCanvas(1, 1, Color::white(), Scale::of(1.0));
+    $native = $probe->isValid() && \strlen($probe->toRgba()) === 4;
+    $probe->dispose();
+
+    return $native;
+}
+
+// `--backend=skia` 在纯 PHP 解释器里没有桥：自动换到原生开发壳（dev 壳内嵌 ZendVM +
+// 真 Skia/HarfBuzz 桥）。壳是构建产物（不入库）⇒ 找不到时明确说先 build 哪一步。
+if ($backend === RenderBackend::Skia && !goldenSkiaNative()) {
+    if (\getenv('DRIFT_GOLDEN_NATIVE') === '1') {
+        fwrite(STDERR, "✗ --backend=skia 需要真 Skia 桥，但当前原生壳里没有（dev 壳是否过期？重跑 php tools/drift-build.php dev）\n");
+        exit(2);
+    }
+    $root = \dirname(__DIR__);
+    $shell = $root . (\PHP_OS_FAMILY === 'Windows' ? '/dev.exe' : '/dev');
+    if (!\is_file($shell)) {
+        fwrite(STDERR, "✗ --backend=skia 需要原生开发壳（真 Skia 桥）：找不到 {$shell}\n"
+            . "  先跑 php tools/fetch-deps.php（取 Skia 与内置字体）与 php tools/drift-build.php dev\n");
+        exit(2);
+    }
+    $env = \getenv();
+    if (!\is_array($env)) {
+        $env = [];
+    }
+    $env['PATH'] = \dirname($shell) . \PATH_SEPARATOR . \dirname(\PHP_BINARY) . \PATH_SEPARATOR . ($env['PATH'] ?? '');
+    $env['DRIFT_DEV_ENTRY'] = __FILE__;
+    $env['DRIFT_GOLDEN_NATIVE'] = '1';
+    // 固定字体集：只认包内 Noto，不扫系统字体（跨机逐字节可复现）
+    $env['DRIFT_DISABLE_SYSTEM_FONTS'] = '1';
+    $cmd = [$shell];
+    foreach (\array_slice($argv, 1) as $arg) {
+        $cmd[] = $arg;
+    }
+    $process = \proc_open($cmd, [0 => ['file', 'php://stdin', 'r'], 1 => STDOUT, 2 => STDERR], $pipes, null, $env);
+    if (!\is_resource($process)) {
+        fwrite(STDERR, "✗ 启动原生壳失败：{$shell}\n");
+        exit(2);
+    }
+    exit(\proc_close($process));
+}
+
+if ($backend === RenderBackend::Skia) {
+    \putenv('DRIFT_DISABLE_SYSTEM_FONTS=1');
+}
+
+/** 当前后端的画布（canvas 原语场景直绘用；Skia 画布画完必须 dispose） */
+$newCanvas = static function (int $w, int $h, ?Color $background = null) use ($backend): Canvas {
+    $background ??= Color::white();
+
+    return $backend === RenderBackend::Skia
+        ? new SkiaCanvas($w, $h, $background, Scale::of(1.0))
+        : new RasterCanvas($w, $h, $background, null);
+};
+
+/** 取像素并释放原生资源 */
+$finishCanvas = static function (Canvas $canvas): string {
+    $rgba = $canvas->toRgba();
+    if ($canvas instanceof SkiaCanvas) {
+        $canvas->dispose();
+    }
+
+    return $rgba;
+};
+
+/**
+ * 页面场景的文本栈：软光栅用内置位图字模（无外部资产），Skia 用**生产口径**
+ * （包内 Noto TTF + HarfBuzz 原生整形）—— 参考基线验的就是生产那条路。
+ */
+$makeMetrics = static function () use ($backend): DeterministicMetricsProvider {
+    if ($backend === RenderBackend::Soft) {
+        return new DeterministicMetricsProvider(
+            DeterministicFontManager::standard()->collection(),
+            new DeterministicShaper(),
+        );
+    }
+    if (!\function_exists('drift_text_shape')) {
+        fwrite(STDERR, "✗ --backend=skia 需要原生文本整形桥 drift_text_shape（生产文本真值）\n");
+        exit(2);
+    }
+    $manager = new DeterministicFontManager();
+    $root = \dirname(__DIR__);
+    foreach (GoldenEnvironment::BUNDLED_FONTS as $name) {
+        $path = $root . '/cpp/fonts/' . $name;
+        if (!\is_file($path)) {
+            fwrite(STDERR, "✗ 缺少内置字体 {$path}（先跑 php tools/fetch-deps.php）\n");
+            exit(2);
+        }
+        // ★ 不挂位图字形源：Skia 只认 TTF 的 `ttf:*` fontKey，位图回退选中了也画不出来；
+        //   缺字就该落 .notdef（可见）而不是静默丢一段。
+        $sans = TtfFace::fromFile($path, [], 'sans');
+        if ($sans !== null) {
+            $manager->registerFace($sans);
+        }
+        $faces = TtfFace::faceCount($path);
+        for ($i = 0; $i < $faces; $i++) {
+            $named = TtfFace::fromFile($path, [], null, $i);
+            if ($named !== null) {
+                $manager->registerFace($named);
+            }
+        }
+    }
+
+    return new DeterministicMetricsProvider(
+        $manager->collection(),
+        new DeterministicShaper(new NativeTextShaping()),
+    );
+};
 
 /**
  * RGBA 原始串 → PNG（color type 2 = RGB，filter 0 逐行；白底不透明 ⇒ 丢 alpha）。
@@ -166,8 +324,8 @@ function regionNodes(array $elements, array $bbox): string
 $scenes = [];
 
 // ── 场景 1：canvas 图元直绘（覆盖 rasterize 各分支）──
-$scenes['prims'] = static function () use ($W, $H): SceneFrame {
-    $c = new RasterCanvas($W, $H, Color::white(), null);
+$scenes['prims'] = static function () use ($W, $H, $newCanvas, $finishCanvas, $makeMetrics): SceneFrame {
+    $c = $newCanvas($W, $H);
     $r = new Rect(20.0, 20.0, 860.0, 80.0);
 
     $c->drawRect($r, Paint::fill(new Color(30, 90, 200, 255)));                       // opaque 直角
@@ -194,12 +352,12 @@ $scenes['prims'] = static function () use ($W, $H): SceneFrame {
         );
     }
 
-    return new SceneFrame($c->toRgba());
+    return new SceneFrame($finishCanvas($c));
 };
 
 // ── 场景 2：文本（段落 + 字形混合，含中英文与不同字号）──
-$scenes['text'] = static function () use ($W, $H): SceneFrame {
-    $c = new RasterCanvas($W, $H, Color::white(), null);
+$scenes['text'] = static function () use ($W, $H, $newCanvas, $finishCanvas, $makeMetrics): SceneFrame {
+    $c = $newCanvas($W, $H);
     $shape = static function (string $s, float $size, Color $color) use ($c): void {
         // 走 Paragraph 太依赖内部 shaping，直接用已造好的 GlyphBitmap 路径更稳：
         // 这里退化为"手动 blend 一个字"不合适 —— 改走公开 drawParagraph 需要 Paragraph 构造器。
@@ -207,17 +365,13 @@ $scenes['text'] = static function () use ($W, $H): SceneFrame {
     };
     unset($shape);
 
-    return new SceneFrame($c->toRgba());
+    return new SceneFrame($finishCanvas($c));
 };
 
 // ── 场景 3：widget 端到端（Card 三层阴影 + Row + 中英文本 + 滚动裁剪）──
-$scenes['widget'] = static function () use ($W, $H): SceneFrame {
+$scenes['widget'] = static function () use ($W, $H, $newCanvas, $finishCanvas, $makeMetrics): SceneFrame {
     $theme = ThemeData::light();
-    $metrics = new DeterministicMetricsProvider(
-        DeterministicFontManager::standard()->collection(),
-        new DeterministicShaper(),
-    );
-    $context = new BuildContext((float) $W, (float) $H, $theme, $metrics);
+    $context = new BuildContext((float) $W, (float) $H, $theme, $makeMetrics());
 
     $root = ScrollView::make(
         Column::make()->children([
@@ -240,16 +394,16 @@ $scenes['widget'] = static function () use ($W, $H): SceneFrame {
     $element->settle();
     $element->effectiveBox()->layout(BoxConstraints::tight(new Size((float) $W, (float) $H)));
 
-    $canvas = new RasterCanvas($W, $H, Color::white(), null);
+    $canvas = $newCanvas($W, $H);
     $element->effectiveBox()->paint($canvas);
 
-    return new SceneFrame($canvas->toRgba());
+    return new SceneFrame($finishCanvas($canvas));
 };
 
 // ── 场景 N（P1 新增）：19 op 的 Core 层图元（椭圆填充/描边/线段）──
 // ★ golden 只用 Raster（确定性）；Skia 的抗锯齿边缘不同，不跨后端比像素。
-$scenes['ellipse-line'] = static function () use ($W, $H): SceneFrame {
-    $c = new RasterCanvas($W, $H, Color::white(), null);
+$scenes['ellipse-line'] = static function () use ($W, $H, $newCanvas, $finishCanvas, $makeMetrics): SceneFrame {
+    $c = $newCanvas($W, $H);
 
     // 椭圆填充（不透明 / 半透明各一）
     $c->drawEllipse(new Rect(40.0, 40.0, 200.0, 120.0), Paint::fill(new Color(30, 90, 200, 255)));
@@ -276,18 +430,14 @@ $scenes['ellipse-line'] = static function () use ($W, $H): SceneFrame {
     $c->drawLine(0.0, 0.0, 160.0, 80.0, Paint::stroke(new Color(240, 160, 20, 255), 3.0));
     $c->restore();
 
-    return new SceneFrame($c->toRgba());
+    return new SceneFrame($finishCanvas($c));
 };
 // ── 场景 N+1（P2 新增）：CustomPaint 逃生舱（画家直绘 Core 层图元）──
 // ★ 与 showcase 的「自绘」页同构（同两只 painters，只差命名空间）：仪表盘 =
 //   椭圆表盘 + 11 根刻度线段拼弧（无 arc op）+ 指针；走势 = 网格 + 折线 + 端点。
-$scenes['custompaint'] = static function () use ($W, $H): SceneFrame {
+$scenes['custompaint'] = static function () use ($W, $H, $newCanvas, $finishCanvas, $makeMetrics): SceneFrame {
     $theme = ThemeData::light();
-    $metrics = new DeterministicMetricsProvider(
-        DeterministicFontManager::standard()->collection(),
-        new DeterministicShaper(),
-    );
-    $context = new BuildContext((float) $W, (float) $H, $theme, $metrics);
+    $context = new BuildContext((float) $W, (float) $H, $theme, $makeMetrics());
 
     $root = Column::make()->spacing(10)->children([
         Text::make('自绘：仪表盘（椭圆表盘 + 刻度线 + 指针）')->title(),
@@ -301,17 +451,17 @@ $scenes['custompaint'] = static function () use ($W, $H): SceneFrame {
     $element->settle();
     $element->effectiveBox()->layout(BoxConstraints::tight(new Size((float) $W, (float) $H)));
 
-    $canvas = new RasterCanvas($W, $H, Color::white(), null);
+    $canvas = $newCanvas($W, $H);
     $element->effectiveBox()->paint($canvas);
 
-    return new SceneFrame($canvas->toRgba());
+    return new SceneFrame($finishCanvas($canvas));
 };
 
 // P3 渐变/虚线：直接打在确定性后端上（不绕控件树 —— 量的是 canvas 这条路径本身）。
 // 覆盖四条：线性渐变矩形（含 3 色标带显式位置）/ 径向渐变椭圆 / 线段虚线 /
 // 描边矩形的虚线降级（R2 ⇒ 实线，不该出现空洞）。
-$scenes['gradient-dash'] = static function () use ($W, $H): SceneFrame {
-    $c = new RasterCanvas($W, $H, Color::white(), null);
+$scenes['gradient-dash'] = static function () use ($W, $H, $newCanvas, $finishCanvas, $makeMetrics): SceneFrame {
+    $c = $newCanvas($W, $H);
 
     $c->drawRect(new Rect(20.0, 20.0, 160.0, 60.0), Paint::fill(Color::black())->withGradient(
         Gradient::linear(20.0, 20.0, 180.0, 20.0, [
@@ -336,7 +486,7 @@ $scenes['gradient-dash'] = static function () use ($W, $H): SceneFrame {
     // 描边椭圆：同样降级
     $c->drawEllipse(new Rect(220.0, 150.0, 120.0, 50.0), Paint::stroke(Color::black(), 3.0)->withDash(new DashPattern(6.0, 6.0)));
 
-    return new SceneFrame($c->toRgba());
+    return new SceneFrame($finishCanvas($c));
 };
 
 // ── 场景 7：路径（W1/L3-1；覆盖 fill / even-odd / 开放描边 / 闭合描边 / 贝塞尔）──
@@ -344,8 +494,8 @@ $scenes['gradient-dash'] = static function () use ($W, $H): SceneFrame {
 // ★ 只走 Raster：无抗锯齿 ⇒ 边缘与 Skia 不同，像素级 golden 本来就不跨后端比。
 // ★ 它同时是"translate() 偏移被吃进去了"的回归网 —— 那个坑的形态是真机完全
 //   无墨而解释器全过，只有像素基线能抓住（`05` §1.3）。
-$scenes['path'] = static function () use ($W, $H): SceneFrame {
-    $c = new RasterCanvas($W, $H, Color::white(), null);
+$scenes['path'] = static function () use ($W, $H, $newCanvas, $finishCanvas, $makeMetrics): SceneFrame {
+    $c = $newCanvas($W, $H);
 
     // ① 实心三角形
     $c->drawPath(
@@ -394,13 +544,13 @@ $scenes['path'] = static function () use ($W, $H): SceneFrame {
     );
     $c->restore();
 
-    return new SceneFrame($c->toRgba());
+    return new SceneFrame($finishCanvas($c));
 };
 
 // W1/L3-2：路径裁剪（每行 x 区间掩码）。三个子图分别钉住
 // ① 单个圆裁剪（四角留白）② 嵌套求交（透镜）③ 裁剪内的文字（与 Skia 同口径）
-$scenes['clipcircle'] = static function () use ($W, $H): SceneFrame {
-    $c = new RasterCanvas($W, $H, Color::white(), null);
+$scenes['clipcircle'] = static function () use ($W, $H, $newCanvas, $finishCanvas, $makeMetrics): SceneFrame {
+    $c = $newCanvas($W, $H);
 
     // ① 64 边形近似圆 r=60 居中；裁剪内画一个渐变横条 ⇒ 只有圆内有色
     $ring = Path::create();
@@ -461,14 +611,14 @@ $scenes['clipcircle'] = static function () use ($W, $H): SceneFrame {
     $c->restore();
     $c->popClip();
 
-    return new SceneFrame($c->toRgba());
+    return new SceneFrame($finishCanvas($c));
 };
 
 // W1/L3-3：层不透明度（alpha 乘数栈）。四个子图分别钉住
 // ① 单层 0.5 的矩形/路径/文字 ② 嵌套 0.5×0.5 = 0.25 ③ 层与路径裁剪叠加
 // ④ 重叠子近似（重叠处更透 —— 与 Skia 真离屏的唯一差异，05 §5.6）
-$scenes['opacity'] = static function () use ($W, $H): SceneFrame {
-    $c = new RasterCanvas($W, $H, Color::white(), null);
+$scenes['opacity'] = static function () use ($W, $H, $newCanvas, $finishCanvas, $makeMetrics): SceneFrame {
+    $c = $newCanvas($W, $H);
 
     // ① 单层 0.5：黑矩形 + 实心路径 + 描边路径都吃同一个乘数
     $c->pushLayer(0.5);
@@ -523,7 +673,7 @@ $scenes['opacity'] = static function () use ($W, $H): SceneFrame {
     );
     $c->popLayer();
 
-    return new SceneFrame($c->toRgba());
+    return new SceneFrame($finishCanvas($c));
 };
 
 // ────────────── 页面场景：showcase 整页（自动发现） ──────────────
@@ -611,76 +761,23 @@ foreach (PageScenes::names() as $pageName) {
         $pageArgs = $wired();
     }
 
-    $pageScenes['page/' . $pageName] = static function () use ($pageClass, $W, $H, $pageArgs): SceneFrame {
+    $pageScenes['page/' . $pageName] = static function () use ($pageClass, $W, $H, $pageArgs, $backend, $makeMetrics): SceneFrame {
         $context = new BuildContext(
             (float) $W,
             (float) $H,
             ThemeData::light(),
-            new DeterministicMetricsProvider(
-                DeterministicFontManager::standard()->collection(),
-                new DeterministicShaper(),
-            ),
+            $makeMetrics(),
         );
 
-        // 匿名类（不是命名类）：入口脚本里出现命名类会被 `namespace-mismatch`
-        // 当成 PSR-4 类文件管 ⇒ 误报。
-        $surface = new class($W, $H) implements RenderSurface {
-            public ?RasterCanvas $last = null;
-            public Color $background;
-
-            public function __construct(public int $w, public int $h)
-            {
-                $this->background = Color::white();
-            }
-
-            public function resize(int $width, int $height, float $dpr): void
-            {
-            }
-
-            public function setBackground(Color $color): void
-            {
-                $this->background = $color;
-            }
-
-            public function capabilities(): \Drift\Rendering\CapabilityTable
-            {
-                return \Drift\Rendering\CanvasCapabilities::forProfile(\Drift\Rendering\CanvasCapabilities::PROFILE_SOFT_RASTER);
-            }
-
-            public function supportsDamage(): bool
-            {
-                return false;
-            }
-
-            public function beginFrame(float $timestampMs, ?\Drift\Geometry\DamageRegion $damage = null): Canvas
-            {
-                $this->last = new RasterCanvas($this->w, $this->h, $this->background, Scale::of(1.0));
-
-                return $this->last;
-            }
-
-            public function endFrame(): void
-            {
-            }
-
-            public function discardFrame(): void
-            {
-            }
-
-            public function release(): void
-            {
-            }
-        };
-
+        $surface = new GoldenSurface($W, $H, $backend);
         /** @var Widget $page */
         $page = mountablePage(new $pageClass(...$pageArgs));
         $element = PageTree::mount($page, $context, $W, $H, $surface);
+        $rgba = $surface->rgba();
+        $surface->release();
 
         // ★ 像素与树出自**同一次挂载**：归因描述的就是产出这批像素的那棵树。
-        return new SceneFrame(
-            $surface->last === null ? '' : $surface->last->toRgba(),
-            $element,
-        );
+        return new SceneFrame($rgba, $element);
     };
 }
 
@@ -712,11 +809,15 @@ if ($missingPages !== []) {
 // ─────────────────── 模式：默认 md5 文本 / --update / --check / --png ───────────────────
 //
 // 默认（旧行为）：输出 `name: len md5`，人手动前后 diff。
-// --update：把每个场景的 RGBA 基线写进 golden/<scene>/（expected.rgba.gz 供比对、
-//           expected.png 供人看）。
-// --check ：渲染并与基线**逐字节**比；不一致 ⇒ 写 actual/ 与 diff/（可看的 PNG），
-//           退出码 1。RasterCanvas 是确定性的（纯 PHP、无抗锯齿抖动）⇒ 逐字节比成立。
-// --png   ：从 `.rgba.gz` **还原** `expected.png`（不渲染、不比对）。
+// --backend=skia|soft：参考档 skia（生产 Skia CPU + 真字体 + HarfBuzz 整形，经原生壳跑）；
+//           soft 是无桥开发替身（纯 PHP 软光栅 + 内置位图字模）。默认 soft（过渡期）。
+// --update：把每个场景的 RGBA 基线写进 golden/<scene>/（`expected.<backend>.rgba.gz`
+//           供比对、`meta.<backend>.json` 记环境指纹），并在 `_build/golden-png/` 派生
+//           一张同名 PNG 供人看。
+// --check ：先对账环境指纹（不一致报 `env-mismatch`，不混进像素 diff），再与基线
+//           **逐字节**比；不一致 ⇒ 写 `actual/<backend>/` 与 `diff/<backend>/`，
+//           退出码 1。同环境同输入逐字节同图（软光栅无抗锯齿抖动；Skia CPU 同依赖包）。
+// --png   ：从 `.rgba.gz` **还原** PNG 到 `_build/golden-png/`（不渲染、不比对）。
 //
 // ★ 为什么 `.png` **不入库**、只在本地生成：
 //   它是 `.rgba.gz` 的**纯派生物**（`goldenPng()` 确定性，任何时候都能还原），
@@ -725,24 +826,9 @@ if ($missingPages !== []) {
 //   gz 720KB ⇒ 只留 gz 省一半，且 git 对 png 无法 delta（每次合法 UI 改动重刷
 //   20 页 = 历史再压一份 1.5MB，删不掉）。
 //   代价是"看基线图"要多跑一条 `--png`，换来基线目录体积减半 + 单一真相。
-$mode = 'text';
-foreach (array_slice($argv, 1) as $a) {
-    if ($a === '--update') {
-        $mode = 'update';
-    } elseif ($a === '--check') {
-        $mode = 'check';
-    } elseif ($a === '--png') {
-        $mode = 'png';
-    }
-}
-/** `--json`：`--check` 的判据结果吐成机器可读文档（stdout 上只有它） */
-$json = \in_array('--json', $argv, true);
-
 // 场景选择：默认两层都跑（canvas 原语 + 整页）；`--canvas` / `--pages` 只跑一层。
 // ★ 两层分开的理由是**代价差一个量级**（canvas 1.6s / 整页 ~4s）：改注释时
 //   不该等整页；而"改了公共控件"时必须两层都跑。
-$onlyPages = in_array('--pages', $argv, true);
-$onlyCanvas = in_array('--canvas', $argv, true);
 if ($onlyPages && !$onlyCanvas) {
     $scenes = $pageScenes;
 } elseif (!$onlyPages && !$onlyCanvas) {
@@ -750,6 +836,8 @@ if ($onlyPages && !$onlyCanvas) {
 }
 
 $dir = __DIR__ . '/../golden';
+$short = GoldenEnvironment::short($backend);
+$pngDir = dirname(__DIR__) . '/_build/golden-png';
 
 // ── 模式：从基线还原 PNG（不渲染、不比对）──
 // ★ 走场景表而不是 glob 目录：场景表知道每页的 `$W`/`$H`，而 `.rgba.gz` 里
@@ -758,10 +846,9 @@ if ($mode === 'png') {
     $restored = 0;
     $skipped = 0;
     foreach ($scenes as $name => $make) {
-        $sceneDir = $dir . '/' . $name;
-        $expFile = $sceneDir . '/expected.rgba.gz';
+        $expFile = GoldenEnvironment::baselinePath($dir, $name, $backend);
         if (!is_file($expFile)) {
-            echo "skip {$name}：无基线\n";
+            echo "skip {$name}：无基线（backend={$short}）\n";
             $skipped++;
             continue;
         }
@@ -771,24 +858,52 @@ if ($mode === 'png') {
             $skipped++;
             continue;
         }
-        file_put_contents($sceneDir . '/expected.png', goldenPng($rgba, $W, $H));
+        $target = $pngDir . '/' . $name . '.' . $short . '.png';
+        if (!is_dir(dirname($target))) {
+            mkdir(dirname($target), 0777, true);
+        }
+        file_put_contents($target, goldenPng($rgba, $W, $H));
         $restored++;
     }
-    echo "PNG 还原 {$restored} 张" . ($skipped > 0 ? "（跳过 {$skipped}）" : '') . "\n";
+    echo "PNG 还原 {$restored} 张（backend={$short}，见 _build/golden-png/）" . ($skipped > 0 ? "（跳过 {$skipped}）" : '') . "\n";
     exit(0);
 }
+
+try {
+    $fingerprint = GoldenEnvironment::fingerprint($backend, dirname(__DIR__));
+} catch (\RuntimeException $e) {
+    fwrite(STDERR, "✗ 环境指纹不可得：{$e->getMessage()}\n");
+    exit(2);
+}
+$fingerprintId = GoldenEnvironment::fingerprintId($fingerprint);
 
 if ($mode === 'update') {
     foreach ($scenes as $name => $make) {
         $rgba = $make()->rgba;
-        $sceneDir = $dir . '/' . $name;
+        $baseline = GoldenEnvironment::baselinePath($dir, $name, $backend);
+        $sceneDir = dirname($baseline);
         if (!is_dir($sceneDir) && !mkdir($sceneDir, 0777, true) && !is_dir($sceneDir)) {
             fwrite(STDERR, "建不了 {$sceneDir}\n");
             exit(2);
         }
-        file_put_contents($sceneDir . '/expected.rgba.gz', gzencode($rgba, 9));
-        file_put_contents($sceneDir . '/expected.png', goldenPng($rgba, $W, $H));
-        echo "updated {$name}\n";
+        file_put_contents($baseline, gzencode($rgba, 9));
+        file_put_contents(GoldenEnvironment::metaPath($dir, $name, $backend), json_encode([
+            'schema' => GoldenEnvironment::SCHEMA,
+            'scene' => $name,
+            'backend' => GoldenEnvironment::profile($backend),
+            'width' => $W,
+            'height' => $H,
+            'bytes' => strlen($rgba),
+            'md5' => md5($rgba),
+            'fingerprintId' => $fingerprintId,
+            'fingerprint' => $fingerprint,
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) . "\n");
+        $pngTarget = $pngDir . '/' . $name . '.' . $short . '.png';
+        if (!is_dir(dirname($pngTarget))) {
+            mkdir(dirname($pngTarget), 0777, true);
+        }
+        file_put_contents($pngTarget, goldenPng($rgba, $W, $H));
+        echo "updated {$name}（{$short}）\n";
     }
     exit(0);
 }
@@ -832,9 +947,40 @@ if ($mode === 'check') {
         $frame = $make();
         $rgba = $frame->rgba;
         $sceneDir = $dir . '/' . $name;
-        $expFile = $sceneDir . '/expected.rgba.gz';
+        $expFile = GoldenEnvironment::baselinePath($dir, $name, $backend);
         if (!is_file($expFile)) {
-            $items[] = $item = new CheckItem($name, false, '无基线（先跑 php tools/golden-raster.php --update）', ['kind' => $kind, 'reason' => 'no-baseline']);
+            $items[] = $item = new CheckItem(
+                $name,
+                false,
+                '无基线（先跑 php tools/golden-raster.php --update --backend=' . $short . '）',
+                ['kind' => $kind, 'reason' => 'no-baseline'],
+            );
+            CheckReport::emitLine($item, $json);
+            continue;
+        }
+
+        $metaFile = GoldenEnvironment::metaPath($dir, $name, $backend);
+        $meta = is_file($metaFile) ? json_decode((string) file_get_contents($metaFile), true) : null;
+        if (!is_array($meta) || !isset($meta['fingerprint']) || !is_array($meta['fingerprint'])) {
+            $items[] = $item = new CheckItem(
+                $name,
+                false,
+                '基线缺环境指纹 meta.' . $short . '.json（先重录 php tools/golden-raster.php --update --backend=' . $short . '）',
+                ['kind' => $kind, 'reason' => 'no-meta'],
+            );
+            CheckReport::emitLine($item, $json);
+            continue;
+        }
+        if (($meta['fingerprintId'] ?? '') !== $fingerprintId) {
+            $mismatch = GoldenEnvironment::describeMismatch($meta['fingerprint'], $fingerprint);
+            $items[] = $item = new CheckItem(
+                $name,
+                false,
+                '环境指纹不一致（基线 ' . (string) ($meta['fingerprintId'] ?? '?') . ' ≠ 当前 ' . $fingerprintId . '）：'
+                    . implode('；', $mismatch)
+                    . '；确认是环境变化（依赖包 / 字体 / Skia 修订）后重录 --update --backend=' . $short,
+                ['kind' => $kind, 'reason' => 'env-mismatch', 'fingerprintExpected' => $meta['fingerprintId'] ?? null, 'fingerprintActual' => $fingerprintId],
+            );
             CheckReport::emitLine($item, $json);
             continue;
         }
@@ -928,8 +1074,8 @@ if ($mode === 'check') {
 
         $pct = $W * $H > 0 ? 100.0 * $diffPixels / ($W * $H) : 0.0;
 
-        $actualDir = $sceneDir . '/actual';
-        $diffDir = $sceneDir . '/diff';
+        $actualDir = GoldenEnvironment::actualDir($dir, $name, $backend);
+        $diffDir = GoldenEnvironment::diffDir($dir, $name, $backend);
         if (!is_dir($actualDir)) {
             mkdir($actualDir, 0777, true);
         }
@@ -961,7 +1107,7 @@ if ($mode === 'check') {
         // ★ 顺手落盘给 S3 的 HTML 报告做可折叠树；canvas 场景没有树，`null` 即不写。
         $elements = $frame->root === null ? null : PageTree::flatten($frame->root);
         if ($elements !== null) {
-            $inspectDir = $sceneDir . '/inspect';
+            $inspectDir = GoldenEnvironment::inspectDir($dir, $name, $backend);
             if (!is_dir($inspectDir)) {
                 mkdir($inspectDir, 0777, true);
             }
@@ -977,12 +1123,12 @@ if ($mode === 'check') {
 
         // ★ 记录 S3 现场产物路径（相对 golden 根），呈现层据此拼 HTML。
         $artifacts = [
-            'expectedGz' => $name . '/expected.rgba.gz',
-            'actualPng' => $name . '/actual/actual.png',
-            'diffPng' => $name . '/diff/diff.png',
+            'expectedGz' => $name . '/expected.' . $short . '.rgba.gz',
+            'actualPng' => $name . '/actual/' . $short . '/actual.png',
+            'diffPng' => $name . '/diff/' . $short . '/diff.png',
         ];
         if ($elements !== null) {
-            $artifacts['inspectJson'] = $name . '/inspect/actual.json';
+            $artifacts['inspectJson'] = $name . '/inspect/' . $short . '/actual.json';
         }
 
         $items[] = $item = new CheckItem($name, false, $msg, [
@@ -1012,6 +1158,9 @@ if ($mode === 'check') {
             'w' => $W,
             'h' => $H,
             'goldenRoot' => $dir,
+            'backend' => GoldenEnvironment::profile($backend),
+            'fingerprintId' => $fingerprintId,
+            'fingerprint' => $fingerprint,
             'scenes' => $manifest,
         ];
         file_put_contents($buildDir . '/golden-manifest.json', json_encode($manifestMeta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) . "\n");

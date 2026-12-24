@@ -34,7 +34,7 @@
 | 图层/合成 | 图层树、离屏层、GPU 合成 | 保留式 `Layer` 树 + `OP_DRAW_LAYER` + 真离屏层（A55）+ 层内容光栅缓存（A56）；缺 GPU 合成器 | 路线图把「图层缓存」列为三期 GPU | **错位**：图层树、离屏层与层瓦片光栅缓存已完成，剩余 GPU 合成器，且缓存与 GPU 无关 |
 | 设备 | `RenderDevice` 持有资源/能力/交换链/帧节奏/设备丢失 | 只有 `RenderSurface` / `CanvasSurface`；缓存散在进程侧 | 「`RenderDevice` 等第二后端/GPU」 | **错**：设备是所有后端（含 CPU）的资源与帧契约，图层/损伤缓存必须有宿主 |
 | 光栅 | GPU 主路径（Skia Graphite 或同代），CPU 回退 + 参考 | Skia CPU 主路径；`skia_enable_ganesh=false`；PHP 软光栅测试替身 | A216「Skia CPU 就是当前」、路线图「GPU 等帧时间证据」 | **半错**：不接 tgfx 成立；但 GPU 是终态主路径，证据只排期不决定架构；Skia 现代 GPU 后端是 Graphite |
-| 参考光栅器 | 与主链同文本真值（同 HarfBuzz 整形、真字体） | golden/像素基准走 PHP 软光栅（按 codepoint 位图面），验不到真文本管线 | 「soft-raster 测试替身，自基线」 | **错位**：参考光栅器应是 Skia CPU；PHP 软光栅仅作无桥开发替身 |
+| 参考光栅器 | 与主链同文本真值（同 HarfBuzz 整形、真字体） | golden 参考档 `--backend=skia` 走 Skia CPU + 包内 Noto 真字体 + HarfBuzz 整形（经原生壳跑，基线带环境指纹）；PHP 软光栅退为无桥开发替身（`--backend=soft`） | 「soft-raster 测试替身，自基线」 | **已收口（过渡档）**：参考基线已是 Skia CPU；`pages` 主门仍跑 soft，待 CI 原生构建跑通后切主基线（B 终态） |
 | 文本 bidi | UAX#9 必备 + 布局方向性 | UAX#9 单段落解析 + 视觉重排 + 方向化类型与子树语境已落地（A278）；混合方向编辑的方向键仍按段落方向镜像 | A129「不做 RTL」 | **已落地**：官方 BidiCharacterTest / BidiTest 全量判据；方向性贯通文本、布局与输入控件 |
 | 文本断行 | UAX#14 完整 + 本地化规则 | UAX#14 默认规则集（Unicode 16.0，生成数据表 + 官方 LineBreakTest 全量判据，A276）；本地化 tailoring 未做 | 「完整 UAX#14 等需求」 | **已落地**：默认规则覆盖泰/高棉/老挝/缅甸的 SA 与全部禁则；日/韩/泰 tailoring 按需 |
 | Unicode 数据 | ICU 或等价完整数据（bidi/break/script/normalize） | UAX#29 子集 + 自研表 | 「不引入 ICU」 | **需重估**：体积是选型问题（ICU 子集 / fribidi + libunibreak + 小表），不是能力上限 |

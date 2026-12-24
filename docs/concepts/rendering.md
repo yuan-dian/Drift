@@ -46,13 +46,13 @@ $canvas->assertFrameBalanced();
 - `translate()` 只改 PHP 侧偏移，**不调用后端变换**；每个 draw 自己把偏移加进坐标。新 op 若照「几何交给画布 translate」的写法，会落在画布原点、被盒裁掉，真机完全无墨而解释器全过。
 - 状态栈必须显式配对，`assertFrameBalanced()` 在帧末检查是否回到基线。接口只要求「帧末归位 + 调用方显式配对」，不规定后端内部用几条栈。
 
-生产路径**每帧先录后放**：`Frame::run()` 把主树与浮层录进一张新的 `DisplayList`（与损伤区构成不可变 `Scene`），再按损伤裁剪回放到表面画布（真机 `SkiaCanvas`，无头 `RasterCanvas`）；`RecordingCanvas` 同时用于重绘边界缓存、测试夹具与 golden。
+生产路径**每帧先录后放**：`Frame::run()` 把主树与浮层录进一张新的 `DisplayList`（与损伤区构成不可变 `Scene`），再按损伤裁剪回放到表面画布（真机 `SkiaCanvas`，无头 golden 参考档同样走 `SkiaCanvas`（经原生壳），无桥替身才用 `RasterCanvas`）；`RecordingCanvas` 同时用于重绘边界缓存、测试夹具与 golden。
 
 ## 三个实现
 
 | 实现 | 面向 | 特点 |
 |---|---|---|
-| `RasterCanvas` | 纯 PHP 软光栅，测试与 golden 基础 | 天生可移植；对多数扩展能力是降级近似，状态用多条独立栈 |
+| `RasterCanvas` | 纯 PHP 软光栅：测试替身与无桥 golden 过渡档（`--backend=soft`） | 天生可移植；对多数扩展能力是降级近似，状态用多条独立栈 |
 | `SkiaCanvas` | 默认真机后端 | 走真 Skia；变换与裁剪共用一条保存栈，PHP 侧镜像栈深 |
 | `RecordingCanvas` | 录制 | 把 op 录进 `DisplayList`，供回放、快照与 golden |
 
@@ -67,7 +67,7 @@ $canvas->assertFrameBalanced();
 档位相对参考语义（Skia CPU）判定，三档：
 
 - **exact**：与参考语义同义，如椭圆与直线。
-- **approximate**：能画但有登记降级——虚线退实线、背景模糊为空实现、图像最近邻 blit。把近似当支持读，会以为两后端等价，这正是 golden 只跑 Raster 时验不出画质差异的根因。
+- **approximate**：能画但有登记降级——虚线退实线、背景模糊为空实现、图像最近邻 blit。把近似当支持读，会以为两后端等价——所以 golden 的参考基线必须走 Skia（`--backend=skia`），只跑 Raster 验不出画质差异。
 - **unsupported**：`soft-raster` 的 `shadow`；直接发 `drawShadow` 会响亮失败。
 
 缺位怎么处置由调用方决定：有的降级形状，有的跳过这一笔，只有不查表直接发 Optional op 才走 `unsupportedOp` 响亮失败。这三条不是同一条规则。
@@ -86,7 +86,7 @@ $canvas->assertFrameBalanced();
 
 录制层的能力表必须等于回放端：`RecordingCanvas` 默认取 `soft-raster` 的能力表，要求「全录」的调用方显式传 `skia-cpu` 能力表；显式全录记下的阴影 op 若回放端是 Raster，就会在回放时响亮失败。这避免「录的时候有、放的时候静默没有」。
 
-因为命令流可重放，同一份 op 可以打到不同后端做逐字节比对。golden 分原语与整页两套基线：原语基细粒度定位 op 差异，整页基覆盖组合后的画面。真窗口受 DPI 与时序影响，不能当基线。
+因为命令流可重放，同一份 op 可以打到不同后端做逐字节比对。golden 分原语与整页两套基线，每套按后端分开存（`expected.<backend>.rgba.gz` + 环境指纹 `meta.<backend>.json`）：参考档 `skia` 走生产 Skia CPU + 包内 Noto 真字体 + HarfBuzz 整形，`soft` 是无桥开发替身（内置位图字模）。原语基细粒度定位 op 差异，整页基覆盖组合后的画面。真窗口受 DPI 与时序影响，不能当基线。
 
 ## 层内容光栅缓存
 

@@ -83,7 +83,7 @@ DataProvider 的 key 里，那些是给人读的内容，不是标识符。
 |---|---|---|---|
 | `examples/<app>/src/` 的业务 PHP（不碰编译敏感写法） | `verify` 日常 + dev 壳；需要时用调试器定因 | `verify.yml` 日常档 | 否 |
 | `src/` 的常规 PHP（不触发上一节列出的条件） | `verify` 日常 + dev 壳 | `verify.yml` + 两岸 T2 门 | 否 |
-| `examples/showcase/src/Pages/` 的可见版式 / 文案 | 同上；再 `php tools/golden-raster.php --check --pages`（红了按上一节分诊） | 同上（`pages` 在 `pr` 档，CI 会红） | 否 |
+| `examples/showcase/src/Pages/` 的可见版式 / 文案 | 同上；再 `php tools/golden-raster.php --check --pages`（软光栅过渡基线）；有依赖包 + dev 壳时再跑 `--backend=skia`（参考基线，红了按上一节分诊） | `pages` 在 `pr` 档跑 soft；`windows-build.yml` 构建后跑 `--backend=skia` 参考门 | 否 |
 | `cpp-src/`、跨进程取数、新增类 / 枚举、编译敏感写法 | 本地 T2：增量 `drift-build` + 真机探针 | 同上 | 仅产物可疑时 |
 | 发版 / 工具链升级 / 怀疑缓存 stale | `drift-build --full` + 探针 | `release.yml` 全量 | 是 |
 
@@ -91,8 +91,25 @@ DataProvider 的 key 里，那些是给人读的内容，不是标识符。
 
 ## 整页像素基线红了怎么办
 
-`pages` 在 `pr` 档：35 个 showcase 页离屏出图（软光栅，不碰真机），逐字节比基线。红了先看
-`golden/page/<页名>/diff/diff.png`，按**差异形状**分诊，别直接 `--update`：
+`pages` 在 `pr` 档：36 个 showcase 页离屏出图，逐字节比基线。**基线按后端分开存**：
+参考档 `skia`（Skia CPU + 包内 Noto 真字体 + HarfBuzz 整形，与真机同一条生产渲染/文本栈）
+和过渡档 `soft`（纯 PHP 软光栅 + 内置位图字模，无桥可跑）。文件是
+`golden/page/<页名>/expected.<backend>.rgba.gz` 与同目录 `meta.<backend>.json`（环境指纹：
+后端 / 字体哈希 / Skia 修订 / 字模哈希）；派生的 `expected.png` 不落在基线目录，统一在
+`_build/golden-png/`。
+
+- 软光栅（默认，纯 PHP）：`php tools/golden-raster.php --check --pages`。
+- Skia 参考档：`php tools/golden-raster.php --check --pages --backend=skia` —— 纯 PHP
+  解释器里没有真 Skia 桥，脚本会自动换到原生开发壳（`dev.exe`，内嵌 ZendVM + Skia /
+  HarfBuzz 桥）；壳不存在时先 `php tools/fetch-deps.php` 与 `php tools/drift-build.php dev`。
+  `windows-build.yml` 在 AOT 构建后跑这一档。
+- `--check` 先对账环境指纹：不一致报 `env-mismatch`（列出变了的键：依赖包 / 字体 / Skia
+  修订），**不混进像素 diff** —— 确认是环境变化（如升级 `DEPS_VERSION`）后按新环境重录；
+  缺 `meta.*.json` 报 `no-meta`。
+- 两个后端的图本就不同（抗锯齿、阴影真模糊 vs 降级形状、字体形状），别拿一个后端比另一个
+  后端的基线；同一后端同环境才要求逐字节相同。
+
+红了先看 `golden/page/<页名>/diff/<backend>/diff.png`，按**差异形状**分诊，别直接 `--update`：
 
 | 差异形状 | 含义 | 处理 |
 |---|---|---|
@@ -100,7 +117,9 @@ DataProvider 的 key 里，那些是给人读的内容，不是标识符。
 | 细边框轮廓（方块只剩一圈边，填充不变） | 描边/圆角/阴影口径变了（如 Card 边框读 `MetricToken::BorderWidth`） | 确认是有意改口径 ⇒ 更新基线 |
 | 单个控件附近一窄条（滚动条、光标） | 该控件自身读数变了（内容高度、主题度量） | 多半是连带，确认内容区零差异即可更新 |
 
-确认后：`php tools/golden-raster.php --update --pages`，再 `--check --pages` 必须全绿。
+确认后按对应后端重录：`php tools/golden-raster.php --update --pages --backend=<skia|soft>`，
+再 `--check --pages --backend=<skia|soft>` 必须全绿（重录会同时更新 `meta.<backend>.json`
+与 `_build/golden-png/` 派生图；`--png` 只还原图、不渲染）。两个后端都要重录时各跑一次。
 **裸跑 `--update` 会把回归固化成基线** —— 它的输出永远是"绿"，这正是它不能替代看图的理由。
 
 定位"哪笔提交引入的"：`git worktree add <目录> <提交>` 后在那棵树上跑 `--check --pages`
@@ -108,10 +127,10 @@ DataProvider 的 key 里，那些是给人读的内容，不是标识符。
 
 ## CI 矩阵与全量档
 
-- **PR / push 主分支**：`verify.yml` 的 `gate-fast` 跑 `php bin/drift verify --json` 日常档，`windows-2022` + setup-php 的 8.4 / 8.5 版本矩阵，`coverage: none` / `fail-fast: true`，并有环境与版本 / 扩展断言（不信任安装结果）；`gate-behavior` 单版本跑 `verify --layer=behavior --tier=pr --json`，补 `feature` / `smoke` / `pages`（整页像素基线，35 页软光栅逐字节比，约 10s）。都不需要 MSVC / tpc。
+- **PR / push 主分支**：`verify.yml` 的 `gate-fast` 跑 `php bin/drift verify --json` 日常档，`windows-2022` + setup-php 的 8.4 / 8.5 版本矩阵，`coverage: none` / `fail-fast: true`，并有环境与版本 / 扩展断言（不信任安装结果）；`gate-behavior` 单版本跑 `verify --layer=behavior --tier=pr --json`，补 `feature` / `smoke` / `pages`（整页像素基线，36 页软光栅过渡档逐字节比，约 10s）。都不需要 MSVC / tpc。
 - **手动全量**：按需触发 `verify.yml` 的手动档，跑 `--full --json`（补 `reopen` 这类交互慢项；`pages` / `smoke` 已在 PR 门里）；发版 tag 由 `release.yml` 自动跑同一档。题库 `--layer=corpus` 是独立量具，不并进报告。
 - **报告断言**：跑 `verify --json` 的 workflow 都调 `.github/scripts/assert-verify-report.php <报告> [step id...]`。`gate-fast` 钉住 `unit`，`gate-behavior` 钉住 `unit / feature / smoke / pages`，手动全量与发布钉住 `unit / feature`；"PHPUnit 没装"被记成 `skip` 时，断言走独立路径读 `items[].status`，把"没测到"判红，不让整份报告仍显示通过。`windows-deps.yml` 只跑 `--layer=static` 且不传 step id，因为它的职责是产出依赖包，PHPUnit 不在其中——不装 composer 也不会把"没测到"记成通过。
-- **AOT / T2**：`windows-build.yml` 在公开 `windows-2022` runner 上从源码构建 tpc / PHPX，取依赖包，全量编译 `hello` 并跑 `probe-window` 五判据；`linux-build.yml` 在 `ubuntu-24.04` 上按 PHP 8.4 / 8.5 双矩阵编 Linux ELF（工具链取 swoole 官方 TypePHP / PHPX 的钉死 commit，不用 fork），并在 Xvfb + fluxbox 下跑端到端门（外部 `xclip` owner 的剪贴板判据、XSettings/环境外观、假助手验 dialog/tray 接线、XIM 插入符定位、WM/输入/IO/解码/干净退出）；`macos-build.yml` 在 `macos-15`（Apple Silicon）原生编译并跑真窗口 / 消息泵 / 剪贴板 / ImageIO 探针与 hello 全量可达性，但未做人工真机验收，不作稳定承诺。前置是 `deps-v4` 三平台资产已发布。`verify.yml` 的结构判据守着这三条通道不退化。CI 里的纯 PHP 判据不等于 AOT 真机构建通过。
+- **AOT / T2**：`windows-build.yml` 在公开 `windows-2022` runner 上从源码构建 tpc / PHPX，取依赖包，全量编译 `hello` 并跑 `probe-window` 五判据，随后编 dev 壳跑 `golden --check --pages --backend=skia`（Skia CPU 参考基线）；`linux-build.yml` 在 `ubuntu-24.04` 上按 PHP 8.4 / 8.5 双矩阵编 Linux ELF（工具链取 swoole 官方 TypePHP / PHPX 的钉死 commit，不用 fork），并在 Xvfb + fluxbox 下跑端到端门（外部 `xclip` owner 的剪贴板判据、XSettings/环境外观、假助手验 dialog/tray 接线、XIM 插入符定位、WM/输入/IO/解码/干净退出）；`macos-build.yml` 在 `macos-15`（Apple Silicon）原生编译并跑真窗口 / 消息泵 / 剪贴板 / ImageIO 探针与 hello 全量可达性，但未做人工真机验收，不作稳定承诺。前置是 `deps-v4` 三平台资产已发布。`verify.yml` 的结构判据守着这三条通道不退化。CI 里的纯 PHP 判据不等于 AOT 真机构建通过。
 - **依赖包构建**：`deps.yml` 是唯一监听 `DEPS_VERSION` 的发布编排，等 `windows-deps.yml` / `linux-deps.yml` / `macos-deps.yml` 三条通道都成功后才组包、提交锁、打 tag、发布并逐平台回验；`release.yml` 只消费 artifact，不覆盖公共 deps tag。依赖与发版流程见[依赖与发布](./dependencies-and-release.md)。
 
 判据集合自动跟随计划表，所以新增判据不需要改 CI 白名单——这也是反对在 workflow 里手写 step id 清单的理由。报告断言里显式要求的 step id 只表达"这一项必须真的跑过"，不是判据全集。

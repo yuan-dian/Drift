@@ -1,0 +1,21 @@
+{
+    "schema": 1,
+    "scene": "page/LoadMorePage",
+    "backend": "skia-cpu",
+    "width": 900,
+    "height": 640,
+    "bytes": 2304000,
+    "md5": "5b14d24fa35451fbcc3a1b3078d9ca17",
+    "fingerprintId": "926f7444f9956964",
+    "fingerprint": {
+        "backend": "skia-cpu",
+        "text": "native-harfbuzz",
+        "fonts": {
+            "NotoSansSC-Regular.ttf": "b4d17132452c523e4849a499e33e3879c6100687b4e9cdf33df2d968d8026408",
+            "NotoSansSC-Bold.ttf": "aa266a70f8cee74e64dfd5a92e67da133a49e9d0fdadd7faf859a28a7f80668c"
+        },
+        "skia": "13ffba253fc7854fd3b34f67c82dfb2418dc2944",
+        "deps": "deps-v4",
+        "dpr": "1.0"
+    }
+}

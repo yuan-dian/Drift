@@ -445,6 +445,21 @@ jobs:
           }
           if ($LASTEXITCODE -ne 0) { throw 'probe-window failed' }
 
+      # 参考光栅器基线：Skia CPU + 包内 Noto 真字体 + HarfBuzz 整形（与真机同一条生产
+      # 渲染/文本栈）。golden-raster 自己会换到 dev 壳跑（真桥只在原生壳里）；这里先把
+      # 壳编出来。单版本跑即可：两套 PHP 编出的壳渲染同一张图，重复跑没有新增信息。
+      - name: Golden (Skia CPU reference)
+        if: ${{ matrix.php == '8.4' && inputs.target != 'dev' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PATH = (Join-Path $env:DRIFT_PHPX_HOME 'build') + ';' + $env:PHP_HOME + ';' + $env:PATH
+          $env:PHPRC = Join-Path $env:PHP_HOME 'php.ini'
+          php tools/drift-build.php dev
+          if ($LASTEXITCODE -ne 0) { throw 'drift-build dev failed' }
+          php tools/golden-raster.php --check --pages --backend=skia
+          if ($LASTEXITCODE -ne 0) { throw 'golden skia check failed' }
+
       # 白窗若复现：一次 run 就要分清「字没画」还是「画了没抓到」。
       # 默认探针里已带 PrintWindow 对照抓图；这里再跑一次禁用包内字体的同机对照。
       - name: Diagnose blank window

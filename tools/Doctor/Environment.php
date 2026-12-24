@@ -681,10 +681,23 @@ final class Environment
                 '跑 php tools/golden-raster.php --update 生成基线', ['golden']);
         }
 
+        // 基线按后端分开存（`expected.<backend>.rgba.gz` + `meta.<backend>.json`）：
+        // 缺基线 / 缺环境指纹都算结构不完整，不在这里判像素。
         $missing = [];
+        $noMeta = [];
+        $backends = [];
         foreach ($scenes as $scene) {
-            if (!is_file($scene . '/expected.rgba.gz')) {
+            $files = glob($scene . '/expected.*.rgba.gz') ?: [];
+            if ($files === []) {
                 $missing[] = basename($scene);
+                continue;
+            }
+            foreach ($files as $file) {
+                $short = substr(basename($file), strlen('expected.'), -strlen('.rgba.gz'));
+                $backends[$short] = true;
+                if (!is_file($scene . '/meta.' . $short . '.json')) {
+                    $noMeta[] = basename($scene) . '.' . $short;
+                }
             }
         }
 
@@ -692,9 +705,16 @@ final class Environment
             return new Check('golden', 'golden 基线', Check::WARN,
                 count($scenes) . ' 个场景中 ' . count($missing) . ' 个缺基线（'
                 . implode('/', array_slice($missing, 0, 5)) . (count($missing) > 5 ? '…' : '') . '）',
-                false, 'php tools/golden-raster.php --update 补齐（★ 更新前先看 diff 图）', ['golden']);
+                false, 'php tools/golden-raster.php --update --backend=skia|soft 补齐（★ 更新前先看 diff 图）', ['golden']);
+        }
+        if ($noMeta !== []) {
+            return new Check('golden', 'golden 基线', Check::WARN,
+                count($noMeta) . ' 份基线缺环境指纹 meta（'
+                . implode('/', array_slice($noMeta, 0, 5)) . (count($noMeta) > 5 ? '…' : '') . '）',
+                false, 'php tools/golden-raster.php --update --backend=<backend> 重录', ['golden']);
         }
 
-        return new Check('golden', 'golden 基线', Check::OK, count($scenes) . ' 个场景基线齐全', false, null, ['golden']);
+        $kinds = implode('/', array_keys($backends));
+        return new Check('golden', 'golden 基线', Check::OK, count($scenes) . " 个场景基线齐全（{$kinds}）", false, null, ['golden']);
     }
 }

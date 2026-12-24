@@ -1,0 +1,17 @@
+{
+    "schema": 1,
+    "scene": "custompaint",
+    "backend": "soft-raster",
+    "width": 900,
+    "height": 640,
+    "bytes": 2304000,
+    "md5": "9428728ec1d7e1cd961aff3c783eb7d0",
+    "fingerprintId": "a160eae96e70ba38",
+    "fingerprint": {
+        "backend": "soft-raster",
+        "text": "deterministic-bitmap",
+        "fonts": "bitmap-builtin",
+        "glyphs": "d9a3862bf9175ac072fc8a28e403c3cfc001ee66981f4304ece61b346700692d",
+        "dpr": "1.0"
+    }
+}
