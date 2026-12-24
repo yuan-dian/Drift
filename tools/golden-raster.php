@@ -705,7 +705,7 @@ $pageWiring = [
         static fn(int $page): Future => Future::pending(),
     ],
     'ButtonsPage' => static fn(): array => [new ButtonsStore()],
-    'ComboBoxPage' => static fn(): array => [new FakeEnvironment()],
+    'ComboBoxPage' => static fn(): array => [],
     'ConcurrentFetchPage' => static fn(): array => [
         static fn(int $page): Future => Future::pending(),
     ],

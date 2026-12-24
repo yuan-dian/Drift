@@ -681,6 +681,25 @@ final class Pipeline
     }
 
     // ─────────────────────────────────────────────────────────────────
+    // ②f 定时器宿主（`State::after()` 的落点；`AppShell::attach()` 绑本窗 `PumpHost`）
+    // ─────────────────────────────────────────────────────────────────
+
+    /** `object` 同 focusHost：Core 不依赖 Widget，`State::after()` 做 `instanceof TimerHost`。 */
+    private ?object $timerHost = null;
+
+    /** @internal `AppShell::attach()` 调一次 */
+    public function setTimerHost(?object $host): void
+    {
+        $this->timerHost = $host;
+    }
+
+    /** @internal `State::after()` / `cancelAfter()` 读 */
+    public function timerHost(): ?object
+    {
+        return $this->timerHost;
+    }
+
+    // ─────────────────────────────────────────────────────────────────
     // ③ 两个换代序号（`Frame` 的"整段跳过"判据）
     // ─────────────────────────────────────────────────────────────────
 

@@ -10,12 +10,12 @@
 | 种类 | class |
 | 层 | Widget |
 | 源文件 | `src/Widget/State.php` |
-| 公开成员 | 16（方法 16 · 属性 0 · 常量 0） |
+| 公开成员 | 18（方法 18 · 属性 0 · 常量 0） |
 
 ★ 跨节点记账（`pendingDirty` / `markedCount` / `rebuiltCount` / `mountedThisFrame`
   / `frameWantedCount`）**不住本类**，都住 `Pipeline`，一个应用一份。
 
-## 方法（16）
+## 方法（18）
 
 ### `widget()`
 
@@ -140,6 +140,33 @@ public function onDispose(callable $cleanup): int
 登记一条卸载时必跑的清理，返回 id（供 `self::replaceDisposer()` 替换）。
 
 ★ 兜底在框架侧 `unmount()`，不依赖用户覆写 `dispose()` 记得 `parent::`。
+
+### `after()`
+
+```php
+public function after(int $milliseconds, \Closure $callback): int
+```
+
+排一个延时回调，**随本 State 卸载自动取消**（`onDispose` 兜底）。
+
+★ 别经 `$env->after()` 裸调：那条不绑生命周期，切页 / 关浮层后仍会触发，
+  回调里 `setState()` 会把已卸载的 Element 标脏，还记到当前活跃管线头上。
+★ 回调异常仍走帧循环 `RECOVERABLE` 出口（debug 中止 / release 留痕继续），
+  诊断文案带本 State 类名用于归属（A295 口径不变）。
+
+| 参数 | 类型 | 说明 |
+|---|---|---|
+| `$milliseconds` | `int` | 延时（毫秒；负数按 0 处理） |
+
+**返回** `int` — 定时器 id（`cancelAfter()` 用；0 = 未排入：未挂载 / 无定时器宿主）
+
+### `cancelAfter()`
+
+```php
+public function cancelAfter(int $id): void
+```
+
+撤销本 State 排下的定时器（已触发 / id 不存在 ⇒ 无事发生，幂等）。
 
 ### `needsBuild()`
 

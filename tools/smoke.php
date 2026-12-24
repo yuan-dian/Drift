@@ -3205,7 +3205,7 @@ check(
 );
 
 // 四段标题都在树上 —— 少一段 = 那段建树失败（它自己**不会报错**，只是不出现）
-$tutTitles = ['① 最小应用', '② 计数器', '③ 浮层（声明式缝，零接线）', '④ 异步（唯一需要接线的一段）'];
+$tutTitles = ['① 最小应用', '② 计数器', '③ 浮层（声明式缝，零接线）', '④ 异步（State::after 零接线）'];
 $tutFound = 0;
 foreach ($tutTitles as $tutTitle) {
     if (findElement(
@@ -3353,7 +3353,7 @@ $tutClosed = $tutClick(
 );
 check('examples/tutorial · ③ 再激活一次 ⇒ 浮层收回（开/关是同一个入口）', $tutClosed && $tutApp->overlays()->count() === $tutOverlayBase);
 
-// ── ④ 异步：`after()` 由组合根递下来；700ms 后结果到达 ──
+// ── ④ 异步：`State::after()` 零接线；700ms 后结果到达 ──
 $tutLoad = $tutClick(
     $tutApp,
     static fn (Element $e): bool => $e->widget() instanceof Button && $e->widget()->label() === '开始加载',

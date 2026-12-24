@@ -11,7 +11,6 @@ use Drift\Widget\BuildContext;
 use Drift\Widget\Card;
 use Drift\Widget\Column;
 use Drift\Widget\ComboBox;
-use Drift\Widget\Environment;
 use Drift\Widget\Option;
 use Drift\Widget\OptionStatus;
 use Drift\Widget\ScrollView;
@@ -42,14 +41,6 @@ use Drift\Widget\Wrap;
 #[Route(id: 'combo', title: '可编辑 Combo', icon: IconName::Search)]
 final class ComboBoxPage extends ShowcasePage
 {
-    /**
-     * @param \Closure(int, \Closure): int $delay 排一次性延时；只有 400ms 防抖用它。
-     *        单参数位、类型注释明确 —— 页面只拿用得到的那一条，不接整个环境门面。
-     */
-    public function __construct(private readonly Environment $env)
-    {
-    }
-
     private string $city = '';
 
     private string $plain = '';
@@ -99,7 +90,8 @@ final class ComboBoxPage extends ShowcasePage
      *
      * ★ 这就是真应用的形状：`onSearch` 里 `status(loading())` + 发请求，
      *   `Job::onDone` 里 `status(ready())` + 换选项表。控件侧一行都不用改。
-     * ★ 示例台用组合根递进来的 `after()` 排那 400ms —— 控件自己做不到。
+     * ★ 示例台用 `State::after()` 排那 400ms —— 随本页卸载自动取消，切走再回来不会
+     *   被旧定时器改状态。
      * ★ 每次查询先向 Store 领一个 attempt，定时器闭包捕获它；快连打时旧 attempt
      *   的响应到达会被 `arrive()` 挡掉，只剩最后一次落地 —— 兑现本页文案承诺的
      *   "应用比对请求序号丢弃过期响应"。
@@ -113,7 +105,7 @@ final class ComboBoxPage extends ShowcasePage
             $this->remoteStatus = OptionStatus::loading();
         });
 
-        $this->env->after(400, function () use ($attempt): void {
+        $this->after(400, function () use ($attempt): void {
             $this->deliver($attempt);
         });
     }

@@ -44,7 +44,7 @@ final class ShowcasePageWiring
         return [
             AsyncTablePage::class => static fn(): Widget|Page => new AsyncTablePage($rows),
             ButtonsPage::class => static fn(): Widget|Page => new ButtonsPage(new ButtonsStore()),
-            ComboBoxPage::class => static fn(): Widget|Page => new ComboBoxPage($env),
+            ComboBoxPage::class => static fn(): Widget|Page => new ComboBoxPage(),
             ConcurrentFetchPage::class => static fn(): Widget|Page => new ConcurrentFetchPage($rows),
             DialogPage::class => static fn(): Widget|Page => new DialogPage($env, $setCloseConfirm),
             FeedbackPage::class => static fn(): Widget|Page => new FeedbackPage($env),

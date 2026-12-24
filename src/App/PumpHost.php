@@ -9,6 +9,7 @@ use Drift\App\Io\SettleQueue;
 use Drift\Async\Future;
 use Drift\Core\Pipeline;
 use Drift\Errors;
+use Drift\Widget\TimerHost;
 
 /**
  * **异步泵片**：`frame()` 里 settle **之前**的三个泵 + 定时器。
@@ -16,7 +17,7 @@ use Drift\Errors;
  * 不变量：回调里的 `setState()` 由紧随的 settle 同帧消费。
  * @internal
  */
-final class PumpHost
+final class PumpHost implements TimerHost
 {
     /**
      * 后台结果交付每帧吃掉当前帧预算的固定比例（60Hz ⇒ 4ms）。
@@ -39,7 +40,7 @@ final class PumpHost
      * ★ `due` 的基准是 `max(上一帧, 上一次输入)`（见 `after()` 与 host 的
      *   `lastInputMs()`）：只用"上一帧"时，`after()` 在帧外回调里被调会取几百毫秒前的
      *   时间戳 ⇒ `due` 落在过去 ⇒ **定时器当场触发**（如远程搜索"正在加载"一帧都没出现）。
-     * @var array<int, array{due: float, cb: \Closure}>
+     * @var array<int, array{due: float, cb: \Closure, owner: ?string}>
      */
     private array $timers = [];
 
@@ -47,7 +48,7 @@ final class PumpHost
      * 首帧之前排的定时器：此刻没有时基（平台单调钟原点未知），先存相对延时，
      * 首帧 `pumpTimers()` 再按该帧时间戳落 `due` —— 按 0 起算会在真机首帧全部判过期。
      *
-     * @var array<int, array{delay: float, cb: \Closure}>
+     * @var array<int, array{delay: float, cb: \Closure, owner: ?string}>
      */
     private array $deferred = [];
 
@@ -131,11 +132,22 @@ final class PumpHost
      */
     public function after(int $milliseconds, \Closure $callback): int
     {
+        return $this->afterOwned($milliseconds, $callback);
+    }
+
+    /**
+     * `TimerHost` 的归属版本（`State::after()` 用）：`$owner` 只进异常诊断文案，不参与生命周期。
+     *
+     * @param \Closure(): void $callback
+     * @internal
+     */
+    public function afterOwned(int $milliseconds, \Closure $callback, ?string $owner = null): int
+    {
         $id = $this->nextTimerId++;
         $delay = (float) ($milliseconds < 0 ? 0 : $milliseconds);
 
         if (!$this->clockStarted) {
-            $this->deferred[$id] = ['delay' => $delay, 'cb' => $callback];
+            $this->deferred[$id] = ['delay' => $delay, 'cb' => $callback, 'owner' => $owner];
             $this->warnIfTooManyTimers();
 
             return $id;
@@ -146,6 +158,7 @@ final class PumpHost
             //   输入回调里排的定时器必须以**输入那一刻**起算，否则空闲应用上的延时变"立刻"。
             'due' => \max($this->host->lastTimestampMs(), $this->host->lastInputMs()) + $delay,
             'cb' => $callback,
+            'owner' => $owner,
         ];
         $this->warnIfTooManyTimers();
 
@@ -236,6 +249,7 @@ final class PumpHost
             $this->timers[$id] = [
                 'due' => $timestampMs + $timer['delay'],
                 'cb' => $timer['cb'],
+                'owner' => $timer['owner'],
             ];
         }
         $this->deferred = [];
@@ -260,18 +274,23 @@ final class PumpHost
         $due = [];
         foreach ($this->timers as $id => $timer) {
             if ($timer['due'] <= $timestampMs) {
-                $due[$id] = $timer['cb'];
+                $due[$id] = $timer;
             }
         }
 
-        foreach ($due as $id => $callback) {
+        foreach ($due as $id => $timer) {
             // 先摘再调：回调里可以安全地 `after()` / `cancelAfter()` 别的
             unset($this->timers[$id]);
             // ★ 逐条隔离：一条回调炸了不该吞掉同批其余到期定时器（它们已从表里摘走，
             //   不跑就是丢）。debug 下 `guarded` 仍走中止序列，行为不变。
-            $this->guarded('定时器回调未捕获异常', static function () use ($callback): void {
-                $callback();
-            });
+            $callback = $timer['cb'];
+            $owner = $timer['owner'];
+            $this->guarded(
+                $owner === null ? '定时器回调未捕获异常' : '定时器回调未捕获异常（' . $owner . '）',
+                static function () use ($callback): void {
+                    $callback();
+                },
+            );
         }
     }
 

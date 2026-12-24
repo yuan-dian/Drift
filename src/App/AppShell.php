@@ -341,6 +341,10 @@ final class AppShell
         // 图片源同样绑在管线上：`AppScope` 持有实例，本窗只取引用（不再有进程静态覆盖）
         $this->pipeline->bindImageSource($this->scope->imageAssets());
 
+        // `State::after()` 的定时器宿主同样记在管线上（浮层那棵独立根共用同一份 ⇒
+        //   浮层面板里的 State 也排得到本窗定时器，不需要再经 `OverlayManager` 传一次）。
+        $this->pipeline->setTimerHost($this->pumps);
+
         // 第一个窗口把主题灌进 scope，后续窗口必须一致（不一致 ⇒ DIAGNOSTIC）。
         // `attach()` 可重入 ⇒ 同一实例只登记一次，否则第二次 attach 会误报"第 2 个窗口"。
         if (!$this->scopeEntered) {

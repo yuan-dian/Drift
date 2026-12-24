@@ -100,7 +100,7 @@ final class ShowcaseApplication extends Application
         return [
             AsyncTablePage::class => static fn(): Widget|Page => new AsyncTablePage($fetchRows, $upload),
             ButtonsPage::class => static fn(): Widget|Page => new ButtonsPage($buttons),
-            ComboBoxPage::class => static fn(): Widget|Page => new ComboBoxPage($env),
+            ComboBoxPage::class => static fn(): Widget|Page => new ComboBoxPage(),
             ConcurrentFetchPage::class => static fn(): Widget|Page => new ConcurrentFetchPage($fetchRows),
             DialogPage::class => static fn(): Widget|Page => new DialogPage($env, $setCloseConfirm),
             FeedbackPage::class => static fn(): Widget|Page => new FeedbackPage($env),

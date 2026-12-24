@@ -26,17 +26,16 @@ use Drift\Widget\Widget;
 final class TutorialApplication extends Application
 {
     /**
-     * 能力接线：递**门面**，不递闭包、也不递 `$this`。
+     * 四段全部零接线：定时器走 `State::after()`（框架托管、随卸载自动取消）。
      *
      * ★ 控件层够不到 `Application` —— §4.3 禁 `Widget → App`（`$this->application()`
      *   这个方法**不存在**，而 tpc **不校验**方法存在性 ⇒ 写错了照样编译通过、
-     *   smoke 也全绿，真机一点就崩）。所以能力只能由唯一持有 `$this` 的地方递下去。
-     * ★ 门面上没有 `frame()` / `attach()` / `input`：页面拿到的是一组能力，
-     *   不是整个应用。边界没有放松。
+     *   smoke 也全绿，真机一点就崩）。需要平台端口（对话框 / 剪贴板等）时，才由这里
+     *   把 `environment()` 门面经构造器递下去；本教程四段用不到，故不递。
      */
     public function buildRoot(): Widget
     {
-        return TutorialPage::make($this->environment());
+        return TutorialPage::make();
     }
 
     public function title(): string

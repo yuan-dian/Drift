@@ -29,6 +29,8 @@ $this->setState(function () use ($index): void { $this->hovered = $index; });
 
 订阅在 `initState()` 里建立，`onDispose()` 登记退订；否则首帧读不到值。`didChangeFocus(bool)` 与 `didUpdateWidget(Widget)` 分别处理焦点变化与新描述。`needsBuild()` / `consumeDirty()` 供框架用，业务代码一般不直接调。
 
+State 里排定时器用 `State::after($ms, $cb)`：随本 State 卸载自动取消（`onDispose()` 兜底），`cancelAfter($id)` 手动撤。别裸调 `$env->after()`——那条不绑生命周期，切页 / 关浮层后仍会触发，回调里的 `setState()` 会把已卸载的 Element 标脏。回调异常仍走 `RECOVERABLE`（debug 中止 / release 留痕），诊断文案带 State 类名。
+
 两条容易踩的线：
 
 - `get()` 只在 `build()` 期间订阅；事件处理器里读只是「看一眼当前值」，用 `peek()` 表达意图。

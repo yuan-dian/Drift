@@ -314,6 +314,62 @@ abstract class State
     }
 
     /**
+     * 排一个延时回调，**随本 State 卸载自动取消**（`onDispose` 兜底）。
+     *
+     * ★ 别经 `$env->after()` 裸调：那条不绑生命周期，切页 / 关浮层后仍会触发，
+     *   回调里 `setState()` 会把已卸载的 Element 标脏，还记到当前活跃管线头上。
+     * ★ 回调异常仍走帧循环 `RECOVERABLE` 出口（debug 中止 / release 留痕继续），
+     *   诊断文案带本 State 类名用于归属（A295 口径不变）。
+     *
+     * @param int $milliseconds 延时（毫秒；负数按 0 处理）
+     * @param \Closure(): void $callback
+     * @return int 定时器 id（`cancelAfter()` 用；0 = 未排入：未挂载 / 无定时器宿主）
+     * @api
+     */
+    public function after(int $milliseconds, \Closure $callback): int
+    {
+        $element = $this->element;
+        if ($element === null || !$element->isMounted()) {
+            Errors::report(\sprintf(
+                'State::after() 只能在已挂载的 State 上调用（%s）—— 回调不会执行',
+                \get_class($this),
+            ));
+
+            return 0;
+        }
+
+        $host = $element->pipelineOf()->timerHost();
+        if (!$host instanceof TimerHost) {
+            Errors::report(\sprintf(
+                'State::after() 找不到定时器宿主（%s）—— 应用未 attach 到窗口',
+                \get_class($this),
+            ));
+
+            return 0;
+        }
+
+        $id = $host->afterOwned($milliseconds, $callback, \get_class($this));
+        $this->onDispose(static function () use ($host, $id): void {
+            $host->cancelAfter($id);
+        });
+
+        return $id;
+    }
+
+    /**
+     * 撤销本 State 排下的定时器（已触发 / id 不存在 ⇒ 无事发生，幂等）。
+     *
+     * @api
+     */
+    public function cancelAfter(int $id): void
+    {
+        $host = $this->element?->pipelineOf()->timerHost();
+        if ($host instanceof TimerHost) {
+            $host->cancelAfter($id);
+        }
+    }
+
+    /**
      * 替换一条清理：**先跑旧的，再登记新的**（React effect cleanup 的顺序）。
      * `$cleanup === null` ⇒ 只移除。
      *
