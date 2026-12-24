@@ -151,6 +151,9 @@ final class BlackBoxTest extends TestCase
         $surface = new SvgSurface();
         $surface->resize(200, 100, 1.0);
         $element = (new BlackBoxBoomWidget())->createElement();
+        // 树外根节点显式绑管线（测试不走 AppShell::attach）：未绑定节点落游离管线，
+        // Frame 读的是注入的 $pipeline，不绑就看不到 markNeedsBuild 的脏位。
+        $element->bindPipeline($pipeline);
         $element->mount(null, smokeContext());
         BlackBoxBoomState::$armed = true;
         $element->markNeedsBuild();

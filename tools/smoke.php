@@ -2806,7 +2806,7 @@ $fadeList->replay($faded);
 check('Rendering · 覆盖度 × 颜色 alpha 走同一条混合（半透明 ⇒ 灰）', $faded->pixelAt(1, 4)->r > $textCanvas->pixelAt(1, 4)->r);
 
 // ⑪-b 子表配对的**复用语义**与**复杂度**（2026-10-27）
-//   ★ 复用语义用"元素实例是不是同一个"断言；复杂度用 `Pipeline::current()->pairChecks()`
+//   ★ 复用语义用"元素实例是不是同一个"断言；复杂度用 `$pairRoot->pipelineOf()->pairChecks()`
 //     —— 后者是"退回平方扫描"的**唯一可观察症状**（行为全对、只是慢）。
 $mountColumn = static function (Column $column): Element {
     $element = $column->createElement();
@@ -2825,9 +2825,9 @@ for ($i = 0; $i < 200; $i++) {
 $pairRoot = $mountColumn(Column::make()->children($childrenOld));
 $childFirst = $pairRoot->childAt(0);
 $childLast = $pairRoot->childAt(199);
-$checksBefore = Pipeline::current()->pairChecks();
+$checksBefore = $pairRoot->pipelineOf()->pairChecks();
 $pairRoot->update(Column::make()->children($childrenNew));
-$checksDelta = Pipeline::current()->pairChecks() - $checksBefore;
+$checksDelta = $pairRoot->pipelineOf()->pairChecks() - $checksBefore;
 check(
     'Element · 顺序不变的 200 子 ⇒ 配对次数 = 子数（不是平方）',
     $checksDelta === 200,

@@ -71,14 +71,14 @@ abstract class Element implements AnimationHost
     }
 
     /**
-     * 本节点所属的管线：自己的引用优先，其次沿父链，最后才落到进程默认。
+     * 本节点所属的管线：自己的引用优先，其次沿父链，最后才落到游离管线。
      *
-     * ★ 不再依赖"帧入口记得 `Pipeline::enter()`"：多窗口交错时，节点记账
-     *   永远落到自己那棵树所属的应用。
+     * ★ 不读 `Pipeline::current()`（执行作用域）：多窗口交错时那可能是另一个
+     *   窗口的管线，未绑定节点会静默把账记到别人身上。游离树落 `detached()`。
      */
     protected function pipeline(): Pipeline
     {
-        return $this->pipelineRef ?? $this->parent?->pipeline() ?? Pipeline::current();
+        return $this->pipelineRef ?? $this->parent?->pipeline() ?? Pipeline::detached();
     }
 
     /**

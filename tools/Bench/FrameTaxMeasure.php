@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Bench;
 
-use Drift\Core\Pipeline;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
 use Drift\Layout\RenderBox;
@@ -110,11 +109,11 @@ final class FrameTaxMeasure
         }
 
         SurfaceProfile::reset();
-        $paint0 = Pipeline::current()->paintRunCount();
-        $skip0 = Pipeline::current()->paintSkipCount();
-        $sv0 = Pipeline::current()->structureVersion();
-        $be0 = Pipeline::current()->layoutEpoch();
-        $mk0 = Pipeline::current()->rebuiltCount();
+        $paint0 = $app->pipeline()->paintRunCount();
+        $skip0 = $app->pipeline()->paintSkipCount();
+        $sv0 = $app->pipeline()->structureVersion();
+        $be0 = $app->pipeline()->layoutEpoch();
+        $mk0 = $app->pipeline()->rebuiltCount();
 
         // ★ 逐帧采样，再取中位。原来量的是"30 帧总时间 / 30"，只要其中一帧撞上 GC
         //   就能把整段抬走 —— 同一棵树同一天实测出 7.9 / 23.0 / 51.3µs 三个数（**6 倍**），
@@ -128,15 +127,15 @@ final class FrameTaxMeasure
         }
         $steady = Samples::of($frameUs);
 
-        $sv = Pipeline::current()->structureVersion() - $sv0;
-        $be = Pipeline::current()->layoutEpoch() - $be0;
-        $mk = Pipeline::current()->rebuiltCount() - $mk0;
+        $sv = $app->pipeline()->structureVersion() - $sv0;
+        $be = $app->pipeline()->layoutEpoch() - $be0;
+        $mk = $app->pipeline()->rebuiltCount() - $mk0;
         // 稳态段关着计时器 ⇒ seg 恒空（保留字段兼容返回结构，无消费者）。
         $seg = SurfaceProfile::perCall();
         // ★ 这两笔必须**现在**取：后面还要跑重建帧（每帧必画 10 次），
         //   放到 return 处取会把它们算进"稳态"（实测 10/30，看起来像门控退化）。
-        $paintRuns = Pipeline::current()->paintRunCount() - $paint0;
-        $skips = Pipeline::current()->paintSkipCount() - $skip0;
+        $paintRuns = $app->pipeline()->paintRunCount() - $paint0;
+        $skips = $app->pipeline()->paintSkipCount() - $skip0;
 
         // ② 全量重排：每个盒都标脏 —— "内容全变"的上界（resize / 整页换数据）。
         //   ★ 标脏这一步不能省：`RenderBox::layout()` 对「未标脏 + 约束相同」O(1) 返回
@@ -174,7 +173,7 @@ final class FrameTaxMeasure
                 });
             }
         }
-        $pipeline = Pipeline::current();
+        $pipeline = $app->pipeline();
         if ($box !== null && $leaf !== null) {
             // ★ 计数器叫 `$w` / `$s`：下面 `foreach ($rebuild as $k => $v)` 用的是
             //   **字符串**键，tpc 的变量类型是静态的，同一个 `$k` 先 int 后 string 编不过。
@@ -229,7 +228,7 @@ final class FrameTaxMeasure
         SurfaceProfile::$on = true;
         $rebuild = ['settle' => 0, 'layout' => 0, 'paint' => 0];
         // 配对次数在本段之外读会混进 attach / 稳态帧；复杂度判据只要重建帧这一份。
-        $pairs0 = Pipeline::current()->pairChecks();
+        $pairs0 = $app->pipeline()->pairChecks();
         if ($rootEl !== null) {
             $warm = 1;
             $takes = 9;
@@ -273,7 +272,7 @@ final class FrameTaxMeasure
             }
         }
 
-        $rebuildPairs = Pipeline::current()->pairChecks() - $pairs0;
+        $rebuildPairs = $app->pipeline()->pairChecks() - $pairs0;
 
         SurfaceProfile::$on = false;
 

@@ -10,43 +10,56 @@ use Drift\Geometry\Rect;
 
 /**
  * 一帧管线的可变状态（结构/内容版本号、脏记账、换代序号、量具）。
- * 一个应用一份：进程级"当前管线"指针由帧入口切换，帧外落到默认管线。
+ *
+ * 一个应用（窗口）一份。**归属是结构化的**：挂到应用树上的节点在 attach / mount
+ * 时绑定管线，之后永远用自己的引用；未挂到任何应用的游离树（单测 / 预览工具）落
+ * `detached()` 这份独立账本。`current()` 反映的是**执行作用域**（帧 / 输入 / 命令 /
+ * 后台 tick 经 `scoped()` 进入），树内对象与窗口服务**不得**读它 —— 作用域可能是
+ * 另一个窗口的，读了就会静默错树。
+ *
  * @internal 只给框架内部与测试 / devtools 用；应用代码不该读它（`@api` 没有它）。
  */
 final class Pipeline
 {
     /**
      * 当前执行上下文的管线（帧 / 输入 / 命令 / 后台 tick 等入口经 `scoped()` 设置）。
-     * 作用域外为 `null` —— `active()` 只看它，不把"默认实例存在"误当成"有活跃窗口"。
+     * 作用域外为 `null` —— `active()` 只看它，不把"游离实例存在"误当成"有活跃窗口"。
      */
     private static ?Pipeline $current = null;
 
     /**
-     * 进程默认管线：只给树外观察者 / 纯单测兜底（`current()` 惰性建），
-     * 与作用域上下文分开存 —— 否则任何一次 `current()` 都会把 `active()` 变成非 null，
-     * 帧外提交的 IO / 任务会被错记到一条没人驱动的默认管线上。
+     * 游离管线：没有挂到任何 Application 的树（单测 / 预览工具 / 游离 Frame 与
+     * FocusManager）的记账宿主。永远不会被 `scoped()` 设成执行上下文，也不被任何
+     * 窗口驱动 —— 与 `$current` 分开存，否则一次 `current()` 就会把 `active()` 变成
+     * 非 null，帧外提交的 IO / 任务会被错记到一条没人驱动的账本上。
      */
-    private static ?Pipeline $default = null;
+    private static ?Pipeline $detached = null;
 
     /** `scoped()` 的嵌套深度（仅调试 / 判据读：退出时用于确认作用域成对） */
     private static int $scopeDepth = 0;
 
-    /** 当前管线（作用域外没有时惰性建一份进程默认实例，见 `$current`）。
+    /**
+     * 游离管线（惰性建）：**未绑定到任何窗口的树节点 / 游离 Frame / 游离 FocusManager
+     * 的唯一回落**。它绝不等同于"当前正在跑的那个窗口"——多窗口交错时，一个游离节点
+     * 写进这里不会污染任何真实窗口的账本。
+     */
+    public static function detached(): Pipeline
+    {
+        return self::$detached ??= new Pipeline();
+    }
+
+    /**
+     * 当前执行作用域的管线（`active()`）或游离管线。
      *
-     * 只给**树外观察者**用（探针 / 纯单测）与未绑定管线的树节点兜底。树内对象
-     *   （`Element` / `State` / `RenderObject`）自带所属管线引用，多窗口交错
-     *   时记账永远落到自己那棵树 —— 不依赖"帧入口记得 `enter()`"。
-     * ★ 帧后读某一应用的计数请用 `$app->pipeline()`：生产入口退出作用域后
-     *   上下文已恢复（通常为 `null`），再读 `current()` 会造一条新的默认管线。
+     * 只给**树外观察者**用（探针 / 纯单测）：生产入口退出作用域后上下文已恢复，
+     * 再读 `current()` 会落到游离管线。树内对象（`Element` / `State` / `RenderObject`）
+     * 与窗口服务（`Frame` / `FocusManager`）只认结构化归属或 `detached()`，**禁止**
+     * 读本方法 —— 多窗口交错时 `current()` 可能是另一个窗口的管线。
+     * ★ 帧后读某一应用的计数请用 `$app->pipeline()`。
      */
     public static function current(): Pipeline
     {
-        $pipeline = self::$current;
-        if ($pipeline !== null) {
-            return $pipeline;
-        }
-
-        return self::$default ??= new Pipeline();
+        return self::$current ?? self::detached();
     }
 
     /**
@@ -114,18 +127,18 @@ final class Pipeline
     }
 
     /**
-     * @internal 测试夹具：丢弃进程默认管线（`SmokeTestCase` 每个用例开始调一次）。
+     * @internal 测试夹具：丢弃游离管线（`SmokeTestCase` 每个用例开始调一次）。
      *
-     * 默认实例只给树外观察者 / 纯单测兜底；跨用例共享它会把前一个用例留在
-     * 上面的观察者登记（约束观察者 / 黑匣子）串进下一个用例。作用域内调用是
-     * 编程错误（会把当前帧的管线指针清掉），这里直接忽略。
+     * 游离管线只给未挂载节点 / 游离 Frame 与 FocusManager / 树外观察者兜底；跨用例
+     * 共享它会把前一个用例留在上面的登记（约束观察者 / 黑匣子）串进下一个用例。
+     * 作用域内调用是编程错误（会把当前帧的管线指针清掉），这里直接忽略。
      */
-    public static function resetDefault(): void
+    public static function resetDetached(): void
     {
         if (self::$scopeDepth === 0) {
             self::$current = null;
         }
-        self::$default = null;
+        self::$detached = null;
     }
 
     // ─────────────────────────────────────────────────────────────────

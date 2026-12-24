@@ -139,14 +139,15 @@ final class PipelineScopedTest extends SmokeTestCase
         $this->flushChecks();
     }
 
-    public function testDefaultInstanceDoesNotImpersonateActiveScope(): void
+    public function testDetachedInstanceDoesNotImpersonateActiveScope(): void
     {
-        // 默认实例（树外观察者 / 纯单测兜底）不能把 `active()` 变成非 null：
+        // 游离管线（树外观察者 / 未绑定对象 / 纯单测兜底）不能把 `active()` 变成非 null：
         // 否则任何一次 `Pipeline::current()` 都会让帧外提交的 IO / 任务被错记到
-        // 一条没人驱动的默认管线上（完成事件永远等不到帧）。
-        $default = Pipeline::current();
-        check('current() 建出默认实例但 active() 仍为 null', Pipeline::active() === null);
-        check('current() 多次返回同一默认实例', Pipeline::current() === $default);
+        // 一条没人驱动的游离管线上（完成事件永远等不到帧）。
+        $detached = Pipeline::detached();
+        check('detached() 建出游离实例但 active() 仍为 null', Pipeline::active() === null);
+        check('detached() 多次返回同一游离实例', Pipeline::detached() === $detached);
+        check('作用域外 current() 就是游离实例', Pipeline::current() === $detached);
 
         $scoped = new Pipeline();
         $inside = null;
@@ -156,7 +157,7 @@ final class PipelineScopedTest extends SmokeTestCase
 
         check('作用域内 current() 就是本作用域管线', $inside === $scoped);
         check('退出作用域后 active() 回到 null', Pipeline::active() === null);
-        check('退出作用域后 current() 回到默认实例', Pipeline::current() === $default);
+        check('退出作用域后 current() 回到游离实例', Pipeline::current() === $detached);
 
         $this->flushChecks();
     }

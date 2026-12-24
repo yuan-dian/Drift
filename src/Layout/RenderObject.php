@@ -53,7 +53,7 @@ abstract class RenderObject
 
     protected function pipeline(): Pipeline
     {
-        return $this->pipelineRef ?? Pipeline::current();
+        return $this->pipelineRef ?? Pipeline::detached();
     }
 
     /** @internal null = 未声明光标形状，命中链向上找更近的声明者 */

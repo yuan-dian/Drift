@@ -53,17 +53,17 @@ final class FocusManager
     private const float SCORE_TIE = 0.5;
 
     /**
-     * @param ?Pipeline $pipeline 所属窗口的管线；`null` = 回落进程级 `Pipeline::current()`（纯单测）
+     * @param ?Pipeline $pipeline 所属窗口的管线；`null` = 回落游离管线 `Pipeline::detached()`（纯单测）
      */
     public function __construct(private readonly ?Pipeline $pipeline = null)
     {
         $this->keyboardScroll = new KeyboardScroll();
     }
 
-    /** 焦点链记账 / 排帧落在这条管线上（显式注入优先；纯单测无注入时回落默认管线）。 */
+    /** 焦点链记账 / 排帧落在这条管线上（显式注入优先；纯单测无注入时回落游离管线，不读执行作用域）。 */
     private function pipeline(): Pipeline
     {
-        return $this->pipeline ?? Pipeline::current();
+        return $this->pipeline ?? Pipeline::detached();
     }
 
     /** @var list<Element> 文档序（深度优先），同容器内按 `focusOrder` 稳定排序 */

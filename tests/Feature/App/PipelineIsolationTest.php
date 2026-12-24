@@ -6,11 +6,15 @@ namespace Drift\Dev\Tests\Feature\App;
 use Drift\App\AppScope;
 use Drift\App\Application;
 use Drift\App\FocusManager;
+use Drift\App\Frame;
 use Drift\App\Job;
 use Drift\Commands\CommandArg;
 use Drift\Commands\CommandHandler;
 use Drift\Core\Pipeline;
+use Drift\Dev\Preview\SvgSurface;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
+use Drift\Dev\Tests\Support\CounterProbe;
+use Drift\Dev\Tests\Support\CounterState;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
@@ -289,16 +293,80 @@ final class PipelineIsolationTest extends SmokeTestCase
                 . ' B=' . ($b->pipeline()->frameRequestCount() - $beforeB),
         );
 
-        // 无注入（纯单测夹具）仍回落当前上下文
+        // 无注入（纯单测夹具）回落游离管线：作用域指向 B 时也不得把账记到 B 上
         $fallback = new FocusManager();
         $beforeB2 = $b->pipeline()->frameRequestCount();
+        $beforeDetached = Pipeline::detached()->frameRequestCount();
         Pipeline::scoped($b->pipeline(), function () use ($fallback, $target): void {
             $fallback->focus($target);
         });
         check(
-            'D3 · 无注入的 FocusManager（纯单测）回落当前上下文',
-            $b->pipeline()->frameRequestCount() === $beforeB2 + 1,
-            'B=' . ($b->pipeline()->frameRequestCount() - $beforeB2),
+            'D3 · 无注入的 FocusManager（纯单测）回落游离管线，不落执行作用域',
+            $b->pipeline()->frameRequestCount() === $beforeB2
+                && Pipeline::detached()->frameRequestCount() === $beforeDetached + 1,
+            'B=' . ($b->pipeline()->frameRequestCount() - $beforeB2)
+                . ' detached=' . (Pipeline::detached()->frameRequestCount() - $beforeDetached),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 游离对象（未绑定管线的节点 / 无参 Frame / 未挂载 State）落 `detached()`，不读执行作用域。
+     *
+     * ★ 多窗口交错时作用域指向 B：这些对象若回落 `current()`，会把账记到 B 身上
+     *   （B 的版本号跳、settle 计数涨）。`detached()` 与任何真实窗口都不相干。
+     */
+    public function testUnboundObjectsFallBackToDetachedNotScope(): void
+    {
+        $b = $this->makeApp('B');
+        $detached = Pipeline::detached();
+
+        $el = Text::make('游离')->createElement();
+        $el->mount(null, smokeContext());
+        $probe = (new CounterProbe())->createElement();
+        $probe->mount(null, smokeContext());
+        $hit = $probe->findStateOf(CounterState::class);
+        $state = $hit instanceof CounterState ? $hit : null;
+
+        $surface = new SvgSurface();
+        $surface->resize(200, 100, 1.0);
+        $tight = BoxConstraints::tight(new Size(200.0, 100.0));
+
+        $elPipeline = null;
+        $settleBefore = $detached->settleRunCount();
+        $bSettleBefore = $b->pipeline()->settleRunCount();
+        $dirtyBefore = $detached->pendingDirty();
+        $bDirtyBefore = $b->pipeline()->pendingDirty();
+        $frame = null;
+
+        Pipeline::scoped($b->pipeline(), function () use ($el, $state, $surface, $tight, &$elPipeline, &$frame): void {
+            $elPipeline = $el->pipelineOf();
+            $frame = new Frame($surface);
+            $frame->run($el, $tight, 0.0);
+            $state?->increment();
+        });
+
+        check(
+            '游离 · 未绑定节点落 detached()，不是作用域管线',
+            $elPipeline === $detached && $elPipeline !== $b->pipeline(),
+            $elPipeline === $detached ? 'detached' : 'other',
+        );
+        check(
+            '游离 · 无参 Frame 的 settle 记到 detached()（B 不动）',
+            $detached->settleRunCount() === $settleBefore + 1
+                && $b->pipeline()->settleRunCount() === $bSettleBefore,
+            'detached=' . ($detached->settleRunCount() - $settleBefore)
+                . ' B=' . ($b->pipeline()->settleRunCount() - $bSettleBefore),
+        );
+        check(
+            '游离 · 未挂到应用的 State 标脏记到 detached()（B 的脏数不动）',
+            $state !== null
+                && $detached->pendingDirty() === $dirtyBefore + 1
+                && $b->pipeline()->pendingDirty() === $bDirtyBefore,
+            'state=' . ($state !== null ? '有' : '无')
+                . ' detached=' . ($detached->pendingDirty() - $dirtyBefore)
+                . ' B=' . ($b->pipeline()->pendingDirty() - $bDirtyBefore),
         );
 
         $this->flushChecks();

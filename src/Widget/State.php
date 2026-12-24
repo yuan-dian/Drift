@@ -110,10 +110,10 @@ abstract class State
         return $this->element;
     }
 
-    /** 所属节点的管线；未挂载时落进程默认（纯单测直接调 State 也能读计数） */
+    /** 所属节点的管线；未挂载时落游离管线（纯单测直接调 State 也能读计数，不读执行作用域） */
     protected function pipeline(): Pipeline
     {
-        return $this->element?->pipelineOf() ?? Pipeline::current();
+        return $this->element?->pipelineOf() ?? Pipeline::detached();
     }
 
     /**

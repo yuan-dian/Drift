@@ -33,7 +33,7 @@ final class ProcessState
         Errors::reset();
         Errors::setDebug(true);
         Diagnostics::reset();
-        Pipeline::resetDefault();
+        Pipeline::resetDetached();
         Trace::uninstall();
         Log::reset();
         EventLoop::reset();

@@ -251,7 +251,7 @@ final class LocalFrameCost
         $tight = BoxConstraints::tight(new Size((float) self::WIDTH, (float) self::HEIGHT));
         $app->attach($surface, $tight);
 
-        return [$app, $surface, $presenter, $tight, Pipeline::current()];
+        return [$app, $surface, $presenter, $tight, $app->pipeline()];
     }
 
     private static function cacheOf(CanvasSurface $surface): ?RasterCache
