@@ -37,6 +37,9 @@ final class CanvasSurface implements RenderSurface
     /** 光栅缓存：层瓦片 / 字形掩码 / 图像 / 路径跨帧复用（随表面释放，不归进程） */
     private readonly RasterCache $rasterCache;
 
+    /** Skia 渲染上下文：懒建（首次造画布），`release()` 随表面释放 */
+    private ?SkiaContext $skiaContext = null;
+
     public function __construct(
         private readonly int $windowHandle,
         private readonly RenderBackend $backend,
@@ -149,6 +152,11 @@ final class CanvasSurface implements RenderSurface
         $this->frameDamage = null;
         $this->releaseCanvas();
         $this->rasterCache->clear();
+        $context = $this->skiaContext;
+        $this->skiaContext = null;
+        if ($context !== null) {
+            $context->dispose();
+        }
     }
 
     private function releaseCanvas(): void
@@ -165,10 +173,18 @@ final class CanvasSurface implements RenderSurface
     {
         $scale = Scale::of($this->dpr);
 
-        return match ($this->backend) {
-            RenderBackend::Skia => new SkiaCanvas($this->width, $this->height, $this->background, $scale, $this->rasterCache),
-            RenderBackend::Soft => new RasterCanvas($this->width, $this->height, $this->background, $scale, $this->rasterCache),
-        };
+        if ($this->backend === RenderBackend::Skia) {
+            $context = $this->skiaContext;
+            if ($context === null || !$context->isValid()) {
+                // 上下文建失败（句柄 0）不留成粘性状态：下一帧再试一次，别让一次 OOM 把窗口永久画不出来
+                $context = SkiaContext::create();
+                $this->skiaContext = $context;
+            }
+
+            return new SkiaCanvas($this->width, $this->height, $this->background, $scale, $this->rasterCache, $context);
+        }
+
+        return new RasterCanvas($this->width, $this->height, $this->background, $scale, $this->rasterCache);
     }
 
     private function fullRect(): Rect

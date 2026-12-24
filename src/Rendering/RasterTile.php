@@ -23,6 +23,8 @@ final class RasterTile implements DeviceResource
         public readonly string $pixels,
         /** Skia：桥侧 image id；软光栅 0 */
         public readonly int $image,
+        /** Skia：所属上下文句柄（释放层位图用）；软光栅 0 */
+        public readonly int $context = 0,
     ) {
     }
 
@@ -33,8 +35,8 @@ final class RasterTile implements DeviceResource
 
     public function release(): void
     {
-        if ($this->image !== 0 && \function_exists('drift_skia_release_layer_image')) {
-            drift_skia_release_layer_image($this->image);
+        if ($this->context !== 0 && $this->image !== 0 && \function_exists('drift_skia_release_layer_image')) {
+            drift_skia_release_layer_image($this->context, $this->image);
         }
     }
 }

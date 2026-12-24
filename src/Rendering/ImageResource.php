@@ -13,6 +13,7 @@ use function drift_skia_release_image;
 final class ImageResource implements DeviceResource
 {
     public function __construct(
+        public readonly int $context,
         public readonly int $imageId,
         public readonly int $width,
         public readonly int $height,
@@ -26,8 +27,8 @@ final class ImageResource implements DeviceResource
 
     public function release(): void
     {
-        if ($this->imageId !== 0 && \function_exists('drift_skia_release_image')) {
-            drift_skia_release_image($this->imageId);
+        if ($this->context !== 0 && $this->imageId !== 0 && \function_exists('drift_skia_release_image')) {
+            drift_skia_release_image($this->context, $this->imageId);
         }
     }
 }

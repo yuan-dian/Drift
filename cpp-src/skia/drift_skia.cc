@@ -34,6 +34,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -85,36 +86,101 @@ struct SkiaSlot {
 };
 
 /**
- * 桥的进程级状态（句柄表 / 复用槽 / 字体面 / 路径 / 图像 / 层图 / 阴影缓存）与
- * Skia 画布本身都只在单线程下安全：所有导出入口一律先取这把锁。短期用一把粗锁
- * 保证正确性；后续按 surface / 线程分槽时，把锁的范围收窄到各自的表即可。
+ * 一个渲染上下文（每窗口 / 每个 `CanvasSurface` 一份）：画布槽位表、复用槽与
+ * 路径 / 图像 / 层图资源表都归它，互不共享；锁也是每上下文一把。字体面与阴影
+ * 遮罩是纯函数缓存，跨上下文共享、各自一把锁（见下）。
  */
-std::mutex g_skiaMutex;
+struct SkiaContext {
+    std::mutex mutex;
+    /** 本上下文的画布句柄 → 槽位（句柄是进程级单调号，不复用） */
+    std::map<int, SkiaSlot *> slots;
+    /**
+     * 表面复用缓存（`26` §5.4 修法 3）：1 深，按尺寸命中。
+     *
+     * 稳态下每帧 create/destroy 同一尺寸 ⇒ `allocN32Pixels`（1280x800 时
+     * 4 MB）的分配与首次触页全部省掉，只留画布状态复位 + clear 底色。
+     * resize 中尺寸连变：每个 miss 帧照常分配，同时把上一个不同尺寸的
+     * 缓存释放 —— 不多留内存，也不比现状慢。
+     */
+    SkiaSlot *recycleSlot = nullptr;
+    int recycleW = 0;
+    int recycleH = 0;
+    std::unordered_map<int, SkPath> paths;
+    std::unordered_map<int, sk_sp<SkImage>> images;
+    std::unordered_map<int, sk_sp<SkImage>> layerImages;
+};
 
-/** 句柄 → 槽位。句柄从 1 起（0 保留给"无效"），只增不减 ⇒ 不会复用到已释放的槽位 */
-std::map<int, SkiaSlot *> g_slots;
-int g_nextHandle = 1;
+/** 画布句柄 → (所属上下文, 槽位)。句柄进程内单调、不复用 ⇒ 过期句柄查不到、不会误命中。 */
+struct CanvasEntry {
+    SkiaContext *ctx;
+    SkiaSlot *slot;
+};
 
 /**
- * 表面复用缓存（`26` §5.4 修法 3）：1 深，按尺寸命中。
+ * 锁序（全文件唯一，加锁一律按此顺序，禁止反向）：
+ *   g_canvasTableMutex → g_contextTableMutex → SkiaContext::mutex
+ *   → g_typefaceMutex / g_shadowMutex
  *
- * 稳态下每帧 create/destroy 同一尺寸 ⇒ `allocN32Pixels`（1280x800 时
- * 4 MB）的分配与首次触页全部省掉，只留画布状态复位 + clear 底色。
- * resize 中尺寸连变：每个 miss 帧照常分配，同时把上一个不同尺寸的
- * 缓存释放 —— 不多留内存，也不比现状慢。
+ * - 画布表读锁在**整个画布调用期间**持有：既防槽位被 destroy 释放，也防上下文
+ *   被销毁；不同上下文的绘制只在这把读锁上短暂同行，真正的状态互斥是各自的
+ *   `SkiaContext::mutex`。
+ * - `context_destroy` 取画布表**写锁**：等在途画布调用全部退出后才拆上下文。
  */
-SkiaSlot *g_recycleSlot = nullptr;
-int g_recycleW = 0;
-int g_recycleH = 0;
+std::shared_mutex g_canvasTableMutex;
+std::unordered_map<int, CanvasEntry> g_canvases;
+int g_nextCanvasHandle = 1;
 
-SkiaSlot *slotFor(Int handle) {
-    std::map<int, SkiaSlot *>::iterator it = g_slots.find((int)handle);
-    return it == g_slots.end() ? NULL : it->second;
+std::shared_mutex g_contextTableMutex;
+std::map<int, SkiaContext *> g_contexts;
+int g_nextContextHandle = 1;
+
+/**
+ * 一次画布访问的锁作用域：画布表读锁 + 所属上下文互斥锁。
+ * 句柄未知 / 已销毁时 `slot == nullptr`，两个锁都未持有。
+ */
+struct CanvasAccess {
+    std::shared_lock<std::shared_mutex> tableLock;
+    std::unique_lock<std::mutex> ctxLock;
+    SkiaContext *ctx = nullptr;
+    SkiaSlot *slot = nullptr;
+
+    explicit operator bool() const { return slot != nullptr; }
+};
+
+static CanvasAccess acquireCanvas(Int handle) {
+    CanvasAccess out;
+    out.tableLock = std::shared_lock<std::shared_mutex>(g_canvasTableMutex);
+    std::unordered_map<int, CanvasEntry>::iterator it = g_canvases.find((int)handle);
+    if (it == g_canvases.end()) {
+        out.tableLock.unlock();
+        return out;
+    }
+    out.ctx = it->second.ctx;
+    out.slot = it->second.slot;
+    out.ctxLock = std::unique_lock<std::mutex>(out.ctx->mutex);
+    return out;
 }
 
-SkCanvas *canvasFor(Int handle) {
-    SkiaSlot *slot = slotFor(handle);
-    return slot == NULL ? NULL : slot->canvas.get();
+/** 资源类入口（只给上下文句柄）：上下文表读锁 + 上下文互斥锁。 */
+struct ContextAccess {
+    std::shared_lock<std::shared_mutex> tableLock;
+    std::unique_lock<std::mutex> ctxLock;
+    SkiaContext *ctx = nullptr;
+
+    explicit operator bool() const { return ctx != nullptr; }
+};
+
+static ContextAccess acquireContext(Int handle) {
+    ContextAccess out;
+    out.tableLock = std::shared_lock<std::shared_mutex>(g_contextTableMutex);
+    std::map<int, SkiaContext *>::iterator it = g_contexts.find((int)handle);
+    if (it == g_contexts.end()) {
+        out.tableLock.unlock();
+        return out;
+    }
+    out.ctx = it->second;
+    out.ctxLock = std::unique_lock<std::mutex>(out.ctx->mutex);
+    return out;
 }
 
 /**
@@ -149,11 +215,13 @@ bool envDisabled(const char *name) {
 // ★ 本桥不做字体发现 / 回退 / 码位→字形映射（A50）：文件由 PHP 的 `FontLocator`
 //   定位，选面、集合下标、轴坐标与字形号由文本系统给出；这里只负责按路径打开并缓存。
 // ★ 打开失败也缓存（空 `sk_sp`）：同一坏键不会每帧重试打开 + 刷 stderr。
-// ★ 字体面跨窗口共享（进程级），按最近使用封顶：动态可变字体轴不应无限累积。
+// ★ 字体面跨上下文共享（进程级），按最近使用封顶：动态可变字体轴不应无限累积。
+//   自己的锁（锁序里排在上下文锁之后），不与窗口状态混用。
 struct TypefaceSlot {
     sk_sp<SkTypeface> face;
     uint64_t lastUse = 0;
 };
+static std::mutex g_typefaceMutex;
 static std::unordered_map<std::string, TypefaceSlot> g_typefaces;
 static uint64_t g_typefaceTick = 0;
 const size_t kTypefaceEntriesMax = 64u;
@@ -213,6 +281,7 @@ static SkiaFaceKey parseSkiaFaceKey(const std::string &key) {
 }
 
 static sk_sp<SkTypeface> typefaceForKey(const std::string &key) {
+    std::lock_guard<std::mutex> lock(g_typefaceMutex);
     std::unordered_map<std::string, TypefaceSlot>::iterator found = g_typefaces.find(key);
     if (found != g_typefaces.end()) {
         found->second.lastUse = ++g_typefaceTick;
@@ -282,17 +351,63 @@ static sk_sp<SkTypeface> typefaceForKey(const std::string &key) {
 //    ⇒ 加 helper 时的判据：**它被 NS 内的 draw 函数调用 ⇒ 定义也住 NS 内**。
 //    （`docs/reference/aot-constraints.md` §6 有这三条错误码的速查表。）
 
+// ══════════════════════════════════════════════════════════ 上下文生命周期 ══
+
+Int php_drift_skia_context_create() {
+    SkiaContext *ctx = new SkiaContext();
+    std::unique_lock<std::shared_mutex> table(g_contextTableMutex);
+    const int handle = g_nextContextHandle++;
+    g_contexts[handle] = ctx;
+    return (Int)handle;
+}
+
+void php_drift_skia_context_destroy(Int context) {
+    // 先取画布表写锁：等在途画布调用（持读锁）全部退出，再拆上下文
+    std::unique_lock<std::shared_mutex> canvasTable(g_canvasTableMutex);
+    SkiaContext *ctx = nullptr;
+    {
+        std::unique_lock<std::shared_mutex> contextTable(g_contextTableMutex);
+        std::map<int, SkiaContext *>::iterator found = g_contexts.find((int)context);
+        if (found == g_contexts.end()) {
+            return;   // 对 0 / 未知 / 已销毁句柄幂等
+        }
+        ctx = found->second;
+        g_contexts.erase(found);
+    }
+    // 摘掉该上下文的全部画布表项：过期画布句柄之后查不到（不会误命中别的上下文）
+    for (std::unordered_map<int, CanvasEntry>::iterator it = g_canvases.begin();
+         it != g_canvases.end();) {
+        if (it->second.ctx == ctx) {
+            it = g_canvases.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    {
+        // ★ 锁作用域必须在 `delete ctx` 之前结束：`lock_guard` 析构会 unlock 那块已释放的 mutex。
+        //   （此时画布表写锁与上下文表写锁都已把在途调用挡在门外，这把锁只作兜底。）
+        std::lock_guard<std::mutex> ctxLock(ctx->mutex);
+        for (std::map<int, SkiaSlot *>::iterator it = ctx->slots.begin(); it != ctx->slots.end(); ++it) {
+            delete it->second;
+        }
+        ctx->slots.clear();
+        if (ctx->recycleSlot != nullptr) {
+            delete ctx->recycleSlot;
+            ctx->recycleSlot = nullptr;
+        }
+    }
+    delete ctx;
+}
+
 // ══════════════════════════════════════════════════════════ 画布生命周期 ══
 
-Int php_drift_skia_canvas_create(Int width, Int height, Int backgroundRgba) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
+Int php_drift_skia_canvas_create(Int context, Int width, Int height, Int backgroundRgba) {
     int w = (int)width;
     int h = (int)height;
     if (w <= 0 || h <= 0) {
         return (Int)0;   // 0 尺寸窗口（最小化）不是错误，只是没有可画的东西
     }
 
-    SkiaSlot *slot = nullptr;
     // ★★ 不透明位由**底色 alpha** 决定（不新增参数）：`a == 255` ⇒ 这扇窗本来就全不
     //   透明，`isOpaque = true` 让位图元数据如实（也少一层 dst alpha 混合的可能）。
     //   底色带 alpha ⇒ `isOpaque = false`。
@@ -304,14 +419,34 @@ Int php_drift_skia_canvas_create(Int width, Int height, Int backgroundRgba) {
     const uint32_t bg = (uint32_t)backgroundRgba;
     const bool opaque = ((bg >> 24) & 0xFFu) == 0xFFu;
 
-    if (g_recycleSlot != nullptr && g_recycleW == w && g_recycleH == h
-        && g_recycleSlot->bitmap.isOpaque() == opaque) {
-        // ★ 复用条件必须带 `isOpaque` 一致：flag 是分配时定的，复用错就是元数据撒谎。
+    // ── 阶段 ①（只持上下文表读锁 + 本上下文锁）：命中本上下文的复用槽就取走 ──
+    //   ★ 分配与清底（1280x800 时 4 MB）挪到锁外：画布表写锁只在插入表项那一小段持有，
+    //     别的窗口建/画画布不再被本窗口的 4 MB 分配挡住（锁序不变：
+    //     画布表 → 上下文表 → 上下文锁）。
+    //   ★ 只持上下文表读锁即可挡住 `context_destroy`（它先取画布表写锁、再取上下文表写锁）：
+    //     在锁外期间上下文可能被销毁，阶段 ③ 会重查并在查不到时丢掉刚建的槽。
+    SkiaSlot *slot = nullptr;
+    {
+        std::shared_lock<std::shared_mutex> contextTable(g_contextTableMutex);
+        std::map<int, SkiaContext *>::iterator found = g_contexts.find((int)context);
+        if (found == g_contexts.end()) {
+            return (Int)0;
+        }
+        SkiaContext *ctx = found->second;
+        std::lock_guard<std::mutex> ctxLock(ctx->mutex);
+        if (ctx->recycleSlot != nullptr && ctx->recycleW == w && ctx->recycleH == h
+            && ctx->recycleSlot->bitmap.isOpaque() == opaque) {
+            // ★ 复用条件必须带 `isOpaque` 一致：flag 是分配时定的，复用错就是元数据撒谎。
+            slot = ctx->recycleSlot;
+            ctx->recycleSlot = nullptr;
+        }
+    }
+
+    // ── 阶段 ②（不持任何锁）：复用命中只复位画布状态；未命中才分配并建光栅画布 ──
+    if (slot != nullptr) {
         // ★ 命中复用缓存：bitmap 与 canvas 都活着，只把画布状态复位成"新画布"：
         //   restoreToCount(1) 兜住上一帧可能漏出的 save/clip（正常应已平衡）；
         //   resetMatrix 把 CTM 还原成创建时的单位矩阵（光栅 direct 的初态）。
-        slot = g_recycleSlot;
-        g_recycleSlot = nullptr;
         slot->canvas->restoreToCount(1);
         slot->canvas->resetMatrix();
     } else {
@@ -341,26 +476,42 @@ Int php_drift_skia_canvas_create(Int width, Int height, Int backgroundRgba) {
     //   混合。应用没画到的像素就保留这个 alpha，壳走 `UpdateLayeredWindow` 时生效。
     slot->canvas->clear((SkColor)(uint32_t)backgroundRgba);
 
-    int handle = g_nextHandle++;
-    g_slots[handle] = slot;
+    // ── 阶段 ③（画布表写锁只在插入表项这一小段持有）：重查上下文再挂表 ──
+    std::unique_lock<std::shared_mutex> canvasTable(g_canvasTableMutex);
+    std::shared_lock<std::shared_mutex> contextTable(g_contextTableMutex);
+    std::map<int, SkiaContext *>::iterator found = g_contexts.find((int)context);
+    if (found == g_contexts.end()) {
+        delete slot;   // 阶段 ② 期间上下文被销毁 ⇒ 这张画布没有归属，丢掉
+        return (Int)0;
+    }
+    SkiaContext *ctx = found->second;
+    std::lock_guard<std::mutex> ctxLock(ctx->mutex);
+    int handle = g_nextCanvasHandle++;
+    ctx->slots[handle] = slot;
+    g_canvases[handle] = CanvasEntry{ctx, slot};
     return (Int)handle;
 }
 
 void php_drift_skia_canvas_destroy(Int canvas) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    std::map<int, SkiaSlot *>::iterator it = g_slots.find((int)canvas);
-    if (it == g_slots.end()) {
+    // 锁序：画布表写锁（移除表项）→ 上下文锁
+    std::unique_lock<std::shared_mutex> canvasTable(g_canvasTableMutex);
+    std::unordered_map<int, CanvasEntry>::iterator it = g_canvases.find((int)canvas);
+    if (it == g_canvases.end()) {
         return;   // 对 0 与未知句柄幂等
     }
-    // ★ 不进 delete，进复用缓存：下一帧同尺寸 create 直接取走（`26` §5.4 修法 3）。
+    SkiaContext *ctx = it->second.ctx;
+    SkiaSlot *slot = it->second.slot;
+    std::lock_guard<std::mutex> ctxLock(ctx->mutex);
+    ctx->slots.erase((int)canvas);
+    g_canvases.erase(it);
+    // ★ 不进 delete，进本上下文的复用缓存：下一帧同尺寸 create 直接取走（`26` §5.4 修法 3）。
     //   缓存只留 1 个 —— 已有不同尺寸的占用就先释放它。
-    if (g_recycleSlot != nullptr) {
-        delete g_recycleSlot;
+    if (ctx->recycleSlot != nullptr) {
+        delete ctx->recycleSlot;
     }
-    g_recycleSlot = it->second;
-    g_recycleW = it->second->bitmap.width();
-    g_recycleH = it->second->bitmap.height();
-    g_slots.erase(it);
+    ctx->recycleSlot = slot;
+    ctx->recycleW = slot->bitmap.width();
+    ctx->recycleH = slot->bitmap.height();
 }
 
 // ══════════════════════════════════════════════════════════════ 裁剪 ══
@@ -376,8 +527,8 @@ void php_drift_skia_canvas_destroy(Int canvas) {
  *   软边会让"边界上一个像素的半透明残留"出现在溢出检测的截图里。
  */
 void php_drift_skia_push_clip(Int canvas, Float x, Float y, Float w, Float h) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkCanvas *c = canvasFor(canvas);
+    CanvasAccess access = acquireCanvas(canvas);
+    SkCanvas *c = access ? access.slot->canvas.get() : NULL;
     if (c == NULL) {
         return;
     }
@@ -386,8 +537,8 @@ void php_drift_skia_push_clip(Int canvas, Float x, Float y, Float w, Float h) {
 }
 
 void php_drift_skia_pop_clip(Int canvas) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkCanvas *c = canvasFor(canvas);
+    CanvasAccess access = acquireCanvas(canvas);
+    SkCanvas *c = access ? access.slot->canvas.get() : NULL;
     if (c != NULL) {
         c->restore();
     }
@@ -406,8 +557,8 @@ static uint32_t readU32Le(const unsigned char *p) {
  * 与 `pop_clip()` 配对；`count = 0` ⇒ 空区域（裁光）。
  */
 void php_drift_skia_push_clip_region(Int canvas, Int count, String rects) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkCanvas *c = canvasFor(canvas);
+    CanvasAccess access = acquireCanvas(canvas);
+    SkCanvas *c = access ? access.slot->canvas.get() : NULL;
     if (c == NULL) {
         return;
     }
@@ -437,24 +588,24 @@ void php_drift_skia_push_clip_region(Int canvas, Int count, String rects) {
 //   `draw_paragraph` 只收 (x, y)，字号与字形位图在 C++ 侧决定。
 
 void php_drift_skia_save(Int canvas) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkCanvas *c = canvasFor(canvas);
+    CanvasAccess access = acquireCanvas(canvas);
+    SkCanvas *c = access ? access.slot->canvas.get() : NULL;
     if (c != NULL) {
         c->save();
     }
 }
 
 void php_drift_skia_restore(Int canvas) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkCanvas *c = canvasFor(canvas);
+    CanvasAccess access = acquireCanvas(canvas);
+    SkCanvas *c = access ? access.slot->canvas.get() : NULL;
     if (c != NULL) {
         c->restore();
     }
 }
 
 void php_drift_skia_translate(Int canvas, Float dx, Float dy) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkCanvas *c = canvasFor(canvas);
+    CanvasAccess access = acquireCanvas(canvas);
+    SkCanvas *c = access ? access.slot->canvas.get() : NULL;
     if (c != NULL) {
         c->translate((SkScalar)dx, (SkScalar)dy);
     }
@@ -473,8 +624,8 @@ void php_drift_skia_concat(
     Float mtx,
     Float mty
 ) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkCanvas *cv = canvasFor(canvas);
+    CanvasAccess access = acquireCanvas(canvas);
+    SkCanvas *cv = access ? access.slot->canvas.get() : NULL;
     if (cv == NULL) {
         return;
     }
@@ -506,8 +657,8 @@ void php_drift_skia_draw_rect(
     Bool stroke,
     Float strokeWidth
 ) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkiaSlot *slot = slotFor(canvas);
+    CanvasAccess access = acquireCanvas(canvas);
+    SkiaSlot *slot = access.slot;
     SkCanvas *c = slot == NULL ? NULL : slot->canvas.get();
     if (c == NULL || w <= 0.0 || h <= 0.0) {
         return;
@@ -544,8 +695,8 @@ void php_drift_skia_draw_ellipse(
     Bool stroke,
     Float strokeWidth
 ) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkiaSlot *slot = slotFor(canvas);
+    CanvasAccess access = acquireCanvas(canvas);
+    SkiaSlot *slot = access.slot;
     SkCanvas *c = slot == NULL ? NULL : slot->canvas.get();
     if (c == NULL || w <= 0.0 || h <= 0.0) {
         return;
@@ -575,8 +726,8 @@ void php_drift_skia_draw_line(
     Int rgba,
     Float strokeWidth
 ) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkiaSlot *slot = slotFor(canvas);
+    CanvasAccess access = acquireCanvas(canvas);
+    SkiaSlot *slot = access.slot;
     SkCanvas *c = slot == NULL ? NULL : slot->canvas.get();
     if (c == NULL) {
         return;
@@ -638,8 +789,8 @@ Int php_drift_skia_draw_path(
     Bool stroke,
     Float strokeWidth
 ) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkiaSlot *slot = slotFor(canvas);
+    CanvasAccess access = acquireCanvas(canvas);
+    SkiaSlot *slot = access.slot;
     SkCanvas *c = slot == NULL ? NULL : slot->canvas.get();
     if (c == NULL || (int)count <= 0) {
         return 0;
@@ -666,11 +817,12 @@ Int php_drift_skia_draw_path(
 }
 
 // 设备资源表持有路径句柄：建一次 `SkPath`，之后按 id 直接画（渐变 / 虚线源由画布级
-// source 传入，按笔生效）。释放由 PHP 表逐出 / 设备释放驱动。
-static std::unordered_map<int, SkPath> g_paths;
-
-Bool php_drift_skia_store_path(Int pathId, Int count, String verbs, String coords) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
+// source 传入，按笔生效）。释放由 PHP 表逐出 / 设备释放驱动。表归上下文。
+Bool php_drift_skia_store_path(Int context, Int pathId, Int count, String verbs, String coords) {
+    ContextAccess access = acquireContext(context);
+    if (!access) {
+        return (Bool)false;
+    }
     if ((int)count <= 0) {
         return (Bool)false;
     }
@@ -681,7 +833,7 @@ Bool php_drift_skia_store_path(Int pathId, Int count, String verbs, String coord
     if (path.countPoints() <= 0) {
         return (Bool)false;
     }
-    g_paths[(int)pathId] = path;
+    access.ctx->paths[(int)pathId] = path;
     return (Bool)true;
 }
 
@@ -692,14 +844,14 @@ Bool php_drift_skia_draw_stored_path(
     Bool stroke,
     Float strokeWidth
 ) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkiaSlot *slot = slotFor(canvas);
+    CanvasAccess access = acquireCanvas(canvas);
+    SkiaSlot *slot = access.slot;
     SkCanvas *c = slot == NULL ? NULL : slot->canvas.get();
     if (c == NULL) {
         return (Bool)false;
     }
-    std::unordered_map<int, SkPath>::iterator found = g_paths.find((int)pathId);
-    if (found == g_paths.end()) {
+    std::unordered_map<int, SkPath>::iterator found = access.ctx->paths.find((int)pathId);
+    if (found == access.ctx->paths.end()) {
         return (Bool)false;
     }
 
@@ -717,9 +869,12 @@ Bool php_drift_skia_draw_stored_path(
     return (Bool)true;
 }
 
-void php_drift_skia_release_path(Int pathId) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    g_paths.erase((int)pathId);
+void php_drift_skia_release_path(Int context, Int pathId) {
+    ContextAccess access = acquireContext(context);
+    if (!access) {
+        return;
+    }
+    access.ctx->paths.erase((int)pathId);
 }
 
 /**
@@ -728,15 +883,21 @@ void php_drift_skia_release_path(Int pathId) {
 // ── 图像身份缓存 ───────────────────────────────────────────────────────────
 // 同一 `ImageHandle` 跨帧被画：上传一次 `SkImage`，命中只传几何。
 // 预算、LRU 与释放由 PHP 设备资源表统一管理（`ImageResource`）；桥只按 id 存取。
-static std::unordered_map<int, sk_sp<SkImage>> g_images;
+// 表归上下文（每窗口各自上传、各自释放）。
 
-void php_drift_skia_release_image(Int id) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    g_images.erase((int)id);
+void php_drift_skia_release_image(Int context, Int id) {
+    ContextAccess access = acquireContext(context);
+    if (!access) {
+        return;
+    }
+    access.ctx->images.erase((int)id);
 }
 
-void php_drift_skia_image_upload(Int id, String rgba, Int w, Int h) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
+void php_drift_skia_image_upload(Int context, Int id, String rgba, Int w, Int h) {
+    ContextAccess access = acquireContext(context);
+    if (!access) {
+        return;
+    }
     const int iw = (int)w;
     const int ih = (int)h;
     if (iw <= 0 || ih <= 0) {
@@ -746,7 +907,7 @@ void php_drift_skia_image_upload(Int id, String rgba, Int w, Int h) {
     if ((size_t)rgba.length() < need) {
         return;   // 像素数不足 ⇒ 整幅错位（与 ImageHandle 构造期校验同判据）
     }
-    if (g_images.find((int)id) != g_images.end()) {
+    if (access.ctx->images.find((int)id) != access.ctx->images.end()) {
         return;
     }
 
@@ -756,7 +917,7 @@ void php_drift_skia_image_upload(Int id, String rgba, Int w, Int h) {
     if (!img) {
         return;
     }
-    g_images[(int)id] = img;
+    access.ctx->images[(int)id] = img;
 }
 
 Bool php_drift_skia_draw_image(
@@ -766,13 +927,13 @@ Bool php_drift_skia_draw_image(
     Float dx, Float dy, Float dw, Float dh,
     Bool hasSrc
 ) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkCanvas *c = canvasFor(canvas);
+    CanvasAccess access = acquireCanvas(canvas);
+    SkCanvas *c = access ? access.slot->canvas.get() : NULL;
     if (c == NULL) {
         return (Bool)false;
     }
-    std::unordered_map<int, sk_sp<SkImage>>::iterator found = g_images.find((int)id);
-    if (found == g_images.end() || !found->second) {
+    std::unordered_map<int, sk_sp<SkImage>>::iterator found = access.ctx->images.find((int)id);
+    if (found == access.ctx->images.end() || !found->second) {
         return (Bool)false;   // 未上传：调用方 upload 后重试
     }
 
@@ -818,7 +979,8 @@ struct ShadowMask {
     uint64_t lastUsed;
 };
 
-// 渲染在主线程；这个缓存不跨线程共享（改多线程渲染时要加锁或按线程分表）。
+// 阴影遮罩是 (w, h, radius, sigma, color) 的纯函数缓存，跨上下文共享；自己的锁。
+std::mutex g_shadowMutex;
 std::vector<ShadowMask> g_shadowMasks;
 size_t g_shadowMaskBytes = 0;
 uint64_t g_shadowClock = 0;
@@ -935,8 +1097,8 @@ void php_drift_skia_draw_shadow(
     Float x, Float y, Float w, Float h,
     Int argb, Float radius, Float dx, Float dy, Float blur
 ) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkiaSlot *slot = slotFor(canvas);
+    CanvasAccess access = acquireCanvas(canvas);
+    SkiaSlot *slot = access.slot;
     SkCanvas *c = slot == NULL ? NULL : slot->canvas.get();
     if (c == NULL || w <= 0.0 || h <= 0.0) {
         return;
@@ -986,28 +1148,46 @@ void php_drift_skia_draw_shadow(
     }
 
     sk_sp<SkImage> mask;
-    for (size_t i = 0; i < g_shadowMasks.size(); i++) {
-        if (g_shadowMasks[i].key == key) {
-            mask = g_shadowMasks[i].image;
-            g_shadowMasks[i].lastUsed = ++g_shadowClock;
-            break;
+    {
+        std::lock_guard<std::mutex> shadowLock(g_shadowMutex);
+        for (size_t i = 0; i < g_shadowMasks.size(); i++) {
+            if (g_shadowMasks[i].key == key) {
+                mask = g_shadowMasks[i].image;
+                g_shadowMasks[i].lastUsed = ++g_shadowClock;
+                break;
+            }
         }
     }
     if (mask == nullptr) {
-        mask = buildShadowMask(iw, ih, (SkScalar)radius, sigma, pad, color);
-        if (mask == nullptr) {
+        // 锁外建（离屏表面分配 + 高斯模糊较慢，不该挡别的窗口画阴影），建完回锁内去重插入：
+        // 并发两线程同时 miss 同一形状 ⇒ 只留先插入的那张，后到的直接复用它（不重复占预算）。
+        sk_sp<SkImage> built = buildShadowMask(iw, ih, (SkScalar)radius, sigma, pad, color);
+        if (built == nullptr) {
             // 建不出离屏表面（内存/尺寸极端）⇒ 这一帧按老路画，不丢阴影
             drawShadowDirect(c, (SkScalar)x, (SkScalar)y, (SkScalar)w, (SkScalar)h,
                              color, (SkScalar)radius, (SkScalar)dx, (SkScalar)dy, (SkScalar)sigma);
             return;
         }
-        evictShadowMasks(bytes);
-        ShadowMask entry;
-        entry.key = key;
-        entry.image = mask;
-        entry.lastUsed = ++g_shadowClock;
-        g_shadowMasks.push_back(entry);
-        g_shadowMaskBytes += bytes;
+        std::lock_guard<std::mutex> shadowLock(g_shadowMutex);
+        bool found = false;
+        for (size_t i = 0; i < g_shadowMasks.size(); i++) {
+            if (g_shadowMasks[i].key == key) {
+                mask = g_shadowMasks[i].image;
+                g_shadowMasks[i].lastUsed = ++g_shadowClock;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            evictShadowMasks(bytes);
+            ShadowMask entry;
+            entry.key = key;
+            entry.image = built;
+            entry.lastUsed = ++g_shadowClock;
+            g_shadowMasks.push_back(entry);
+            g_shadowMaskBytes += bytes;
+            mask = built;
+        }
     }
 
     // 图像给像素、画笔不参与混合（像素里已经是 premul 的阴影色）。
@@ -1029,8 +1209,8 @@ void php_drift_skia_draw_shadow(
  *   不污染那两条栈（W8 的 saveDepth/clipDepth 不覆盖层深，由调用方配对）。
  */
 void php_drift_skia_push_layer(Int canvas, Float opacity) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkCanvas *c = canvasFor(canvas);
+    CanvasAccess access = acquireCanvas(canvas);
+    SkCanvas *c = access ? access.slot->canvas.get() : NULL;
     if (c == NULL) {
         return;
     }
@@ -1042,8 +1222,8 @@ void php_drift_skia_push_layer(Int canvas, Float opacity) {
 }
 
 void php_drift_skia_pop_layer(Int canvas) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkCanvas *c = canvasFor(canvas);
+    CanvasAccess access = acquireCanvas(canvas);
+    SkCanvas *c = access ? access.slot->canvas.get() : NULL;
     if (c != NULL) {
         c->restore();
     }
@@ -1053,15 +1233,14 @@ void php_drift_skia_pop_layer(Int canvas) {
 // ★ 不走 `read_pixels`：那条路把 alpha 钉成 0xFF（贴屏口径）。层位图要保留透明，
 //   所以在桥侧把位图拷成 `SkImage`，按 id 登记；`draw_layer_image` 按设备像素
 //   1:1 合成（最近邻，位置是整数设备像素），`release_layer_image` 在缓存淘汰时
-//   释放。id 与预算由 PHP 的 `RasterCache` 管，本桥只按号存取。
-static std::unordered_map<int, sk_sp<SkImage>> g_layerImages;
+//   释放。id 与预算由 PHP 的 `RasterCache` 管，本桥只按号存取。表归上下文。
 
 Bool php_drift_skia_canvas_snapshot_image(Int canvas, Int imageId) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkiaSlot *slot = slotFor(canvas);
-    if (slot == NULL) {
+    CanvasAccess access = acquireCanvas(canvas);
+    if (!access) {
         return false;
     }
+    SkiaSlot *slot = access.slot;
     SkPixmap pm;
     if (!slot->bitmap.peekPixels(&pm)) {
         return false;
@@ -1070,27 +1249,30 @@ Bool php_drift_skia_canvas_snapshot_image(Int canvas, Int imageId) {
     if (!img) {
         return false;
     }
-    g_layerImages[(int)imageId] = img;
+    access.ctx->layerImages[(int)imageId] = img;
     return true;
 }
 
 void php_drift_skia_draw_layer_image(Int canvas, Int imageId, Float x, Float y) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkCanvas *c = canvasFor(canvas);
+    CanvasAccess access = acquireCanvas(canvas);
+    SkCanvas *c = access ? access.slot->canvas.get() : NULL;
     if (c == NULL) {
         return;
     }
-    std::unordered_map<int, sk_sp<SkImage>>::iterator it = g_layerImages.find((int)imageId);
-    if (it == g_layerImages.end() || !it->second) {
+    std::unordered_map<int, sk_sp<SkImage>>::iterator it = access.ctx->layerImages.find((int)imageId);
+    if (it == access.ctx->layerImages.end() || !it->second) {
         return;
     }
     SkSamplingOptions sampling(SkFilterMode::kNearest);
     c->drawImage(it->second.get(), (SkScalar)x, (SkScalar)y, sampling, nullptr);
 }
 
-void php_drift_skia_release_layer_image(Int imageId) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    g_layerImages.erase((int)imageId);
+void php_drift_skia_release_layer_image(Int context, Int imageId) {
+    ContextAccess access = acquireContext(context);
+    if (!access) {
+        return;
+    }
+    access.ctx->layerImages.erase((int)imageId);
 }
 
 /**
@@ -1125,8 +1307,8 @@ void php_drift_skia_blur_backdrop(
     Float w,
     Float h
 ) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkCanvas *c = canvasFor(canvas);
+    CanvasAccess access = acquireCanvas(canvas);
+    SkCanvas *c = access ? access.slot->canvas.get() : NULL;
     const SkScalar s = (SkScalar)sigma;
     const SkScalar rw = (SkScalar)w;
     const SkScalar rh = (SkScalar)h;
@@ -1156,8 +1338,8 @@ void php_drift_skia_push_clip_path(
     String verbs,
     String coords
 ) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkCanvas *c = canvasFor(canvas);
+    CanvasAccess access = acquireCanvas(canvas);
+    SkCanvas *c = access ? access.slot->canvas.get() : NULL;
     if (c == NULL || (int)count <= 0) {
         return;
     }
@@ -1185,8 +1367,8 @@ void php_drift_skia_set_gradient(
     Int n, Int c0, Int c1, Int c2, Int c3,
     Float s0, Float s1, Float s2, Float s3
 ) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkiaSlot *slot = slotFor(handle);
+    CanvasAccess access = acquireCanvas(handle);
+    SkiaSlot *slot = access.slot;
     if (slot == NULL) {
         return;
     }
@@ -1244,8 +1426,8 @@ void php_drift_skia_set_gradient(
  *   填充挂 path effect 在 Skia 下行为未定义（不报错，画出来是错的）。
  */
 void php_drift_skia_set_dash(Int handle, Float on, Float off, Float phase) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkiaSlot *slot = slotFor(handle);
+    CanvasAccess access = acquireCanvas(handle);
+    SkiaSlot *slot = access.slot;
     if (slot == NULL) {
         return;
     }
@@ -1255,8 +1437,8 @@ void php_drift_skia_set_dash(Int handle, Float on, Float off, Float phase) {
 
 /** 清空画布当前源（每笔绘制后调用，避免源泄漏到下一笔）。 */
 void php_drift_skia_clear_source(Int handle) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkiaSlot *slot = slotFor(handle);
+    CanvasAccess access = acquireCanvas(handle);
+    SkiaSlot *slot = access.slot;
     if (slot == NULL) {
         return;
     }
@@ -1266,8 +1448,8 @@ void php_drift_skia_clear_source(Int handle) {
 
 /** 把矩形区域替换为底色（kSrc：替换而非混合，与 clear() 同语义）。 */
 void php_drift_skia_clear_rect(Int canvas, Float x, Float y, Float w, Float h, Int rgba) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkCanvas *c = canvasFor(canvas);
+    CanvasAccess access = acquireCanvas(canvas);
+    SkCanvas *c = access ? access.slot->canvas.get() : NULL;
     if (c == NULL || w <= 0.0f || h <= 0.0f) {
         return;
     }
@@ -1333,8 +1515,8 @@ void php_drift_skia_draw_glyphs(
     String data,
     Int count
 ) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkCanvas *c = canvasFor(canvas);
+    CanvasAccess access = acquireCanvas(canvas);
+    SkCanvas *c = access ? access.slot->canvas.get() : NULL;
     const int n = (int)count;
     if (c == NULL || n <= 0 || fontSize <= 0.0) {
         return;
@@ -1436,8 +1618,8 @@ void php_drift_skia_draw_glyphs_packed(
     Float originY,
     Float dpr
 ) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkCanvas *c = canvasFor(canvas);
+    CanvasAccess access = acquireCanvas(canvas);
+    SkCanvas *c = access ? access.slot->canvas.get() : NULL;
     const int n = (int)count;
     if (c == NULL || n <= 0 || fontSize <= 0.0 || dpr <= 0.0) {
         return;
@@ -1536,8 +1718,8 @@ void php_drift_skia_draw_glyphs_packed(
 // ══════════════════════════════════════════════════════════════ 取回像素 ══
 
 String php_drift_skia_read_pixels(Int canvas) {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
-    SkiaSlot *slot = slotFor(canvas);
+    CanvasAccess access = acquireCanvas(canvas);
+    SkiaSlot *slot = access.slot;
     if (slot == NULL) {
         return String();
     }
@@ -1584,10 +1766,10 @@ String php_drift_skia_read_pixels(Int canvas) {
 //
 // ★ 返回的指针在**下一次绘制或 destroy 之前**有效。调用方必须在同一帧内用完 ——
 //   直贴路径立刻拷进 `g_frame`（WM_PAINT 重贴缓存还要用），符合这个约束。
-// ★ 锁只保护到这里为止（取指针 + 尺寸）：释放后若别的线程对同一画布绘制/销毁，
-//   指针内容会变。当前唯一调用方是 UI 线程的 present（与绘制同线程串行）⇒ 安全；
-//   将来若出现并发绘制线程，需在此处锁内拷贝或改成调用方持画布级锁。
-//   拆 per-slot 锁也列为未来演进（见 g_skiaMutex 注释），现在单线程无争用不拆。
+// ★ 锁只保护到这里为止（取指针 + 尺寸）：返回后画布表读锁与上下文锁都已释放，
+//   若别的线程对同一画布绘制/销毁，指针内容会变。当前唯一调用方是 UI 线程的
+//   present（与绘制同线程串行）⇒ 安全；将来若出现并发绘制线程，需在此处锁内
+//   拷贝或改成调用方持画布级锁。
 extern "C" bool drift_skia_surface_pixels(
     int canvas,
     const unsigned char **data,
@@ -1595,15 +1777,15 @@ extern "C" bool drift_skia_surface_pixels(
     int *h,
     size_t *rowBytes)
 {
-    std::lock_guard<std::mutex> lock(g_skiaMutex);
     if (data == NULL || w == NULL || h == NULL || rowBytes == NULL) {
         return false;
     }
 
-    SkiaSlot *slot = slotFor(canvas);
-    if (slot == NULL) {
+    CanvasAccess access = acquireCanvas((Int)canvas);
+    if (!access) {
         return false;
     }
+    SkiaSlot *slot = access.slot;
 
     const int bw = slot->bitmap.width();
     const int bh = slot->bitmap.height();

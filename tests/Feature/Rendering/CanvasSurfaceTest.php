@@ -72,6 +72,7 @@ final class CanvasSurfaceTest extends SmokeTestCase
 
         $surface->discardFrame();
         check('CanvasSurface · discardFrame 释放 Skia 画布', \in_array('destroy', skiaCallOps(), true), \implode(',', skiaCallOps()));
+        check('CanvasSurface · discardFrame 保留上下文（下次建画布复用资源表）', skiaContextDestroyCount() === 0, (string) skiaContextDestroyCount());
         check('CanvasSurface · 丢弃后 handle 归零', !$canvas->isValid(), 'still valid');
 
         $surface->discardFrame();
@@ -114,16 +115,48 @@ final class CanvasSurfaceTest extends SmokeTestCase
         $surface->release();
         check('CanvasSurface · release 释放 Skia 画布', !$canvas->isValid(), 'still valid');
         check('CanvasSurface · release 清空光栅缓存', $surface->rasterCache()->count() === 0, (string) $surface->rasterCache()->count());
+        check('CanvasSurface · release 释放 Skia 上下文（资源表随窗口释放）', skiaContextDestroyCount() === 1, (string) skiaContextDestroyCount());
 
         $surface->release();
         check(
             'CanvasSurface · release 幂等（第二次不再释放）',
-            \count(\array_keys(skiaCallOps(), 'destroy', true)) === 1,
+            \count(\array_keys(skiaCallOps(), 'destroy', true)) === 1 && skiaContextDestroyCount() === 1,
             \implode(',', skiaCallOps()),
         );
         $rebuilt = $surface->beginFrame(16.0, DamageRegion::full());
         check('CanvasSurface · release 后再 beginFrame 重建画布', $rebuilt instanceof SkiaCanvas && $rebuilt !== $canvas);
         $surface->endFrame();
+        $surface->release();
+        check('CanvasSurface · 重建后再次 release 释放新上下文', skiaContextDestroyCount() === 2, (string) skiaContextDestroyCount());
+    }
+
+    public function testContextCreateFailureRetriesOnNextFrame(): void
+    {
+        skiaBridgeReset();
+        $GLOBALS['DRIFT_SMOKE_SKIA_FAIL_CONTEXT_CREATE'] = true;
+        $surface = new CanvasSurface(13, RenderBackend::Skia, new RecordingPresenter());
+        $surface->resize(64, 32, 1.0);
+
+        $failed = $surface->beginFrame(0.0);
+        check(
+            'CanvasSurface · 上下文建失败时画布无效（不崩）',
+            $failed instanceof SkiaCanvas && !$failed->isValid(),
+            $failed instanceof SkiaCanvas && $failed->isValid() ? 'valid' : 'not skia',
+        );
+        check('CanvasSurface · 上下文建失败记一次尝试', skiaContextCreateCount() === 1, (string) skiaContextCreateCount());
+        $surface->endFrame();
+
+        unset($GLOBALS['DRIFT_SMOKE_SKIA_FAIL_CONTEXT_CREATE']);
+        $recovered = $surface->beginFrame(16.0);
+        check(
+            'CanvasSurface · 下一帧重试上下文并恢复画布',
+            $recovered instanceof SkiaCanvas && $recovered->isValid() && $recovered !== $failed,
+            $recovered instanceof SkiaCanvas && $recovered->isValid() ? 'same canvas' : 'not valid',
+        );
+        check('CanvasSurface · 重试成功只多建一个上下文', skiaContextCreateCount() === 2, (string) skiaContextCreateCount());
+
+        $surface->release();
+        check('CanvasSurface · 恢复后的上下文随 release 释放', skiaContextDestroyCount() === 1, (string) skiaContextDestroyCount());
     }
 
     public function testWindowDestroyReleasesSurface(): void

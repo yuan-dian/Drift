@@ -13,6 +13,7 @@ use function drift_skia_release_path;
 final class PathResource implements DeviceResource
 {
     public function __construct(
+        public readonly int $context,
         public readonly int $pathId,
         public readonly int $bytes,
     ) {
@@ -25,8 +26,8 @@ final class PathResource implements DeviceResource
 
     public function release(): void
     {
-        if ($this->pathId !== 0 && \function_exists('drift_skia_release_path')) {
-            drift_skia_release_path($this->pathId);
+        if ($this->context !== 0 && $this->pathId !== 0 && \function_exists('drift_skia_release_path')) {
+            drift_skia_release_path($this->context, $this->pathId);
         }
     }
 }

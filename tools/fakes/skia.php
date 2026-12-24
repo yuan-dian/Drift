@@ -29,7 +29,23 @@ declare(strict_types=1);
 // ★ 两个开关只服务夹具：FAIL_CREATE 造"句柄 0"（H 用例）；
 //   SABOTAGE 把 draw_rect 的 x 篡改一格（量具反例自检）。
 if (!function_exists('drift_skia_canvas_create')) {
-    function drift_skia_canvas_create(int $width, int $height, int $backgroundRgba): int
+    function drift_skia_context_create(): int
+    {
+        $GLOBALS['DRIFT_SMOKE_SKIA_CONTEXT_CREATES'] =
+            (int) ($GLOBALS['DRIFT_SMOKE_SKIA_CONTEXT_CREATES'] ?? 0) + 1;
+        // 与 FAIL_CREATE 同口径：造"上下文句柄 0"（`CanvasSurface` 建失败后下一帧重试的判据用）
+        return empty($GLOBALS['DRIFT_SMOKE_SKIA_FAIL_CONTEXT_CREATE']) ? 1 : 0;
+    }
+
+    function drift_skia_context_destroy(int $context): void
+    {
+        // 不写进 DRIFT_SMOKE_SKIA_CALLS：多条既有判据拿它做整段精确序列
+        // （`['create', 'push_clip', …]`），上下文生命周期单独计数。
+        $GLOBALS['DRIFT_SMOKE_SKIA_CONTEXT_DESTROYS'] =
+            (int) ($GLOBALS['DRIFT_SMOKE_SKIA_CONTEXT_DESTROYS'] ?? 0) + 1;
+    }
+
+    function drift_skia_canvas_create(int $context, int $width, int $height, int $backgroundRgba): int
     {
         $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['create', $width, $height, $backgroundRgba];
         return empty($GLOBALS['DRIFT_SMOKE_SKIA_FAIL_CREATE']) ? 1 : 0;
@@ -233,7 +249,7 @@ if (!function_exists('drift_skia_canvas_create')) {
         return $count * 3;
     }
 
-    function drift_skia_store_path(int $pathId, int $count, string $verbs, string $coords): bool
+    function drift_skia_store_path(int $context, int $pathId, int $count, string $verbs, string $coords): bool
     {
         $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['store_path', $pathId, $count];
         $GLOBALS['DRIFT_SMOKE_SKIA_PATHS'][$pathId] = true;
@@ -254,19 +270,19 @@ if (!function_exists('drift_skia_canvas_create')) {
         return $hit;
     }
 
-    function drift_skia_release_path(int $pathId): void
+    function drift_skia_release_path(int $context, int $pathId): void
     {
         $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['release_path', $pathId];
         unset($GLOBALS['DRIFT_SMOKE_SKIA_PATHS'][$pathId]);
     }
 
-    function drift_skia_image_upload(int $id, string $rgba, int $width, int $height): void
+    function drift_skia_image_upload(int $context, int $id, string $rgba, int $width, int $height): void
     {
         $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['image_upload', $id, strlen($rgba), $width, $height];
         $GLOBALS['DRIFT_SMOKE_SKIA_IMAGES'][$id] = [$width, $height];
     }
 
-    function drift_skia_release_image(int $imageId): void
+    function drift_skia_release_image(int $context, int $imageId): void
     {
         $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['release_image', $imageId];
         unset($GLOBALS['DRIFT_SMOKE_SKIA_IMAGES'][$imageId]);
@@ -314,7 +330,7 @@ if (!function_exists('drift_skia_canvas_create')) {
         $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['draw_layer_image', $imageId, $x, $y];
     }
 
-    function drift_skia_release_layer_image(int $imageId): void
+    function drift_skia_release_layer_image(int $context, int $imageId): void
     {
         $GLOBALS['DRIFT_SMOKE_SKIA_CALLS'][] = ['release_layer_image', $imageId];
     }
@@ -355,6 +371,21 @@ function skiaBridgeReset(): void
     // 图像身份 / 路径 / 层位图缓存随之清空：不清理的话上一用例上传过的 id 会让本用例"命中"。
     $GLOBALS['DRIFT_SMOKE_SKIA_IMAGES'] = [];
     $GLOBALS['DRIFT_SMOKE_SKIA_PATHS'] = [];
+    $GLOBALS['DRIFT_SMOKE_SKIA_CONTEXT_DESTROYS'] = 0;
+    $GLOBALS['DRIFT_SMOKE_SKIA_CONTEXT_CREATES'] = 0;
+    unset($GLOBALS['DRIFT_SMOKE_SKIA_FAIL_CONTEXT_CREATE']);
+}
+
+/** 释放过的 Skia 上下文数（`skiaBridgeReset()` 归零；上下文生命周期断言用） */
+function skiaContextDestroyCount(): int
+{
+    return (int) ($GLOBALS['DRIFT_SMOKE_SKIA_CONTEXT_DESTROYS'] ?? 0);
+}
+
+/** 建过的 Skia 上下文数（`skiaBridgeReset()` 归零；建失败重试判据用） */
+function skiaContextCreateCount(): int
+{
+    return (int) ($GLOBALS['DRIFT_SMOKE_SKIA_CONTEXT_CREATES'] ?? 0);
 }
 
 /** @return list<array> 图像上传记录：[op, id, byteLen, width, height] */

@@ -56,6 +56,15 @@ final class SkiaCanvas implements SurfaceCanvas
     /** 0 = 创建失败（见类注释：静默跳过，不中止） */
     private int $handle = 0;
 
+    /** 所属上下文句柄（0 = 上下文无效，绘制静默跳过） */
+    private int $contextHandle = 0;
+
+    /** 所属上下文：`rasterizeTile()` 的临时画布共用同一份 */
+    private SkiaContext $context;
+
+    /** 本画布自建的上下文（`dispose()` 时一并释放）；共享上下文（表面注入）为 null */
+    private ?SkiaContext $ownedContext = null;
+
     private float $offsetX = 0.0;
     private float $offsetY = 0.0;
 
@@ -91,14 +100,26 @@ final class SkiaCanvas implements SurfaceCanvas
         ?Color $background = null,
         ?Scale $scale = null,
         private readonly ?RasterCache $rasterCache = null,
+        ?SkiaContext $context = null,
     ) {
         $this->scale = $scale ?? Scale::identity();
+
+        // 上下文：由表面注入（同表面的画布与临时瓦片画布共用），或自建并在 dispose 释放。
+        $ctx = $context;
+        if ($ctx === null) {
+            $ctx = SkiaContext::create();
+            $this->ownedContext = $ctx;
+        }
+        $this->context = $ctx;
+        $this->contextHandle = $ctx->handle();
 
         // 先落局部标量再传：三元分支里的属性读取会被推成 Variant，与 Int 形参不匹配。
         $bg = $background ?? Color::white();
         $argb = $bg->toArgb();
 
-        $this->handle = drift_skia_canvas_create($width, $height, $argb);
+        $this->handle = $this->contextHandle !== 0
+            ? drift_skia_canvas_create($this->contextHandle, $width, $height, $argb)
+            : 0;
     }
 
     public function width(): int
@@ -164,6 +185,14 @@ final class SkiaCanvas implements SurfaceCanvas
         if ($this->handle !== 0) {
             drift_skia_canvas_destroy($this->handle);
             $this->handle = 0;
+        }
+        // 画布已死，句柄一并归零：之后任何误用（store_path / image_upload / 临时瓦片）
+        // 都不会再拿着旧上下文号去调桥（`0` 在桥侧是"无效上下文"，静默跳过）。
+        $this->contextHandle = 0;
+        $owned = $this->ownedContext;
+        if ($owned !== null) {
+            $this->ownedContext = null;
+            $owned->dispose();
         }
     }
 
@@ -609,12 +638,12 @@ final class SkiaCanvas implements SurfaceCanvas
 
         [$count, $verbs, $coords] = $this->packPath($path);
         $pathId = self::$nextResourceImage++;
-        if (!drift_skia_store_path($pathId, $count, $verbs, $coords)) {
+        if (!drift_skia_store_path($this->contextHandle, $pathId, $count, $verbs, $coords)) {
             $this->drawSkiaPathBytes($count, $verbs, $coords, $argb, $paint, $widthPx);
 
             return;
         }
-        $resource = new PathResource($pathId, 64 + $count * 96);
+        $resource = new PathResource($this->contextHandle, $pathId, 64 + $count * 96);
         $stored = $cache->storePathResource($key, $resource);
         $this->drawSkiaStoredPath($resource, $argb, $paint, $widthPx);
         if (!$stored) {
@@ -692,8 +721,8 @@ final class SkiaCanvas implements SurfaceCanvas
             $stored = true;
             if ($resource === null) {
                 $imageId = self::$nextResourceImage++;
-                drift_skia_image_upload($imageId, $image->rgba(), $image->width, $image->height);
-                $resource = new ImageResource($imageId, $image->width, $image->height);
+                drift_skia_image_upload($this->contextHandle, $imageId, $image->rgba(), $image->width, $image->height);
+                $resource = new ImageResource($this->contextHandle, $imageId, $image->width, $image->height);
                 $stored = $cache->storeImageResource($key, $resource);
             }
             drift_skia_draw_image(
@@ -720,7 +749,7 @@ final class SkiaCanvas implements SurfaceCanvas
             $hasSrc,
         );
         if (!$drawn) {
-            drift_skia_image_upload($image->id(), $image->rgba(), $image->width, $image->height);
+            drift_skia_image_upload($this->contextHandle, $image->id(), $image->rgba(), $image->width, $image->height);
             drift_skia_draw_image(
                 $this->handle,
                 $image->id(),
@@ -848,7 +877,7 @@ final class SkiaCanvas implements SurfaceCanvas
     private function rasterizeTile(DisplayList $picture, int $dx0, int $dy0, int $dw, int $dh): ?RasterTile
     {
         $dpr = (float) $this->scale->dpr;
-        $tile = new self($dw, $dh, new Color(0, 0, 0, 0), $this->scale, $this->rasterCache);
+        $tile = new self($dw, $dh, new Color(0, 0, 0, 0), $this->scale, $this->rasterCache, $this->context);
         $handle = $tile->nativeHandle();
         if ($handle === null) {
             return null;
@@ -863,7 +892,7 @@ final class SkiaCanvas implements SurfaceCanvas
             return null;
         }
 
-        return new RasterTile($dw, $dh, false, '', $imageId);
+        return new RasterTile($dw, $dh, false, '', $imageId, $this->contextHandle);
     }
 
     /** 压入合成层（P4 · Optional）；不透明度无量纲，不与变换叠加 */

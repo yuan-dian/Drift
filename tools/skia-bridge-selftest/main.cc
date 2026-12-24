@@ -24,7 +24,9 @@ using namespace php;
 
 // ── 桥导出函数声明（与 cpp-src/skia/*.cc 的签名逐项一致）─────────────────
 
-Int php_drift_skia_canvas_create(Int width, Int height, Int backgroundRgba);
+Int php_drift_skia_context_create();
+void php_drift_skia_context_destroy(Int context);
+Int php_drift_skia_canvas_create(Int context, Int width, Int height, Int backgroundRgba);
 void php_drift_skia_canvas_destroy(Int canvas);
 void php_drift_skia_push_clip(Int canvas, Float x, Float y, Float w, Float h);
 void php_drift_skia_pop_clip(Int canvas);
@@ -38,12 +40,12 @@ void php_drift_skia_draw_ellipse(
     Int canvas, Float x, Float y, Float w, Float h, Int rgba, Bool stroke, Float strokeWidth);
 void php_drift_skia_draw_line(
     Int canvas, Float x1, Float y1, Float x2, Float y2, Int rgba, Float strokeWidth);
-Bool php_drift_skia_store_path(Int pathId, Int count, String verbs, String coords);
+Bool php_drift_skia_store_path(Int context, Int pathId, Int count, String verbs, String coords);
 Bool php_drift_skia_draw_stored_path(
     Int canvas, Int pathId, Int rgba, Bool stroke, Float strokeWidth);
-void php_drift_skia_release_path(Int pathId);
-void php_drift_skia_release_image(Int id);
-void php_drift_skia_image_upload(Int id, String rgba, Int w, Int h);
+void php_drift_skia_release_path(Int context, Int pathId);
+void php_drift_skia_release_image(Int context, Int id);
+void php_drift_skia_image_upload(Int context, Int id, String rgba, Int w, Int h);
 Bool php_drift_skia_draw_image(
     Int canvas, Int id,
     Float sx, Float sy, Float sw, Float sh,
@@ -55,7 +57,7 @@ void php_drift_skia_push_layer(Int canvas, Float opacity);
 void php_drift_skia_pop_layer(Int canvas);
 Bool php_drift_skia_canvas_snapshot_image(Int canvas, Int imageId);
 void php_drift_skia_draw_layer_image(Int canvas, Int imageId, Float x, Float y);
-void php_drift_skia_release_layer_image(Int imageId);
+void php_drift_skia_release_layer_image(Int context, Int imageId);
 void php_drift_skia_blur_backdrop(
     Int canvas, Float sigma, Float x, Float y, Float w, Float h);
 void php_drift_skia_set_gradient(
@@ -114,7 +116,7 @@ std::vector<unsigned char> capturePixels(int handle)
     return out;
 }
 
-void uploadPattern(int id, int seed)
+void uploadPattern(Int context, int id, int seed)
 {
     const int w = 8;
     const int h = 8;
@@ -128,7 +130,7 @@ void uploadPattern(int id, int seed)
             rgba[o + 3] = 0xFF;
         }
     }
-    php_drift_skia_image_upload(id, String(rgba), w, h);
+    php_drift_skia_image_upload(context, id, String(rgba), w, h);
 }
 
 // 固定几何：三角形（MOVE/LINE/LINE/CLOSE），与路径 id 无关
@@ -196,8 +198,15 @@ std::string legacyGlyphs(const std::vector<unsigned char> &shaped, float fontSiz
     return data;
 }
 
+/** 每个上下文各自种一份"共享资源"（跨上下文不共享表，只共享字体 / 阴影等纯函数缓存） */
+void seedSharedResources(Int context)
+{
+    uploadPattern(context, kSharedImageId, 99);
+    php_drift_skia_store_path(context, kSharedPathId, 4, triangleVerbs(), triangleCoords());
+}
+
 Frame renderFrame(
-    int handle, int tid, int iter,
+    int handle, Int context, int tid, int iter,
     const String &fontKey, const std::vector<unsigned char> &refShaped)
 {
     Frame frame;
@@ -219,17 +228,17 @@ Frame renderFrame(
     php_drift_skia_clear_source(handle);
 
     const Int pathId = 3000 + tid * 100 + (iter % 3);
-    php_drift_skia_store_path(pathId, 4, triangleVerbs(), triangleCoords());
+    php_drift_skia_store_path(context, pathId, 4, triangleVerbs(), triangleCoords());
     php_drift_skia_draw_stored_path(handle, pathId, 0xFF884422, false, 0);
     php_drift_skia_draw_stored_path(handle, kSharedPathId, 0xFF228844, true, 2);
-    php_drift_skia_release_path(pathId);
+    php_drift_skia_release_path(context, pathId);
 
     // 共享图像只读；每线程另有自己的上传/释放 id 制造表增删
     php_drift_skia_draw_image(handle, kSharedImageId, 0, 0, 8, 8, 120, 10, 16, 16, true);
     const Int imageId = 4000 + tid * 100 + (iter % 2);
-    uploadPattern(imageId, tid);
+    uploadPattern(context, imageId, tid);
     php_drift_skia_draw_image(handle, imageId, 0, 0, 8, 8, 120, 30, 16, 16, true);
-    php_drift_skia_release_image(imageId);
+    php_drift_skia_release_image(context, imageId);
 
     php_drift_skia_draw_shadow(
         handle, 20, 20, 60, 30, 0x55000000, 4, 2, 2, 4 + (float)(tid % 3) * 2.0f);
@@ -265,7 +274,7 @@ Frame renderFrame(
     const Int layerId = 5000 + tid * 100 + (iter % 2);
     php_drift_skia_canvas_snapshot_image(handle, layerId);
     php_drift_skia_draw_layer_image(handle, layerId, 0, 0);
-    php_drift_skia_release_layer_image(layerId);
+    php_drift_skia_release_layer_image(context, layerId);
 
     // 走一遍 read_pixels（与 surface_pixels 同源；只验长度）
     const String raw = php_drift_skia_read_pixels(handle);
@@ -299,20 +308,23 @@ int main(int argc, char **argv)
     const std::string fontPath = argv[1];
     const String fontKey("ttf:0::" + fontPath);
 
-    // 共享资源（所有线程只读）
-    uploadPattern(kSharedImageId, 99);
-    php_drift_skia_store_path(kSharedPathId, 4, triangleVerbs(), triangleCoords());
-
-    // 串行参考
+    // 串行参考：每线程一个独立上下文（上下文之间不共享画布 / 资源表）
     std::vector<Frame> refs((size_t)kThreads);
     for (int tid = 0; tid < kThreads; tid++) {
-        const Int handle = php_drift_skia_canvas_create(kWidth, kHeight, 0xFFFFFFFF);
+        const Int context = php_drift_skia_context_create();
+        if (context == 0) {
+            std::fprintf(stderr, "串行参考：创建上下文失败（tid=%d）\n", tid);
+            return 1;
+        }
+        seedSharedResources(context);
+        const Int handle = php_drift_skia_canvas_create(context, kWidth, kHeight, 0xFFFFFFFF);
         if (handle == 0) {
             std::fprintf(stderr, "串行参考：创建画布失败（tid=%d）\n", tid);
             return 1;
         }
-        refs[(size_t)tid] = renderFrame(handle, tid, 0, fontKey, {});
+        refs[(size_t)tid] = renderFrame(handle, context, tid, 0, fontKey, {});
         php_drift_skia_canvas_destroy(handle);
+        php_drift_skia_context_destroy(context);
         if (refs[(size_t)tid].pixels.size() != (size_t)kWidth * (size_t)kHeight * 4u) {
             std::fprintf(stderr, "串行参考：取像素失败（tid=%d）\n", tid);
             return 1;
@@ -326,9 +338,11 @@ int main(int argc, char **argv)
     // 传统 draw_glyphs 参考
     std::vector<unsigned char> legacyRef;
     {
-        const Int handle = php_drift_skia_canvas_create(kWidth, kHeight, 0xFFFFFFFF);
+        const Int context = php_drift_skia_context_create();
+        const Int handle = php_drift_skia_canvas_create(context, kWidth, kHeight, 0xFFFFFFFF);
         legacyRef = renderLegacyGlyphs(handle, fontKey, refs[0].shaped);
         php_drift_skia_canvas_destroy(handle);
+        php_drift_skia_context_destroy(context);
     }
 
     std::atomic<int> failures{0};
@@ -348,13 +362,21 @@ int main(int argc, char **argv)
     threads.reserve(kThreads);
     for (int tid = 0; tid < kThreads; tid++) {
         threads.emplace_back([&, tid]() {
+            // 每线程自己的上下文：并发创建/销毁画布与资源表都在上下文内，
+            // 跨线程共享的只有字体面 / 文本字体面 / 阴影遮罩这些纯函数缓存。
+            const Int context = php_drift_skia_context_create();
+            if (context == 0) {
+                fail("线程创建上下文失败 tid=" + std::to_string(tid));
+                return;
+            }
+            seedSharedResources(context);
             for (int iter = 0; iter < kIterations; iter++) {
-                const Int handle = php_drift_skia_canvas_create(kWidth, kHeight, 0xFFFFFFFF);
+                const Int handle = php_drift_skia_canvas_create(context, kWidth, kHeight, 0xFFFFFFFF);
                 if (handle == 0) {
                     fail("线程创建画布失败 tid=" + std::to_string(tid) + " iter=" + std::to_string(iter));
                     return;
                 }
-                Frame frame = renderFrame(handle, tid, iter, fontKey, refs[(size_t)tid].shaped);
+                Frame frame = renderFrame(handle, context, tid, iter, fontKey, refs[(size_t)tid].shaped);
                 if (frame.shaped != refs[(size_t)tid].shaped) {
                     fail("整形输出不一致 tid=" + std::to_string(tid) + " iter=" + std::to_string(iter));
                 }
@@ -364,7 +386,7 @@ int main(int argc, char **argv)
                 }
                 php_drift_skia_canvas_destroy(handle);
 
-                const Int legacyHandle = php_drift_skia_canvas_create(kWidth, kHeight, 0xFFFFFFFF);
+                const Int legacyHandle = php_drift_skia_canvas_create(context, kWidth, kHeight, 0xFFFFFFFF);
                 const std::vector<unsigned char> legacy =
                     renderLegacyGlyphs(legacyHandle, fontKey, refs[(size_t)tid].shaped);
                 if (legacy != legacyRef) {
@@ -373,6 +395,7 @@ int main(int argc, char **argv)
                 php_drift_skia_canvas_destroy(legacyHandle);
                 iterations.fetch_add(1);
             }
+            php_drift_skia_context_destroy(context);
         });
     }
     for (std::thread &thread : threads) {
