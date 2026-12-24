@@ -141,6 +141,12 @@ final class IoPoller
             if ($watcher['owner'] === null && $owner !== null) {
                 $this->watchers[$token]['owner'] = $owner;
                 $watcher['owner'] = $owner;
+                // ★ 认领即补登记关窗清理：与有主 `watch()`（见上）同一条 onClose。
+                //   漏了它，纯靠认领的窗关闭时 `releaseOwner()` 不会触发，这条 watcher
+                //   滞留在进程级表里、owner 指向死管线 ⇒ `watchCount()` 恒 > 0 ⇒
+                //   `hasPolledAsync()` 恒真 ⇒ 帧时钟永不休息（且该条永不被派发）。
+                //   `onClose()` 按 $source 去重，重复认领/已有主 watcher 时登记仍只一次。
+                $owner->onClose($this, [$this, 'releaseOwner']);
             }
             if ($watcher['owner'] === null || $watcher['owner'] === $owner) {
                 $mine[] = $watcher;

@@ -147,6 +147,35 @@ final class IoPollerTest extends SmokeTestCase
         $this->flushChecks();
     }
 
+    public function testAdoptedWatcherIsDroppedWhenAdoptingWindowCloses(): void
+    {
+        [$self, $peer] = $this->pair();
+        $poller = new IoPoller();
+        Diagnostics::reset();
+        // 无活跃窗口上下文 ⇒ watch() 真正走无主分支，**不**登记 onClose。
+        //   这样"认领窗关闭即摘"只能靠 poll() 认领时补登记，变异自证才有效。
+        $prev = self::swapCurrent(null);
+        try {
+            $poller->watch($self, false, static function (): void {
+            });
+            $live = new Pipeline();
+            self::swapCurrent($live);
+            $poller->poll();   // 首个轮询它的窗认领
+            check('认领后监听仍登记', $poller->watchCount() === 1, 'count=' . $poller->watchCount());
+
+            // ★ 认领即补登记 onClose：纯靠认领的窗关闭时也就地摘掉，不靠"存活窗下一次 poll"。
+            //   漏了它 watchCount 恒 > 0 ⇒ hasPolledAsync() 恒真 ⇒ 帧时钟永不休息。
+            $live->close();
+            check('认领窗关闭即摘（不滞留死管线上的监听）', $poller->watchCount() === 0, 'count=' . $poller->watchCount());
+        } finally {
+            self::swapCurrent($prev);
+            \fclose($self);
+            \fclose($peer);
+        }
+
+        $this->flushChecks();
+    }
+
     public function testWatchWithoutOwnerReportsDegradedAndDoesNotCreateDefaultPipeline(): void
     {
         [$self, $peer] = $this->pair();
