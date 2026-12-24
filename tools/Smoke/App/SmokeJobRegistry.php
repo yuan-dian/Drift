@@ -30,6 +30,9 @@ final class SmokeJobRegistry
             'smoke.progress' => static function (array $args): Job {
                 return new NamedProgressJob((int) ($args['steps'] ?? 4), (int) ($args['stepMs'] ?? 30));
             },
+            'smoke.echo' => static function (array $args): Job {
+                return new NamedEchoJob((string) ($args['text'] ?? ''));
+            },
         ];
     }
 }

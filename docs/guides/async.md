@@ -83,6 +83,8 @@ final class FetchUsersJob implements NamedJob, TimedJob
 
 `SyncTaskHost` 是默认后端，永远可用；同步耗时超过阈值只报一次诊断，提示用 `ProcessTaskHost` 换掉。它的诚实边界是"大响应会短暂停顿、`loading` 对用户不可见"，不要靠先广播一次 `loading` 来假装异步。
 
+`ProcessTaskHost` 的 JSONL 管道是**非阻塞流式**的：单帧在预算内循环读回复（块 64KB），大参数经每 worker 的 outbox 按字节续写，不阻塞 UI 线程 —— 大结果 / 大参数的延迟由帧预算决定，不按"每帧固定 8KB"线性摊开。
+
 提交策略由 `TaskDispatch` 显式表达：`sync()` 在当前栈跑任务本体，`reject()` 明确不跑并返回 `rejected`，`background($host)` 交给端口。`Application::submit()` 从 `AppScope` 读策略；要覆盖时用 `submitWith(TaskDispatch, Job)`。三条路返回同一种 `Future`，失败一律落成 `rejected`。
 
 ## Future：组合、失败与进度

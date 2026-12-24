@@ -22,15 +22,30 @@ use Drift\Errors;
  */
 final class ProcessTaskHost implements TaskHost
 {
-    /** 一次最多读多少字节（8K ≈ 几十条回复，够一帧消化） */
-    private const int READ_CHUNK = 8192;
+    /**
+     * 一次最多读多少字节（64K ≈ 数百条小回复，或大半条大回复）。
+     *
+     * ★ 不再按"每帧只读一块"做吞吐限制：帧预算限制的是**本帧花多少时间**，
+     *   不是一次能搬多少字节（旧值 8K 让 1MB 回复摊成 ~128 帧 ≈ 2s）。
+     */
+    private const int READ_CHUNK = 65536;
+
+    /**
+     * 单次 drain() 里每个 worker 最多读几块（硬上限 4MB / 帧 / worker）。
+     *
+     * 预算是软闸（deadline）；这个上限防「无限预算」（测试直调 `drain(null)`）
+     * 时被持续产出的 worker 拖住整帧。
+     */
+    private const int MAX_READ_CHUNKS = 64;
 
     /**
      * 在跑的 worker 池。
      *
      * 索引自增、不重用：否则老 worker 的迟到回复会被算到新 worker 头上（错误归属错乱）。
      *
-     * @var array<int, array{proc: mixed, in: mixed, out: mixed, err: mixed, buffer: string, stderr: string}>
+     * `outbox` = 还没写进 stdin 的字节（非阻塞写 + 部分写续写；见 `pumpOutbox()`）。
+     *
+     * @var array<int, array{proc: mixed, in: mixed, out: mixed, err: mixed, buffer: string, stderr: string, outbox: string}>
      */
     private array $workers = [];
 
@@ -480,8 +495,10 @@ final class ProcessTaskHost implements TaskHost
             return null;
         }
 
-        // stdout / stderr 必须非阻塞：drain() 每帧只看一眼，绝不等待。
-        // stdin 保持阻塞写（每个 worker 在途 ≤ 1 条 ⇒ 管道永不写满）。
+        // 三条管道都必须非阻塞：drain() 每帧只看一眼，绝不等待。
+        // ★ stdin 不能阻塞写：单条 JSON 行超过管道缓冲（Windows socketpair ~64KB）时
+        //   `fwrite` 会卡住 UI 线程（帧停顿），worker 卡死时更会永久挂住 —— 余量进 outbox。
+        stream_set_blocking($pipes[0], false);
         stream_set_blocking($pipes[1], false);
         stream_set_blocking($pipes[2], false);
 
@@ -493,6 +510,7 @@ final class ProcessTaskHost implements TaskHost
             'err' => $pipes[2],
             'buffer' => '',
             'stderr' => '',
+            'outbox' => '',
         ];
 
         return $index;
@@ -531,6 +549,11 @@ final class ProcessTaskHost implements TaskHost
      */
     private function flush(): void
     {
+        // 先把上帧没写完的 outbox 续上（非阻塞：写不动就留着，下帧再试）。
+        foreach (array_keys($this->workers) as $index) {
+            $this->pumpOutbox($index);
+        }
+
         while ($this->queue !== []) {
             $index = $this->pickIdle();
             if ($index === null) {
@@ -554,6 +577,38 @@ final class ProcessTaskHost implements TaskHost
     }
 
     /**
+     * 把 worker 的 outbox 尽量写进 stdin（非阻塞）；返回 false = 管道写失败（由 reap 收尸）。
+     *
+     * ★ 部分写必须按字节续写（`substr($pending, $written)`）：重新编码或丢弃都会
+     *   破坏 JSONL 行协议（粘包 / 截断，worker 侧整行解析失败）。
+     * ★ `fwrite` 返回 0 = 管道暂时满（EAGAIN），保留 outbox 下帧再试，不算失败。
+     */
+    private function pumpOutbox(int $index): bool
+    {
+        $worker = $this->workers[$index] ?? null;
+        if ($worker === null) {
+            return false;
+        }
+
+        $pending = $worker['outbox'];
+        if ($pending === '') {
+            return true;
+        }
+
+        $written = @fwrite($worker['in'], $pending);
+        if ($written === false) {
+            $this->workers[$index]['outbox'] = '';
+
+            return false;
+        }
+        if ($written > 0) {
+            $this->workers[$index]['outbox'] = (string) \substr($pending, $written);
+        }
+
+        return true;
+    }
+
+    /**
      * 往指定 worker 写一行；成功则记进在途表。
      *
      * @param array{id: int, name: string, line: string, future: Future, limitMs: int} $item
@@ -565,11 +620,14 @@ final class ProcessTaskHost implements TaskHost
             return false;
         }
 
-        $written = @fwrite($worker['in'], $item['line'] . "\n");
-        if ($written === false || $written === 0) {
-            return false;
+        // 非阻塞写：整行先入 outbox，再尽力冲刷；写不完的留给下一帧 flush()。
+        // ★ 不能阻塞等管道腾空：UI 线程阻塞 = 整窗卡帧；大参数 / 卡死的 worker 都会触发。
+        // ★ 入队即记 inflight：worker 从这一刻起算忙（pickIdle 不再派第二条）⇒
+        //   outbox 里至多是一条未写完的行；超时计时也从这一刻起。
+        $this->workers[$index]['outbox'] .= $item['line'] . "\n";
+        if (!$this->pumpOutbox($index)) {
+            return false;   // 管道断了：条目回队首，worker 由 reap() 收尸
         }
-        @fflush($worker['in']);
 
         $startedAt = \hrtime(true);
         $this->inflight[$item['id']] = [
@@ -617,37 +675,42 @@ final class ProcessTaskHost implements TaskHost
                 }
             }
 
-            // 超预算 ⇒ 这一帧完全不碰 out：不读、不切行、不交付，剩余留管道 / buffer 下一帧继续。
-            //   这里用 continue 而非 return：后面 worker 还有 stderr 要读，return 会一起跳过。
-            if ($deadline > 0 && \hrtime(true) >= $deadline) {
-                continue;
-            }
-
-            $read = [$worker['out']];
-            $write = [];
-            $except = [];
-            if ((int) @stream_select($read, $write, $except, 0) === 0) {
-                continue;
-            }
-
-            $chunk = fread($worker['out'], self::READ_CHUNK);
-            if ($chunk === false || $chunk === '') {
-                // EOF 不在这里结算：进程退出由同一帧的 reap() 用 proc_get_status 看到
-                // （实测两者同一轮询内到达，见 docs/guides/async.md §8）。
-                continue;
-            }
-
-            $this->workers[$index]['buffer'] .= $chunk;
-
-            while (($pos = strpos($this->workers[$index]['buffer'], "\n")) !== false) {
-                // 行与行之间也要检查：一个 8KB 块可能含几十行，块内就把预算烧完，停在行边界 ⇒ 下一帧直接切。
+            // ★ 预算内**循环读**到管道空 / EOF / 预算耗尽 / 硬上限：
+            //   每帧只读一块会让大回复按「字节数 / 块大小」摊成几十上百帧
+            //   （8KB/帧时 1MB ≈ 128 帧 ≈ 2s）—— 帧预算限制的是**本帧花多少时间**，
+            //   不是一次能搬多少字节。超预算时 break 出本 worker，外层继续读后面 worker 的 stderr。
+            for ($chunks = 0; $chunks < self::MAX_READ_CHUNKS; $chunks++) {
                 if ($deadline > 0 && \hrtime(true) >= $deadline) {
                     break;
                 }
 
-                $line = substr($this->workers[$index]['buffer'], 0, $pos);
-                $this->workers[$index]['buffer'] = substr($this->workers[$index]['buffer'], $pos + 1);
-                $this->deliver($line, $onEach);
+                $read = [$this->workers[$index]['out']];
+                $write = [];
+                $except = [];
+                if ((int) @stream_select($read, $write, $except, 0) === 0) {
+                    break;
+                }
+
+                $chunk = fread($this->workers[$index]['out'], self::READ_CHUNK);
+                if ($chunk === false || $chunk === '') {
+                    // EOF 不在这里结算：进程退出由同一帧的 reap() 用 proc_get_status 看到
+                    // （实测两者同一轮询内到达，见 docs/guides/async.md §8）。
+                    break;
+                }
+
+                $this->workers[$index]['buffer'] .= $chunk;
+
+                while (($pos = strpos($this->workers[$index]['buffer'], "\n")) !== false) {
+                    // 行与行之间也要检查：一个 64KB 块可能含几十行，块内就把预算烧完，
+                    // 停在行边界（未切完的留在 buffer）⇒ 下一帧继续。
+                    if ($deadline > 0 && \hrtime(true) >= $deadline) {
+                        break 2;
+                    }
+
+                    $line = substr($this->workers[$index]['buffer'], 0, $pos);
+                    $this->workers[$index]['buffer'] = substr($this->workers[$index]['buffer'], $pos + 1);
+                    $this->deliver($line, $onEach);
+                }
             }
         }
     }
