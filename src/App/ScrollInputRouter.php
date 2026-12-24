@@ -23,7 +23,7 @@ use Drift\Widget\States;
  * ★ **滚动条不是子盒**（`paint()` 画的胶囊，命中测试看不见它）⇒ **整条轨道**上的按下都不派发给内容：
  *   落在 thumb 上起拖动，落在空白处翻一页。`beginBarPress()` 返回 true = 吞掉（调用方直接 return）。
  *   只认 thumb 时轨道是个洞：点表格右缘会选中格子、点按钮右缘会激活按钮，且什么都不报。
- * ★ 只经 `FocusReadHost` 的 `focus()` 摸宿主持位链：滚轮与滚动条命中都是纯函数式（root / focus 由调用方传入），只有 `revealFocused()` 要读当前焦点。**不要** `TextEditingHost` —— 这里从不碰剪贴板。
+ * ★ 只经 `FocusReadHost` 的 `focus()` 摸宿主持位链：滚轮与滚动条命中都是纯函数式（root / focus 由调用方传入），只有 `revealFocused()` 要读当前焦点。**不要** `InputHost` —— 这里从不碰剪贴板。
  * @internal S1 的拆分片，同 `FocusManager` —— 不是应用契约
  */
 final class ScrollInputRouter

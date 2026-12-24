@@ -17,7 +17,7 @@ namespace Drift\App;
  * ★ `taskHost()` **不在 host 口子上**：它是应用级资源归 `AppScope`，由 `attach()` 递进来 ——
  *   放在 host 上等于允许"每个窗口问出自己的那个"（两套队列）。
  *
- * @internal S1 的拆分片接口，同 `TextEditingHost` / `InputHost` / `OverlayHost` —— 不是应用契约
+ * @internal S1 的拆分片接口，同 `InputHost` / `OverlayHost` —— 不是应用契约
  */
 interface PumpHostHost
 {

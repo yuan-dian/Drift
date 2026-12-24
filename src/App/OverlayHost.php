@@ -18,7 +18,7 @@ use Drift\Widget\Element;
  * ```
  *
  * ★ **为什么是 getter 而不是构造期传值**：焦点 / 根都是"挂载后才有、重建会换"
- *   的状态（同 `TextEditingHost` / `InputHost` 第 4/6 步立的口径）—— 构造期传
+ *   的状态（同 `InputHost` 第 4/6 步立的口径）—— 构造期传
  *   一份副本就会陈旧。
  * ★ **为什么 `after` / `cancelAfter` 也走 host**：定时器队列是宿主的帧循环资产
  *   （`tickTimers()` 在 Application 里），片只表达"排一个 / 撤一个"的意图，
@@ -26,7 +26,7 @@ use Drift\Widget\Element;
  * ★ **浮层栈不在这里**：由 `OverlayManager` 自持，`OverlayLayout` / `InputRouter`
  *   都经 `OverlayManager::overlays()` 现读 —— 宿主收窄成这 6 个口子。
  *
- * @internal S1 的拆分片接口，同 `TextEditingHost` / `InputHost` —— 不是应用契约
+ * @internal S1 的拆分片接口，同 `InputHost` —— 不是应用契约
  */
 interface OverlayHost
 {

@@ -17,7 +17,7 @@ use Drift\Widget\States;
 /**
  * **文本编辑三侧的桥**：IME 光标 / 指针框选 / 编辑命令。三侧共用"焦点里在编辑的输入框"这一个判据（`editingText()`）。
  *
- * 片只经 `TextEditingHost` 摸宿主（焦点链 + 剪贴板），不建焦点、不持平台、只读。
+ * 片只经 `InputHost` 的焦点与剪贴板口子摸宿主（输入域端口），不建焦点、不持平台、只读。
  * `$textSelect` 只记 State 不记盒：盒每步现取（`textSelectBox()`），缓存会拿上一帧几何算这一帧偏移。
  *
  * @internal S1 的拆分片，同 `FocusManager` —— 不是应用契约
@@ -27,7 +27,7 @@ final class TextEditingBridge
     /** 进行中的指针框选手势（`null` = 没有）。只记 State 不记盒（见 `textSelectBox()`）。 */
     private ?EditableText $textSelect = null;
 
-    public function __construct(private TextEditingHost $host)
+    public function __construct(private InputHost $host)
     {
     }
 

@@ -26,9 +26,7 @@ use Drift\Layout\RenderBox;
 use Drift\Layout\LayoutTolerance;
 use Drift\Layout\RenderScrollView;
 use Drift\Rendering\Canvas;
-use Drift\Rendering\ColorToken;
 use Drift\Rendering\FrameStage;
-use Drift\Rendering\Paint;
 use Drift\Rendering\RenderSurface;
 use Drift\Rendering\SurfaceProfile;
 use Drift\Text\TextMetricsProvider;
@@ -41,7 +39,6 @@ use Drift\Widget\Interaction\FocusHost;
 use Drift\Widget\Modal;
 use Drift\Widget\Snackbar;
 use Drift\Widget\State;
-use Drift\Widget\States;
 use Drift\Widget\Widget;
 use Drift\Widget\WindowSize;
 
@@ -116,37 +113,14 @@ final class AppShell
     /** 调试装饰：高亮 / 检查器叠加 / 帧出口快照 / 录制器绑定（一个窗口一份）。 */
     private readonly DebugRuntime $debug;
 
-    /** 连续超预算的帧数（0 = 本帧在预算内） */
-    private int $overBudgetStreak = 0;
+    /** 帧预算与耗时记账（一个窗口一份）。 */
+    private readonly FrameBudgetMeter $budget;
 
-    /** 是否处于"超预算"状态（连续 {@see Application::OVER_BUDGET_FRAMES} 帧超了 ⇒ true） */
-    private bool $overBudget = false;
+    /** 动画调度：活跃表 / 全树发现 / 帧序号（一个窗口一份）。 */
+    private readonly AnimationScheduler $animations;
 
-    /** 当前帧周期（毫秒；预算 / 诊断随刷新率缩放，默认 60Hz） */
-    private float $frameBudgetMs = Application::BUDGET_MS;
-
-    /** 最近一帧的耗时（毫秒；0 = 还没量过） */
-    private float $frameCostMs = 0.0;
-
-    /** 观测到的最差一帧（毫秒） */
-    private float $worstFrameMs = 0.0;
-
-    /** 上一帧有没有动画在跑。只读消费者：`continueFrame()` 的续跑节奏、语义推送的档位。 */
-    private bool $animating = false;
-
-    /**
-     * 动效活跃表：本帧需要被 tick 的节点，顺序无关。
-     * 存 `Element` 而非 `RenderBox`：盒每次重建被换新，`renderObject()` 才指向当前盒。
-     *
-     * @var list<Element>
-     */
-    private array $activeTicks = [];
-
-    /** 累计访问过的节点数（只增；测试按次数断言，时间是噪声）。 */
-    private int $animationVisits = 0;
-
-    /** 每帧自增的序列号 —— `State::tickFrameStamped` 用它做同帧幂等（迟到挂载补 tick 用） */
-    private int $frameSerial = 0;
+    /** 命令分发：树内冒泡 + 应用级注册表 + 菜单收口（一个窗口一份）。 */
+    private readonly CommandBubbler $commands;
 
     /**
      * 本帧执行过的段名（`FramePhase` 关时为 `null`）。段名由 `stage()` 推进。
@@ -196,16 +170,19 @@ final class AppShell
         // 绝不能串到别的窗口去。
         $this->router = CommandRouter::make($this->scope->commands());
 
+        $this->budget = new FrameBudgetMeter();
+        $this->animations = new AnimationScheduler($this->pipeline, fn(): array => $this->treeRoots());
+
         // 各片只经对应的窄适配器摸壳（接口契约在片那侧），不把整个 AppShell 递出去。
-        $textHost = new ShellTextEditingHost($this);
-        $this->textEditing = new TextEditingBridge($textHost);
+        $inputHost = new ShellInputHost($this);
+        $this->textEditing = new TextEditingBridge($inputHost);
 
         $this->scrollInput = new ScrollInputRouter(new ShellFocusHost($this));
 
         // 建在 input 之前（它收本片做片间组合），也建在 overlayLayout 之前（布局片经它读栈）。
         $this->overlayHost = new OverlayManager(new ShellOverlayHost($this));
+        $this->commands = new CommandBubbler($this->router, $this->overlayHost);
 
-        $inputHost = new ShellInputHost($this);
         // 后建：收 scrollInput / textEditing / overlayHost 做片间组合。
         $this->input = new InputRouter(
             $inputHost,
@@ -722,7 +699,7 @@ final class AppShell
         $this->lastTimestampMs = $timestampMs;
 
         // `State::tickFrameStamped` 用它识别"本帧已推进过的状态"。
-        $this->frameSerial++;
+        $this->animations->beginFrame();
 
         // 段名与分段计时同源：两者都只经 `stage()` 推一次，手写两份必漂。
         $this->frameTrace = FramePhase::begin();
@@ -731,10 +708,9 @@ final class AppShell
         // ①~③ 外部数据先到，回调里 setState 的脏标记由紧随的 settle 消费。
         $this->runPumps($timestampMs);
 
-        // ④ 同理。busy 在帧末 `continueFrame()` 里转成 `scheduleNextFrame()`；`stage()` 返回
-        // `mixed`，这里把类型收敛回 `bool`。
-        $this->animating = (bool) $this->stage(FrameStage::TICK_ANIMATIONS, function () use ($timestampMs): bool {
-            return $this->tickAnimations($timestampMs);
+        // ④ 同理。busy 在帧末 `continueFrame()` 里转成 `scheduleNextFrame()`。
+        $this->stage(FrameStage::TICK_ANIMATIONS, function () use ($timestampMs): void {
+            $this->animations->tick($timestampMs);
         });
 
         // 零视口 = 没有像素可画，不是内容放不下：拿 `tight(0,0)` 布局会让 Text 每字一行，
@@ -786,7 +762,7 @@ final class AppShell
             // 顺序即语义（A81）：焦点环是应用自己的绘制（非调试时也在），跟着内容算；
             // 快照必须落在**任何调试标记之前**，否则底图记的是"我上一秒点了谁"；
             // 调试叠加压在最上层，只上屏、不进图。
-            $this->paintFocusRing($canvas);
+            $this->interaction->paintRing($canvas, $this->theme());
             $this->debug->capture($canvas);
             $this->noteOverlayDrawn($this->debug->paint($canvas, $overlayBefore));
         }));
@@ -801,22 +777,7 @@ final class AppShell
         // 从未被 tick ⇒ `$animating` 为假 ⇒ 帧时钟不上膛 ⇒ 之后没输入就永远静止。
         // 只 tick 登记表（其他 State 已在 ④ 访问过），并跳过已卸载的。
         $this->stage(FrameStage::TICK_LATE_MOUNT, function () use ($timestampMs): void {
-            foreach ($this->pipeline->takeMounted() as $mountedState) {
-                $mountedElement = $mountedState->element();
-                if ($mountedElement === null || !$mountedElement->isActive()) {
-                    continue;
-                }
-
-                if ($mountedState->tickFrameStamped($timestampMs, $this->frameSerial)) {
-                    $this->animating = true;
-
-                    // 已在动就必须进活跃表，否则下一帧只走表、没人再 tick 它，动画停在第一帧。
-                    if (!$mountedElement->isAnimationActive()) {
-                        $mountedElement->markAnimationActive(true);
-                        $this->activeTicks[] = $mountedElement;
-                    }
-                }
-            }
+            $this->animations->tickLateMounts($timestampMs);
         });
 
         // 每帧重建焦点链：settle 可能换掉子树，旧链会握着已移除的 Element（按键静默丢给死节点）。
@@ -954,7 +915,7 @@ final class AppShell
         }
 
         // 浮层进出场与控件动画同等对待：都靠"下一帧"推进，不排就停在半透明。
-        if ($this->animating || $this->overlayHost->isAnimating() || $this->pumps->hasPolledAsync()) {
+        if ($this->animations->isAnimating() || $this->overlayHost->isAnimating() || $this->pumps->hasPolledAsync()) {
             $this->pipeline->scheduleNextFrame();
         }
 
@@ -1065,7 +1026,7 @@ final class AppShell
                 $this->lastTimestampMs,
                 $this->overlayHost->overlays()->all(),
                 function (Canvas $canvas) use ($target): void {
-                    $this->paintFocusRing($canvas);
+                    $this->interaction->paintRing($canvas, $this->theme());
                     // ★ 拖动帧**不拍照**：这条路没有 `beginFrame/endFrame`，录制器帧号
                     //   停在上一帧，而布局已经按新尺寸排完 ⇒ 拍出来的图配上一帧的框，
                     //   就是"底图与线框错位"。宁可在拖动期间不动底图。
@@ -1194,13 +1155,13 @@ final class AppShell
     public function frameStats(): FrameStats
     {
         return new FrameStats(
-            $this->frameSerial,
-            $this->frameCostMs,
-            $this->worstFrameMs,
-            $this->overBudget,
+            $this->animations->frameSerial(),
+            $this->budget->costMs(),
+            $this->budget->worstMs(),
+            $this->budget->isOverBudget(),
             $this->zeroViewportFrames,
-            $this->animationVisits,
-            \count($this->activeTicks),
+            $this->animations->animationVisits(),
+            $this->animations->activeCount(),
             $this->devFacts ?? [],
         );
     }
@@ -1208,70 +1169,18 @@ final class AppShell
     /** 当前帧预算（毫秒）：帧时钟按刷新率写入，直调默认 60Hz。 */
     public function setFrameBudgetMs(float $budgetMs): void
     {
-        if (\is_finite($budgetMs) && $budgetMs > 0.0) {
-            $this->frameBudgetMs = $budgetMs;
-        }
+        $this->budget->setBudgetMs($budgetMs);
     }
 
     public function frameBudgetMs(): float
     {
-        return $this->frameBudgetMs;
+        return $this->budget->budgetMs();
     }
 
     /** 记一次帧耗时（诊断 / 语义推送节流的输入） */
     public function noteFrameCost(float $milliseconds): void
     {
-        // 量坏了（NaN / 负值）⇒ 不立超预算：一次坏样本会把语义推送白白节流几帧。
-        if (!\is_finite($milliseconds) || $milliseconds < 0.0) {
-            return;
-        }
-
-        $this->frameCostMs = $milliseconds;
-        if ($milliseconds > $this->worstFrameMs) {
-            $this->worstFrameMs = $milliseconds;
-        }
-
-        if ($milliseconds <= $this->frameBudgetMs) {
-            $this->overBudgetStreak = 0;
-            $this->overBudget = false;
-
-            return;
-        }
-
-        $this->overBudgetStreak++;
-        $this->overBudget = $this->overBudgetStreak >= Application::OVER_BUDGET_FRAMES;
-
-        // 只在刚立起来的那一帧报：每帧报一次会把只有 100 条的环形缓冲刷满。
-        if ($this->overBudgetStreak === Application::OVER_BUDGET_FRAMES) {
-            Errors::report(sprintf(
-                '连续 %d 帧超过 %.1fms 预算（本帧 %.1fms，最差 %.1fms）'
-                    . ' ⇒ 语义推送降到每 4 帧一次（焦点变化仍立即推）。'
-                    . "\n" . '耗时预算分组：%s —— 超了先砍语义推送，layout / paint / present 永不砍（`06` §3.3）。'
-                    . "\n" . '修法：① 打开分段计时看哪一段超了；'
-                    . '② 检查本帧是否 rebuild 了整棵子树（动画应该用 setCompose 而不是 markDirty）。',
-                Application::OVER_BUDGET_FRAMES,
-                $this->frameBudgetMs,
-                $milliseconds,
-                $this->worstFrameMs,
-                self::stageBudgetText($this->frameBudgetMs),
-            ), Errors::DIAGNOSTIC);
-        }
-    }
-
-
-
-
-
-    /** 耗时预算分组拼成一行（诊断文案用；60Hz 基表按当前周期缩放） */
-    private static function stageBudgetText(float $budgetMs): string
-    {
-        $scale = $budgetMs / Application::BUDGET_MS;
-        $parts = [];
-        foreach (Application::STAGE_BUDGET_MS as $name => $ms) {
-            $parts[] = sprintf('%s %.1f', (string) $name, $ms * $scale);
-        }
-
-        return implode(' / ', $parts);
+        $this->budget->noteFrameCost($milliseconds);
     }
 
     /**
@@ -1287,167 +1196,13 @@ final class AppShell
     /** @internal 语义片的宿主口子：帧内是否还有动画在跑 */
     public function isAnimating(): bool
     {
-        return $this->animating;
+        return $this->animations->isAnimating();
     }
 
     public function isOverBudget(): bool
     {
-        return $this->overBudget;
+        return $this->budget->isOverBudget();
     }
-
-    /**
-     * 推进本帧的动画，回答还有没有动画在跑。
-     *
-     * ★ 浮层是第二棵树：只走 `$root` 的话菜单里的 Spinner 永远不转，且不报错。
-     *
-     * ★ 两条路径一帧只走一条：全树发现用于首帧 / 结构变化 / 悬停切换，其余帧
-     *   只走活跃表（O(在动节点)，通常 0–5）。绝不能两条都走 —— 盒的
-     *   `tickAnimations()` 没有帧戳，同一帧推两次就是动画快进一帧；所以是 if / return。
-     */
-    private function tickAnimations(float $timestampMs): bool
-    {
-        // ★ 队列必须**每帧消费**：走全扫时它被全扫覆盖（取走丢弃），走表时并入。
-        //   漏消费 ⇒ 下一帧重复入表 ⇒ 同一个盒被推进两次。
-        if ($this->pipeline->takeAnimationScan()) {
-            $this->pipeline->takeActiveAnimations();
-
-            return $this->collectActiveAnimations($timestampMs);
-        }
-
-        return $this->updateActiveAnimations($timestampMs);
-    }
-
-    /**
-     * 全树发现：重建活跃表，并回答"还有人在动吗"。
-     *
-     * ★ 每一棵树都要走（根 + 每个浮层）—— 见 `tickAnimations()` 的第一条。
-     */
-    private function collectActiveAnimations(float $timestampMs): bool
-    {
-        // ★ 不是"并入"而是**重写**：全扫看得到整棵树，它给出的表才是完整答案。
-        //   并入会让已停止的旧表项永远留着（出表只发生在 tick 返回 false 的那一帧，
-        //   而全扫帧里它们未必被问到 —— 它们可能已不在树里）。
-        $this->activeTicks = [];
-
-        $busy = false;
-
-        foreach ($this->treeRoots() as $element) {
-            if ($this->scanSubtree($element, $timestampMs)) {
-                $busy = true;
-            }
-        }
-
-        return $busy;
-    }
-
-    /**
-     * `collectActiveAnimations()` 的递归体。
-     *
-     * ★ **不许短路**：即使已经知道 `$busy` 为真，兄弟子树里的动画也必须收到这一帧，
-     *   否则"整棵树里只推进第一个动画"——现象是多个 Spinner 只有一个在转。
-     *
-     * ★ **标记位与表必须同一个真理**：全扫是唯一"重写全表"的地方，所以它也是唯一
-     *   把标记位写成 `false` 的地方 —— 队列被丢弃的那些节点靠这里对齐（它们的标记
-     *   位已在 `State::markDirty()` 里置 true，但没进表；不在这里清回来，它们以后
-     *   再 `setState` 就不会重新入队了）。
-     *
-     * ★ 返回值而不是 `bool &$busy` 出参：**tpc 不支持"按引用传固定类型的标量参数"**
-     *   （`Cannot create a reference to variable ... of fixed type php::Bool`）。
-     *   闭包里的 `use (&$busy)` 它支持 —— 原 `tickSubtree()` 一直是这个形状。
-     */
-    private function scanSubtree(Element $element, float $timestampMs): bool
-    {
-        $busy = false;
-
-        $more = $this->tickElement($element, $timestampMs);
-        $element->markAnimationActive($more);
-
-        if ($more) {
-            $this->activeTicks[] = $element;
-            $busy = true;
-        }
-
-        $element->visitChildren(function (Element $child) use ($timestampMs, &$busy): void {
-            if ($this->scanSubtree($child, $timestampMs)) {
-                $busy = true;
-            }
-        });
-
-        return $busy;
-    }
-
-    /**
-     * 只走活跃表：合并新登记的，tick 表内的，停下的出表。
-     */
-    private function updateActiveAnimations(float $timestampMs): bool
-    {
-        // ① 把 `State::markDirty()` 报上来的并进来 —— O(新增)，不扫树。
-        //   ★ 不 `instanceof Element` 验证：App 层不得认 Widget 的具体类（I2 闸门），
-        //     而队列只有一个写者（`State`，它塞的是自己的 `element()`）⇒ 类型由
-        //     构造保证。放错的后果是当场 `Call to undefined method`，不是静默。
-        foreach ($this->pipeline->takeActiveAnimations() as $node) {
-            /** @var Element $node */
-            if ($node->isAnimationActive()) {
-                continue;
-            }
-            $node->markAnimationActive(true);
-            $this->activeTicks[] = $node;
-        }
-
-        // ② 只 tick 表里的人
-        $busy = false;
-        $next = [];
-
-        foreach ($this->activeTicks as $element) {
-            // ★ 卸载或**被 Offstage 摘出可见树**即出表（同 takeMounted() 的 isActive() 过滤）：
-            //   不跳过就是给隐藏页发帧 —— 动画在没人看时烧 CPU，切回来相位还跑完了。
-            if (!$element->isActive()) {
-                $element->markAnimationActive(false);
-                continue;
-            }
-
-            if ($this->tickElement($element, $timestampMs)) {
-                $next[] = $element;
-                $busy = true;
-                continue;
-            }
-
-            $element->markAnimationActive(false);
-        }
-
-        $this->activeTicks = $next;
-
-        return $busy;
-    }
-
-    /**
-     * 推进**一个**节点上的两处动画，回答"它还要下一帧吗"。
-     *
-     * ★ **State 与盒在同一次访问里推进**（`RenderObject::tickAnimations`）：
-     *   悬停过渡这类"盒态"动画住在 Render 层、不进 State，分开走两遍就是两次
-     *   O(树)。两处的 busy 在这里合成一个返回值，帧末 `continueFrame()` 据此
-     *   记一次 `scheduleNextFrame()`。
-     */
-    private function tickElement(Element $element, float $timestampMs): bool
-    {
-        ++$this->animationVisits;
-
-        $more = false;
-
-        $state = States::of($element);
-        if ($state !== null && $state->tickFrameStamped($timestampMs, $this->frameSerial)) {
-            $more = true;
-        }
-
-        $box = $element->renderObject();
-        if ($box !== null && $box->tickAnimations($timestampMs)) {
-            $more = true;
-        }
-
-        return $more;
-    }
-
-
 
     /** 非阻塞 I/O 轮询器（`null` = 未挂载）。 */
     public function io(): ?IoPoller
@@ -1592,35 +1347,6 @@ final class AppShell
     }
 
     /**
-     * 把焦点环画到最上层 —— 应用级叠加，不侵入任何控件。
-     *
-     * ★ 挂在 `Frame::run()` 的 afterPaint：树与浮层都画完之后再画，环才压在最上层。
-     * ★ 不做成 `Modifier` 或各控件自绘：盒状态跨重建会丢，给 `RenderObject` 注入
-     *   焦点查询也比这一处多。
-     * ★ 形状由盒回答（`outlineRadius()`），这里只决定画不画与颜色：主题 `Accent`
-     *   2px 外扩描边，圆角跟随控件。
-     */
-    private function paintFocusRing(Canvas $canvas): void
-    {
-        $focused = $this->interaction->ringTarget();
-
-        if ($focused === null) {
-            return;
-        }
-
-        $box = $focused->effectiveBox();
-
-        if ($box === null || !$box->hasSize()) {
-            return;
-        }
-
-        $box->paintOutline(
-            $canvas,
-            Paint::stroke($this->theme()->color(ColorToken::Accent), 2.0),
-        );
-    }
-
-    /**
      * 派发一条命令。
      *
      * ★ 树内冒泡优先于应用级注册表：页面最知道这条命令是不是它的，返回 true 就停。
@@ -1637,50 +1363,7 @@ final class AppShell
 
     private function dispatchInScope(string $name, ?CommandArg $arg): bool
     {
-        $arg ??= CommandArg::none();
-
-        if (!$this->router->enabled($name, $arg)) {
-            // 被拦要响亮：按了没反应且查不出原因是最难查的一类 bug。
-            // 提前 return 不清浮层 ⇒ 禁用菜单项点完菜单仍开着（与 WPF/Qt 同形）。
-            Errors::report(sprintf('命令 %s 当前不可用（门控拒绝）', $name), Errors::DIAGNOSTIC);
-
-            return false;
-        }
-
-        $root = $this->root;
-        $handled = false;
-
-        if ($root !== null && $this->bubble($root, $name, $arg)) {
-            $handled = true;
-        } else {
-            $handled = $this->router->dispatchRegistered($name, $arg);
-        }
-
-        // ★ 命令分发之后才关浮层 —— 菜单项的处理逻辑可能自己开关浮层，先关会把它关掉。
-        // ★ 模态不走这条：模态里的按钮派完命令后模态必须还在（"校验失败留在框里"
-        //   这种写法才做得到）；菜单则相反，点完就关。
-        if ($handled && $this->overlayHost->isMenuOpen() && !$this->overlayHost->isModalOpen()) {
-            $this->overlayHost->closeMenu();
-        }
-
-        return $handled;
-    }
-
-    /** 深度优先找第一个接得的 `State`（第 ①② 环） */
-    private function bubble(Element $element, string $name, CommandArg $arg): bool
-    {
-        if (States::of($element)?->handleCommand($name, $arg) === true) {
-            return true;
-        }
-
-        $accepted = false;
-        $element->visitChildren(function (Element $child) use ($name, $arg, &$accepted): void {
-            if (!$accepted && $this->bubble($child, $name, $arg)) {
-                $accepted = true;
-            }
-        });
-
-        return $accepted;
+        return $this->commands->dispatch($this->root, $name, $arg);
     }
 
     /**

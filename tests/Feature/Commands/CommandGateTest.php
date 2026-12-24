@@ -204,12 +204,13 @@ final class CommandGateTest extends TestCase
     public function testProductionWiring(): void
     {
         $root = dirname(__DIR__, 3);
-        // 门控接线住每窗口运行时（`AppShell`）；`Application` 只是转发门面。
+        // 门控与冒泡住命令分发协作者（`CommandBubbler`），注册住每窗口运行时（`AppShell`）。
         $application = (string) file_get_contents($root . '/src/App/AppShell.php');
+        $bubbler = (string) file_get_contents($root . '/src/App/CommandBubbler.php');
         $router = (string) file_get_contents($root . '/src/Commands/CommandRouter.php');
 
-        $enabled = strpos($application, '$this->router->enabled($name, $arg)');
-        $bubble = strpos($application, '$this->bubble($root, $name, $arg)');
+        $enabled = strpos($bubbler, '$this->router->enabled($name, $arg)');
+        $bubble = strpos($bubbler, '$this->bubble($root, $name, $arg)');
         self::assertNotFalse($enabled, 'dispatch() 必须查门控');
         self::assertNotFalse($bubble);
         self::assertLessThan($bubble, $enabled, '门控判定必须在冒泡之前');

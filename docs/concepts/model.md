@@ -82,7 +82,7 @@ flowchart LR
 
 ## 每窗口运行时
 
-`Application` 是应用声明与兼容门面：应用只覆写 `buildRoot()` / `title()` / `commands()` / 生命周期钩子。每窗口的根树、帧循环、焦点链、输入路由与浮层栈住 `AppShell`；它经 `Shell*Host` 窄适配器把宿主能力喂给各片（不直接实现片接口），应用代码不直接引用。
+`Application` 是应用声明与兼容门面：应用只覆写 `buildRoot()` / `title()` / `commands()` / 生命周期钩子。每窗口的根树、帧循环、焦点链、输入路由与浮层栈住 `AppShell`；帧预算（`FrameBudgetMeter`）、动画调度（`AnimationScheduler`）与命令分发（`CommandBubbler`）是壳的协作者，焦点环绘制归 `InteractionRuntime`。各片经 4 个按域收拢的宿主端口摸壳（输入域 `InputHost`、浮层域 `OverlayHost`、语义域 `SemanticsHost`、时钟域 `PumpHostHost`），只读焦点的片另收窄面 `FocusReadHost` —— 接口宽度就是能力授予；壳不直接实现片接口，应用代码不直接引用。
 
 `AppScope` 是进程级服务容器：主题、度量、端口、异步提交与窗口注册表。它不暴露 `frame()` / `attach()` / 输入与浮层入口，避免“能力门面”再长成第二个组合根。`Application` 对应用声明面保留一行转发到壳；四个可覆写能力（主题 / 度量 / 加速键 / 剪贴板）的默认实现直接读 `AppScope` —— 壳反过来调 `$app->theme()` 取覆写值，这里再转发壳就是无限递归。
 

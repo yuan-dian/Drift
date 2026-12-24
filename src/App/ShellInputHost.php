@@ -5,10 +5,11 @@ namespace Drift\App;
 
 use Drift\Commands\CommandArg;
 use Drift\Input\AcceleratorTable;
+use Drift\Platform\Clipboard;
 use Drift\Widget\Element;
 
 /**
- * `InputHost` 的窄适配器：输入路由 / 交互运行时只拿到焦点、根、命令派发与加速键表。
+ * `InputHost` 的窄适配器：输入域只拿到焦点、根、命令派发、加速键表与剪贴板。
  * @internal 片间接口，不是应用契约
  */
 final class ShellInputHost implements InputHost
@@ -35,5 +36,10 @@ final class ShellInputHost implements InputHost
     public function accelerators(): AcceleratorTable
     {
         return $this->shell->accelerators();
+    }
+
+    public function clipboard(): ?Clipboard
+    {
+        return $this->shell->clipboard();
     }
 }

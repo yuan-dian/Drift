@@ -10,6 +10,10 @@ use Drift\Input\KeyEvent;
 use Drift\Input\PointerEvent;
 use Drift\Input\ScrollEvent;
 use Drift\Input\TapTracker;
+use Drift\Rendering\Canvas;
+use Drift\Rendering\ColorToken;
+use Drift\Rendering\Paint;
+use Drift\Theme\ThemeData;
 use Drift\Widget\Element;
 
 /**
@@ -74,6 +78,35 @@ final class InteractionRuntime
     public function ringPending(?Element $element = null): bool
     {
         return ($element ?? $this->ringTarget()) !== $this->paintedRing;
+    }
+
+    /**
+     * 把焦点环画到最上层 —— 应用级叠加，不侵入任何控件。
+     *
+     * ★ 挂在 `Frame::run()` 的 afterPaint：树与浮层都画完之后再画，环才压在最上层。
+     * ★ 不做成 `Modifier` 或各控件自绘：盒状态跨重建会丢，给 `RenderObject` 注入
+     *   焦点查询也比这一处多。
+     * ★ 形状由盒回答（`outlineRadius()`），这里只决定画不画与颜色：主题 `Accent`
+     *   2px 外扩描边，圆角跟随控件。
+     */
+    public function paintRing(Canvas $canvas, ThemeData $theme): void
+    {
+        $focused = $this->ringTarget();
+
+        if ($focused === null) {
+            return;
+        }
+
+        $box = $focused->effectiveBox();
+
+        if ($box === null || !$box->hasSize()) {
+            return;
+        }
+
+        $box->paintOutline(
+            $canvas,
+            Paint::stroke($theme->color(ColorToken::Accent), 2.0),
+        );
     }
 
     /** 窗口失活：拖到一半切走时 up / leave 不会来，点击链同样断 */

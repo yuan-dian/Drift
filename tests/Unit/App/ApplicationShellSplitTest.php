@@ -3,10 +3,13 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Unit\App;
 
+use Drift\App\AnimationScheduler;
 use Drift\App\AppScope;
 use Drift\App\AppShell;
 use Drift\App\Application;
+use Drift\App\CommandBubbler;
 use Drift\App\DebugRuntime;
+use Drift\App\FrameBudgetMeter;
 use Drift\App\FocusReadHost;
 use Drift\App\FrameClock;
 use Drift\App\FrameDriver;
@@ -23,8 +26,6 @@ use Drift\App\ShellInputHost;
 use Drift\App\ShellOverlayHost;
 use Drift\App\ShellPumpHostHost;
 use Drift\App\ShellSemanticsHost;
-use Drift\App\ShellTextEditingHost;
-use Drift\App\TextEditingHost;
 use Drift\Dev\Smoke\App\ThemeApplication;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Geometry\BoxConstraints;
@@ -52,7 +53,6 @@ final class ApplicationShellSplitTest extends TestCase
 
         self::assertTrue($shell->isFinal());
         foreach ([
-            TextEditingHost::class => ShellTextEditingHost::class,
             InputHost::class => ShellInputHost::class,
             OverlayHost::class => ShellOverlayHost::class,
             PumpHostHost::class => ShellPumpHostHost::class,
@@ -67,10 +67,21 @@ final class ApplicationShellSplitTest extends TestCase
             self::assertFalse($app->implementsInterface($interface), $interface);
         }
 
-        // 滚动输入片只要焦点链、不要剪贴板：它收的适配器不能同时是 TextEditingHost
+        // 输入域合成了一个端口（含剪贴板），但滚动输入片仍只收只读焦点面：
+        //   接口宽度就是能力授予，它收的适配器不能同时是 InputHost。
+        $inputInterface = new \ReflectionClass(InputHost::class);
+        self::assertTrue($inputInterface->implementsInterface(FocusReadHost::class));
+        self::assertTrue($inputInterface->hasMethod('clipboard'), '输入域端口含剪贴板');
         self::assertFalse(
-            (new \ReflectionClass(ShellFocusHost::class))->implementsInterface(TextEditingHost::class),
+            (new \ReflectionClass(ShellFocusHost::class))->implementsInterface(InputHost::class),
             'ScrollInputRouter 的适配器不该带剪贴板口子',
+        );
+        $editingCtor = (new \ReflectionClass(\Drift\App\TextEditingBridge::class))->getConstructor();
+        self::assertNotNull($editingCtor);
+        self::assertSame(
+            InputHost::class,
+            (string) $editingCtor->getParameters()[0]->getType(),
+            'TextEditingBridge 走输入域端口',
         );
         $ctor = (new \ReflectionClass(ScrollInputRouter::class))->getConstructor();
         self::assertNotNull($ctor);
@@ -85,7 +96,7 @@ final class ApplicationShellSplitTest extends TestCase
         $router = (new \ReflectionProperty(AppShell::class, 'scrollInput'))->getValue($shellObj);
         $host = (new \ReflectionProperty(ScrollInputRouter::class, 'host'))->getValue($router);
         self::assertInstanceOf(ShellFocusHost::class, $host);
-        self::assertNotInstanceOf(TextEditingHost::class, $host);
+        self::assertNotInstanceOf(InputHost::class, $host);
 
         foreach (['root', 'frame', 'focus', 'pipeline'] as $property) {
             self::assertFalse($app->hasProperty($property), 'Application 不应再持 ' . $property);
@@ -345,6 +356,54 @@ final class ApplicationShellSplitTest extends TestCase
             self::assertInstanceOf(\ReflectionNamedType::class, $type);
             self::assertSame(FrameDriver::class, $type->getName(), 'FrameClock::' . $method . ' 只认 FrameDriver');
         }
+    }
+
+    /**
+     * 协作方边界：帧预算 / 动画调度 / 命令冒泡 / 焦点环各归其位。
+     *
+     * ★ 结构判据：搬出去的方法与字段回流，行为测试仍可能全绿（只要新协作者没被调用），
+     *   但下一次「顺手在壳里加个字段」会重新把逻辑拼回 1429 行。
+     */
+    #[Test]
+    public function testShellCollaboratorsOwnTheirConcerns(): void
+    {
+        $shell = new \ReflectionClass(AppShell::class);
+
+        foreach ([
+            'tickAnimations', 'collectActiveAnimations', 'scanSubtree', 'updateActiveAnimations', 'tickElement',
+            'stageBudgetText', 'paintFocusRing', 'bubble',
+        ] as $method) {
+            self::assertFalse($shell->hasMethod($method), 'AppShell 不应再含实现：' . $method);
+        }
+        foreach ([
+            'activeTicks', 'animationVisits', 'frameSerial', 'animating',
+            'overBudgetStreak', 'overBudget', 'frameBudgetMs', 'frameCostMs', 'worstFrameMs',
+        ] as $field) {
+            self::assertFalse($shell->hasProperty($field), 'AppShell 不应再持字段：' . $field);
+        }
+
+        $animations = new \ReflectionClass(AnimationScheduler::class);
+        self::assertTrue($animations->isFinal());
+        self::assertSame(2, $animations->getConstructor()?->getNumberOfParameters(), '动画调度只收管线与树根提供者');
+        foreach (['beginFrame', 'tick', 'tickLateMounts', 'isAnimating', 'frameSerial', 'animationVisits', 'activeCount'] as $method) {
+            self::assertTrue($animations->hasMethod($method), '动画调度应提供 ' . $method);
+        }
+
+        $budget = new \ReflectionClass(FrameBudgetMeter::class);
+        self::assertTrue($budget->isFinal());
+        self::assertSame(0, $budget->getConstructor()?->getNumberOfParameters() ?? 0, '预算计量不依赖壳');
+        foreach (['setBudgetMs', 'budgetMs', 'costMs', 'worstMs', 'noteFrameCost', 'isOverBudget'] as $method) {
+            self::assertTrue($budget->hasMethod($method), '预算计量应提供 ' . $method);
+        }
+
+        $commands = new \ReflectionClass(CommandBubbler::class);
+        self::assertTrue($commands->isFinal());
+        self::assertSame(2, $commands->getConstructor()?->getNumberOfParameters(), '命令分发只收注册表与浮层管理器');
+        self::assertTrue($commands->hasMethod('dispatch'));
+        self::assertTrue($commands->getMethod('bubble')->isPrivate(), '树内冒泡是内部细节');
+
+        $interaction = new \ReflectionClass(InteractionRuntime::class);
+        self::assertTrue($interaction->hasMethod('paintRing'), '焦点环绘制归交互片');
     }
 
 }
