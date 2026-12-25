@@ -92,7 +92,7 @@ final class RenderSlider extends RenderBox
      *
      * ★ 反馈色**必须比**：它是描述态（不进 `inheritRuntimeState()`），换主题时
      *   若只有 Hover / Pressed token 变，`SliderStyle` 可以完全相同 ⇒ 不比就会
-     *   一直用旧反馈色，且不报错。
+     *   一直用旧反馈色，且不报错。`setInteraction()` 自己比并标重绘。
      * ★ 值变化调 `markPaintChanged()`：不碰 `$size`、不标布局脏，但要保证这一帧
      *   真的重画（paint 门控的三条信号里至少动一条）。
      */
@@ -114,10 +114,7 @@ final class RenderSlider extends RenderBox
             return false;
         }
 
-        if (!self::sameColor($hoverOverlay, $this->interactionHover)
-            || !self::sameColor($pressedOverlay, $this->interactionPress)) {
-            $this->setInteraction($hoverOverlay, $pressedOverlay);
-        }
+        $this->setInteraction($hoverOverlay, $pressedOverlay);
 
         if ($value !== $this->value) {
             $this->value = $value;
@@ -125,15 +122,6 @@ final class RenderSlider extends RenderBox
         }
 
         return true;
-    }
-
-    private static function sameColor(?Color $a, ?Color $b): bool
-    {
-        if ($a === null || $b === null) {
-            return $a === $b;
-        }
-
-        return $a->equals($b);
     }
 
     protected function contentIntrinsicHeight(float $width): float

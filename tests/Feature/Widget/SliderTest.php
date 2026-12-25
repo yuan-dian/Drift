@@ -416,12 +416,14 @@ final class SliderTest extends SmokeTestCase
             $second instanceof RenderSlider ? \sprintf('%.3f', $second->fraction()) : 'box 类型不符',
         );
 
-        // 只改 Hover token 的主题：SliderStyle 逐字段不变 ⇒ 仍应复用，但反馈色要换。
+        // 只改 Hover token 的主题：SliderStyle 逐字段不变 ⇒ 仍应复用，但反馈色要换，且必须标重绘。
         $base = smokeContext();
         $theme = ThemeData::light()->withColor(
             ColorToken::Hover,
             ThemeData::dark()->color(ColorToken::Hover),
         );
+        $pipeline = $el->pipelineOf();
+        $pipeline->clearPendingPaint();
         $before = self::readInteractionHover($second);
         $el->applyContext(new BuildContext(320.0, 240.0, $theme, $base->metrics()));
         $third = $el->renderObject();
@@ -435,6 +437,11 @@ final class SliderTest extends SmokeTestCase
             'Slider 复用 · 只换 Hover 主题 ⇒ 盒里的反馈色跟着更新',
             $before !== null && $after !== null && !$before->equals($after),
             $before === null || $after === null ? '未读到反馈色' : ($before->equals($after) ? '仍是旧色' : '已换新色'),
+        );
+        check(
+            'Slider 复用 · 只换 Hover 主题 ⇒ 必须标重绘（否则光晕停在旧色）',
+            $pipeline->pendingPaint(),
+            'pendingPaint=' . \var_export($pipeline->pendingPaint(), true),
         );
     }
 

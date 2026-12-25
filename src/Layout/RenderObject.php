@@ -105,11 +105,29 @@ abstract class RenderObject
 
     protected ?Color $interactionPress = null;
 
-    /** @api 声明两相位反馈色；唯一写点。Layout 层只收值，不碰主题。 */
+    /** @api 声明两相位反馈色；唯一写点。值变且已绑管线时标重绘（构造期还没管线，由布局首帧覆盖）。 */
     public function setInteraction(?Color $hover, ?Color $pressed): void
     {
+        if (self::sameColor($hover, $this->interactionHover)
+            && self::sameColor($pressed, $this->interactionPress)) {
+            return;
+        }
+
         $this->interactionHover = $hover;
         $this->interactionPress = $pressed;
+
+        if ($this->pipelineRef !== null) {
+            $this->markPaintChanged();
+        }
+    }
+
+    private static function sameColor(?Color $a, ?Color $b): bool
+    {
+        if ($a === null || $b === null) {
+            return $a === $b;
+        }
+
+        return $a->equals($b);
     }
 
     /**
