@@ -12,7 +12,7 @@ use Drift\Dev\Tests\Support\SmokeTestCase;
 /**
  * `Http` 的**参数面**与**失败面**（2026-10-31）。
  *
- * ## 为什么这个文件一条网络都不发
+ * ## 为什么这个文件几乎不发网络
  *
  * `Http` 的价值全在"把一次阻塞往返变成两个说得清的结果"：要么 `HttpResponse`，
  * 要么 `HttpException`（带不带状态码分两档）。而这套判断里，**参数校验**与
@@ -27,8 +27,9 @@ use Drift\Dev\Tests\Support\SmokeTestCase;
  * | 失败消息里带 URL | 一个页面三条请求失败，日志里分不清是哪一条 |
  *
  * ★ **真实的 200 / 404 / 重定向 / POST body** 在 `tools/smoke.php` ㊶c 段（真 socket、
- *   真 `php -S`）。这里发**一条**请求：`http://`（没有 host）—— 纯语法失败，
- *   不出网、不查 DNS，见 `testTransportFailureHasNoStatus()` 的注释。
+ *   真 `php -S`）。除 `testTransportFailureHasNoStatus()` 那条不出网的语法失败外，
+ *   这里只发**一条**真外网请求：用随包 CA 包对 OSS 做 TLS 握手
+ *   （`testBundledTrustStoreCanHandshake`），离线时按三态如实报 SKIP，不误红。
  */
 final class HttpTest extends SmokeTestCase
 {
@@ -488,8 +489,8 @@ final class HttpTest extends SmokeTestCase
      *
      * ## 为什么 `is_file()` 那一条不是防御性编程
      *
-     * 开发机的 php.ini 把 `curl.cainfo` 指向 `C:\tools\php\ssl\cacert.pem`，而
-     * **那个文件不存在** ⇒ 交给 curl 用会得到 `errno 77: error adding trust anchors`。
+     * 开发机的 php.ini 常把 `curl.cainfo` 指向一个不存在的 PEM 文件 ⇒
+     * 交给 curl 用会得到 `errno 77: error adding trust anchors`。
      * 实测三种组合（本机）：ini 原值 → 77；清空 → 77；清空 + NATIVE_CA → ok。
      * 所以"有值"不等于"可用"，必须验文件。
      */
@@ -565,19 +566,11 @@ final class HttpTest extends SmokeTestCase
     }
 
     /**
-     * 随包信任根**真的能用**（2026-11-02，用户指定的 `D:\PHP\bin\cacert\cacert.pem`）。
-     *
-     * ## 为什么这条不能只查"文件在不在"
+     * 随包信任根**能被定位且不是空壳**（离线可判定）。
      *
      * 一个 0 字节 / 被截断 / 全是注释的 `cacert.pem` 也能通过 `is_file()` 和
-     * `substr_count('BEGIN CERTIFICATE')`（截断到只剩头）。唯一能证伪的是**拿它
-     * 真握手一次**。所以这里发一个真请求到公开 HTTPS 站点。
-     *
-     * ## 判据为什么是「拿到状态码」
-     *
-     * 站点返回 HTTP 状态码（如 **200**）—— 那是应用层响应，恰恰证明 TCP + TLS 握手 +
-     * 证书链校验**全都过了**（校验失败根本走不到 HTTP 状态码）。判 `status > 0`
-     * 让这条判据不依赖站点今天的具体响应内容。
+     * `substr_count('BEGIN CERTIFICATE')`（截断到只剩头），所以证书数量只是下限，
+     * 真正能证伪"根能用"的是下一条真握手。
      */
     public function testBundledTrustStoreIsPresent(): void
     {
@@ -601,11 +594,45 @@ final class HttpTest extends SmokeTestCase
             '证书数=' . $count . '，字节=' . \strlen($pem),
         );
 
-        $ok = $this->handshakeWith($bundle);
+        $this->flushChecks();
+    }
+
+    /**
+     * 随包信任根**真的能用**：拿它与公开 HTTPS 站点真握手一次。
+     *
+     * ## 判据为什么是「拿到状态码」
+     *
+     * 站点返回 HTTP 状态码（如 **200**）—— 那是应用层响应，恰恰证明 TCP + TLS 握手 +
+     * 证书链校验**全都过了**（校验失败根本走不到 HTTP 状态码）。判 `status > 0`
+     * 让这条判据不依赖站点今天的具体响应内容。
+     *
+     * ## 离线为什么不红
+     * 只有 DNS / 连接 / 超时这类"没连上"报 SKIP（三态里的「没测到」，不是「通过」）；
+     * 证书校验失败仍必须红 —— 别让网络问题把随包根坏掉掩盖掉。
+     */
+    public function testBundledTrustStoreCanHandshake(): void
+    {
+        $bundle = Http::trustBundlePath();
+        check(
+            'Http · TLS：随包 cacert.pem 能被定位到',
+            $bundle !== '' && \is_file($bundle),
+            'trustBundlePath()=' . $bundle . '（getcwd=' . \getcwd() . '）',
+        );
+        if ($bundle === '' || !\is_file($bundle)) {
+            $this->flushChecks();
+            return;
+        }
+
+        $probe = $this->handshakeWith($bundle);
+        // CURLE_COULDNT_RESOLVE_PROXY(5) / RESOLVE_HOST(6) / COULDNT_CONNECT(7) / OPERATION_TIMEDOUT(28)
+        if (\in_array($probe['errno'], [5, 6, 7, 28], true)) {
+            self::markTestSkipped('外网不可达（curl errno=' . $probe['errno'] . '）：随包信任根真握手留给联网环境');
+        }
+        $ok = $probe['ok'];
         check(
             'Http · TLS：用随包证书包对公开 HTTPS 站点真握手成功（拿到 HTTP 状态码即算过）',
             $ok,
-            '握手结果=' . ($ok ? 'ok' : '失败') . '（errno 见下）',
+            '握手结果=' . ($ok ? 'ok' : '失败') . '（errno=' . $probe['errno'] . '，status=' . $probe['status'] . '）',
         );
 
         $this->flushChecks();
@@ -615,12 +642,14 @@ final class HttpTest extends SmokeTestCase
      * 用指定 CA 包发一次真实 HTTPS 请求，判据 = `errno === 0 && status > 0`。
      *
      * 不用 `Http::get()`（它自己会挑信任根，测不出"这个包能不能用"）。
+     *
+     * @return array{ok: bool, errno: int, status: int}
      */
-    private function handshakeWith(string $caFile): bool
+    private function handshakeWith(string $caFile): array
     {
         $ch = \curl_init('https://example.com/');
         if ($ch === false) {
-            return false;
+            return ['ok' => false, 'errno' => -1, 'status' => 0];
         }
         \curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
@@ -633,6 +662,6 @@ final class HttpTest extends SmokeTestCase
         $errno = \curl_errno($ch);
         $status = (int) \curl_getinfo($ch, \CURLINFO_RESPONSE_CODE);
         // 不调 `curl_close()`：PHP 8.5 起已废弃（8.0 起就是空操作）⇒ 会带一条 deprecation
-        return $errno === 0 && $status > 0;
+        return ['ok' => $errno === 0 && $status > 0, 'errno' => $errno, 'status' => $status];
     }
 }
