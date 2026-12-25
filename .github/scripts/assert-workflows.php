@@ -467,9 +467,9 @@ foreach ($linuxAnchors as $needle => $label) {
     }
 }
 
-// 两岸工具链 pin：40 位 commit、不写死在 ref、两平台同批。升级 pin 不该改判据。
+// 三平台工具链 pin：40 位 commit、不写死在 ref、三平台同批。升级 pin 不该改判据。
 $toolchainPins = [];
-foreach (['windows-build.yml' => $build, 'linux-build.yml' => $linux] as $name => $text) {
+foreach (['windows-build.yml' => $build, 'linux-build.yml' => $linux, 'macos-build.yml' => $macosBuild] as $name => $text) {
     foreach (['TPC_REF', 'PHPX_REF'] as $key) {
         if (preg_match('/^\s*' . $key . ':\s*([0-9a-f]{40})\s*$/m', $text, $m) !== 1) {
             fail("{$name} 的 {$key} 必须是 40 位 commit pin —— 漂移的 master 等于 CI 输入不可复现");
@@ -482,13 +482,13 @@ foreach (['windows-build.yml' => $build, 'linux-build.yml' => $linux] as $name =
 }
 foreach ($toolchainPins as $key => $byName) {
     if (count(array_unique($byName)) !== 1) {
-        fail("{$key} 两平台不一致：" . json_encode($byName) . ' —— 同源码在不同编译器上验，判据不可比');
+        fail("{$key} 三平台不一致：" . json_encode($byName) . ' —— 同源码在不同编译器上验，判据不可比');
     }
 }
 if (!str_contains($stripComments($linux), 'raw.githubusercontent.com/swoole/typephp/${{ env.TPC_REF }}/')) {
     fail('linux-build.yml 的 patch 没跟 TPC_REF 同 commit —— patch 与工具链跨批会编译失败');
 }
-fwrite(STDOUT, "  ok     两岸工具链同 pin：40 位 commit + ref 引用 + patch 同批\n");
+fwrite(STDOUT, "  ok     三平台工具链同 pin：40 位 commit + ref 引用 + patch 同批\n");
 
 // ★ 双矩阵反向判据（与 Windows 侧同形）：写死版本或 fail-fast 都会让"测了两个版本"变成假象。
 $linuxLive = $stripComments($linux);
