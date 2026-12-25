@@ -852,8 +852,9 @@ final class AppShell
             $this->pumps->pumpTasks();
         }, $record);
 
-        // ③ 同理，`after()` 回调里的 `setState()` 同帧生效。
+        // ③ 同理，`after()` / 定时手势回调里的 `setState()` 同帧生效。
         $this->stage(FrameStage::PUMP_TIMERS, function () use ($timestampMs): void {
+            $this->interaction->tick($timestampMs);
             $this->pumps->pumpTimers($timestampMs);
         }, $record);
     }
@@ -1109,7 +1110,16 @@ final class AppShell
      */
     public function nextDeadlineMs(): ?float
     {
-        return $this->pumps->nextDeadlineMs();
+        $due = $this->pumps->nextDeadlineMs();
+        $gesture = $this->interaction->nextDeadlineMs();
+        if ($gesture === null) {
+            return $due;
+        }
+        if ($due === null || $gesture < $due) {
+            return $gesture;
+        }
+
+        return $due;
     }
 
 

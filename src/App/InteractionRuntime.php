@@ -157,7 +157,21 @@ final class InteractionRuntime
             return null;
         }
 
-        return $this->router->dispatch($event, $root, $focus);
+        return $this->router->dispatch($event, $root, $focus, $timestampMs);
+    }
+
+    /** 帧时钟推进定时手势（长按 / 双击窗口） */
+    public function tick(float $nowMs): void
+    {
+        Pipeline::scoped($this->pipeline, function () use ($nowMs): void {
+            $this->router->tick($nowMs);
+        });
+    }
+
+    /** 最近到期的手势时刻（绝对毫秒） */
+    public function nextDeadlineMs(): ?float
+    {
+        return $this->router->nextDeadlineMs();
     }
 
     /**

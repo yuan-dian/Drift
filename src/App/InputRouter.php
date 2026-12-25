@@ -9,6 +9,7 @@ use Drift\Input\CursorShape;
 use Drift\Input\FilesDroppedEvent;
 use Drift\Input\GestureArena;
 use Drift\Input\GestureRecognizer;
+use Drift\Input\TapTracker;
 use Drift\Input\ImeEvent;
 use Drift\Input\InputEvent;
 use Drift\Input\KeyChord;
@@ -39,11 +40,18 @@ final class InputRouter
     /** 一格滚轮的逻辑像素（策略归框架：平台只做 WHEEL_DELTA/120 的量化）。48 = 3 行 × 16px。 */
     private const float WHEEL_NOTCH_PX = 48.0;
 
-    /**
-     * 进行中的手势竞技场。仅当命中链上有 `Draggable` 声明者时开：激活从 down 推迟到裁决，
-     * 无 `Draggable` 的控件维持"down 即激活"。
-     */
+    /** 进行中的手势竞技场。命中链上有 draggable / longPress / doubleTap 声明时开 */
     private ?GestureArena $gestureArena = null;
+
+    /**
+     * 挂起等待双击窗口过期的单击；非连击的新 down / 取消一律作废（不兑现）。
+     *
+     * @var array{fire: \Closure(): void, dueMs: float, owner: Element, doubleTap: \Closure}|null
+     */
+    private ?array $pendingTap = null;
+
+    /** 第二次按下已命中双击窗口，等本次 up 触发 doubleTap 回调 */
+    private ?\Closure $doubleTapArmed = null;
 
     /** 拖动状态机；懒建 —— 不拖的应用零成本 */
     private ?DragController $drag = null;
@@ -65,7 +73,7 @@ final class InputRouter
     /**
      * 喂一条平台事件。记账 / 失活收口 / 未挂载守卫都在 `Application` 壳里，这里拿到的已挂载。
      */
-    public function dispatch(InputEvent $event, Element $root, FocusManager $focus): ?CursorShape
+    public function dispatch(InputEvent $event, Element $root, FocusManager $focus, ?float $timestampMs = null): ?CursorShape
     {
         if ($event instanceof ImeEvent) {
             $this->textEditing->dispatchIme($event);
@@ -99,6 +107,13 @@ final class InputRouter
                 if ($this->gestureArena !== null && !$this->gestureArena->isClosed()) {
                     $this->gestureArena->leave();
                     $this->gestureArena = null;
+                    $this->cancelPendingTap();
+
+                    return null;
+                }
+
+                if ($this->pendingTap !== null || $this->doubleTapArmed !== null) {
+                    $this->cancelPendingTap();
 
                     return null;
                 }
@@ -155,7 +170,7 @@ final class InputRouter
         }
 
         if ($event instanceof PointerEvent) {
-            return $this->dispatchPointer($event, $root, $focus);
+            return $this->dispatchPointer($event, $root, $focus, $timestampMs);
         }
 
         if ($event instanceof ScrollEvent) {
@@ -246,8 +261,15 @@ final class InputRouter
      *
      * 浮层开着时四相位都先归浮层，但不拦层外的层（Tooltip / Toast）miss 时不关层。
      */
-    private function dispatchPointer(PointerEvent $event, Element $root, FocusManager $focus): ?CursorShape
+    private function dispatchPointer(PointerEvent $event, Element $root, FocusManager $focus, ?float $timestampMs = null): ?CursorShape
     {
+        // 新的 down 一律作废上一笔挂起的单击/双击待触发态；快照留给主树双击配对。
+        // 这样浮层、捕获、右键、禁用等所有早退分支都不会留下"到点误激活"的旧单击。
+        $pendingBeforeDown = $event->isDown() ? $this->pendingTap : null;
+        if ($event->isDown()) {
+            $this->cancelPendingTap();
+        }
+
         // ── 浮层栈 ───────────────────────────────────────────────
         // 循环而不是单次：右键点层外要"关掉这张再看下面"，关掉之后必须重新问。
         // 每轮至少摘掉一层 ⇒ 必然终止。
@@ -380,14 +402,26 @@ final class InputRouter
                 return $this->dispatchToCapture($pointerOwner, $event);
             }
 
-            // 有 `Draggable` 声明者 ⇒ 开 arena，激活从 down 推迟到裁决（up 未过阈值 ⇒ Tap 胜 ⇒ 激活）。
-            if ($this->draggableOwner($element) !== null) {
-                $this->beginGestureArena($element, $hit, $root, $focus, $event->x, $event->y);
+            // 双击窗口内的**恰好第二次**按下 ⇒ 等本次 up 触发 doubleTap（三击不重复触发）
+            $owner = $this->gestureOwner($element);
+            $isSecondTap = $pendingBeforeDown !== null
+                && $event->clickCount === 2
+                && $timestampMs !== null
+                && $timestampMs <= $pendingBeforeDown['dueMs']
+                && $owner === $pendingBeforeDown['owner'];
+            if ($isSecondTap) {
+                $this->doubleTapArmed = $pendingBeforeDown['doubleTap'];
+            }
+            // 非连击 ⇒ 挂起已在顶部作废（不兑现：否则一次点击会同时触发旧控件与本次目标）
+
+            // 有手势声明者 ⇒ 开 arena，激活从 down 推迟到裁决（up 未过阈值 ⇒ Tap 胜 ⇒ 激活）。
+            if ($owner !== null) {
+                $this->beginGestureArena($owner, $hit, $root, $focus, $event, $timestampMs);
 
                 return $this->cursorFor($hit, $event->x, $event->y);
             }
 
-            // 无 `Draggable` 竞争者 ⇒ 焦点真落在本次点击上就立即激活（空点击 / 不可聚焦 ⇒ 不激活）。
+            // 无手势竞争者 ⇒ 焦点真落在本次点击上就立即激活（空点击 / 不可聚焦 ⇒ 不激活）。
             if ($focus->focusHit($hit, $root)) {
                 $this->activateFocusedWidget();
 
@@ -407,10 +441,10 @@ final class InputRouter
             // 框选推进：down 在输入框上起的手势 ⇒ 延伸选区活动端。
             $this->textEditing->extendTextSelection($event->x, $event->y);
 
-            // 手势竞技场推进：过阈值 ⇒ Drag claim（begin + 刷新悬停目标）
+            // 手势竞技场推进：时间（长按）或位移（拖动）先到点者胜
             $arena = $this->gestureArena;
             if ($arena !== null && !$arena->isClosed()) {
-                $arena->move($event->x, $event->y);
+                $arena->move($event->x, $event->y, $timestampMs);
             }
 
             // 已在拖动（arena 已裁决出 Drag，或宿主直起）⇒ 刷新悬停目标
@@ -428,13 +462,14 @@ final class InputRouter
             // 与命令是否真的执行无关（命令失败也不该让按钮一直按着）。
             $focus->pressTo(null);
 
-            // arena 未裁决 ⇒ 无人 claim ⇒ 第一个成员（Tap）胜 ⇒ 激活
+            // arena 未裁决 ⇒ 无人 claim ⇒ 第一个成员（Tap）胜 ⇒ 激活（或挂起等双击窗口）
             $arena = $this->gestureArena;
             if ($arena !== null && !$arena->isClosed()) {
-                $arena->up($event->x, $event->y);
+                $arena->up($event->x, $event->y, $timestampMs);
             }
 
             $this->gestureArena = null;
+            $this->doubleTapArmed = null;
 
             if ($this->drag !== null && $this->drag->isDragging()) {
                 $this->dropDrag();
@@ -526,6 +561,7 @@ final class InputRouter
             $this->gestureArena->leave();
             $this->gestureArena = null;
         }
+        $this->cancelPendingTap();
 
         if ($this->drag !== null && $this->drag->isDragging()) {
             $this->cancelDrag();
@@ -539,42 +575,117 @@ final class InputRouter
     }
 
     /**
-     * 开手势竞技场。成员 = Tap + Drag，**Tap 必须排首位** —— arena 的默认胜者是 `members[0]`。
+     * 开手势竞技场。成员 = Tap + Drag + LongPress，**Tap 必须排首位** —— 默认胜者是 `members[0]`。
      */
-    private function beginGestureArena(Element $owner, ?RenderBox $hit, Element $root, FocusManager $focus, float $x, float $y): void
-    {
-        $draggable = $owner->widget()->interaction()->draggable;
+    private function beginGestureArena(
+        Element $owner,
+        ?RenderBox $hit,
+        Element $root,
+        FocusManager $focus,
+        PointerEvent $event,
+        ?float $timestampMs,
+    ): void {
+        $spec = $owner->widget()->interaction();
+        $arena = new GestureArena($event->x, $event->y, $timestampMs);
 
-        if ($draggable === null) {
-            return;
-        }
+        // Tap：up 无人 claim ⇒ 胜；声明了 doubleTap 时挂起到连击窗口过期
+        $arena->add(GestureRecognizer::tap(function (float $tx, float $ty) use (
+            $focus, $hit, $root, $owner, $spec, $timestampMs
+        ): void {
+            if ($this->doubleTapArmed !== null) {
+                $handler = $this->doubleTapArmed;
+                $this->doubleTapArmed = null;
+                $handler($tx, $ty);
 
-        $arena = new GestureArena($x, $y);
-
-        // Tap：up 无人 claim ⇒ 胜 ⇒ 焦点落到 down 命中处则激活
-        $arena->add(GestureRecognizer::tap(function (float $tx, float $ty) use ($focus, $hit, $root): void {
-            if ($focus->focusHit($hit, $root)) {
-                $this->activateFocusedWidget();
+                return;
             }
+            $fire = function () use ($focus, $hit, $root): void {
+                if ($focus->focusHit($hit, $root)) {
+                    $this->activateFocusedWidget();
+                }
+            };
+            if ($spec->doubleTapHandler !== null && $timestampMs !== null) {
+                $this->pendingTap = [
+                    'fire' => $fire,
+                    'dueMs' => $timestampMs + TapTracker::DEFAULT_INTERVAL_MS,
+                    'owner' => $owner,
+                    'doubleTap' => $spec->doubleTapHandler,
+                ];
+
+                return;
+            }
+            $fire();
         }));
 
-        // Drag：move 过阈值 ⇒ claim ⇒ 开始拖动（源 = owner）并刷新悬停目标
-        $arena->add(GestureRecognizer::drag(
-            GestureArena::DRAG_THRESHOLD_PX,
-            function (float $cx, float $cy) use ($draggable, $owner): void {
-                $this->drag()->begin($draggable, $owner);
-                $this->updateDrag($cx, $cy);
-            }
-        ));
+        if ($spec->draggable !== null) {
+            $draggable = $spec->draggable;
+            $arena->add(GestureRecognizer::drag(
+                GestureArena::DRAG_THRESHOLD_PX,
+                function (float $cx, float $cy) use ($draggable, $owner): void {
+                    $this->doubleTapArmed = null;
+                    $this->drag()->begin($draggable, $owner);
+                    $this->updateDrag($cx, $cy);
+                }
+            ));
+        }
+
+        if ($spec->longPressHandler !== null) {
+            $handler = $spec->longPressHandler;
+            $arena->add(GestureRecognizer::longPress(
+                $spec->longPressMs,
+                function (float $x, float $y) use ($handler): void {
+                    $this->doubleTapArmed = null;
+                    $handler($x, $y);
+                }
+            ));
+        }
 
         $this->gestureArena = $arena;
     }
 
-    /** 沿父链找最近的 `Draggable` 声明者（子声明覆盖祖先） */
-    private function draggableOwner(?Element $element): ?Element
+    /** 作废挂起的单击与双击待触发态（新 down / 取消 / 失焦共用） */
+    private function cancelPendingTap(): void
+    {
+        $this->pendingTap = null;
+        $this->doubleTapArmed = null;
+    }
+
+    /** 帧时钟推进：长按到点 / 双击窗口过期，时间由平台注入 */
+    public function tick(float $nowMs): void
+    {
+        $arena = $this->gestureArena;
+        if ($arena !== null && !$arena->isClosed()) {
+            $arena->poll($nowMs);
+        }
+        if ($this->pendingTap !== null && $nowMs >= $this->pendingTap['dueMs']) {
+            $pending = $this->pendingTap;
+            $this->pendingTap = null;
+            ($pending['fire'])();
+        }
+    }
+
+    /** 最近到期的手势时刻（绝对毫秒）；`null` = 没有定时手势 */
+    public function nextDeadlineMs(): ?float
+    {
+        $due = $this->gestureArena?->nextDeadlineMs();
+        if ($this->pendingTap !== null) {
+            $tapDue = $this->pendingTap['dueMs'];
+            if ($due === null || $tapDue < $due) {
+                $due = $tapDue;
+            }
+        }
+
+        return $due;
+    }
+
+    /** 沿父链找最近的 draggable / longPress / doubleTap 声明者（子声明覆盖祖先） */
+    private function gestureOwner(?Element $element): ?Element
     {
         for ($node = $element; $node !== null; $node = $node->parent()) {
-            if ($node->widget()->interaction()->draggable !== null) {
+            $spec = $node->widget()->interaction();
+            if ($spec->draggable !== null
+                || $spec->longPressHandler !== null
+                || $spec->doubleTapHandler !== null) {
                 return $node;
             }
         }
@@ -662,6 +773,8 @@ final class InputRouter
      */
     private function openContextMenu(?Element $hit, ?float $atX = null, ?float $atY = null): void
     {
+        $this->cancelPendingTap();
+
         for ($element = $hit; $element !== null; $element = $element->parent()) {
             $menu = $element->widget()->interaction()->contextMenu;
 
@@ -791,6 +904,7 @@ final class InputRouter
      */
     public function capturePointer(Element $node): void
     {
+        $this->cancelPendingTap();
         $this->captureNode = $node;
     }
 

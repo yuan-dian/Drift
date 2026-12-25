@@ -10,9 +10,9 @@
 | 种类 | class |
 | 层 | Widget |
 | 源文件 | `src/Widget/Widget.php` |
-| 公开成员 | 44（方法 44 · 属性 0 · 常量 0） |
+| 公开成员 | 46（方法 46 · 属性 0 · 常量 0） |
 
-## 方法（44）
+## 方法（46）
 
 ### `__construct()`
 
@@ -152,6 +152,28 @@ public function pointer(\Closure $handler, bool $ownsPress = false): static
 `$ownsPress = true` ⇒ 命中链上最近声明者接管按下，跳过 `activateFocusedWidget()`，
   焦点照旧落上（键盘可达）。坐标是客户区坐标，要局部坐标减 `RenderBox::absoluteOrigin()`；
   回调第二参是命中的 `Element`（盒每帧重建 ⇒ 现取 `effectiveBox()`，别缓存盒）。
+
+### `onLongPress()`
+
+```php
+public function onLongPress(\Closure $handler, float $holdMs = 500.0): static
+```
+
+*来自 trait `WidgetInteraction`*
+
+声明"按住本控件 `$holdMs` 后通知我"。
+回调 `\Closure(float, float): void`（触发坐标）；位移过拖动阈值则让位给 drag。
+
+### `onDoubleTap()`
+
+```php
+public function onDoubleTap(\Closure $handler): static
+```
+
+*来自 trait `WidgetInteraction`*
+
+声明"双击本控件时通知我"。
+回调 `\Closure(float, float): void`；仅声明了本槽时才把单击延迟到连击窗口过期。
 
 ### `windowDrag()`
 

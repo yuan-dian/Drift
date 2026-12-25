@@ -11,7 +11,7 @@ use Drift\Widget\Menu\ContextMenu;
 /**
  * `Widget` 的**交互面**：回调槽的写侧 + 一个读侧 `interaction()`。
  *
- * 字段全住在 {@see InteractionSpec}（没接过交互的控件不为 13 个槽付内存）。
+ * 字段全住在 {@see InteractionSpec}（没接过交互的控件不为这些槽付内存）。
  * 写侧只在构建期调用；读侧给命中链 / 帧管线问"声明了什么"，应用不该读自己的槽。
  *
  * @internal 与 `Widget` 同生共死
@@ -83,6 +83,34 @@ trait WidgetInteraction
         $spec = $this->writeInteraction();
         $spec->pointerHandler = $handler;
         $spec->pointerOwnsPress = $ownsPress;
+
+        return $this;
+    }
+
+    /**
+     * 声明"按住本控件 `$holdMs` 后通知我"。
+     * 回调 `\Closure(float, float): void`（触发坐标）；位移过拖动阈值则让位给 drag。
+     * @api
+     */
+    public function onLongPress(\Closure $handler, float $holdMs = 500.0): static
+    {
+        $this->mutate();
+        $spec = $this->writeInteraction();
+        $spec->longPressHandler = $handler;
+        $spec->longPressMs = $holdMs;
+
+        return $this;
+    }
+
+    /**
+     * 声明"双击本控件时通知我"。
+     * 回调 `\Closure(float, float): void`；仅声明了本槽时才把单击延迟到连击窗口过期。
+     * @api
+     */
+    public function onDoubleTap(\Closure $handler): static
+    {
+        $this->mutate();
+        $this->writeInteraction()->doubleTapHandler = $handler;
 
         return $this;
     }

@@ -4,57 +4,68 @@ declare(strict_types=1);
 namespace Drift\Input;
 
 /**
- * 手势识别器（§9.1 手势消歧）—— **无状态判定函数 + arena 成员资格**，
- * 不是每控件一份定时器。
+ * 手势识别器：无状态判定函数 + arena 成员资格，不是每控件一份定时器。
  *
- * ```php
- * GestureRecognizer::tap($onWin);         // 点击：不主动 claim，靠 arena 关闭默认胜
- * GestureRecognizer::drag(6.0, $onWin);   // 拖动：位移过阈值 ⇒ 主动 claim
- * ```
+ * `claims()` 只看位移与按住时长；胜负、让位与到期裁决归 `GestureArena`。
  *
- * ★ `predicate` 只回答"当前位移下我是否要**主动**抢占"：Drag 用过阈值判定，
- *   Tap 恒 `false`（它不抢，靠 `up` 时 arena 的默认胜出）。**胜负时机与让位**
- *   归 `GestureArena`，本类只提供"判定 + 胜利回调"两件事。
- * ★ 住 `Drift\Input`（§4.3：只依赖闭包与标量，不碰 `Widget` / `App`）。
- *
- * @internal 实现细节；路由入口见 §9.1，消费方是 `Application`。
+ * @internal 实现细节；消费方是 `GestureArena` / `InputRouter`。
  */
 final class GestureRecognizer
 {
     private function __construct(
-        private \Closure $predicate,
+        private \Closure $claims,
         private \Closure $onWin,
+        private ?float $holdMs = null,
     ) {
     }
 
-    /** 点击：`up` 时若无人 claim ⇒ arena 默认让它胜（激活类手势走这条） */
+    /** 点击：`up` 时若无人 claim ⇒ arena 默认让它胜 */
     public static function tap(\Closure $onWin): self
     {
-        return new self(static fn (float $x, float $y, float $dx, float $dy): bool => false, $onWin);
+        return new self(
+            static fn (float $x, float $y, float $dx, float $dy, float $elapsedMs): bool => false,
+            $onWin,
+        );
     }
 
-    /**
-     * 拖动：位移平方超过阈值平方 ⇒ 主动 claim（`tap` 因此让位）。
-     *
-     * @param float $thresholdPx 阈值（**逻辑**像素，平方比较免开方）
-     */
+    /** 拖动：位移平方超过阈值平方 ⇒ 主动 claim（逻辑像素，平方比较免开方） */
     public static function drag(float $thresholdPx, \Closure $onWin): self
     {
         $sq = $thresholdPx * $thresholdPx;
 
         return new self(
-            static fn (float $x, float $y, float $dx, float $dy): bool => $dx * $dx + $dy * $dy > $sq,
+            static fn (float $x, float $y, float $dx, float $dy, float $elapsedMs): bool
+                => $dx * $dx + $dy * $dy > $sq,
             $onWin,
         );
     }
 
-    /** @internal arena 调：当前位移下是否主动抢占 */
-    public function claims(float $x, float $y, float $dx, float $dy): bool
+    /** 长按：按住 `$holdMs` 且位移仍在拖动阈值内 ⇒ 主动 claim */
+    public static function longPress(float $holdMs, \Closure $onWin): self
     {
-        return ($this->predicate)($x, $y, $dx, $dy);
+        $sq = GestureArena::DRAG_THRESHOLD_PX * GestureArena::DRAG_THRESHOLD_PX;
+
+        return new self(
+            static fn (float $x, float $y, float $dx, float $dy, float $elapsedMs): bool
+                => $elapsedMs >= $holdMs && $dx * $dx + $dy * $dy <= $sq,
+            $onWin,
+            $holdMs,
+        );
     }
 
-    /** @internal arena 调：胜出（带回触发时坐标，供 begin / 激活使用） */
+    /** @internal arena 调：当前位移 / 时长下是否主动抢占 */
+    public function claims(float $x, float $y, float $dx, float $dy, float $elapsedMs): bool
+    {
+        return ($this->claims)($x, $y, $dx, $dy, $elapsedMs);
+    }
+
+    /** 最早到点时刻（相对 down）；`null` = 不依赖时间裁决 */
+    public function holdMs(): ?float
+    {
+        return $this->holdMs;
+    }
+
+    /** @internal arena 调：胜出（带回触发时坐标） */
     public function win(float $x, float $y): void
     {
         ($this->onWin)($x, $y);

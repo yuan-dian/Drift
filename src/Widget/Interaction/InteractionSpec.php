@@ -8,10 +8,10 @@ use Drift\Widget\Menu\ContextMenu;
 /**
  * 一个控件的**交互声明**：拖动 / 右键菜单 / 悬停 / 捕获 / 拖窗 / 文件投放 / 键盘 / 提示 / 浮层。
  *
- * 从 `Widget` 身上整块搬出来：这 13 个槽的消费者只有输入路由与浮层管理，而每个
+ * 从 `Widget` 身上整块搬出来：这些槽的消费者只有输入路由与浮层管理，而每个
  * `Text` / `Row` 都要背着它们。搬出来之后没接过交互的控件一个槽都不付。
  *
- * ★ 字段公开是刻意的：读侧要哪个取哪个，配 13 个访问器等于把搬走的样板搬回来。
+ * ★ 字段公开是刻意的：读侧要哪个取哪个，配一堆访问器等于把搬走的样板搬回来。
  * 写侧只在 `WidgetInteraction` 里，且**每次先 `clone` 再改**（与 `Modifier` 同一条
  * 纪律）—— 所以 `clone $widget` 之后两个控件不会共用同一份声明。
  *
@@ -38,6 +38,15 @@ final class InteractionSpec
 
     /** @var \Closure(mixed, Element): void|null */
     public ?\Closure $pointerHandler = null;
+
+    /** `\Closure(float, float): void`（触发坐标）；长按 / 双击走竞技场，不另起定时器 */
+    public ?\Closure $longPressHandler = null;
+
+    /** 默认 500ms，与 `WidgetInteraction::onLongPress()` 缺省值一致（改须同改） */
+    public float $longPressMs = 500.0;
+
+    /** @var \Closure(float, float): void|null */
+    public ?\Closure $doubleTapHandler = null;
 
     /**
      * 按下是否归本控件（跳过后面的激活，焦点照旧落上）。`Slider` 立的口子。
