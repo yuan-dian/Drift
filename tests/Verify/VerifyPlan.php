@@ -210,6 +210,17 @@ final class VerifyPlan
                 'label'   => '语义 token 有真实消费者（feature 切片）',
                 'command' => [...self::phpunitBase($root), $root . '/tests/Feature/Table/ThemeMetricTest.php'],
             ],
+            // 机器无关量软门：idle 零工作、固定合成树结构规模、src/cpp-src 体积代理。
+            // 墙钟帧时跨机器 / 跨 AOT 波动大，只在 tools/Bench 观测，不进本门；
+            // 真实 AOT 包体字节由 tools/ci/aot-package-files.php 在 CI 打包段守。
+            'budget' => [
+                'id'      => 'budget',
+                'layer'   => 'behavior',
+                'tier'    => 'fast',
+                'class'   => 'budget',
+                'label'   => '性能与包体预算门（机器无关量：idle 零工作 / 结构规模 / 源码体积；墙钟只观测）',
+                'command' => [$php, $root . '/tools/ci/budget-gate.php', '--check'],
+            ],
             'ir' => [
                 'id'      => 'ir',
                 'layer'   => 'behavior',

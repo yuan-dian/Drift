@@ -22,7 +22,19 @@ declare(strict_types=1);
  * C++ 桥先查 exe 旁 `fonts/`（确定性 / 离线），再查系统字体目录；
  * 默认包可以不带 NotoSansSC。`--require-fonts` 用于校验“带字体”的确定性包。
  *
+ * ## 预算门（--json / --max-mb / --baseline）
+ *
+ * 原有调用（只给包目录 + 目标名 + 可选 `--require-fonts`）逐字节保持兼容：只校验
+ * 完整性、打印 MB。预算门另给三条机器无关断言：
+ *   · `--json`            把清单 / 字节数 / 缺失项打成可断言 JSON（供 CI 归档或下游消费）
+ *   · `--max-mb=<float>`  必需文件总字节超上限红（软门绝对上限，阈值由调用方给，脚本不内置）
+ *   · `--baseline=<json>` 与基线比对必需文件字节 / 件数（有意增长须重录基线；漂移红）
+ *     `--write-baseline=<json>` 从当前已备好的包目录写一份基线
+ * 包体字节来自确定的 deps 运行时 + 目标 exe，同一工具链下与机器无关；墙钟不进本门。
+ *
  * 用法： php tools/ci/aot-package-files.php <包目录> [目标名] [--require-fonts]
+ *                                            [--json] [--max-mb=<float>]
+ *                                            [--baseline=<json> | --write-baseline=<json>]
  */
 
 /**
@@ -87,24 +99,22 @@ function aotPackageIniIsPortable(string $iniText): bool
     return true;
 }
 
-// ── CLI：校验一个已备好的包目录 ──────────────────────────────────────
-if (PHP_SAPI === 'cli' && isset($_SERVER['argv'][0]) && realpath($_SERVER['argv'][0]) === __FILE__) {
-    $args = array_slice($_SERVER['argv'], 1);
-    $flags = array_values(array_filter($args, static fn(string $a): bool => str_starts_with($a, '--')));
-    $positional = array_values(array_filter($args, static fn(string $a): bool => !str_starts_with($a, '--')));
-    $dir = $positional[0] ?? '';
-    $target = $positional[1] ?? 'hello';
-    $requireFonts = in_array('--require-fonts', $flags, true);
-    if ($dir === '' || !is_dir($dir)) {
-        fwrite(STDERR, "用法： php tools/ci/aot-package-files.php <包目录> [目标名] [--require-fonts]\n");
-        exit(2);
-    }
-
+/**
+ * 校验一个已备好的包目录，返回可断言的结构化报告（与 CLI 输出完全同源）。
+ *
+ * @return array{
+ *     target: string, requiredCount: int, requiredBytes: int, requiredMb: float,
+ *     fontBytes: int, hasFontDir: bool, portableIni: bool, missing: list<string>
+ * }
+ */
+function aotPackageReport(string $dir, string $target, bool $requireFonts): array
+{
+    $base = rtrim($dir, '/\\');
     $missing = [];
     $total = 0;
     $bytes = 0;
     foreach (aotPackageRequiredFiles($target) as $relative => $why) {
-        $path = rtrim($dir, '/\\') . '/' . $relative;
+        $path = $base . '/' . $relative;
         if (!is_file($path)) {
             $missing[] = "{$relative} —— {$why}";
             continue;
@@ -113,18 +123,23 @@ if (PHP_SAPI === 'cli' && isset($_SERVER['argv'][0]) && realpath($_SERVER['argv'
         $bytes += (int) filesize($path);
     }
 
-    $iniPath = rtrim($dir, '/\\') . '/php.ini';
-    if (is_file($iniPath) && !aotPackageIniIsPortable((string) file_get_contents($iniPath))) {
+    $iniPath = $base . '/php.ini';
+    $iniText = is_file($iniPath) ? (string) file_get_contents($iniPath) : '';
+    $portableIni = aotPackageIniIsPortable($iniText);
+    if (is_file($iniPath) && !$portableIni) {
         $missing[] = 'php.ini —— extension_dir 必须是相对 ext/，且启用 mbstring/openssl/curl';
     }
 
-    $fontDir = rtrim($dir, '/\\') . '/fonts';
-    $hasFontDir = is_dir($fontDir);
+    $hasFontDir = is_dir($base . '/fonts');
     $fontMissing = [];
+    $fontBytes = 0;
     foreach (aotPackageOptionalFontFiles() as $relative) {
-        if (!is_file(rtrim($dir, '/\\') . '/' . $relative)) {
+        $path = $base . '/' . $relative;
+        if (!is_file($path)) {
             $fontMissing[] = $relative;
+            continue;
         }
+        $fontBytes += (int) filesize($path);
     }
     if ($hasFontDir && $fontMissing !== []) {
         $missing[] = 'fonts/ 不完整：缺 ' . implode('、', $fontMissing);
@@ -133,20 +148,123 @@ if (PHP_SAPI === 'cli' && isset($_SERVER['argv'][0]) && realpath($_SERVER['argv'
         $missing[] = '--require-fonts 指定但字体包不完整：缺 ' . implode('、', $fontMissing);
     }
 
-    foreach ($missing as $item) {
-        fwrite(STDERR, "  ✗ 缺 {$item}\n");
+    return [
+        'target' => $target,
+        'requiredCount' => $total,
+        'requiredBytes' => $bytes,
+        'requiredMb' => round($bytes / 1048576, 3),
+        'fontBytes' => $fontBytes,
+        'hasFontDir' => $hasFontDir,
+        'portableIni' => $portableIni,
+        'missing' => $missing,
+    ];
+}
+
+// ── CLI：校验一个已备好的包目录 ──────────────────────────────────────
+if (PHP_SAPI === 'cli' && isset($_SERVER['argv'][0]) && realpath($_SERVER['argv'][0]) === __FILE__) {
+    $args = array_slice($_SERVER['argv'], 1);
+    $opts = [];
+    $positional = [];
+    foreach ($args as $a) {
+        if (str_starts_with($a, '--')) {
+            $eq = strpos($a, '=');
+            $opts[$eq === false ? $a : substr($a, 0, $eq)] = $eq === false ? true : substr($a, $eq + 1);
+        } else {
+            $positional[] = $a;
+        }
     }
-    if ($missing !== []) {
-        fwrite(STDERR, 'AOT 包不完整：' . count($missing) . " 件缺失，用户装上去会起不来\n");
-        exit(1);
+    $dir = $positional[0] ?? '';
+    $target = $positional[1] ?? 'hello';
+    if ($dir === '' || !is_dir($dir)) {
+        fwrite(STDERR, "用法： php tools/ci/aot-package-files.php <包目录> [目标名] [--require-fonts] [--json] [--max-mb=<float>] [--baseline=<json> | --write-baseline=<json>]\n");
+        exit(2);
     }
 
-    printf(
-        "AOT 包完整：%d 件必需文件 · %.1f MB（ini 相对路径可移植）\n",
-        $total,
-        $bytes / 1048576,
-    );
-    fwrite(STDOUT, $hasFontDir
-        ? "字体：含可选 fonts/（确定性渲染）\n"
-        : "字体：未附带 fonts/，走系统字体\n");
+    $json = isset($opts['--json']);
+    $maxMb = isset($opts['--max-mb']) ? (float) $opts['--max-mb'] : null;
+    $baselinePath = isset($opts['--baseline']) ? (string) $opts['--baseline'] : null;
+    $writeBaseline = isset($opts['--write-baseline']) ? (string) $opts['--write-baseline'] : null;
+    if ($baselinePath !== null && $writeBaseline !== null) {
+        fwrite(STDERR, "--baseline 与 --write-baseline 互斥\n");
+        exit(2);
+    }
+    if ($maxMb !== null && (!is_finite($maxMb) || $maxMb <= 0.0)) {
+        fwrite(STDERR, "--max-mb 必须是正数\n");
+        exit(2);
+    }
+
+    $report = aotPackageReport($dir, $target, isset($opts['--require-fonts']));
+    $failures = [];
+    foreach ($report['missing'] as $item) {
+        $failures[] = '缺 ' . $item;
+    }
+    if ($maxMb !== null && $report['requiredMb'] > $maxMb) {
+        $failures[] = sprintf(
+            '包体 %.2f MB 超过 --max-mb=%.2f（运行时 + 目标 exe；有意增长须更新上限）',
+            $report['requiredMb'],
+            $maxMb,
+        );
+    }
+
+    if ($writeBaseline !== null) {
+        $baseline = [
+            'target' => $report['target'],
+            'requiredCount' => $report['requiredCount'],
+            'requiredBytes' => $report['requiredBytes'],
+            'requiredMb' => $report['requiredMb'],
+        ];
+        file_put_contents($writeBaseline, json_encode($baseline, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) . "\n");
+        if (!$json) {
+            fwrite(STDOUT, "基线已写入：{$writeBaseline}\n");
+        }
+    } elseif ($baselinePath !== null) {
+        if (!is_file($baselinePath)) {
+            fwrite(STDERR, "基线文件不存在：{$baselinePath}\n");
+            exit(2);
+        }
+        try {
+            $base = json_decode((string) file_get_contents($baselinePath), true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException $e) {
+            fwrite(STDERR, '基线不是合法 JSON：' . $e->getMessage() . "\n");
+            exit(2);
+        }
+        foreach (['requiredCount', 'requiredBytes'] as $key) {
+            $want = $base[$key] ?? null;
+            $got = $report[$key];
+            if ($want !== null && $got !== $want) {
+                $failures[] = sprintf(
+                    '%s 基线 %s，实得 %s —— 包组成或体积漂移（deps / 目标 exe 变化须重录基线）',
+                    $key,
+                    var_export($want, true),
+                    var_export($got, true),
+                );
+            }
+        }
+    }
+
+    $ok = $failures === [];
+    if ($json) {
+        echo json_encode([
+            'ok' => $ok,
+            'report' => $report,
+            'failures' => $failures,
+        ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) . "\n";
+    } else {
+        foreach ($failures as $item) {
+            fwrite(STDERR, "  ✗ {$item}\n");
+        }
+        if (!$ok) {
+            fwrite(STDERR, 'AOT 包未过预算门：' . count($failures) . " 项\n");
+            exit(1);
+        }
+        printf(
+            "AOT 包完整：%d 件必需文件 · %.1f MB（ini 相对路径可移植）\n",
+            $report['requiredCount'],
+            $report['requiredBytes'] / 1048576,
+        );
+        fwrite(STDOUT, $report['hasFontDir']
+            ? "字体：含可选 fonts/（确定性渲染）\n"
+            : "字体：未附带 fonts/，走系统字体\n");
+    }
+    exit($ok ? 0 : 1);
 }

@@ -1,0 +1,30 @@
+{
+    "version": 1,
+    "idle": {
+        "frames": 12,
+        "rebuiltDelta": 0,
+        "layoutDelta": 0,
+        "paintRunDelta": 0,
+        "settleRunDelta": 0,
+        "paintSkipDelta": 12,
+        "settleSkipDelta": 12
+    },
+    "scenarios": {
+        "synthetic:10": {
+            "nodes": 43,
+            "boxes": 43,
+            "layoutRecount": 42
+        },
+        "synthetic:40": {
+            "nodes": 163,
+            "boxes": 163,
+            "layoutRecount": 162
+        }
+    },
+    "footprint": {
+        "srcPhpFiles": 650,
+        "srcPhpBytes": 4375279,
+        "cppSrcFiles": 35,
+        "cppSrcBytes": 569778
+    }
+}

@@ -157,11 +157,19 @@ $buildAnchors = [
     '- name: Probe window (system fonts)' => '系统字体真机门',
     'DRIFT_PROBE_SETTLE' => '系统字体门首帧等待',
     "--require-fonts" => '带字体包校验',
+    '--max-mb=' => 'AOT 包体软门上限',
 ];
 foreach ($buildAnchors as $needle => $label) {
     if (!str_contains($build, $needle)) {
         fail('windows-build.yml 缺环节：' . $label . '（' . $needle . '）');
     }
+}
+
+// 性能与包体预算门必须在 CI 报告断言里被钉住（真跑到，不是 skip），否则等于没有门。
+if (substr_count($verify, 'assert-verify-report.php verify-report.json') < 2
+    || !str_contains($verify, 'debugscope webroutes budget')
+    || !str_contains($verify, 'unit feature smoke pages budget')) {
+    fail('verify.yml 未在 gate-fast / gate-behavior 钉住 budget 预算门 step');
 }
 
 // ★ 分发可达性守卫：probe 靠 PHPRC + PATH 跑绿，不等于用户双击能跑。

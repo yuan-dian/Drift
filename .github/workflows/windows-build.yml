@@ -646,7 +646,10 @@ jobs:
           }
           Copy-Item 'assets/cacert.pem' "$stage\cacert.pem"
 
-          $checkArgs = @($stage, $target)
+          # 包体软门：必需文件总字节的宽松上限（hello exe ~20MB + deps 运行时 ~60MB），
+          # 只拦数量级暴涨，不卡工具链正常波动；精确基线见 tests/Verify/baseline/budget.json
+          # 的源码体积代理与 tools/ci/aot-package-files.php --baseline。
+          $checkArgs = @($stage, $target, '--max-mb=120')
           if ($withFonts) {
             if (-not (Test-Path 'cpp/fonts/NotoSansSC-Regular.ttf')) { throw 'source font missing: cpp/fonts/NotoSansSC-Regular.ttf' }
             Copy-Item 'cpp/fonts/*' "$stage\fonts"

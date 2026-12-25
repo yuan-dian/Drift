@@ -128,7 +128,7 @@ jobs:
       # 读 items[].status，钉住 unit 确实跑到了（判据与 runner 不同源）。
       - name: Assert PHPUnit really ran (not measured is not ok)
         shell: bash
-        run: php .github/scripts/assert-verify-report.php verify-report.json unit debugscope webroutes
+        run: php .github/scripts/assert-verify-report.php verify-report.json unit debugscope webroutes budget
       - name: Upload verify report
         if: always()
         uses: actions/upload-artifact@v4
@@ -167,7 +167,7 @@ jobs:
           php bin/drift verify --layer=behavior --tier=pr --json | tee verify-report.json
       - name: Assert behavior gate really ran
         shell: bash
-        run: php .github/scripts/assert-verify-report.php verify-report.json unit feature smoke pages
+        run: php .github/scripts/assert-verify-report.php verify-report.json unit feature smoke pages budget
       - name: Upload verify report
         if: always()
         uses: actions/upload-artifact@v4
