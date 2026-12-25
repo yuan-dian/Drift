@@ -13,7 +13,7 @@ use PHPUnit\Framework\TestCase;
  *
  * ## 为什么要有这条判据
  *
- * `tpc --version` 固定报 v0.10.0，区分不了 commit 级编译期修复（#183–#186）。
+ * `tpc --version` 区分不了 commit 级编译期能力（如 0.12.0 的 std::buffer）。
  * 此前 doctor 只验"入口文件在不在"，旧编译器要到构建期才炸。
  *
  * | 注入的 git 返回 | 期望状态 | 漏了会怎样 |

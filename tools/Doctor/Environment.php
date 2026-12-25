@@ -21,7 +21,7 @@ final class Environment
     /** composer.json 的 `require.php`；tpc 生成物也按这个底线。 */
     public const MIN_PHP = '8.4';
 
-    /** MSVC / SDK 默认位置（本机实测；换机器用环境变量覆盖） */
+    /** MSVC / SDK 兜底值（自动探测失败、且未设环境变量时使用） */
     public const DEFAULT_MSVC_VERSION = '14.51.36231';
     public const DEFAULT_VS_YEAR = '18';
     public const DEFAULT_SDK_VERSION = '10.0.26100.0';
@@ -30,12 +30,13 @@ final class Environment
     public const MIN_FONTS = 2;
 
     /**
-     * tpc 编译期修复的最低基线 commit（AOT 台账验过点，含 #183–#186）。
+     * tpc 最低基线：0.12.0 字符串不可变 + std::buffer()（CI 与源码同批）。
      *
-     * ★ `--version` 固定报 v0.10.0，区分不了 commit 级修复 ⇒ 用 git 祖先判定。
+     * ★ `--version` 区分不了 commit 级能力 ⇒ 用 git 祖先判定；
+     *   旧编译器到构建期才报 `Unknown std method: buffer`。
      * ★ 拿不到 git 历史不报 OK（那会假绿），报 WARN 让风险可见。
      */
-    public const TPC_MIN_COMMIT = 'bff46481';
+    public const TPC_MIN_COMMIT = '452a9fbb';
 
     /**
      * Windows 每进程环境块上限 32767 字节；留约 2.7KB 余量，免得踩边界。
@@ -168,7 +169,7 @@ final class Environment
                 if (!is_file($cl)) {
                     throw new EnvironmentException("找不到 cl.exe：{$cl}（设 DRIFT_MSVC 覆盖）");
                 }
-                $version = self::envOr('DRIFT_MSVC_VERSION', self::DEFAULT_MSVC_VERSION);
+                $version = self::msvcVersion();
 
                 return new Check('msvc', 'MSVC cl.exe', Check::OK, "{$cl}（{$version}）", true);
             },
@@ -309,7 +310,7 @@ final class Environment
                 self::win("{$sdk['kits']}/bin/{$sdkVersion}/x64"),
                 (string) ($env['PATH'] ?? ''),
             ]);
-            $msvcVersion = self::envOr('DRIFT_MSVC_VERSION', self::DEFAULT_MSVC_VERSION);
+            $msvcVersion = self::msvcVersion();
         }
 
         // ★ 必须在 INCLUDE / LIB / PATH 都拼好之后裁：那三项是构建必需，
@@ -426,10 +427,121 @@ final class Environment
         return self::envOr('DRIFT_PHPX_HOME', $distRoot . '/phpx');
     }
 
+    /** 自动探测结果缓存（仅真实探测；注入 runner 不写缓存） */
+    private static ?array $detectedToolchain = null;
+
+    /**
+     * 自动探测本机 MSVC / Windows SDK（仅 Windows；失败项返回 null）。
+     *
+     * 优先级：DRIFT_* 环境变量 > vswhere / Windows Kits 探测 > 兜底常量。
+     *
+     * @return array{msvc: ?string, msvcVersion: ?string, kits: ?string, sdkVersion: ?string}
+     */
+    public static function detectToolchain(?callable $runner = null, ?string $programFilesX86 = null): array
+    {
+        $empty = ['msvc' => null, 'msvcVersion' => null, 'kits' => null, 'sdkVersion' => null];
+        if (PHP_OS_FAMILY !== 'Windows') {
+            return $empty;
+        }
+        $pf86 = str_replace('\\', '/', $programFilesX86 ?? (string) getenv('ProgramFiles(x86)'));
+        if ($pf86 === '') {
+            return $empty;
+        }
+        $kits = null;
+        $sdkVersion = null;
+        foreach ([$pf86, str_replace('\\', '/', (string) getenv('ProgramFiles'))] as $programFiles) {
+            if ($programFiles === '') {
+                continue;
+            }
+            $candidate = $programFiles . '/Windows Kits/10';
+            $version = self::highestVersion(
+                glob("{$candidate}/Include/*", GLOB_ONLYDIR) ?: [],
+                static fn (string $dir): bool => is_dir("{$dir}/um")
+                    && is_dir("{$dir}/ucrt")
+                    && is_dir("{$candidate}/Lib/" . basename($dir) . '/um/x64'),
+            );
+            if ($version !== null) {
+                $kits = $candidate;
+                $sdkVersion = $version;
+                break;
+            }
+        }
+
+        $vswhere = $pf86 . '/Microsoft Visual Studio/Installer/vswhere.exe';
+        $vs = $runner !== null ? $runner($vswhere) : self::vswhereInstallPath($vswhere);
+        $msvc = null;
+        $msvcVersion = null;
+        if (is_string($vs) && $vs !== '') {
+            $vs = str_replace('\\', '/', $vs);
+            $msvcVersion = self::highestVersion(
+                glob("{$vs}/VC/Tools/MSVC/*", GLOB_ONLYDIR) ?: [],
+                static fn (string $dir): bool => is_file("{$dir}/bin/Hostx64/x64/cl.exe"),
+            );
+            if ($msvcVersion !== null) {
+                $msvc = "{$vs}/VC/Tools/MSVC/{$msvcVersion}";
+            }
+        }
+
+        return [
+            'msvc' => $msvc,
+            'msvcVersion' => $msvcVersion,
+            'kits' => $kits,
+            'sdkVersion' => $sdkVersion,
+        ];
+    }
+
+    /** @param list<string> $dirs */
+    private static function highestVersion(array $dirs, callable $valid): ?string
+    {
+        $versions = [];
+        foreach ($dirs as $dir) {
+            $dir = str_replace('\\', '/', $dir);
+            if ($valid($dir)) {
+                $versions[] = basename($dir);
+            }
+        }
+        usort($versions, 'version_compare');
+
+        return $versions === [] ? null : $versions[count($versions) - 1];
+    }
+
+    private static function vswhereInstallPath(string $vswhere): ?string
+    {
+        if (!is_file($vswhere)) {
+            return null;
+        }
+        $process = @proc_open(
+            [$vswhere, '-latest', '-products', '*', '-requires',
+                'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-property', 'installationPath'],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes
+        );
+        if (!is_resource($process)) {
+            return null;
+        }
+        $out = trim((string) stream_get_contents($pipes[1]));
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($process);
+        $line = trim(explode("\n", str_replace("\r\n", "\n", $out))[0]);
+
+        return $line === '' ? null : $line;
+    }
+
+    private static function detected(): array
+    {
+        return self::$detectedToolchain ??= self::detectToolchain();
+    }
+
+    public static function msvcVersion(): string
+    {
+        return self::envOr('DRIFT_MSVC_VERSION', self::detected()['msvcVersion'] ?? self::DEFAULT_MSVC_VERSION);
+    }
+
     /**
      * MSVC 的安装根（`.../VC/Tools/MSVC/<版本>`）。
      *
-     * ★ 公开的理由：调用 `cl.exe` 的**第三方**（如 `tools/decode-selftest/run.php`）
+     * ★ 公开的理由：调用 `cl.exe` 的**第三方**（如 `tools/build-grab.php`）
      *   必须拿到绝对路径才能启动它 —— Windows 上 `proc_open` 按**父进程**的 PATH
      *   找可执行文件，`prepare()` 塞进子进程 env 的 PATH 对它不起作用，
      *   于是 `cl.exe` 会报"系统找不到指定的文件"。让它们从 `INCLUDE` 里反推路径，
@@ -442,17 +554,18 @@ final class Environment
             return $msvc;
         }
 
-        return 'D:/Microsoft Visual Studio/' . self::DEFAULT_VS_YEAR . '/Community/VC/Tools/MSVC/'
-            . self::envOr('DRIFT_MSVC_VERSION', self::DEFAULT_MSVC_VERSION);
+        return self::detected()['msvc'] ?? 'D:/Microsoft Visual Studio/' . self::DEFAULT_VS_YEAR
+            . '/Community/VC/Tools/MSVC/' . self::msvcVersion();
     }
 
     /**
      * @return array{kits: string, version: string, include: string, lib: string}
      */
-    private static function sdkRoot(): array
+    public static function sdkRoot(): array
     {
-        $kits = self::envOr('DRIFT_KITS', 'D:/Windows Kits/10');
-        $version = self::envOr('DRIFT_SDK_VERSION', self::DEFAULT_SDK_VERSION);
+        $detected = self::detected();
+        $kits = self::envOr('DRIFT_KITS', $detected['kits'] ?? 'D:/Windows Kits/10');
+        $version = self::envOr('DRIFT_SDK_VERSION', $detected['sdkVersion'] ?? self::DEFAULT_SDK_VERSION);
 
         return [
             'kits' => $kits,
@@ -485,9 +598,9 @@ final class Environment
     }
 
     /**
-     * tpc 源码树是否包含最低编译期修复基线。
+     * tpc 源码树是否包含最低基线（见 TPC_MIN_COMMIT）。
      *
-     * ★ `--version` 固定报 v0.10.0，区分不了 commit 级修复（#183–#186），
+     * ★ `--version` 区分不了 commit 级编译期能力，
      *   所以走 `git merge-base --is-ancestor`：0=含基线，1=不含，其他=无法判定。
      * ★ 拿不到 git / 非 git 树 / 基线不在该仓库 ⇒ WARN（可见但不误伤构建）。
      *   ★ 绝不因"没测到"报 OK —— 那是本仓最典型的静默假绿。

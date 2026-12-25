@@ -156,6 +156,19 @@ DataProvider 的 key 里，那些是给人读的内容，不是标识符。
 
 两者都走 `probe_check` 的三态协议：全过 0，有判据不过 1，前置不成立（没 exe / 抢不到前台）2。`2` 是"没测到"不是"没通过"，别当绿灯看。验收前可反向变异：把 `PING_JOB` 换成未注册名、或把 `RETRY` 换成恒启用的按钮名，两条探针都必须变红——不变红说明判据是空话。
 
+### 手工验收探针（不进 CI）
+
+下列探针随各功能一起落地、用于一次性真机验收，刻意不进 `VerifyPlan` 与 CI（要前台桌面 / 特定系统状态，不稳定可复现）。改动对应能力时按需重跑，别把它们当日常门：
+
+| 探针 | 验什么 |
+|---|---|
+| `tools/probe-single-instance.py` | 单实例锁：第二份退出、唤起还原已最小化窗口、强杀后锁释放 |
+| `tools/probe-tray.py` | 托盘图标、通知区左键激活、原生右键菜单与勾选态回灌 |
+| `tools/probe-uia-p02.py` | UIA 只读通道：语义属性 / 容器 Pattern / 事件面（不依赖前台） |
+| `tools/probe-tree-left.py` | 树 `←` 把焦点交给父行（结构判据，AOT 与 dev 壳通用） |
+| `tools/probe-hotreload-p15.php` | `WM_CLOSE` 写 `window.state`、强杀不写（只读配置目录） |
+| `tools/bench-coldstart.py` | 冷启动时间线与 10s 空闲 CPU / RSS 峰值（A+B+D 面板） |
+
 ## Web 视图：契约自动判，渲染靠人眼
 
 Web 视图（`devtools/View/web/`）的错误几乎都不抛异常：少一段内容、接口改名、状态没措辞，页面只是安静地少一块，或把机器码印给读者。所以判据分两半：

@@ -28,8 +28,8 @@
 # ★★ 规则（2026-10-30 定；2026-11-12 措辞订正）：**探针默认不入库**（一次性的，
 #   跑完就废）；**只有被 `tools/` 里的驱动器依赖的**才开白名单 —— 判据必须可复现：
 #   驱动器在库里而工程不在，等于"这个判据对任何 clone 都是坏的"。
-#   驱动器不限 `.py`：`aot_micro` 的那一半是 `tools/aot-micro-probe.php` +
-#   `tools/aot-micro-compare.php`，同为在库判据。
+#   驱动器不限 `.py`：`aot_micro` 的那一半是 `tools/aot-micro.php` +
+#   `tools/Bench/AotMicroCompare.php`，同为在库判据。
 #
 # ★★ 白名单（2026-11-04 加第二、第三个；2026-11-12 加第四个）：
 #   · `probes/io_pool/`  —— A2/N5 的常驻真机判据（有 `tools/probe-*.py` 驱动器）
@@ -44,7 +44,7 @@
 #     ★ 同样不进 `gate`（sources 含 `src` + `tools`，构建约 3 分钟）：
 #     `bash probes/frame_tax_aot/build.sh && ./frame_tax_aot_probe.exe`
 #   · `probes/aot_micro/` —— **AOT 微基准阶梯的 AOT 那一半**（2026-11-12 补）：
-#     `tools/aot-micro-probe.php`（解释器侧）与 `tools/aot-micro-compare.php`（比值）
+#     `tools/aot-micro.php`（解释器侧采集与比值）与 `tools/Bench/AotMicroCompare.php`（比较实现）
 #     都在库里，且 `project.yml` 的 `sources` 还直接引 `tools/Bench/AotMicro.php`
 #     与 `tools/Bench/Micro/` ⇒ 工程不入库时这两条命令对任何 clone 都是坏的。
 #     结论被 `examples/showcase/src/Pages/AspectPage.php` 与 `AOT-PERF` 引用，

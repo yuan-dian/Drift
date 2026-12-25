@@ -9,8 +9,7 @@
  *
  * 为什么不把 `.cc` 塞进 `drift-build`：`drift-build` 编的是**应用**（走 tpc，二十几秒、
  * 产物 7.5MB），这里编的是**一个独立小工具**（直接 cl、1.7s、产物 175KB）。
- * 两者共用的只有"MSVC / SDK 三件套路径拼接"那二十行，抽出来的公共抽象会把差异
- * 藏进参数里 —— 与 `drift-build.php` 头注释里"有意不抽公共类"是同一个判断。
+ * 两者共用的 MSVC / SDK 定位由 `Doctor\Environment` 单一真相源提供，不各写一份默认值。
  *
  * ★ 判据是 **exit==0 且 exe 存在**：先删旧 exe，否则"cl 失败 + 上一轮的 exe 还在"
  *   会被读成成功（`drift-build` 踩过同一脚，见那边的注释）。
@@ -18,10 +17,9 @@
 
 declare(strict_types=1);
 
-/** MSVC / SDK 的默认位置（与 drift-build.php 同源；换机器用环境变量覆盖） */
-const DEFAULT_MSVC_VERSION = '14.51.36231';
-const DEFAULT_VS_YEAR = '18';
-const DEFAULT_SDK_VERSION = '10.0.26100.0';
+require_once __DIR__ . '/autoload.php';
+
+use Drift\Dev\Doctor\Environment;
 
 function fail(string $message): never
 {
@@ -35,13 +33,6 @@ function win(string $path): string
     return str_replace('/', '\\', $path);
 }
 
-function envOr(string $name, string $fallback): string
-{
-    $value = getenv($name);
-
-    return is_string($value) && $value !== '' ? $value : $fallback;
-}
-
 $root = dirname(__DIR__);
 
 if (PHP_OS_FAMILY !== 'Windows') {
@@ -50,20 +41,17 @@ if (PHP_OS_FAMILY !== 'Windows') {
 
 // ───────────────────────────────────── MSVC / SDK 三件套 ──
 
-$msvc = envOr('DRIFT_MSVC', '');
-if ($msvc === '') {
-    $msvc = 'D:/Microsoft Visual Studio/' . DEFAULT_VS_YEAR
-        . '/Community/VC/Tools/MSVC/' . DEFAULT_MSVC_VERSION;
-}
+$msvc = Environment::msvcRoot();
 $cl = "{$msvc}/bin/Hostx64/x64/cl.exe";
 if (!is_file($cl)) {
     fail("找不到 cl.exe：{$cl}（设 DRIFT_MSVC 覆盖）");
 }
 
-$kits = envOr('DRIFT_KITS', 'D:/Windows Kits/10');
-$sdkVersion = envOr('DRIFT_SDK_VERSION', DEFAULT_SDK_VERSION);
-$sdkInclude = "{$kits}/Include/{$sdkVersion}";
-$sdkLib = "{$kits}/Lib/{$sdkVersion}";
+$sdk = Environment::sdkRoot();
+$kits = $sdk['kits'];
+$sdkVersion = $sdk['version'];
+$sdkInclude = $sdk['include'];
+$sdkLib = $sdk['lib'];
 if (!is_dir("{$sdkInclude}/um") || !is_dir("{$sdkLib}/um/x64")) {
     fail("Windows SDK {$sdkVersion} 不完整：{$sdkInclude}（设 DRIFT_KITS / DRIFT_SDK_VERSION 覆盖）");
 }
