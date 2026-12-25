@@ -234,7 +234,8 @@ grep -Eq '\[MON\] count=[1-9]' "$ws/run.log" || { err "显示器枚举失败：m
 grep -q '\[CAP\] RESULT: PASS' "$ws/run.log" || { err "能力判据失败：全屏 / 置顶 / 单实例锁"; fail=1; }
 grep -q '\[CLIP\] external read=external-剪贴板-X11' "$ws/run.log" || { err "跨进程剪贴板读失败：读不到外部 xclip owner 的值（可能走成本进程缓存假实现，或 -t target 不对）"; fail=1; }
 grep -q '\[CLIP\] roundtrip got=drift-剪贴板-中文-ok' "$ws/run.log" || { err "剪贴板中文往返失败：UTF8_STRING target 没生效（不显式指定会被当 Latin-1，中文变问号）"; fail=1; }
-grep -q '\[CLIP\] hasText=1' "$ws/run.log" || { err "hasText 读不到内容：剪贴板三件套的可用性门控断"; fail=1; }
+grep -q '\[CLIP\] has=1' "$ws/run.log" || { err "has(text/plain) 读不到内容：剪贴板可用性门控断"; fail=1; }
+grep -q '\[CLIP\] formats=.*text/plain' "$ws/run.log" || { err "formats 没列出 text/plain：TARGETS 枚举断"; fail=1; }
 grep -q '\[CLIP\] overwrite got=second-copy' "$ws/run.log" || { err "剪贴板覆盖写失败：第二次 writeText 没替换内容"; fail=1; }
 grep -q '\[CLIP\] RESULT: PASS' "$ws/run.log" || { err "剪贴板判据整体未通过"; fail=1; }
 grep -q '\[THEME\] dark=1 high=0' "$ws/run.log" || { err "系统外观未跟随 XSettings/GTK_THEME：dark 或 highContrast 没传到 Screen"; fail=1; }
