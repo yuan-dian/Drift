@@ -1,6 +1,6 @@
 # 合法形态（一条都不该响）
 
-cd /d/TypePHP/Drift2
+cd /d/work/Drift
 
 包在 `Drift2/cpp/skia/`
 
@@ -8,6 +8,6 @@ cd /d/TypePHP/Drift2
 
 `21-成熟GUI分析与Drift2重构路线图.md`
 
-`D:/TypePHP/Drift2` 源码
+`D:/work/Drift` 源码
 
 # Drift 设计

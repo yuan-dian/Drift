@@ -23,6 +23,8 @@ function drift_lint_selftest(string $root, Linter $linter): bool
     $fixtures = $root . '/tools/Lint/Fixture';
     // 夹具用隔离命名空间（A142），扫描时投影回它扮演的核心 FQN：
     // 物理 namespace `Drift\Dev\Lint\Fixture\Drift\Widget` ⇒ 量具看到 `Drift\Widget`。
+    // 夹具根 composer.json 的 psr-4 目录（src/、apps/）是投影后的逻辑路径，不是物理目录；
+    // 别去「修」它对上 Drift/、App/，否则 namespace-mismatch 夹具会失去射程。
     $project = Project::scan(
         $fixtures,
         [],

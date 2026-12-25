@@ -25,6 +25,8 @@ declare(strict_types=1);
  *   返回非 0，被题库当成「缺陷被抓到」⇒ 删完矩阵更绿，正是本项目最恨的假绿。
  * ★ V1 基线是入库的 `tests/Contracts/baseline/v1-postdocs-full.json`（17 条，
  *   4 条旧文档缺陷已显式退役），不在 gitignored scratch。
+ *   `baseline/` 下另三份（v1-full / v2-full / v2-post-s4-full）是 S3/S4 只读验收证据，
+ *   不被本量具读取，但 v1-full 是 v1-postdocs-full 的 derivedFrom 溯源 —— 清理时勿删。
  *
  * ★ 通道并发跑：缺陷必须串行（每个都要改工作树），通道之间互不依赖。
  *   并发一律输出重定向到临时文件；Windows 上 proc_open 管道会阻塞到 EOF。
