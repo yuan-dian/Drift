@@ -23,6 +23,7 @@
 |---|---|
 | 按任务抄一段能跑的代码（表单 / 列表 / 浮层 / 进度 / 无障碍 / 主题） | [任务配方](guides/recipes.md) |
 | 组合界面、写有状态控件、理解受控语义 | [Widget 与状态](guides/widgets.md) |
+| 做多页应用：导航栈、带参数路由、守卫、存档恢复与导航清单 | [路由与导航](guides/routing.md) |
 | 排布元素、处理溢出与滚动、写自己的 RenderBox | [布局](guides/layout.md) |
 | 写文本、用主题 token、处理字体与中文字符 | [文本与主题](guides/text-and-theme.md) |
 | 接键盘、指针、手势、焦点与浮层 | [交互](guides/interaction.md) |
@@ -105,6 +106,12 @@
 | [LazyColumn](reference/api/LazyColumn.md) | 按视口造子层的纵向虚拟化列表 |
 | [Text](reference/api/Text.md) | 文本控件：内容来自字面量或 `Readable` |
 | [Canvas](reference/api/Canvas.md) | 绘制目标：Skia / 软光栅 / 录制三种实现 |
+| [Router](reference/api/Router.md) | 路由栈：当前路由、历史、守卫（目标/来源/动作）与存档恢复 |
+| [Route](reference/api/Route.md) | 路由值对象契约：`kind()` / `key()` / 序列化恢复 |
+| [NamedRoute](reference/api/NamedRoute.md) | 无参数页名路由（顶级页 / 导航栈） |
+| [RouteTable](reference/api/RouteTable.md) | 路由表：具名页 / 强类型带参路由工厂与 `NavItem` 装配 |
+| [NavItem](reference/api/NavItem.md) | 顶级页导航条目：id / 标题 / 图标 / 页面类 / 可选默认工厂 |
+| [PageHost](reference/api/PageHost.md) | 页面容器：懒挂载、`Offstage` 保活、参数路由随栈裁剪与转场 |
 
 ## 维护纪律
 

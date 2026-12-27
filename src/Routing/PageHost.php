@@ -12,20 +12,22 @@ use Drift\Widget\StatefulWidget;
  *
  * **懒挂载**：未访问的页不构造也不挂载（工厂首次进入才调），首帧只付当前页的
  *   成本；访问过的页留在 `Offstage` 里保活，切走再切回 `State` 原样还在。
+ *   给 `from()` 传 `Router` 时：`NamedRoute` 仍全量保活，带参数路由只保留仍在
+ *   导航栈里的页（弹出的页随下次重建卸载 dispose，避免参数路由缓存无界增长）。
  *
- * 与 `RouteTable` 的分工：表是**数据**（名字 → 工厂，可枚举、可单测）；
+ * 与 `RouteTable` 的分工：表是**数据**（路由身份 → 工厂，可枚举、可单测）；
  * 本类是**容器**（持当前页 Element，决定保活）。简单应用在 `Root` 里直接
  * `match` 即可 —— 那是同一件事的最简形态，不需要这个概念。
  *
  * ```php
  * PageHost::make()
- *     ->from($app->pageSource())   // Cell / Computed，读它 = 订它
+ *     ->from($router)              // Router / Cell / Computed，读它 = 订它
  *     ->table($routeTable)
  * ```
  *
- * **页名来源收成一个 `Readable`**：`build()` 期读一次源即订阅，相等门控交给格子，
+ * **路由来源收成一个 `Readable`**：`build()` 期读一次源即订阅，相等门控交给格子，
  *   不再手写订阅与同值比较。
- * 页名也可**直接从父级传**（`current()`）：纯 UI 态切换不必造格子；页面实例缓存仍在 State 里。
+ * 也可**直接从父级传**（`current()` / `route()`）：纯 UI 态切换不必造格子；页面实例缓存仍在 State 里。
  *
  * **未命中的页名原样保留**：什么都不显示，而不是崩。兜底页是应用自己的决定
  *   （再 route 一个名字叫 '404' 的就是了）—— 框架替它选页面就是替它做了一个产品决定。
@@ -38,8 +40,8 @@ final class PageHost extends StatefulWidget
 
     private ?RouteTable $table = null;
 
-    /** 纯 UI 态的当前页名；给定时优先于 `from()` 的读值 */
-    private ?string $current = null;
+    /** 纯 UI 态的当前路由对象；`current()` / `route()` 设置，优先于 `from()` */
+    private ?Route $currentRoute = null;
 
     private bool $expanded = false;
 
@@ -101,7 +103,20 @@ final class PageHost extends StatefulWidget
     public function current(string $page): self
     {
         $this->mutate();
-        $this->current = $page;
+        $this->currentRoute = new NamedRoute($page);
+
+        return $this;
+    }
+
+    /**
+     * 直接给当前路由（含参数的值对象）：与 `current()` 二选一，本方法优先。
+     *
+     * @api
+     */
+    public function route(Route $route): self
+    {
+        $this->mutate();
+        $this->currentRoute = $route;
 
         return $this;
     }
@@ -174,10 +189,10 @@ final class PageHost extends StatefulWidget
         return $this->guarded;
     }
 
-    /** @internal PageHostState 读它 */
-    public function currentPage(): ?string
+    /** @internal PageHostState 读它（纯 UI 态的路由对象，优先于 `from()`） */
+    public function currentRoute(): ?Route
     {
-        return $this->current;
+        return $this->currentRoute;
     }
 
     /** @internal PageHostState 在 build 期读它（读 = 订阅） */

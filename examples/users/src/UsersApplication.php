@@ -8,11 +8,14 @@ use Drift\App\AppScope;
 use Drift\App\TaskHost;
 
 use App\Users\Jobs\FetchUsersJob;
+use App\Users\Routes\UserDetailRoute;
 use Drift\App\Restoration\RestorableValue;
 use Drift\Commands\CommandHandler;
 use Drift\Input\AcceleratorTable;
 use Drift\Input\KeyChord;
-use Drift\Routing\NavigationStack;
+use Drift\Routing\NamedRoute;
+use Drift\Routing\Route;
+use Drift\Routing\Router;
 use Drift\Text\Locale;
 use Drift\Widget\EnvironmentValues;
 use Drift\Widget\Widget;
@@ -93,8 +96,17 @@ final class UsersApplication extends Application
         // 业务状态：bucket 是唯一真相源，导航存档 / 表单 / 搜索框都注册进来。
         $bucket = $this->scope()->restoration();
         $savedNav = $bucket === null ? [] : $bucket->read('nav', []);
-        $nav = NavigationStack::fromArray(is_array($savedNav) ? $savedNav : [], 'users');
         $navState = $bucket === null ? null : new RestorableValue($bucket, 'nav');
+        // 解码器按 Route::kind() 注册，显式列举带参数路由类（AOT 静态可达、无动态类名）。
+        $codecs = [
+            UserDetailRoute::kind() => static fn (array $data): ?Route => UserDetailRoute::fromArray($data),
+        ];
+        $nav = Router::fromArray(
+            is_array($savedNav) ? $savedNav : [],
+            new NamedRoute('users'),
+            null,
+            $codecs,
+        );
 
         $this->app = new AppStore($nav, $navState);
         $this->users = new UserStore($this->src, $host, $apiBase);
@@ -170,6 +182,7 @@ final class UsersApplication extends Application
             'nav.settings' => $nav,
             'nav.back' => $nav,
             'user.del' => $user,
+            'user.detail' => $user,
             'users.refresh' => $user,
             'form.submit' => $signup,
             'app.quit' => $appCmds,

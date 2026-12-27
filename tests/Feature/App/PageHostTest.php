@@ -6,9 +6,12 @@ namespace Drift\Dev\Tests\Feature\App;
 use Drift\Dev\Smoke\Routing\ActivationState;
 use Drift\Dev\Smoke\Routing\ActivationWidget;
 use Drift\Dev\Tests\Support\SmokeTestCase;
+use Drift\Routing\NamedRoute;
 use Drift\Routing\NoPage;
 use Drift\Routing\PageHost;
+use Drift\Routing\Route;
 use Drift\Routing\RouteTable;
+use Drift\Routing\Router;
 use Drift\State\Cell;
 use Drift\Widget\Column;
 use Drift\Widget\Expanded;
@@ -44,8 +47,8 @@ final class PageHostTest extends SmokeTestCase
 
         $page = Cell::of('users')->named('test.page');
         $navTable = RouteTable::make()
-            ->route('users', static fn (): Widget => Text::make('用户列表'))
-            ->route('signup', static fn (): Widget => Text::make('注册'));
+            ->named('users', static fn (): Widget => Text::make('用户列表'))
+            ->named('signup', static fn (): Widget => Text::make('注册'));
         $host = PageHost::make()->from($page)->table($navTable);
         $hostElement = $host->createElement();
         $hostElement->mount(null, $context);
@@ -113,12 +116,12 @@ final class PageHostTest extends SmokeTestCase
         $calls->a = 0;
         $calls->b = 0;
         $table = RouteTable::make()
-            ->route('a', static function () use ($calls): Widget {
+            ->named('a', static function () use ($calls): Widget {
                 ++$calls->a;
 
                 return Text::make('A');
             })
-            ->route('b', static function () use ($calls): Widget {
+            ->named('b', static function () use ($calls): Widget {
                 ++$calls->b;
 
                 return Text::make('B');
@@ -161,8 +164,8 @@ final class PageHostTest extends SmokeTestCase
     {
         $context = smokeContext();
         $table = RouteTable::make()
-            ->route('a', static fn (): Widget => Text::make('A'))
-            ->route('b', static fn (): Widget => Text::make('B'));
+            ->named('a', static fn (): Widget => Text::make('A'))
+            ->named('b', static fn (): Widget => Text::make('B'));
 
         $host = PageHost::make()->current('a')->table($table);
         $element = $host->createElement();
@@ -191,8 +194,8 @@ final class PageHostTest extends SmokeTestCase
     {
         $context = smokeContext();
         $table = RouteTable::make()
-            ->route('a', static fn (): Widget => new ActivationWidget())
-            ->route('b', static fn (): Widget => new ActivationWidget());
+            ->named('a', static fn (): Widget => new ActivationWidget())
+            ->named('b', static fn (): Widget => new ActivationWidget());
 
         $element = PageHost::make()->current('a')->table($table)->createElement();
         $element->mount(null, $context);
@@ -217,7 +220,7 @@ final class PageHostTest extends SmokeTestCase
     public function testExpandedModeStretchesPages(): void
     {
         $context = smokeContext();
-        $table = RouteTable::make()->route('a', static fn (): Widget => Text::make('A'));
+        $table = RouteTable::make()->named('a', static fn (): Widget => Text::make('A'));
 
         $element = PageHost::make()->current('a')->table($table)->expanded()->createElement();
         $element->mount(null, $context);
@@ -257,9 +260,9 @@ final class PageHostTest extends SmokeTestCase
         $context = smokeContext();
         $page = Cell::of('a')->named('test.page.transition');
         $table = RouteTable::make()
-            ->route('a', static fn (): Widget => Text::make('A'))
-            ->route('b', static fn (): Widget => Text::make('B'))
-            ->route('c', static fn (): Widget => Text::make('C'));
+            ->named('a', static fn (): Widget => Text::make('A'))
+            ->named('b', static fn (): Widget => Text::make('B'))
+            ->named('c', static fn (): Widget => Text::make('C'));
 
         $host = PageHost::make()->from($page)->table($table)->transition(200.0);
         $element = $host->createElement();
@@ -367,8 +370,8 @@ final class PageHostTest extends SmokeTestCase
         $context = smokeContext();
         $page = Cell::of('a')->named('test.page.detour');
         $table = RouteTable::make()
-            ->route('a', static fn (): Widget => Text::make('A'))
-            ->route('b', static fn (): Widget => Text::make('B'));
+            ->named('a', static fn (): Widget => Text::make('A'))
+            ->named('b', static fn (): Widget => Text::make('B'));
 
         $host = PageHost::make()->from($page)->table($table)->transition(200.0);
         $element = $host->createElement();
@@ -404,8 +407,8 @@ final class PageHostTest extends SmokeTestCase
         $context = smokeContext();
         $page = Cell::of('a')->named('test.page.instant');
         $table = RouteTable::make()
-            ->route('a', static fn (): Widget => Text::make('A'))
-            ->route('b', static fn (): Widget => Text::make('B'));
+            ->named('a', static fn (): Widget => Text::make('A'))
+            ->named('b', static fn (): Widget => Text::make('B'));
 
         $element = PageHost::make()->from($page)->table($table)->createElement();
         $element->mount(null, $context);
@@ -423,5 +426,135 @@ final class PageHostTest extends SmokeTestCase
         );
 
         $this->flushChecks();
+    }
+
+    public function testRouterSourceKeepsNamedPagesCached(): void
+    {
+        $context = smokeContext();
+        $router = new Router(new NamedRoute('a'));
+        $table = RouteTable::make()
+            ->named('a', static fn (): Widget => Text::make('A'))
+            ->named('b', static fn (): Widget => Text::make('B'));
+        $element = PageHost::make()->from($router)->table($table)->createElement();
+        $element->mount(null, $context);
+        /** @var \Drift\Routing\PageHostState $state */
+        $state = $element->state();
+
+        $router->push(new NamedRoute('b'));
+        $element->settle();
+        $router->pop();
+        $element->settle();
+        check(
+            'Router 源 · 具名页离开栈后仍保活（tab 语义）',
+            $state?->cachedCount() === 2,
+            (string) $state?->cachedCount(),
+        );
+
+        $this->flushChecks();
+    }
+
+    public function testRouterSourcePrunesPoppedParameterizedPages(): void
+    {
+        $context = smokeContext();
+        $built = [];
+        $router = new Router(new NamedRoute('home'));
+        $table = RouteTable::make()
+            ->named('home', static fn (): Widget => Text::make('Home'))
+            ->route(HostParamRoute::class, static function (HostParamRoute $r) use (&$built): Widget {
+                $built[] = $r->id;
+
+                return Text::make('Detail ' . $r->id);
+            });
+        $element = PageHost::make()->from($router)->table($table)->createElement();
+        $element->mount(null, $context);
+        /** @var \Drift\Routing\PageHostState $state */
+        $state = $element->state();
+        check('Router 源 · 首帧只缓存具名页', $state?->cachedCount() === 1, (string) $state?->cachedCount());
+
+        $router->push(new HostParamRoute(1));
+        $element->settle();
+        check(
+            'Router 源 · 参数页首次进入才缓存',
+            $state?->cachedCount() === 2 && $built === [1],
+            'cached=' . $state?->cachedCount() . ' built=' . \implode(',', $built),
+        );
+
+        $router->push(new HostParamRoute(2));
+        $element->settle();
+        check('Router 源 · 栈内两张参数页都保留', $state?->cachedCount() === 3, (string) $state?->cachedCount());
+
+        $router->pop();
+        $element->settle();
+        check(
+            'Router 源 · pop 保留前进历史里的参数页（仍可 forward，状态还在）',
+            $state?->cachedCount() === 3 && $built === [1, 2],
+            'cached=' . $state?->cachedCount() . ' built=' . \implode(',', $built),
+        );
+
+        $router->forward();
+        $element->settle();
+        check(
+            'Router 源 · forward 回前进历史不重建页面',
+            $state?->cachedCount() === 3 && $built === [1, 2],
+            'cached=' . $state?->cachedCount() . ' built=' . \implode(',', $built),
+        );
+
+        $router->pop();
+        $element->settle();
+        $router->push(new HostParamRoute(3));
+        $element->settle();
+        check(
+            'Router 源 · push 截断前进历史 ⇒ 被截断的参数页移出缓存',
+            $state?->cachedCount() === 3 && $built === [1, 2, 3],
+            'cached=' . $state?->cachedCount() . ' built=' . \implode(',', $built),
+        );
+
+        $router->replace(new HostParamRoute(4));
+        $element->settle();
+        check(
+            'Router 源 · replace 换掉的参数页移出缓存',
+            $state?->cachedCount() === 3 && $built === [1, 2, 3, 4],
+            'cached=' . $state?->cachedCount() . ' built=' . \implode(',', $built),
+        );
+
+        $router->reset(new NamedRoute('home'));
+        $element->settle();
+        check(
+            'Router 源 · reset 清栈后参数页全清（具名页保活）',
+            $state?->cachedCount() === 1,
+            (string) $state?->cachedCount(),
+        );
+
+        $this->flushChecks();
+    }
+}
+
+/** @internal 带参数路由：验证 PageHost 按路由栈裁剪参数页缓存 */
+final readonly class HostParamRoute implements Route
+{
+    public function __construct(public int $id)
+    {
+    }
+
+    public static function kind(): string
+    {
+        return 'host-param';
+    }
+
+    public function key(): string
+    {
+        return 'host-param:' . $this->id;
+    }
+
+    /** @return array<string, mixed> */
+    public function toArray(): array
+    {
+        return ['kind' => self::kind(), 'id' => $this->id];
+    }
+
+    /** @param array<string, mixed> $data */
+    public static function fromArray(array $data): static
+    {
+        return new self((int) ($data['id'] ?? 0));
     }
 }

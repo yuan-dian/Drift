@@ -80,6 +80,7 @@ use Drift\Rendering\Color;
 use Drift\Dev\Smoke\State\CellWritePage;
 use Drift\Rendering\Path;
 use Drift\Rendering\SkiaCanvas;
+use Drift\Routing\NavItem;
 use Drift\Routing\RouteTable;
 use Drift\Text\DeterministicFontManager;
 use Drift\Text\DeterministicMetricsProvider;
@@ -567,8 +568,15 @@ $cases = [
 
     // 同名路由注册两次 ⇒ 后一次静默覆盖 ⇒ 上线后"导航到某页却没反应"。
     'routedup' => static function (): void {
-        RouteTable::make()->route('users', static fn(): Widget => new LeafProbe(1.0))
-            ->route('users', static fn(): Widget => new LeafProbe(2.0));
+        RouteTable::make()->named('users', static fn(): Widget => new LeafProbe(1.0))
+            ->named('users', static fn(): Widget => new LeafProbe(2.0));
+    },
+
+    // 需要依赖注入的 NavItem 没给工厂、组合根也没覆写 ⇒ 注册即报，不留死路。
+    'navitemnobuild' => static function (): void {
+        RouteTable::make()->navItems([
+            new NavItem('dep', '依赖页', \Drift\Widget\IconName::Square, LeafProbe::class),
+        ]);
     },
 
     // 同名命令注册两次 ⇒ 后一次静默覆盖前一次。上线后"点了没反应"且查不出为什么。

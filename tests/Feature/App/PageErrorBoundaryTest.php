@@ -33,8 +33,8 @@ final class PageErrorBoundaryTest extends SmokeTestCase
         $bad = new GuardBoomPage();
         $ok = new GuardOkPage();
         $table = RouteTable::make()
-            ->route('bad', static fn (): Widget => $bad->host())
-            ->route('ok', static fn (): Widget => $ok->host());
+            ->named('bad', static fn (): Widget => $bad->host())
+            ->named('ok', static fn (): Widget => $ok->host());
 
         // 挂载不能抛：坏页的 build 异常在边界内就被换成了占位。
         $host = PageHost::make()->current('bad')->table($table)->createElement();
@@ -62,8 +62,8 @@ final class PageErrorBoundaryTest extends SmokeTestCase
     {
         $ok = new GuardOkPage();
         $table = RouteTable::make()
-            ->route('ok', static fn (): Widget => $ok->host())
-            ->route('bad', static fn (): Widget => ConstructBoom::make());
+            ->named('ok', static fn (): Widget => $ok->host())
+            ->named('bad', static fn (): Widget => ConstructBoom::make());
 
         $host = PageHost::make()->current('ok')->table($table)->createElement();
         $host->mount(null, \smokeContext());
@@ -91,7 +91,7 @@ final class PageErrorBoundaryTest extends SmokeTestCase
 
     public function testGuardSitsBetweenOffstageAndPage(): void
     {
-        $table = RouteTable::make()->route('a', static fn (): Widget => Text::make('A'));
+        $table = RouteTable::make()->named('a', static fn (): Widget => Text::make('A'));
         $host = PageHost::make()->current('a')->table($table)->expanded()->createElement();
         $host->mount(null, \smokeContext());
 
@@ -108,7 +108,7 @@ final class PageErrorBoundaryTest extends SmokeTestCase
 
     public function testGuardFalseRestoresStrictMode(): void
     {
-        $table = RouteTable::make()->route('bad', static fn (): Widget => ConstructBoom::make());
+        $table = RouteTable::make()->named('bad', static fn (): Widget => ConstructBoom::make());
         $host = PageHost::make()->guard(false)->current('bad')->table($table);
 
         $message = '';

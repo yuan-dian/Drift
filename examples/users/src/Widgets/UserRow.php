@@ -44,6 +44,7 @@ final class UserRow extends StatelessWidget
             Text::make($u->name)->body(),
             Text::make($u->email)->caption(),
             Spacer::make(),
+            Button::make('详情')->command('user.detail')->arg(CommandArg::id($u->id)),
             Button::danger('删除')->command('user.del')->arg(CommandArg::id($u->id)),
         ])
         // 应用内右键（§60）：弹在光标处。命令复用已有的两个 —— 行级"删除"与列表级"刷新"，

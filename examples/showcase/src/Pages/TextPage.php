@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
-use Drift\Route\Route;
+use Drift\Widget\Page;
+use Drift\Routing\NavItem;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 
@@ -27,9 +28,19 @@ use Drift\Widget\Wrap;
  * 演示面：title / heading / body / caption / error 五级 + size / bold /
  * maxLines / ellipsize。
  */
-#[Route(id: 'text', title: '文本 Text', icon: IconName::TextLines)]
 final class TextPage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'text',
+            '文本 Text',
+            IconName::TextLines,
+            self::class,
+            static fn(): Widget|Page => new self(),
+        );
+    }
+
     public function build(BuildContext $ctx): Widget
     {
         // ★ 页面 = **一整块白色面板 + 面板内滚动**（LayUI 文档页的形态）：

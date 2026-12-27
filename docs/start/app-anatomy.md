@@ -124,11 +124,11 @@ $set->run();                                    // 托盘菜单「退出」调 $
 页面多不等于复杂；复杂常来自"切一次页就 `new` 一个新页"，把表单草稿、滚动位置、异步结果全丢掉。框架现成的组合是：
 
 ```php
-RouteTable::make()->route('buttons', static fn(): Widget => new ButtonsPage());
+RouteTable::make()->named('buttons', static fn(): Widget => new ButtonsPage());
 PageHost::make()->current($pageId)->table($table)->expanded();
 ```
 
-`RouteTable` 是数据（名字 → 工厂），`PageHost` 是容器：未访问的页不构造也不挂载，首次进入才调工厂、建子树，首帧只付当前页的成本；访问过的页按名字缓存实例，换页走 `Offstage` 隐藏而非卸载（保活）。页名是稳定身份，和侧栏第几项无关，插页 / 重排不影响既有页。纯 UI 页切换用 `current()` 直接给页名；页名住在 Store 里就给一个可读通道（`->from($store->pageSource())`，`Cell` / `Computed` 都行，读它 = 订它）。`expanded()` 让页根 `ScrollView` 量到可视高。
+`RouteTable` 是数据（路由身份 → 工厂），`PageHost` 是容器：未访问的页不构造也不挂载，首次进入才调工厂、建子树，首帧只付当前页的成本；访问过的页按路由身份缓存实例，换页走 `Offstage` 隐藏而非卸载（保活）。页名是稳定身份，和侧栏第几项无关，插页 / 重排不影响既有页。纯 UI 页切换用 `current()` 直接给页名；页名住在 Store 里就给一个可读通道（`->from($store->pageSource())`，`Cell` / `Computed` / `Router` 都行，读它 = 订它）。`expanded()` 让页根 `ScrollView` 量到可视高。带参数路由、导航栈、守卫与静态 `NavItem` 清单见[路由与导航](../guides/routing.md)。
 
 `TabView` 等常驻容器仍在首帧 mount 全部子页，`initState()` 因此不等于"用户进过这一页"。首次取数、注册日志槽这类"进页面才开始"的副作用放 `State::onActivate()`，它只在该页首次可见时跑一次（与容器是否懒挂载无关）。
 

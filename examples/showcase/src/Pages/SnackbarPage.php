@@ -2,7 +2,9 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
-use Drift\Route\Route;
+use Drift\Widget\Page;
+use Drift\Widget\Widget;
+use Drift\Routing\NavItem;
 use Drift\Widget\Environment;
 use Drift\Widget\IconName;
 
@@ -15,7 +17,7 @@ use Drift\Widget\StatefulWidget;
 /**
  * Snackbar 页 —— 四段式 `ReducerView` 的**可选样板**。
  *
- * 导航身份来自本类的 `#[Route]` 注解（与其余页同一条路径）；页面内部的
+ * 导航身份来自本类的 `route(): NavItem`（与其余页同一条路径）；页面内部的
  * 状态管理则选择 `ReducerView` + `ReducerState`：逻辑在 {@see SnackbarReducer}，
  * 这里只把 `notify` 这一条能力投影成 `SnackbarServices` 并交给泛型壳。
  *
@@ -31,9 +33,19 @@ use Drift\Widget\StatefulWidget;
  *
  * @api
  */
-#[Route(id: 'snackbar', title: '通知 Snackbar', icon: IconName::Bell)]
 final class SnackbarPage extends StatefulWidget
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'snackbar',
+            '通知 Snackbar',
+            IconName::Bell,
+            self::class,
+            null,
+        );
+    }
+
     public function __construct(private readonly Environment $env)
     {
         parent::__construct();

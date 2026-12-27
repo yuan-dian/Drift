@@ -3715,6 +3715,13 @@ check(
 // ③ 动作缝 · 第三页 + 删除 + 派生缓存失效
 $usersApp->dispatch('nav.settings');
 check('examples/users · 动作缝：nav.settings ⇒ 第三页', $usersApp->appStore()->currentPage() === 'settings');
+$stackDepth = count($usersApp->appStore()->nav()->stack());
+$usersApp->dispatch('nav.settings');
+check(
+    'examples/users · 导航到当前页不重复入栈',
+    count($usersApp->appStore()->nav()->stack()) === $stackDepth,
+    'depth=' . count($usersApp->appStore()->nav()->stack()),
+);
 $rowsBefore = count($usersApp->userStore()->rows());
 $usersApp->dispatch('user.del', CommandArg::id(1));
 check(
@@ -3728,6 +3735,34 @@ check(
     $usersApp->userStore()->visible() === [],
 );
 $usersApp->userStore()->setQuery('');
+
+// ④ 值对象参数路由：user.detail 携带用户标识入栈 ⇒ 路由可存档 ⇒ nav.back 沿栈返回
+$detailId = $usersApp->userStore()->rows()[0]->id;
+$detailName = $usersApp->userStore()->rows()[0]->name;
+$usersApp->dispatch('user.detail', CommandArg::id($detailId));
+$navArray = $usersApp->appStore()->nav()->toArray();
+check(
+    'examples/users · 参数路由：user.detail 携带用户标识入栈并写进存档',
+    $usersApp->appStore()->currentPage() === 'user:' . $detailId
+        && $usersApp->appStore()->nav()->current() instanceof \App\Users\Routes\UserDetailRoute
+        && ($navArray['stack'][$navArray['index']]['userId'] ?? null) === $detailId,
+    'page=' . $usersApp->appStore()->currentPage(),
+);
+$usersApp->frame(14.0, $usersTight);
+$detailShown = findElement(
+    $usersApp->root(),
+    static fn(Element $e): bool => $e->widget() instanceof Text
+        && $e->widget()->content() === '姓名：' . $detailName,
+) !== null;
+check(
+    'examples/users · 参数路由：详情页按路由参数渲染出对应用户',
+    $detailShown,
+    '期望姓名：' . $detailName,
+);
+check(
+    'examples/users · 参数路由：nav.back 沿栈返回上一页',
+    $usersApp->appStore()->back() && $usersApp->appStore()->currentPage() === 'settings',
+);
 
 // ④ 加速键（§19 M3 出口判据：Ctrl+S 等加速键可用）
 //   ★ 2026-11-03：焦点链排到了加速键**之前**。这条判据因此更值钱 ——

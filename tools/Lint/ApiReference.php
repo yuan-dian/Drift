@@ -10,11 +10,11 @@ namespace Drift\Dev\Lint;
  *   本类只负责补 docblock 正文、参数 / 返回 / 异常说明与稳定排序 —— 不另造一份
  *   "哪些算公开" 的判据（两份判据必然漂移）。
  * ★ 输出不含行号：行号随代码改动即漂，定位靠类名 / 方法名。
- * ★ 默认只生成 `CORE_CLASSES` 十个核心类（先验证格式）；扩展时把类名加进列表即可。
+ * ★ 默认只生成 `CORE_CLASSES` 里的核心类；扩展时把类名加进列表即可。
  */
 final class ApiReference
 {
-    /** 首批生成的核心类（顺序即索引顺序） */
+    /** 核心类（顺序即索引顺序） */
     public const array CORE_CLASSES = [
         'Widget',
         'State',
@@ -26,6 +26,12 @@ final class ApiReference
         'LazyColumn',
         'Text',
         'Canvas',
+        'Router',
+        'Route',
+        'NamedRoute',
+        'RouteTable',
+        'NavItem',
+        'PageHost',
     ];
 
     /** @return array<string, string> 相对路径 => Markdown 内容（按路径排序） */

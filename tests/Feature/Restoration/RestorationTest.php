@@ -7,7 +7,8 @@ use Drift\App\Restoration\RestorableValue;
 use Drift\App\Restoration\RestorationBucket;
 use Drift\App\Restoration\RestorationStore;
 use Drift\Dev\Tests\Support\SmokeTestCase;
-use Drift\Routing\NavigationStack;
+use Drift\Routing\NamedRoute;
+use Drift\Routing\Route;
 use Drift\Routing\RouteTable;
 use Drift\Widget\SizedBox;
 use Drift\Widget\Widget;
@@ -120,72 +121,57 @@ final class RestorationTest extends SmokeTestCase
         $this->flushChecks();
     }
 
-    public function testNavigationStack(): void
+    public function testTypedRouteTable(): void
     {
-        $changes = [];
-        $stack = new NavigationStack('users', static function (array $s) use (&$changes): void {
-            $changes[] = $s;
-        });
-
-        check('初始页 = home', $stack->current() === 'users' && !$stack->canPop());
-        check('栈底 pop 返回 false', !$stack->pop());
-        check('push 带参数', $stack->push('signup', ['id' => 7])
-            && $stack->current() === 'signup'
-            && $stack->args() === ['id' => 7]);
-        check('onChange 只在真变更时触发一次', count($changes) === 1, (string) count($changes));
-
-        $stack->push('settings');
-        check('pop 回上一页且参数还在', $stack->pop()
-            && $stack->current() === 'signup'
-            && $stack->args() === ['id' => 7]);
-        check('pop 之后可前进', $stack->canGoForward() && $stack->forward() && $stack->current() === 'settings');
-        $stack->pop();
-        $stack->replace('users');
-        check('replace 换栈顶、不留下前进历史', !$stack->canGoForward() && $stack->current() === 'users');
-
-        $guarded = new NavigationStack(
-            'users',
-            null,
-            static fn(string $from, string $to): bool => $to !== 'settings',
-        );
-        check('守卫拦下 push', !$guarded->push('settings') && $guarded->current() === 'users');
-        check('守卫放行 push', $guarded->push('signup') && $guarded->current() === 'signup');
-        $noPop = new NavigationStack('users', null, static fn(string $from, string $to): bool => $from !== 'signup');
-        $noPop->push('signup');
-        check('守卫同样管 pop（离开 signup 被拒）', !$noPop->pop() && $noPop->current() === 'signup');
-
-        $saved = $stack->toArray();
-        $restored = NavigationStack::fromArray($saved, 'fallback');
-        check('toArray / fromArray 往返一致', $restored->toArray() === $saved);
-        check('非法存档回首页（外部文件不让启动失败）',
-            NavigationStack::fromArray(['entries' => 'bad', 'index' => 0], 'fallback')->current() === 'fallback');
-        check('index 越界夹到最后一页',
-            NavigationStack::fromArray(['entries' => [['name' => 'a', 'args' => []]], 'index' => 99], 'fallback')
-                ->current() === 'a');
-
-        $this->flushChecks();
-    }
-
-    public function testRouteTableArgs(): void
-    {
-        $plain = RouteTable::make()->route('a', fn(): Widget => SizedBox::make()->width(10.0));
-        check('既有零参 route() 仍能 build', $plain->build('a') !== null);
-        check('零参 route() 收到 args 也不炸', $plain->build('a', ['x' => 1]) !== null);
+        $plain = RouteTable::make()->named('a', fn(): Widget => SizedBox::make()->width(10.0));
+        check('named() 零参仍能 build', $plain->build('a') !== null);
+        check('named() 收到 Route 对象也能 build', $plain->build(new NamedRoute('a')) !== null);
 
         $seen = [];
-        $withArgs = RouteTable::make()->routeArgs('b', function (array $a) use (&$seen): Widget {
-            $seen[] = $a;
+        $withArgs = RouteTable::make()->route(RestorationDetailRoute::class, function (RestorationDetailRoute $r) use (&$seen): Widget {
+            $seen[] = $r->userId;
 
             return SizedBox::make();
         });
-        check('routeArgs 的工厂收到参数', $withArgs->build('b', ['id' => 7]) !== null && $seen === [['id' => 7]]);
+        check('route() 的工厂收到强类型路由对象',
+            $withArgs->build(new RestorationDetailRoute(7)) !== null && $seen === [7]);
 
         $both = RouteTable::make()
-            ->route('x', fn(): Widget => SizedBox::make())
-            ->routeArgs('y', fn(array $a): Widget => SizedBox::make());
-        check('has / names 覆盖两种注册形态', $both->has('x') && $both->has('y')
-            && $both->names() === ['x', 'y']);
+            ->named('x', fn(): Widget => SizedBox::make())
+            ->route(RestorationDetailRoute::class, fn(RestorationDetailRoute $r): Widget => SizedBox::make());
+        check('has / names 覆盖两种注册形态', $both->has('x') && $both->has(new RestorationDetailRoute(9))
+            && $both->names() === ['x', RestorationDetailRoute::class]);
 
         $this->flushChecks();
+    }
+}
+
+/** 带参数路由值对象：存档往返不丢用户标识。 */
+final readonly class RestorationDetailRoute implements Route
+{
+    public function __construct(public int $userId)
+    {
+    }
+
+    public static function kind(): string
+    {
+        return 'user';
+    }
+
+    public function key(): string
+    {
+        return 'user:' . $this->userId;
+    }
+
+    /** @return array<string, mixed> */
+    public function toArray(): array
+    {
+        return ['kind' => 'user', 'userId' => $this->userId];
+    }
+
+    /** @param array<string, mixed> $data */
+    public static function fromArray(array $data): static
+    {
+        return new self((int) ($data['userId'] ?? 0));
     }
 }

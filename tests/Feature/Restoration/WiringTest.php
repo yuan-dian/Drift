@@ -57,7 +57,10 @@ final class WiringTest extends SmokeTestCase
             'form.email' => 'li@example.com',
             'users.query' => 'zhang',
             'nav' => [
-                'entries' => [['name' => 'users', 'args' => []], ['name' => 'signup', 'args' => []]],
+                'stack' => [
+                    ['kind' => 'named', 'id' => 'users'],
+                    ['kind' => 'named', 'id' => 'signup'],
+                ],
                 'index' => 1,
             ],
         ]);
@@ -87,7 +90,7 @@ final class WiringTest extends SmokeTestCase
             $cold->bucket()->read('form.name') === '王五'
                 && $cold->bucket()->read('form.email') === 'li@example.com'
                 && $cold->bucket()->read('users.query') === 'zhang'
-                && ($cold->bucket()->read('nav')['entries'][1]['name'] ?? null) === 'signup');
+                && ($cold->bucket()->read('nav')['stack'][1]['id'] ?? null) === 'signup');
 
         $this->flushChecks();
     }

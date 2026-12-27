@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
-use Drift\Route\Route;
+use Drift\Widget\Page;
+use Drift\Routing\NavItem;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 use Drift\Geometry\EdgeInsets;
@@ -39,9 +40,19 @@ use Drift\Widget\Wrap;
  *   `Environment` 的端口方法缺实现时返回 `null` / `false` —— 与"用户点了取消"
  *   同一个出口，本页因此不需要区分"没端口"和"没选"。
  */
-#[Route(id: 'dialog', title: '对话框 Dialog', icon: IconName::Info)]
 final class DialogPage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'dialog',
+            '对话框 Dialog',
+            IconName::Info,
+            self::class,
+            null,
+        );
+    }
+
     /**
      * @param Environment $env 窗口能力门面（本页只用它的四个端口方法）
      * @param \Closure(bool): void $setCloseConfirm 应用的关闭守卫开关（一等可调用）

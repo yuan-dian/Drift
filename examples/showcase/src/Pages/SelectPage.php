@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
-use Drift\Route\Route;
+use Drift\Widget\Page;
+use Drift\Routing\NavItem;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 use Drift\Geometry\EdgeInsets;
@@ -45,9 +46,19 @@ use Drift\Widget\Wrap;
  *   高亮是**控件私有态**，应用不用为"光标停在第几行"再存一个字段。
  * ★ 页末如实记录能力边界。
  */
-#[Route(id: 'select', title: '下拉 Select', icon: IconName::ChevronDown)]
 final class SelectPage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'select',
+            '下拉 Select',
+            IconName::ChevronDown,
+            self::class,
+            static fn(): Widget|Page => new self(),
+        );
+    }
+
     private string $city = '310000';
 
     private string $plain = '';

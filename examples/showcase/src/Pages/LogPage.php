@@ -2,8 +2,9 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
+use Drift\Widget\Page;
 use App\Showcase\Pages\Enums\LogFilter;
-use Drift\Route\Route;
+use Drift\Routing\NavItem;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 use Drift\Errors;
@@ -33,9 +34,19 @@ use Drift\Widget\Wrap;
  * ★ 三个过滤档是**封闭域**（全部 / WARN+ / 单分类）—— 与 `FeedbackPage` 的
  *   `StubState` 同一形状，加一档编译期就叫。
  */
-#[Route(id: 'log', title: '日志 Log', icon: IconName::ListBullets)]
 final class LogPage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'log',
+            '日志 Log',
+            IconName::ListBullets,
+            self::class,
+            static fn(): Widget|Page => new self(),
+        );
+    }
+
     private LogFilter $filter = LogFilter::All;
 
     /** `Log` 的默认环在 `attach()` 时挂上（应用侧才挂）；这页自己再挂一个够用的 */

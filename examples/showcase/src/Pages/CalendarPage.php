@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
-use Drift\Route\Route;
+use Drift\Widget\Page;
+use Drift\Routing\NavItem;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 use Drift\Geometry\EdgeInsets;
@@ -30,9 +31,19 @@ use Drift\Text\YearMonth;
  * ★ 日历**不读系统时间**：没有"今天"高亮，`selected` 也只是应用传进来的一个值。
  *   这是刻意的 —— 一读时钟，golden 基线就每天都不一样。
  */
-#[Route(id: 'calendar', title: '日历 Calendar', icon: IconName::Grid)]
 final class CalendarPage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'calendar',
+            '日历 Calendar',
+            IconName::Grid,
+            self::class,
+            static fn(): Widget|Page => new self(),
+        );
+    }
+
     private ?YearMonth $month = null;
 
     private ?LocalDate $selected = null;

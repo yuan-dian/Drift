@@ -157,7 +157,7 @@
 | `composer debug -- panel -- <AppClass｜路由id>` | 在**同一次运行**里反复追问：时间轴 + 因果树 + 原因浮层（`Tab` 切换）。驱动参数与 `composer debug` 同一套（目标 / `--page=` / `--frames=` / `--rows=` / `--hold=` / `--key=` / `--text=` / `--click=` / `--wheel=` / `--resolve` / `--replay=` / `--at=`），`--remote` 让它对着宿主子进程问。`--frame=N` 直接落在某一帧（默认落在最慢的**有重建**的帧上）；`--screen=WxH` 设终端尺寸，默认取 `COLUMNS` / `LINES`——它与 `--view-width`（别名 `--width`） / `--height` 的页面视口是两件事。键：`j/k` 移动、`J/K` 翻页、`g/G` 首尾、`⏎` 展开 / 下钻、`w` 原因、`n/N` 推 1 帧 / 10 帧、`[` `]` 换帧、`Tab` 切换、`?` 帮助、`q` 退出。**`--keys=j,j,enter,w,q`** 是非交互模式：按键依次施加，只打印最后一屏（`--shots` 每步一屏，`--json` 出结构化结果）—— 交互本身也要有判据，否则"能点"只是手测过。光标按行键（树行 `t:<节点id>`、帧行 `f:<帧号>`）记而不是按下标：展开、换帧、树重算都不会把它挪到别的节点上；选中的那行消失时退回最近的活着的祖先，并在状态栏说明 |
 | `composer font-scan` | 扫描字面量里的非 ASCII 字符，生成字模资产输入 |
 | `composer golden-report` | 把 golden 检查的失败现场渲染成自包含 HTML |
-| `php tools/gen-route-manifest.php <app>` | 按应用参数从 `#[Route]` 重生成 AOT 页清单；`--check` 只查是否过期 |
+| `php tools/gen-route-manifest.php <app>` | 扫描页面静态 `route(): NavItem`，重生成 AOT 页清单；`--check` 只查是否过期（改标题/图标不必重跑） |
 | `php tools/gen-cli-doc.php [--check]` | 从出口注册表 / 参数 schema 重写本页生成块；`--check` 只核对不改 |
 | `composer grab` | 用 `cl.exe` 重建真机抓像素工具，需要 MSVC |
 

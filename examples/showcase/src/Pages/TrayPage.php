@@ -3,9 +3,10 @@ declare(strict_types=1);
 
 namespace App\Showcase\Pages;
 
+use Drift\Widget\Page;
 use App\Showcase\Pages\Base\ShowcasePage;
 use Drift\Geometry\EdgeInsets;
-use Drift\Route\Route;
+use Drift\Routing\NavItem;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Button;
 use Drift\Widget\ButtonVariant;
@@ -30,9 +31,19 @@ use Drift\Widget\Wrap;
  * ★ 两个端口分开：X11 上托盘（yad）与通知（notify-send）是两个助手；Win32 的
  *   通知气泡挂在托盘图标上，未装图标时由壳自动补一个默认图标。
  */
-#[Route(id: 'tray', title: '托盘与系统通知', icon: IconName::Bell)]
 final class TrayPage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'tray',
+            '托盘与系统通知',
+            IconName::Bell,
+            self::class,
+            null,
+        );
+    }
+
     private string $trayStatus = '未操作';
 
     private string $notifyStatus = '尚未发送';

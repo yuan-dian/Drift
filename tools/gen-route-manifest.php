@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * 从应用页面类的 `#[Route]` 生成 AOT 页清单。
+ * 从应用页面类的 `public static function route(): NavItem` 生成 AOT 导航清单。
  *
  * 用法：
  *   php tools/gen-route-manifest.php <app>            # 写入，app 可为 showcase 或 examples/showcase
@@ -10,8 +10,12 @@ declare(strict_types=1);
  *   php tools/gen-route-manifest.php --selftest
  *
  * 应用根与命名空间从 `Psr4Table` 聚合的 PSR-4 表推导（根 + 各示例自己的清单），
- * 不内置应用名。AOT 不扫目录，清单必须是编译期可见的常量数组；扫描只认
+ * 不内置应用名。AOT 不能运行期扫目录，清单必须是编译期可见的静态方法；扫描只认
  * `src/Pages/*.php` 一层。顺序沿用现有清单，新页按类名追加，删页自动移除。
+ *
+ * ★ 页面自身持有 `NavItem`（id/标题/图标/工厂），生成器只产出 `XPage::route()`
+ *   的静态调用清单 —— 改标题、图标、工厂都不必重跑生成器，只有增删页面才重跑。
+ *   `CLASSES` 常量保留给启动期量具与 sceneset 对账，顺序与 `entries()` 一致。
  */
 
 require_once __DIR__ . '/Psr4Table.php';
@@ -37,6 +41,23 @@ function route_manifest_order(array $scanned, array $existing): array
     return $out;
 }
 
+/**
+ * 解析一个页面文件：有静态 `route(): NavItem` 声明 ⇒ 返回类名，否则 null。
+ */
+function route_manifest_parse(string $src): ?string
+{
+    // 返回类型容忍 FQCN 写法（`\Drift\Routing\NavItem` / `Drift\Routing\NavItem` / `NavItem`）。
+    if (\preg_match('/public\s+static\s+function\s+route\s*\(\s*\)\s*:\s*([A-Za-z_\\\\]+)\b/', $src, $ret) !== 1
+        || !\str_ends_with($ret[1], 'NavItem')) {
+        return null;
+    }
+    if (\preg_match('/(?:\b(?:final|readonly|abstract)\s+)*class\s+([A-Za-z_]\w*)/', $src, $m) !== 1) {
+        return null;
+    }
+
+    return $m[1];
+}
+
 /** @return list<string> */
 function route_manifest_scan(string $dir, string $expectedNamespace): array
 {
@@ -49,8 +70,9 @@ function route_manifest_scan(string $dir, string $expectedNamespace): array
         if (\trim($ns[1]) !== $expectedNamespace) {
             continue;
         }
-        if (\preg_match('/#\[Route\s*\([\s\S]*?\)\]\s*(?:final\s+)?(?:readonly\s+)?class\s+([A-Za-z_]\w*)/', $src, $m) === 1) {
-            $out[] = $m[1];
+        $class = route_manifest_parse($src);
+        if ($class !== null) {
+            $out[] = $class;
         }
     }
 
@@ -102,10 +124,11 @@ function route_manifest_render(string $namespace, array $classes): string
         'namespace ' . $namespace . 'Routes;',
         '',
         '/**',
-        ' * AOT 页清单，由 `php tools/gen-route-manifest.php <app>` 生成。',
-        ' * 新增页先写 `#[Route]` 再跑生成器；手工改会在 `verify` 的 sceneset step 报红。',
+        ' * AOT 导航清单，由 `php tools/gen-route-manifest.php <app>` 生成。',
+        ' * 新增页先写 `public static function route(): NavItem` 再跑生成器；',
+        ' * 手工改会在 `verify` 的 sceneset step 报红。',
         ' *',
-        ' * @internal 启动期反射与量具专用',
+        ' * @internal 静态可达入口 + 量具专用',
         ' */',
         'final class RouteManifest',
         '{',
@@ -115,7 +138,19 @@ function route_manifest_render(string $namespace, array $classes): string
     foreach ($classes as $class) {
         $body[] = "        \\{$namespace}Pages\\{$class}::class,";
     }
-    $body[] = '    ];';
+    $body = \array_merge($body, [
+        '    ];',
+        '',
+        '    /** @return list<\\Drift\\Routing\\NavItem> */',
+        '    public static function entries(): array',
+        '    {',
+        '        return [',
+    ]);
+    foreach ($classes as $class) {
+        $body[] = "            \\{$namespace}Pages\\{$class}::route(),";
+    }
+    $body[] = '        ];';
+    $body[] = '    }';
     $body[] = '}';
     $body[] = '';
 
@@ -150,6 +185,9 @@ if ($selftest) {
         ['新页按字典序追加', route_manifest_order(['BPage', 'APage', 'CPage'], ['BPage', 'APage']), ['BPage', 'APage', 'CPage']],
         ['删页自动移除', route_manifest_order(['APage'], ['APage', 'BPage']), ['APage']],
         ['重复扫描只留一份', route_manifest_order(['APage', 'APage'], []), ['APage']],
+        ['解析静态 route 声明', route_manifest_parse("use Drift\\Routing\\NavItem;\nfinal class AlignPage extends Page { public static function route(): NavItem {} }"), 'AlignPage'],
+        ['解析全限定 route 返回类型', route_manifest_parse("readonly final class TextPage { public static function route(): \\Drift\\Routing\\NavItem {} }"), 'TextPage'],
+        ['缺 route 声明返回 null', route_manifest_parse("final class PlainPage {}"), null],
     ];
     $failures = 0;
     echo '[gen-route-manifest --selftest] ' . \count($cases) . " 条合成变异\n";
@@ -189,10 +227,7 @@ if (!\is_dir($pagesDir)) {
     exit(2);
 }
 $target = $appRoot . '/src/Routes/RouteManifest.php';
-$classes = route_manifest_order(
-    route_manifest_scan($pagesDir, $namespace . 'Pages'),
-    route_manifest_existing($target)
-);
+$classes = route_manifest_order(route_manifest_scan($pagesDir, $namespace . 'Pages'), route_manifest_existing($target));
 $rendered = route_manifest_render($namespace, $classes);
 
 if ($check) {

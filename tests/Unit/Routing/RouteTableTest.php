@@ -21,8 +21,8 @@ final class RouteTableTest extends SmokeTestCase
     public function testRouteTableIsData(): void
     {
         $table = RouteTable::make()
-            ->route('users', static fn (): Widget => new LeafProbe(1.0))
-            ->route('signup', static fn (): Widget => new LeafProbe(2.0));
+            ->named('users', static fn (): Widget => new LeafProbe(1.0))
+            ->named('signup', static fn (): Widget => new LeafProbe(2.0));
         check(
             'Routing · route() 链式 + names() 可枚举（devtools 列举的输入）',
             $table->names() === ['users', 'signup']
@@ -61,6 +61,34 @@ final class RouteTableTest extends SmokeTestCase
             'Routing · 重复注册写了日志（含「已注册」）',
             \str_contains($text, '已注册'),
             $text === '' ? '日志为空' : \mb_substr($text, 0, 120)
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
+     * 依赖页的 `NavItem` 没给工厂、组合根页没覆写 ⇒ 注册即 **Fatal**（不留死路）。
+     *
+     * @see tests/Support/fatal_cases.php `navitemnobuild`
+     */
+    public function testNavItemWithoutFactoryOrOverrideFailsLoudly(): void
+    {
+        $log = \sys_get_temp_dir() . '/drift-navitemnobuild-' . \getmypid() . '.log';
+        @\unlink($log);
+
+        [$code, $out] = runFatalCase('navitemnobuild', $log);
+        $text = \is_file($log) ? (string) \file_get_contents($log) : '';
+        @\unlink($log);
+
+        check(
+            'Routing · NavItem 缺工厂且无覆写 ⇒ 退出码 3',
+            $code === 3,
+            'code=' . $code . ' out=' . \trim($out)
+        );
+        check(
+            'Routing · 报错写明需要 pageFactories 提供工厂',
+            \str_contains($text, 'pageFactories'),
+            $text === '' ? '日志为空' : \mb_substr($text, 0, 160)
         );
 
         $this->flushChecks();

@@ -9,7 +9,7 @@ use Drift\Widget\Widget;
 /**
  * 页面的 reducer 契约：init 造初值、view 纯描述、update 纯函数、apply 执行副作用。
  *
- * ★ 本层与导航（Drift\Route）零耦合：这里不读注解、不查路由表。页面是否用它
+ * ★ 本层与导航（Drift\Routing）零耦合：这里不读路由表、不碰导航栈。页面是否用它
  *   是页面自己的选择（A13/A14）——只有"事件→纯更新→effect"形状的页才值得。
  * ★ 热路径全部是具体类静态直调，零反射、零服务查找：
  *   `ReducerState::build()` 每帧只调 `view()`；`dispatch()` 调 `update()`。

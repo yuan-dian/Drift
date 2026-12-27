@@ -3,35 +3,50 @@ declare(strict_types=1);
 
 namespace App\Showcase\Routes;
 
-use Drift\Route\RouteCatalog;
+use Drift\Routing\NavItem;
+use Drift\Routing\RouteTable;
+use Drift\Widget\Page;
+use Drift\Widget\Widget;
 
 /**
- * 示例台的启动期反射入口：只读生成清单，`id/title/icon` 仍只在页面注解里写一次。
+ * 示例台导航入口：读构建期生成的 `RouteManifest::entries()`，运行期零反射。
  *
- * AOT 不扫目录，参与反射的类由 `RouteManifest` 提供编译期常量数组；
- * 新增页写 `#[Route]` 后跑 `php tools/gen-route-manifest.php`，`verify` 的 sceneset
- * step 会盯住清单漂移。页面工厂不在这里，依赖页由组合根按类名覆写。
+ * 新增页写 `public static function route(): NavItem` 后跑
+ * `php tools/gen-route-manifest.php`，`verify` 的 sceneset step 盯清单漂移。
+ * 清单直接调每页的静态 `route()`，tree shaking 静态可见、运行期零反射。
  *
  * @api
  */
 final class ShowcaseRoutes
 {
-    private static ?RouteCatalog $catalog = null;
-
-    public static function catalog(): RouteCatalog
+    /**
+     * @return list<NavItem>
+     */
+    public static function entries(): array
     {
-        return self::$catalog ??= RouteCatalog::discover(RouteManifest::CLASSES);
+        return RouteManifest::entries();
     }
 
-    /** 测试用：丢掉缓存，下次重新发现。 */
-    public static function reset(): void
-    {
-        self::$catalog = null;
-    }
-
-    /** @return list<class-string> */
+    /**
+     * @return list<class-string>
+     */
     public static function classes(): array
     {
-        return RouteManifest::CLASSES;
+        $out = [];
+        foreach (self::entries() as $item) {
+            $out[] = $item->pageClass;
+        }
+
+        return $out;
+    }
+
+    /**
+     * 装配顶级路由表：默认用生成清单里的静态工厂；需要领域依赖的页由组合根覆写。
+     *
+     * @param array<class-string, \Closure(): Widget|Page> $pageFactories
+     */
+    public static function table(array $pageFactories): RouteTable
+    {
+        return RouteTable::make()->navItems(self::entries(), $pageFactories);
     }
 }

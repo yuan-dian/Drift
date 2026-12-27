@@ -218,10 +218,10 @@ final class SwitchPagesState extends State
     public function build(BuildContext $ctx): Widget
     {
         $table = RouteTable::make()
-            ->route('a', static fn (): Widget => Column::make()->children([
+            ->named('a', static fn (): Widget => Column::make()->children([
                 Text::make('a-one'), Text::make('a-two'),
             ]))
-            ->route('b', static fn (): Widget => Column::make()->children([
+            ->named('b', static fn (): Widget => Column::make()->children([
                 Text::make('a-one'), Text::make('a-two'),
             ]));
 

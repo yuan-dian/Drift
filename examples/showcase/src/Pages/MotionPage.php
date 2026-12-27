@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
-use Drift\Route\Route;
+use Drift\Widget\Page;
+use Drift\Routing\NavItem;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 use Drift\Geometry\EdgeInsets;
@@ -38,9 +39,19 @@ use Drift\Widget\Wrap;
  * ★ **演示的正是曲线的差别**：两个控制器**同时长**，一个 `easeOutCubic`、一个 `linear`，
  *   同一个按钮一起 `forward()` ⇒ 两条进度条分开跑，一眼看出"快起慢收"是什么。
  */
-#[Route(id: 'motion', title: '动画 Motion', icon: IconName::Play)]
 final class MotionPage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'motion',
+            '动画 Motion',
+            IconName::Play,
+            self::class,
+            static fn(): Widget|Page => new self(),
+        );
+    }
+
     /** 单程时长（毫秒）—— 与 15ms 帧间隔配得起（≈40 帧） */
     private const DURATION_MS = 600.0;
 

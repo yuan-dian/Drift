@@ -84,15 +84,12 @@ final class DependencyDirection implements Rule, RepoScope
         'Theme'     => ['Theme', 'Widget', 'Text', 'Rendering'],
         // `Routing`：页名来源收成 `Core\Readable`（2026-11-22）⇒ 不再需要 `State`（那是
         // `Widget` 的邻居层）。它要的只是"读一个值并跟着变"，依赖采集在 `Widget\State`。
-        // `Routing` 装配层可依赖 `Route` 声明层（A28：descriptor 直接喂 PageRegistry，
-        // 不再投影第二份 NavEntry）；`Route` 不反向依赖 `Routing`。
-        'Routing'   => ['Routing', 'Route', 'Widget', 'Core'],
-        // `Route`：纯声明层（`#[Route]` + `RouteDescriptor` + `RouteCatalog`），只压在 `Widget` 之上。
-        // 不碰 `Reducer`（状态管理是页面内部选择），也不反向依赖 `Routing`（装配层）——
-        // 声明不依赖装配；命令路由另住 `Commands`。方向见 A28。
-        'Route'     => ['Route', 'Widget'],
+        // `Routing`：路由身份（`Route` 值对象）、导航栈（`Router`）、路由表（`RouteTable`）
+        // 与页面容器（`PageHost`）同住一层。`Router` 用 `State\Cell` 做相等门控与订阅，
+        // `State` 是纯反应式内核、不反向依赖 `Routing`，方向单向无环。
+        'Routing'   => ['Routing', 'Widget', 'State', 'Core'],
         // `Reducer`：可选状态机（`ReducerView` + `ReducerState` + 四个值类型），
-        // 只压在 `Widget` 之上（`Widget\State` 也算 Widget 层）。与 `Route` 平级、
+        // 只压在 `Widget` 之上（`Widget\State` 也算 Widget 层）。与 `Routing` 平级、
         // 互不依赖 —— 命名解耦（A14）的分层守卫：任一侧 import 另一侧都红。
         'Reducer'   => ['Reducer', 'Widget'],
         'Async'     => ['Async'],

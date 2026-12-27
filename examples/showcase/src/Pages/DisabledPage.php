@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
-use Drift\Route\Route;
+use Drift\Widget\Page;
+use Drift\Routing\NavItem;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 use Drift\Geometry\EdgeInsets;
@@ -32,9 +33,19 @@ use Drift\Widget\Wrap;
  *   布尔取反的别名），不是两套并存的样式开关。收敛掉了四份局部实现，
  *   连带裁决"禁用不进 Tab 序"（见 `REVIEW-2026-10-28.md` §21）。
  */
-#[Route(id: 'disabled', title: '禁用态 Disabled', icon: IconName::Square)]
 final class DisabledPage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'disabled',
+            '禁用态 Disabled',
+            IconName::Square,
+            self::class,
+            static fn(): Widget|Page => new self(),
+        );
+    }
+
     private int $clicks = 0;
 
     /** 整块的锁：由下面那个 Checkbox 控制，用来现场看"变淡 + 点不动" */

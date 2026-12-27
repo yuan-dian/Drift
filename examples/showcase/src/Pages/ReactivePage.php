@@ -3,10 +3,11 @@ declare(strict_types=1);
 
 namespace App\Showcase\Pages;
 
+use Drift\Widget\Page;
 use App\Showcase\Pages\Base\ShowcasePage;
 use Drift\Core\Computed;
 use Drift\Geometry\EdgeInsets;
-use Drift\Route\Route;
+use Drift\Routing\NavItem;
 use Drift\State\Cell;
 use Drift\Widget\Bind;
 use Drift\Widget\BuildContext;
@@ -39,9 +40,19 @@ use Drift\Widget\Wrap;
  * ★ **初始静止**：`running` 默认 false、`tickFrame()` 首句就返回 false ⇒ 首帧
  *   是死值，像素基线才可能稳（与 MotionPage 同理；跑起来相位每帧都不同）。
  */
-#[Route(id: 'reactive', title: '响应式 Reactive', icon: IconName::Sliders)]
 final class ReactivePage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'reactive',
+            '响应式 Reactive',
+            IconName::Sliders,
+            self::class,
+            static fn(): Widget|Page => new self(),
+        );
+    }
+
     /** 高频源推进间隔（毫秒）——约 10 次/秒，肉眼能跟住"数值在跳" */
     private const TICK_MS = 100.0;
 

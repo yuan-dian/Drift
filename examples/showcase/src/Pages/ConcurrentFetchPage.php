@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
-use Drift\Route\Route;
+use Drift\Widget\Page;
+use Drift\Routing\NavItem;
 use Drift\Widget\IconName;
 use App\Showcase\Models\ConcurrentEntry;
 use App\Showcase\Models\ConcurrentResult;
@@ -67,9 +68,19 @@ use Drift\Widget\Widget;
  * 每份几十 MB），要么让服务端一次答完（聚合接口 / BFF）。本仓不提供"一个 worker
  * 内并发等 5 条连接"的能力 —— 那条路（`curl_multi`）在本运行时上是死的，见上文。
  */
-#[Route(id: 'concurrent', title: '并发取数 Concurrent', icon: IconName::Grid)]
 final class ConcurrentFetchPage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'concurrent',
+            '并发取数 Concurrent',
+            IconName::Grid,
+            self::class,
+            null,
+        );
+    }
+
     /** 同时取哪几页 —— 一条任务的"页码"在这里，不在页面上散着 */
     public const PAGES = [1, 2, 3];
 

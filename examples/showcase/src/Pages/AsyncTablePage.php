@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
-use Drift\Route\Route;
+use Drift\Widget\Page;
+use Drift\Routing\NavItem;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 use Drift\Async\AsyncValue;
@@ -80,9 +81,19 @@ use Drift\Widget\Widget;
  * "现在不能点"），而不是在 `onPressed` 里悄悄 `return`（点了没反应、也不知道为什么）。
  * 命令的 `isRunning()` 直接就是那个判据 —— 这是 `AsyncCommand` 的存在理由之一。
  */
-#[Route(id: 'async-table', title: '异步表格 Async', icon: IconName::ListBullets)]
 final class AsyncTablePage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'async-table',
+            '异步表格 Async',
+            IconName::ListBullets,
+            self::class,
+            null,
+        );
+    }
+
     private const PER_PAGE = 20;
 
     private const ROW_HEIGHT = 36.0;

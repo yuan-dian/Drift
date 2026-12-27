@@ -21,8 +21,10 @@ use Drift\Widget\StatelessWidget;
 use Drift\Widget\Widget;
 
 use App\Users\Pages\SettingsPage;
+use App\Users\Pages\UserDetailPage;
 use App\Users\Pages\SignupPage;
 use App\Users\Pages\UsersPage;
+use App\Users\Routes\UserDetailRoute;
 use App\Users\Store\AppStore;
 use App\Users\Store\SignupForm;
 use App\Users\Store\UserStore;
@@ -113,8 +115,9 @@ final class UsersRoot extends StatelessWidget
     private function routeTable(): RouteTable
     {
         return RouteTable::make()
-            ->route('users', fn(): Widget => UsersPage::make($this->users))
-            ->route('signup', fn(): Widget => SignupPage::make($this->form, $this->submitForm))
-            ->route('settings', fn(): Widget => SettingsPage::make($this->app));
+            ->named('users', fn(): Widget => UsersPage::make($this->users))
+            ->named('signup', fn(): Widget => SignupPage::make($this->form, $this->submitForm))
+            ->named('settings', fn(): Widget => SettingsPage::make($this->app))
+            ->route(UserDetailRoute::class, fn(UserDetailRoute $r): Widget => UserDetailPage::make($this->users, $r->userId));
     }
 }

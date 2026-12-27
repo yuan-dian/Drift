@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
-use Drift\Route\Route;
+use Drift\Widget\Page;
+use Drift\Routing\NavItem;
 use App\Showcase\Pages\Base\ShowcasePage;
 
 
@@ -31,9 +32,19 @@ use Drift\Widget\Wrap;
  *   （字模生成扫不到私有区码点 ⇒ 真机零宽隐形）。
  * ★ 这一页是"图标进 showcase"的第一个消费者：没有它，`Icon` 就只是"写了没人用"。
  */
-#[Route(id: 'icon', title: '图标 Icon', icon: IconName::Plus)]
 final class IconPage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'icon',
+            '图标 Icon',
+            IconName::Plus,
+            self::class,
+            static fn(): Widget|Page => new self(),
+        );
+    }
+
     public function build(BuildContext $ctx): Widget
     {
         // ★ padding 必须在 `Column` 上：`ScrollView` 不产渲染盒，装饰会静默失效

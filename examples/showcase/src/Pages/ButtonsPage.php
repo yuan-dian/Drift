@@ -3,13 +3,14 @@ declare(strict_types=1);
 
 namespace App\Showcase\Pages;
 
+use Drift\Widget\Page;
 use App\Showcase\Pages\Base\ShowcasePage;
 use App\Showcase\Stores\ButtonsStore;
 use Drift\Core\Computed;
 use Drift\Geometry\EdgeInsets;
 use Drift\Input\CursorShape;
 use Drift\Rendering\Color;
-use Drift\Route\Route;
+use Drift\Routing\NavItem;
 use Drift\Widget\BuildContext;
 use Drift\Widget\Button;
 use Drift\Widget\ButtonVariant;
@@ -27,9 +28,19 @@ use Drift\Widget\Wrap;
  * ★ Store-first 样板：状态与动作住 `ButtonsStore`，本类只剩布局与绑定。
  *   显示走 `Text::of()`、逻辑走 Store 方法的一等可调用，没有 initState / setState / 一次性闭包。
  */
-#[Route(id: 'buttons', title: '按钮 Button', icon: IconName::Square)]
 final class ButtonsPage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'buttons',
+            '按钮 Button',
+            IconName::Square,
+            self::class,
+            null,
+        );
+    }
+
     /** 共享状态由组合根建并注入 —— 跨页切走再切回，计数还在。 */
     public function __construct(private readonly ButtonsStore $buttons)
     {

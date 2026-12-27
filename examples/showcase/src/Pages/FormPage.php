@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
-use Drift\Route\Route;
+use Drift\Widget\Page;
+use Drift\Routing\NavItem;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 use Drift\Geometry\EdgeInsets;
@@ -38,9 +39,19 @@ use Drift\Widget\Wrap;
  *   `Row(cross:End)` 的历史写法。仍缺的只有 label 位置，见页末对照。
  * ★ 预览/代码切换靠 `Offstage` + `setState`：保留状态、不画。
  */
-#[Route(id: 'form', title: '表单 Form', icon: IconName::Check)]
 final class FormPage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'form',
+            '表单 Form',
+            IconName::Check,
+            self::class,
+            static fn(): Widget|Page => new self(),
+        );
+    }
+
     private string $name = '';
 
     private string $email = '';

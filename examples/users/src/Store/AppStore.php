@@ -5,7 +5,9 @@ namespace App\Users\Store;
 
 use Drift\App\Restoration\RestorableValue;
 use Drift\Core\Readable;
-use Drift\Routing\NavigationStack;
+use Drift\Routing\NamedRoute;
+use Drift\Routing\Route;
+use Drift\Routing\Router;
 use Drift\State\Cell;
 use Drift\Theme\SystemTheme;
 
@@ -16,8 +18,8 @@ use Drift\Theme\SystemTheme;
  *   变化频率差得远（页名一次点击一个、状态栏每次命令一句、主题几乎不变），
  *   合成一次广播就是让"切页"顺带重建状态栏。
  * ★ **导航存档只在 `changed()` 一处发生**：漏一处冷启动就回首页。
- * ★ 当前页名是**格子而不是从 `nav` 现读**：`NavigationStack` 是可变对象，
- *   现读拿不到"变了"这件事；格子才是可订阅的源。
+ * ★ 导航身份是 `Router` 里的 `Route` 值对象，它本身实现 `Readable` ⇒
+ *   `PageHost::from($this->nav)` 读一次就是订阅，同时支持带参数的用户详情路由。
  */
 final class AppStore
 {
@@ -26,37 +28,33 @@ final class AppStore
     /** 主题：`app.theme` 命令写入；Root 目前跟随系统主题（见 `UsersRoot::build()`） */
     private Cell $systemTheme;
 
-    /** 当前页名 —— `PageHost` 的订阅源 */
-    private Cell $page;
-
-    private NavigationStack $nav;
+    private Router $nav;
 
     private ?RestorableValue $navState;
 
-    public function __construct(?NavigationStack $nav = null, ?RestorableValue $navState = null)
+    public function __construct(?Router $nav = null, ?RestorableValue $navState = null)
     {
-        $this->nav = $nav ?? new NavigationStack('users');
+        $this->nav = $nav ?? new Router(new NamedRoute('users'));
         $this->navState = $navState;
 
         $this->statusLine = Cell::of('就绪')->named('users.statusLine');
         $this->systemTheme = Cell::of(SystemTheme::Light)->named('users.systemTheme');
-        $this->page = Cell::of($this->nav->current())->named('users.page');
     }
 
     public function currentPage(): string
     {
-        $current = $this->page->get();
+        $route = $this->nav->current();
 
-        return \is_string($current) ? $current : '';
+        return $route instanceof NamedRoute ? $route->id : ($route?->key() ?? '');
     }
 
-    /** 页名通道（`PageHost::from()` 用：读它 = 订它） */
+    /** 路由通道（`PageHost::from()` 用：读它 = 订它，值对象含参数） */
     public function pageSource(): Readable
     {
-        return $this->page;
+        return $this->nav;
     }
 
-    public function nav(): NavigationStack
+    public function nav(): Router
     {
         return $this->nav;
     }
@@ -75,18 +73,23 @@ final class AppStore
         return $theme instanceof SystemTheme ? $theme : SystemTheme::Light;
     }
 
-    public function navigate(string $page): void
+    /** 字符串用于 `nav.<page>` 命令；带参数路由传 `Route` 值对象。 */
+    public function navigate(string|Route $route): void
     {
-        if ($page === $this->nav->current() || !$this->nav->push($page)) {
+        $route = \is_string($route) ? new NamedRoute($route) : $route;
+        if ($this->nav->current()?->key() === $route->key()) {
             return;
         }
-        $this->changed();
+        if ($this->nav->push($route)) {
+            $this->changed();
+        }
     }
 
     /** 提交表单后回列表：换栈顶而不是再压一层（否则按返回又回到注册页）。 */
-    public function replace(string $page): void
+    public function replace(string|Route $route): void
     {
-        if ($this->nav->replace($page)) {
+        $route = \is_string($route) ? new NamedRoute($route) : $route;
+        if ($this->nav->replace($route)) {
             $this->changed();
         }
     }
@@ -111,11 +114,10 @@ final class AppStore
         return true;
     }
 
-    /** 导航变更的唯一写者：存档 + 页名一起做。 */
+    /** 导航变更的唯一写者：存档 + 路由格子一起做。 */
     private function changed(): void
     {
         $this->navState?->set($this->nav->toArray());
-        $this->page->set($this->nav->current());
     }
 
     public function say(string $line): void

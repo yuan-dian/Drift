@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
-use Drift\Route\Route;
+use Drift\Widget\Page;
+use Drift\Routing\NavItem;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 use Drift\Geometry\EdgeInsets;
@@ -28,9 +29,19 @@ use Drift\Widget\Widget;
  * ★ 这一页同时是**能力边界的如实记录**（页末）：没有悬停态、没有"拖动时浮出
  *   数值气泡"、没有双向（垂直）滑杆。这些都是"没有消费者"的形态，不是漏做。
  */
-#[Route(id: 'slider', title: '滑杆 Slider', icon: IconName::Sliders)]
 final class SliderPage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'slider',
+            '滑杆 Slider',
+            IconName::Sliders,
+            self::class,
+            static fn(): Widget|Page => new self(),
+        );
+    }
+
     /** 演示①：连续值（0–100） */
     private float $volume = 62.0;
 

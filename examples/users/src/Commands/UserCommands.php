@@ -5,6 +5,7 @@ namespace App\Users\Commands;
 
 use Drift\Commands\CommandArg;
 use Drift\Commands\CommandHandler;
+use App\Users\Routes\UserDetailRoute;
 use App\Users\Store\AppStore;
 use App\Users\Store\UserStore;
 
@@ -22,6 +23,7 @@ final class UserCommands implements CommandHandler
         return match ($name) {
             'users.refresh' => $this->refresh(),
             'user.del' => $this->delete($arg),
+            'user.detail' => $this->detail($arg),
             default => false, // ★ 继续冒泡
         };
     }
@@ -51,6 +53,15 @@ final class UserCommands implements CommandHandler
     {
         $ok = $this->users->remove($arg->i);
         $this->app->say($ok ? '已删除' : '删除失败');
+
+        return true;
+    }
+
+    /** 携带用户标识入栈带参数路由；返回由 `nav.back` 沿栈回到列表。 */
+    private function detail(CommandArg $arg): bool
+    {
+        $this->app->navigate(new UserDetailRoute($arg->i));
+        $this->app->say('用户详情 #' . $arg->i);
 
         return true;
     }

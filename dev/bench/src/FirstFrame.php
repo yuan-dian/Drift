@@ -89,7 +89,7 @@ final class FirstFrame
         $window->show($handle);
         $marks[] = ['show', \microtime(true)];
 
-        // 建树诊断：节点总数 + buildRoot 单独耗时 + 路由反射耗时。
+        // 建树诊断：节点总数 + buildRoot 单独耗时 + 静态导航清单耗时。
         //   建树（buildRoot/createElement/mount）不在任何 FrameStage 里 ⇒ 落在"未归属"。
         $nodes = 0;
         $rootEl = $app->root();
@@ -101,7 +101,7 @@ final class FirstFrame
         $probe->buildRoot();
         $buildRootNs = \hrtime(true) - $tb;
         $tr = \hrtime(true);
-        \Drift\Route\RouteCatalog::discover(\App\Showcase\Routes\RouteManifest::CLASSES);
+        \App\Showcase\Routes\RouteManifest::entries();
         $routeNs = \hrtime(true) - $tr;
 
         $per = SurfaceProfile::perCall();

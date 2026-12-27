@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
-use Drift\Route\Route;
+use Drift\Widget\Page;
+use Drift\Routing\NavItem;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 
@@ -28,9 +29,19 @@ use Drift\Widget\Wrap;
  *   "一帧就画对"才是它要证明的事。动画版在 Motion 页（`AnimatedOpacity`），
  *   两者组合（动画驱动矩阵）留到 A1c 后续，不在这一件里假装做完。
  */
-#[Route(id: 'transform', title: '变换 Transform', icon: IconName::Square)]
 final class TransformPage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'transform',
+            '变换 Transform',
+            IconName::Square,
+            self::class,
+            static fn(): Widget|Page => new self(),
+        );
+    }
+
     public function build(BuildContext $ctx): Widget
     {
         return Card::make(ScrollView::make($this->body()))->paddingAll(0.0);

@@ -5,7 +5,6 @@ namespace Drift\Dev\Smoke\App;
 
 use App\Showcase\Routes\ShowcaseRoutes;
 use Drift\App\Application;
-use Drift\Routing\PageRegistry;
 use Drift\Widget\Widget;
 
 /**
@@ -20,10 +19,9 @@ use Drift\Widget\Widget;
  *
  * ## 为什么走路由表而不是自己扫目录
  *
- * `PageHostApplication` 不猜"这页怎么造"：`PageRegistry::discover()` 已经把
- * 「默认无参构造 + 工厂表覆写依赖页」这条规则实现了一次（组合根 `ShowcaseRoot`
- * 走的就是它）。这里再抄一份，就等于给同一件事留两个真相 —— 而且抄的那份会
- * 悄悄落后（新加一个需要依赖的页，工厂表补了、这里没补，症状是构造期 Fatal）。
+ * `PageHostApplication` 不猜"这页怎么造"：`ShowcaseRoutes::table()` 已经把
+ * 「每页静态 `route()` + 工厂表覆写依赖页」这条规则实现了一次（组合根
+ * `ShowcaseRoot` 走的就是同一张表）。这里再抄一份，就等于给同一件事留两个真相。
  *
  * 顺带拿到的两个好处：
  * - 用**路由 id**（`table` / `async-table`）而不是类名寻址，与开发者脑子里的
@@ -39,7 +37,7 @@ use Drift\Widget\Widget;
 final class PageHostApplication extends Application
 {
     /**
-     * @param Widget $root 已经过 `PageRegistry` 的 `host()`（单类页要经 `PageShell` 才进树）
+     * @param Widget $root 已经过 `host()` 的页面宿主（单类页要经 `PageShell` 才进树）
      * @param string $route 路由 id，只用于标题与自证
      */
     private function __construct(private readonly Widget $root, private readonly string $route)
@@ -58,7 +56,7 @@ final class PageHostApplication extends Application
      */
     public static function forRoute(string $route, ?\Closure $fetchRows = null): self
     {
-        $table = self::registry($fetchRows)->table();
+        $table = self::table($fetchRows);
         if (!$table->has($route)) {
             throw new \InvalidArgumentException(
                 "未知页面路由：{$route}（可用：" . \implode(' / ', $table->names()) . '）',
@@ -74,10 +72,15 @@ final class PageHostApplication extends Application
         return new self($root, $route);
     }
 
-    /** @return list<string> 示例台全部路由 id（`#[Route]` 注解是唯一来源） */
+    /** @return list<string> 示例台全部路由 id（页面 `route(): NavItem` 是唯一来源） */
     public static function routes(): array
     {
-        return self::registry()->table()->names();
+        $out = [];
+        foreach (ShowcaseRoutes::entries() as $entry) {
+            $out[] = $entry->id;
+        }
+
+        return $out;
     }
 
     public function buildRoot(): Widget
@@ -91,11 +94,11 @@ final class PageHostApplication extends Application
     }
 
     /**
-     * 注册表每次现建：`PageRegistry` 是 `readonly`，路由表本身也不持有页面实例
-     * （工厂在 `build()` 时才跑）。缓存它只会让"同一进程里换了工厂表"变得难查。
+     * 路由表每次现建：它不持有页面实例（工厂在 `build()` 时才跑），
+     * 缓存它只会让"同一进程里换了工厂表"变得难查。
      */
-    private static function registry(?\Closure $fetchRows = null): PageRegistry
+    private static function table(?\Closure $fetchRows = null): \Drift\Routing\RouteTable
     {
-        return PageRegistry::discover(ShowcaseRoutes::classes(), ShowcasePageWiring::factories($fetchRows));
+        return ShowcaseRoutes::table(ShowcasePageWiring::factories($fetchRows));
     }
 }

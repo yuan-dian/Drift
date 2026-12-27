@@ -141,7 +141,7 @@ final class PageTransitionScanApplication extends Application
     public function buildRoot(): Widget
     {
         $table = RouteTable::make()
-            ->route('a', static function (): Widget {
+            ->named('a', static function (): Widget {
                 $children = [];
                 for ($i = 0; $i < 300; ++$i) {
                     $children[] = Text::make('行 ' . $i);
@@ -149,7 +149,7 @@ final class PageTransitionScanApplication extends Application
 
                 return Column::make()->children($children);
             })
-            ->route('b', static fn (): Widget => Text::make('B'));
+            ->named('b', static fn (): Widget => Text::make('B'));
 
         return PageHost::make()->from($this->page)->table($table)->transition(200.0);
     }

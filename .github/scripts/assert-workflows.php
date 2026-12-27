@@ -1686,17 +1686,20 @@ if (!str_contains($macosProbeMain, '$settle = $platform->now() + 800.0')) {
 }
 fwrite(STDOUT, "  ok     macOS 探针：动画在临时窗口 + 沉降，首帧时钟干净\n");
 
-// ── Route 架构（注解即导航 → 启动期反射 → reducer 可选 → 命名解耦）──────
+// ── 路由架构（值对象路由 → Router 栈 → 静态清单 → reducer 可选 → 命名解耦）──
 // 这一层最容易"悄悄退化"的地方：
-//   ① 导航元数据双写：RouteManifest 又长出写 id/icon/title 的清单（注解之外）；
-//   ② 注解参数从枚举退回字符串（丢掉编译期校验，拼错变成运行期静默）；
-//   ③ 反射滑进热路径（每帧 newInstance，帧税爆掉）；
+//   ① 退回 #[Route] 注解 + 启动期反射 / new $class()（tree shaking 不友好、不能带参数）；
+//   ② 导航元数据又写回生成清单（标题/图标双写）；
+//   ③ 路由参数退回 array 字符串包（丢掉类型与序列化契约）；
 //   ④ reducer 的事件主路被绕过（按钮里直接改状态 / 直接调服务）；
-//   ⑤ 导航与状态机又并回一个命名空间（Route 里长出 Reducer*，或反向 import）。
-// 五处都不会让现有测试变红，所以在这里钉住实现链。
-$routeAnnotationPhp = (string) @file_get_contents($root . '/src/Route/Route.php');
-$routeCatalogPhp = (string) @file_get_contents($root . '/src/Route/RouteCatalog.php');
-$routeDescriptorPhp = (string) @file_get_contents($root . '/src/Route/RouteDescriptor.php');
+//   ⑤ 导航与状态机又并回一个命名空间；
+//   ⑥ 反射滑进热路径（每帧 newInstance，帧税爆掉）。
+$routeInterfacePhp = (string) @file_get_contents($root . '/src/Routing/Route.php');
+$namedRoutePhp = (string) @file_get_contents($root . '/src/Routing/NamedRoute.php');
+$navItemPhp = (string) @file_get_contents($root . '/src/Routing/NavItem.php');
+$routerPhp = (string) @file_get_contents($root . '/src/Routing/Router.php');
+$routeTablePhp = (string) @file_get_contents($root . '/src/Routing/RouteTable.php');
+$pageHostStatePhp = (string) @file_get_contents($root . '/src/Routing/PageHostState.php');
 $reducerStatePhp = (string) @file_get_contents($root . '/src/Reducer/ReducerState.php');
 $reducerViewPhp = (string) @file_get_contents($root . '/src/Reducer/ReducerView.php');
 $snackbarReducerPhp = (string) @file_get_contents($root . '/examples/showcase/src/Routes/SnackbarReducer.php');
@@ -1704,23 +1707,33 @@ $showcaseRoutesPhp = (string) @file_get_contents($root . '/examples/showcase/src
 $routeManifestPhp = (string) @file_get_contents($root . '/examples/showcase/src/Routes/RouteManifest.php');
 $showcaseRootPhp = (string) @file_get_contents($root . '/examples/showcase/src/ShowcaseRoot.php');
 $snackbarPagePhp = (string) @file_get_contents($root . '/examples/showcase/src/Pages/SnackbarPage.php');
-$routeCatalogTest = (string) @file_get_contents($root . '/tests/Unit/Route/RouteCatalogTest.php');
+$routerTest = (string) @file_get_contents($root . '/tests/Unit/Routing/RouterTest.php');
 $snackbarReducerTest = (string) @file_get_contents($root . '/tests/Unit/App/SnackbarReducerTest.php');
 $snackbarReducerPageTest = (string) @file_get_contents($root . '/tests/Feature/Widget/SnackbarReducerPageTest.php');
 $depDirectionPhp = (string) @file_get_contents($root . '/tools/Lint/Rules/DependencyDirection.php');
+$genManifestPhp = (string) @file_get_contents($root . '/tools/gen-route-manifest.php');
 $pagePhp = (string) @file_get_contents($root . '/src/Widget/Page.php');
 $pageShellPhp = (string) @file_get_contents($root . '/src/Widget/PageShell.php');
 
 $routeAnchors = [
-    // 注解：纯导航声明（id/title/icon），枚举参数三态实测 probes/enum_attribute
-    [$routeAnnotationPhp, 'public IconName $icon,', '注解 icon 退回字符串 —— 拼错不再编译期报错'],
-    [$routeAnnotationPhp, '#[\Attribute(\Attribute::TARGET_CLASS)]', 'Route 不再是类注解'],
-    // 描述符：只有导航三要素 + pageClass，不碰状态管理
-    [$routeDescriptorPhp, 'public IconName $icon,', '描述符丢掉 icon —— 导航项拿不到图'],
-    [$routeDescriptorPhp, 'public string $pageClass,', '描述符丢掉 pageClass —— 建页工厂无从派生'],
-    // bootstrap：反射只此一处，校验页面身份是 Page（Widget 只留给 reducer 壳的例外页）
-    [$routeCatalogPhp, 'getAttributes(Route::class)', 'bootstrap 没读注解 —— 清单回到手工维护'],
-    [$routeCatalogPhp, 'isSubclassOf(Page::class)', 'bootstrap 不校验页面身份 —— 注解可贴任意 State'],
+    // 路由身份：值对象契约（含参数与存档），不依赖注解
+    [$routeInterfacePhp, 'public function key(): string;', 'Route 丢掉稳定身份 key'],
+    [$routeInterfacePhp, 'public function toArray(): array;', 'Route 丢掉序列化契约 —— 导航栈无法存档恢复'],
+    [$routeInterfacePhp, 'public static function fromArray(array $data): static;', 'Route 丢掉反序列化契约'],
+    [$namedRoutePhp, 'final readonly class NamedRoute implements Route', '无参数页名不再是不可变路由值对象'],
+    // 导航条目：id/title/icon/pageClass 全归页面自身，枚举参数保留编译期校验
+    [$navItemPhp, 'public IconName $icon,', '导航项 icon 退回字符串 —— 拼错不再编译期报错'],
+    [$navItemPhp, 'public string $pageClass,', '导航项丢掉 pageClass —— tree shaking 看不到静态页面类'],
+    [$navItemPhp, 'public function route(): NamedRoute', '导航项丢掉 route() —— 与路由身份脱钩'],
+    // Router：值对象栈 + 守卫 + 订阅 + 存档，热路径零反射
+    [$routerPhp, 'final class Router implements Readable', 'Router 不再是可订阅的导航状态源'],
+    [$routerPhp, 'public function push(Route $route): bool', 'Router 退回字符串页名 —— 带参数路由无从表达'],
+    [$routerPhp, 'public function pop(): bool', 'Router 丢掉返回栈'],
+    [$routerPhp, 'public function guard(\Closure $guard): self', 'Router 丢掉守卫'],
+    [$routerPhp, 'public static function fromArray(', 'Router 丢掉冷启动恢复'],
+    [$routeTablePhp, 'public function route(string $routeClass, callable $factory): self', 'RouteTable 丢掉带参数路由登记'],
+    [$routeTablePhp, 'public function named(string $id, callable $factory): self', 'RouteTable 丢掉无参数页名登记'],
+    [$pageHostStatePhp, '$this->visited[$key] = true;', 'PageHostState 退回预建全部页 —— 懒挂载失效'],
     // 装配收口：页面只有 host() 一条路，宿主只有 Page::host() 一个调用方
     [$pagePhp, 'final public function host(): Widget', '页面装配入口被覆写或改名 —— 挂载语义会分叉'],
     [$pageShellPhp, '@internal', 'PageShell 没标 @internal —— 业务会绕过 host() 直接 new 宿主'],
@@ -1731,68 +1744,74 @@ $routeAnchors = [
     // 泛型壳：事件主路
     [$reducerStatePhp, '$update = $this->view->update(', '壳没走 update —— 状态改动绕过纯函数'],
     [$reducerStatePhp, '$this->view->apply($effect, $this->dispatch)', '壳没执行 effect —— 通知永远不会弹'],
-    // 样板页：导航注解在 Page 上 + 动作回调回主路
-    [$snackbarPagePhp, "#[Route(id: 'snackbar'", '样板页 Page 没标导航注解'],
+    // 样板页：静态 route(): NavItem 在 Page 上 + 动作回调回主路
+    [$snackbarPagePhp, 'public static function route(): NavItem', '样板页没有静态导航声明'],
     [$snackbarPagePhp, 'new SnackbarReducer(new SnackbarServices($this->env))', 'Page 没把环境门面投影成服务'],
     [$snackbarReducerPhp, 'return match ($event->intent) {', 'update 不再是穷尽分派'],
     [$snackbarReducerPhp, 'fn () => $dispatch(new SnackbarEvent(SnackbarIntent::UndoClicked))', '动作回调没回主路 —— 计数会卡住'],
-    // 应用侧：生成清单只列类名 + 导航从描述符派生（不手写 PAGES）
-    [$showcaseRoutesPhp, 'RouteCatalog::discover(RouteManifest::CLASSES)', '应用没装路由表'],
-    [$routeManifestPhp, 'Pages\\SnackbarPage::class,', '生成清单里少了样板页'],
-    [$showcaseRootPhp, 'PageRegistry::discover(ShowcaseRoutes::classes()', '导航没从路由表派生 —— 又回到手写清单'],
-    [$showcaseRootPhp, 'RouteDescriptor $entry', '导航项没从描述符构造'],
+    // 应用侧：生成清单只调静态 route() + 导航从清单派生（不手写 PAGES）
+    [$genManifestPhp, 'public static function route(): NavItem', '生成器不再按静态 route() 扫描页面'],
+    [$showcaseRoutesPhp, 'RouteManifest::entries()', '应用没装静态导航清单'],
+    [$routeManifestPhp, 'Pages\SnackbarPage::route(),', '生成清单里少了样板页'],
+    [$showcaseRootPhp, 'ShowcaseRoutes::entries()', '导航没从清单派生 —— 又回到手写清单'],
+    [$showcaseRootPhp, 'NavItem $entry', '导航项没从 NavItem 构造'],
+    [$showcaseRootPhp, '$this->router->replace(', '顶级导航没走 Router 栈'],
     // 判据存在性：改了实现就该有对应判据
-    [$routeCatalogTest, '路由 id 冲突', '没有 id 冲突判据'],
+    [$routerTest, '守卫收到目标 / 来源 / 动作', '没有守卫上下文判据'],
+    [$routerPhp, 'NavigationAction $action', '守卫丢掉来源 / 动作上下文'],
     [$snackbarReducerTest, 'assertSame($model, $update->model', '没有"无变化不造新 model"判据'],
     [$snackbarReducerPageTest, '已撤销 1 次', '没有"动作回调回主路"的挂载判据'],
-    [$depDirectionPhp, "'Route'     => ['Route', 'Widget']", '导航层没登记依赖方向'],
+    [$depDirectionPhp, "'Routing'   => ['Routing', 'Widget', 'State', 'Core']", '导航层没登记依赖方向'],
     [$depDirectionPhp, "'Reducer'   => ['Reducer', 'Widget']", 'Reducer 层没登记依赖方向 —— 命名解耦 A14 的分层守卫丢了'],
 ];
 foreach ($routeAnchors as [$text, $needle, $label]) {
     if (!str_contains($text, $needle)) {
-        fail('Route 架构链断裂：' . $label . '（' . $needle . '）');
+        fail('路由架构链断裂：' . $label . '（' . $needle . '）');
     }
 }
-// 反向判据 1：热路径不许出现反射（反射只准在 RouteCatalog::discover 里）。
-if (str_contains($reducerStatePhp, 'Reflection')) {
-    fail('ReducerState 出现反射 —— 反射滑进热路径，每帧都要走 zendvm');
+// 反向判据 1：热路径不许出现反射或动态类名构造。
+$hotPathPhp = $routerPhp . $routeTablePhp . $pageHostStatePhp . $reducerStatePhp;
+if (preg_match('/Reflection|getAttributes\(|new\s+\$/', $hotPathPhp)) {
+    fail('路由热路径出现反射 / 动态构造 —— 每帧都要走 zendvm 且 tree shaking 失效');
 }
-// 反向判据 2：导航清单不许双写 —— 生成的页清单只放类名，id/icon/title 只在 #[Route] 注解里。
-if (preg_match('/(?:IconName::|[\'"]id[\'"]\s*=>|[\'"]title[\'"]\s*=>)/', $routeManifestPhp)) {
-    fail('RouteManifest 又长出导航元数据 —— id/icon/title 只能来自 #[Route] 注解');
+// 反向判据 2：导航清单不许双写 —— 只放类名与静态 route() 调用，id/icon/title 归页面自身。
+if (preg_match('/(?:IconName::|[\'"]id[\'"]\s*=>|[\'"]title[\'"]\s*=>|new\s+NavItem\()/', $routeManifestPhp)) {
+    fail('RouteManifest 又长出导航元数据 —— id/icon/title 只能来自页面自身的 route(): NavItem');
 }
-// 反向判据 3：路由层不许碰状态管理（描述符不得有 services 属性 / 目录不得有 create()）。
-if (preg_match('/public\s+(?:readonly\s+)?[\w\\\\]+\s+\$services/', $routeDescriptorPhp)
-    || str_contains($routeCatalogPhp, 'function create(')) {
-    fail('路由层又碰了服务投影 —— 状态管理是页面内部选择，不进导航描述符');
-}
-// 反向判据 4：四段式样板页不许退回 Page 里写 build()/State。
+// 反向判据 3：四段式样板页不许退回 Page 里写 build()/State。
 if (str_contains($snackbarPagePhp, 'function build(') || str_contains($snackbarPagePhp, 'extends State ')) {
     fail('SnackbarPage 又长出页面逻辑 —— 它只该投影服务并交给 ReducerState');
 }
-// 反向判据 5：命名解耦（A14）—— Route 与 Reducer 两层不许互相 import。
-// 两侧只扫真实 use 行（忽略注释里的历史叙述），否则 A13/A14 的注释会被误伤。
-$routeDirUses = '';
-foreach (glob($root . '/src/Route/*.php') ?: [] as $f) {
-    $routeDirUses .= preg_replace('/^\s*\/\/.*$/m', '', (string) file_get_contents($f));
+// 反向判据 4：命名解耦（A14）—— Routing 与 Reducer 两层不许互相 import。
+// 两侧只扫真实 use 行（忽略注释里的历史叙述）。
+$routingDirUses = '';
+foreach (glob($root . '/src/Routing/*.php') ?: [] as $f) {
+    $routingDirUses .= preg_replace('/^\s*\/\/.*$/m', '', (string) file_get_contents($f));
 }
 $reducerDirUses = '';
 foreach (glob($root . '/src/Reducer/*.php') ?: [] as $f) {
     $reducerDirUses .= preg_replace('/^\s*\/\/.*$/m', '', (string) file_get_contents($f));
 }
-if (preg_match('/use\s+Drift\\\\Reducer\\\\/', $routeDirUses)) {
-    fail('src/Route/ 里出现 use Drift\Reducer\ —— 导航层不许依赖状态机（命名解耦 A14）');
+if (preg_match('/use\s+Drift\\\\Reducer\\\\/', $routingDirUses)) {
+    fail('src/Routing/ 里出现 use Drift\Reducer\ —— 导航层不许依赖状态机（命名解耦 A14）');
 }
-if (preg_match('/use\s+Drift\\\\Route\\\\(?!Route;)/', $reducerDirUses)) {
-    fail('src/Reducer/ 里 import 了 Drift\Route\ —— 状态机不许反向依赖导航（A14）');
+if (preg_match('/use\s+Drift\\\\Routing\\\\/', $reducerDirUses)) {
+    fail('src/Reducer/ 里 import 了 Drift\Routing\ —— 状态机不许反向依赖导航（A14）');
 }
-// 反向判据 6：页面身份必须是 Page（迁移期兼容 Widget），不许退回"任意 State 都能贴注解"。
-//   宽判据的后果：某个控件内部的 State 被误标 #[Route] 也能过启动期反射，
-//   真正炸是在用户点开那个导航项、`new $pageClass($context)` 构造签名不匹配的时候。
-if (str_contains($routeCatalogPhp, 'isSubclassOf(State::class)')) {
-    fail('RouteCatalog 退回宽判据 —— 任意 State 都能贴 #[Route]，页面身份在类型系统里消失');
+// 反向判据 5：页面身份不许退回 #[Route] 注解，也不许留旧注解类。
+if (is_dir($root . '/src/Route')
+    || count(glob($root . '/examples/showcase/src/Pages/*.php') ?: []) > 0
+        && preg_match('/#\[Route\(/', implode('', array_map(
+            static fn(string $f): string => (string) file_get_contents($f),
+            glob($root . '/examples/showcase/src/Pages/*.php') ?: [],
+        )))) {
+    fail('页面又退回 #[Route] 注解 —— 导航身份应由页面自身的 route(): NavItem 声明');
 }
-fwrite(STDOUT, '  ok     Route 架构：注解即导航/反射/reducer 可选/命名解耦：' . count($routeAnchors) . " 个链路环节 + 6 条反向判据\n");
+// 反向判据 6：路由参数必须走值对象契约，不许退回 array 参数包。
+if (preg_match('/function\s+(?:push|replace|reset|route)\s*\(\s*(?:string\s+\$\w+\s*,\s*)?array\s+\$/', $routerPhp . $routeTablePhp)) {
+    fail('Router / RouteTable 退回 array 参数包 —— 丢失类型与序列化契约');
+}
+fwrite(STDOUT, '  ok     路由架构：值对象/栈/静态清单/reducer 可选/命名解耦：' . count($routeAnchors) . " 个链路环节 + 6 条反向判据\n");
 
 // ── 应用真机门：两岸同编 examples/hello、同一份判据 ──────────────────────
 // 应用门回答"应用能不能真跑"，桥门回答"平台能力有没有断"——两件事不能互相

@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
-use Drift\Route\Route;
+use Drift\Widget\Page;
+use Drift\Routing\NavItem;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 
@@ -29,9 +30,19 @@ use Drift\Widget\Widget;
  * `Each`（key 必填，R4）驱动，长列表（16 行超过视口）走 `ScrollView` ——
  * 滚动偏移**布局期进子盒 offset**（坐标链纪律）。
  */
-#[Route(id: 'list', title: '列表 List', icon: IconName::ListBullets)]
 final class ListPage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'list',
+            '列表 List',
+            IconName::ListBullets,
+            self::class,
+            static fn(): Widget|Page => new self(),
+        );
+    }
+
     public function build(BuildContext $ctx): Widget
     {
         // ★ 同其余文档页：白面板撑满视口，滚动发生在面板**内部**。

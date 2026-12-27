@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
-use Drift\Route\Route;
+use Drift\Widget\Page;
+use Drift\Routing\NavItem;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 
@@ -45,9 +46,19 @@ use Drift\Widget\Wrap;
  *   这一页退化成纯半透明面板，结构/透明度/层级全对，只少一层糊。所以"糊没糊"
  *   只能真机看 —— 这正是本页存在的理由之一。
  */
-#[Route(id: 'glass', title: '毛玻璃 Glass', icon: IconName::Brush)]
 final class GlassPage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'glass',
+            '毛玻璃 Glass',
+            IconName::Brush,
+            self::class,
+            static fn(): Widget|Page => new self(),
+        );
+    }
+
     public function build(BuildContext $ctx): Widget
     {
         return ScrollView::make(

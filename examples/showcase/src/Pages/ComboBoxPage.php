@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
-use Drift\Route\Route;
+use Drift\Widget\Page;
+use Drift\Routing\NavItem;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 use App\Showcase\Stores\RemoteSearchStore;
@@ -38,9 +39,19 @@ use Drift\Widget\Wrap;
  *   同一类声明式浮层）。
  * ★ 页末如实记录能力边界 —— 尤其是"方向键换高亮没有"以及为什么。
  */
-#[Route(id: 'combo', title: '可编辑 Combo', icon: IconName::Search)]
 final class ComboBoxPage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'combo',
+            '可编辑 Combo',
+            IconName::Search,
+            self::class,
+            static fn(): Widget|Page => new self(),
+        );
+    }
+
     private string $city = '';
 
     private string $plain = '';

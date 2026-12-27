@@ -9,7 +9,7 @@ namespace Drift\Widget;
  * ★ 直接是 `State` 不是 `StatefulWidget`：页面挂载一次、长期保活，不需要"不可变描述 +
  *   每帧换新"的二分；做成 Widget 就要再配一个 State，每页白付一层转发壳。
  * ★ `host()` 是**唯一**装配入口：`State` 不在 Widget 树里，由 `PageShell` 桥接。
- * ★ `#[Route]` 标的是**页面身份**，不是"可挂载性"——可挂载性由类型表达。
+ * ★ 导航身份（`route(): NavItem`）标的是页面身份，不是"可挂载性"——可挂载性由类型表达。
  *
  * @api
  */

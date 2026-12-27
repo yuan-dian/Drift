@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
-use Drift\Route\Route;
+use Drift\Widget\Page;
+use Drift\Routing\NavItem;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 use App\Showcase\Pages\Painters\GaugePainter;
@@ -38,9 +39,19 @@ use Drift\Widget\Widget;
  * ★ **`painter->version()` 有真实消费者**：HUD 每帧显示内容戳 —— "没人调的
  *   分支等价于未实现"，所以版本戳被这一行的 `Text` 真的读出来。
  */
-#[Route(id: 'paint', title: '自绘 Paint', icon: IconName::Brush)]
 final class CustomPaintPage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'paint',
+            '自绘 Paint',
+            IconName::Brush,
+            self::class,
+            static fn(): Widget|Page => new self(),
+        );
+    }
+
     /** 每帧指针走的行程（0..1） */
     private const STEP = 0.004;
 

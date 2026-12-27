@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
-use Drift\Route\Route;
+use Drift\Widget\Page;
+use Drift\Routing\NavItem;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 use Drift\Geometry\EdgeInsets;
@@ -31,9 +32,19 @@ use Drift\Widget\Widget;
  *
  * ★ 构造无必填参数 ⇒ 能进 golden 整页基线（不像 `DialogPage` 要递端口）。
  */
-#[Route(id: 'drop', title: '拖文件 Drop', icon: IconName::Square)]
 final class DropPage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'drop',
+            '拖文件 Drop',
+            IconName::Square,
+            self::class,
+            static fn(): Widget|Page => new self(),
+        );
+    }
+
     /** 最近一次拖进来的路径，`'\n'` 分隔原始串（空串 = 还没拖过） */
     private string $lastPaths = '';
 

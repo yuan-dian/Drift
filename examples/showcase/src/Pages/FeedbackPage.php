@@ -2,8 +2,9 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
+use Drift\Widget\Page;
 use App\Showcase\Pages\Enums\StubState;
-use Drift\Route\Route;
+use Drift\Routing\NavItem;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 use Drift\Geometry\EdgeInsets;
@@ -40,9 +41,19 @@ use Drift\Widget\Wrap;
  *   示例台的职责就是"覆盖现有控件面"（见 `ShowcaseRoot` 类注释），所以这里
  *   给它一个入口，顺带把 `dismissible(false)` 的对照也摆上。
  */
-#[Route(id: 'feedback', title: '反馈 Feedback', icon: IconName::Bell)]
 final class FeedbackPage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'feedback',
+            '反馈 Feedback',
+            IconName::Bell,
+            self::class,
+            null,
+        );
+    }
+
     private StubState $tab = StubState::Loading;
 
     /** 三个弹窗都走应用级模态槽 —— 槽位是本窗唯一的，所以不需要另传句柄 */

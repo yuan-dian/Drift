@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
-use Drift\Route\Route;
+use Drift\Widget\Page;
+use Drift\Routing\NavItem;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 use App\Showcase\Models\UserDirectory;
@@ -70,9 +71,19 @@ use Drift\Widget\Widget;
  *   表头的键盘排序已在（首行 ↑ 进表头 / Enter 三态；Shift 多键追加次键）。
  *   排序后光标**留在原位置**（`focusedRow` 是下标，"眼睛在哪"不跟数据身份）。
  */
-#[Route(id: 'table', title: '表格 Table', icon: IconName::Grid)]
 final class TablePage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'table',
+            '表格 Table',
+            IconName::Grid,
+            self::class,
+            static fn(): Widget|Page => new self(),
+        );
+    }
+
     private const ROWS = 10000;
 
     /** 唯一可编辑列。列定义 / 剪切 / 粘贴三处共用，改名不再靠搜字面量 */

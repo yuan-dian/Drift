@@ -28,7 +28,7 @@ use Drift\Widget\Wrap;
 /**
  * 底部通知 Snackbar —— 四段式 `ReducerView` 的样板实现。
  *
- * 导航身份归 {@see \App\Showcase\Pages\SnackbarPage} 的 `#[Route]` 注解；
+ * 导航身份归 {@see \App\Showcase\Pages\SnackbarPage} 的 `route(): NavItem`；
  * 本类只管页面内部：状态（`SnackbarModel`）、状态怎么变（`update()`）、
  * 画面长什么样（`view()`）。副作用只有一个落点（`apply()`），不再散进按钮闭包。
  *

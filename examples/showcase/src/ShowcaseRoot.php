@@ -7,9 +7,11 @@ use App\Showcase\Routes\ShowcaseRoutes;
 use Drift\Rendering\Color;
 use Drift\Rendering\ColorToken;
 use Drift\Theme\ThemeScope;
-use Drift\Route\RouteDescriptor;
+use Drift\Routing\NamedRoute;
+use Drift\Routing\NavItem;
 use Drift\Routing\PageHost;
-use Drift\Routing\PageRegistry;
+use Drift\Routing\RouteTable;
+use Drift\Routing\Router;
 use Drift\Widget\AppBar;
 use Drift\Widget\BuildContext;
 use Drift\Widget\ButtonVariant;
@@ -75,8 +77,7 @@ final class ShowcaseRoot extends StatefulWidget
 }
 
 /**
- * 导航条目 + 选中态。注册表直接读 `#[Route]` 描述符，
- * 实例由 PageHost 按 id 缓存。
+ * 导航条目 + 选中态。`Router` 持有导航栈，`PageHost` 按路由 key 缓存页面实例。
  */
 final class ShowcaseState extends State
 {
@@ -97,19 +98,32 @@ final class ShowcaseState extends State
      */
     public const NAV_WIDTH_COMPACT = 56;
 
-    private PageRegistry $pages;
+    /** @var list<NavItem> */
+    private array $entries;
+
+    private RouteTable $table;
+
+    private Router $router;
 
     private string $selected;
 
     /** @param array<class-string, \Closure(): Widget> $pageFactories 需要领域依赖的页的工厂 */
     public function __construct(array $pageFactories)
     {
-        $this->pages = PageRegistry::discover(ShowcaseRoutes::classes(), $pageFactories);
-        $this->selected = $this->pages->defaultId();
+        $this->entries = ShowcaseRoutes::entries();
+        $this->table = ShowcaseRoutes::table($pageFactories);
+        $first = $this->entries[0] ?? null;
+        $this->router = new Router($first !== null ? $first->route() : null);
+        $current = $this->router->current();
+        $this->selected = $current instanceof NamedRoute ? $current->id : '';
     }
 
     public function build(BuildContext $ctx): Widget
     {
+        // 读 = 订阅：路由切换时侧栏高亮与 PageHost 一起重建。
+        $current = $this->router->get();
+        $this->selected = $current instanceof NamedRoute ? $current->id : '';
+
         $theme = $ctx->theme();
         $canvas = $theme->color(ColorToken::Pane);
         $compact = $ctx->windowSize()->isCompact();
@@ -164,8 +178,8 @@ final class ShowcaseState extends State
                 // expanded() 让页根 ScrollView 量到可视高而非全部内容高。
                 Expanded::make(
                     PageHost::make()
-                        ->current($this->selected)
-                        ->table($this->pages->table())
+                        ->from($this->router)
+                        ->table($this->table)
                         // 切页走 220ms 交叉淡化：两页叠放、旧页立刻惰性（点不到、
                         // 念不到），收口才隐藏。`golden --pages` 直接渲染 Page 类、
                         // 不经过本容器 ⇒ 整页基线不受转场影响。
@@ -182,13 +196,13 @@ final class ShowcaseState extends State
     private function navButtons(bool $compact): array
     {
         $out = [];
-        foreach ($this->pages->descriptors() as $entry) {
+        foreach ($this->entries as $entry) {
             $out[] = $this->navButton($entry, $compact);
         }
         return $out;
     }
 
-    private function navButton(RouteDescriptor $entry, bool $compact): Widget
+    private function navButton(NavItem $entry, bool $compact): Widget
     {
         $isHere = $entry->id === $this->selected;
 
@@ -204,7 +218,7 @@ final class ShowcaseState extends State
             ->semanticsMeta(automationId: $entry->id)
             ->onPressed(function () use ($entry): void {
                 // 非 static fn：要调 setState
-                $this->select($entry->id);
+                $this->select($entry);
             });
 
         if ($isHere) {
@@ -220,10 +234,10 @@ final class ShowcaseState extends State
         return Column::make()->cross(FlexAlign::Stretch)->spacing(2.0)->children($this->navButtons($compact));
     }
 
-    private function select(string $id): void
+    private function select(NavItem $entry): void
     {
-        $this->setState(function () use ($id): void {
-            $this->selected = $id;
+        $this->setState(function () use ($entry): void {
+            $this->router->replace($entry->route());
         });
     }
 }

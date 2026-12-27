@@ -194,7 +194,7 @@ Toggle::make('启用通知')->checked($this->notify)->onChanged(fn(bool $v) => $
 页面依赖走**构造参数 + 页面工厂表**，不用一束同型闭包：
 
 ```php
-// 组合根：键是页面类，值只负责 new（host() 由 PageRegistry 统一做）
+// 组合根：键是页面类，值只负责 new（NavItem::route() 提供零依赖页默认工厂）
 private function pageFactories(): array
 {
     $env = $this->environment();
@@ -216,7 +216,9 @@ private function pageFactories(): array
 }
 ```
 
-零依赖页**不写进表里** —— `PageRegistry` 默认 `new $class()`。页面构造器就是依赖声明：`__construct(private readonly ButtonsStore $buttons)`。
+零依赖页**不写进表里** —— 页面自身的 `public static function route(): NavItem` 提供默认工厂 `static fn(): Widget|Page => new self()`；`ShowcaseRoutes::table($pageFactories)` 用组合根的工厂表覆写需要依赖的页。页面构造器就是依赖声明：`__construct(private readonly ButtonsStore $buttons)`。
+
+导航身份（id / 标题 / 图标 / 页面类）全归页面的 `route(): NavItem`，`tools/gen-route-manifest.php` 只生成编译期可见的 `[XPage::route(), ...]` 静态清单：改标题、图标或工厂都不必重跑生成器，只有增删页面才需要；AOT 不能运行期扫目录，因此这份清单不可省。参数路由、导航栈与守卫见[路由与导航](routing.md)。
 
 **为什么不用"一束能力"**：一束同型闭包靠位置区分语义，`notify` 与 `delay` 写反解释器不报错、真机才 Fatal，只能再写一个反射测试去钉签名。改成构造参数后依赖各有类型，错位当场 `TypeError` 并指出期望的类型。
 

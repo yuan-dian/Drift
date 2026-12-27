@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
-use Drift\Route\Route;
+use Drift\Widget\Page;
+use Drift\Routing\NavItem;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 use Drift\Geometry\EdgeInsets;
@@ -29,9 +30,19 @@ use Drift\Widget\Widget;
  * ★ ⑤ 的判据是"点链接计数 +1、点文字其他地方不变"—— tag 命中靠字节偏移，
  *   不是"整个控件都是链接"。
  */
-#[Route(id: 'rich-text', title: '富文本 Rich', icon: IconName::TextLines)]
 final class RichTextPage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'rich-text',
+            '富文本 Rich',
+            IconName::TextLines,
+            self::class,
+            static fn(): Widget|Page => new self(),
+        );
+    }
+
     private int $clicks = 0;
 
     public function build(BuildContext $ctx): Widget

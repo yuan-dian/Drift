@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
-use Drift\Route\Route;
+use Drift\Widget\Page;
+use Drift\Routing\NavItem;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 
@@ -30,9 +31,19 @@ use Drift\Widget\Wrap;
  *
  * ★ 全静态（无状态、无动画）：对齐是布局期属性，"一帧就排对"才是它要证明的事。
  */
-#[Route(id: 'align', title: '对齐 Align', icon: IconName::Square)]
 final class AlignPage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'align',
+            '对齐 Align',
+            IconName::Square,
+            self::class,
+            static fn(): Widget|Page => new self(),
+        );
+    }
+
     public function build(BuildContext $ctx): Widget
     {
         return Card::make(ScrollView::make($this->body()))->paddingAll(0.0);

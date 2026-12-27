@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
-use Drift\Route\Route;
+use Drift\Widget\Page;
+use Drift\Routing\NavItem;
 use Drift\Widget\IconName;
 use App\Showcase\Models\PagedRows;
 use App\Showcase\Pages\Base\ShowcasePage;
@@ -57,9 +58,19 @@ use Drift\Widget\Widget;
  *   **`data` 支**（旧行还在，该画内容），所以"正在忙"必须由页面自己说出来。
  *   同一个理由见 `AsyncTablePage::toolbar()`。
  */
-#[Route(id: 'load-more', title: '加载更多 More', icon: IconName::ListBullets)]
 final class LoadMorePage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'load-more',
+            '加载更多 More',
+            IconName::ListBullets,
+            self::class,
+            null,
+        );
+    }
+
     /**
      * 每页行数（必须与 `FetchRowsJob` 的默认 `perPage` 一致 —— 两处不一致会让
      * "下一页"算错，而下一条请求会**静默**跳过几行）。

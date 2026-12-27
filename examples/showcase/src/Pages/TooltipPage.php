@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 namespace App\Showcase\Pages;
-use Drift\Route\Route;
+use Drift\Widget\Page;
+use Drift\Routing\NavItem;
 use Drift\Widget\IconName;
 use App\Showcase\Pages\Base\ShowcasePage;
 use Drift\Geometry\EdgeInsets;
@@ -33,9 +34,19 @@ use Drift\Widget\Wrap;
  *   "自己写 hover 回调 + 自己 push 浮层"的收益。
  * ★ 页末如实记录能力边界。
  */
-#[Route(id: 'tooltip', title: '提示 Tooltip', icon: IconName::Info)]
 final class TooltipPage extends ShowcasePage
 {
+    public static function route(): NavItem
+    {
+        return new NavItem(
+            'tooltip',
+            '提示 Tooltip',
+            IconName::Info,
+            self::class,
+            static fn(): Widget|Page => new self(),
+        );
+    }
+
     /** 点击计数（证明"提示层不吃点击"——提示盖住的按钮照样能点） */
     private int $clicks = 0;
 
