@@ -354,7 +354,7 @@ abstract class Element implements AnimationHost
                 '%s 声明了修饰（padding / 尺寸 / 背景…），但它自己不产渲染盒 ⇒ 这些修饰不会生效。'
                     . "\n" . '修法：① 用 `Padding::make($x)->all(8)` 这样的包装节点；'
                     . '② 或改用该控件自己的样式参数（如 `TextField` 的 `label`）。',
-                $this->widget::class
+                \get_class($this->widget)
             ));
         }
     }

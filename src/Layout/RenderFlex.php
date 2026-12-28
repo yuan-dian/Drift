@@ -539,7 +539,14 @@ class RenderFlex extends RenderBox implements ChildContainer
             $parts = [];
             foreach ($mains as $index => $m) {
                 $child = $this->children[$index] ?? null;
-                $name = $child === null ? '?' : (new \ReflectionClass($child))->getShortName();
+                $name = '?';
+                if ($child !== null) {
+                    $name = \get_class($child);
+                    $bs = \strrpos($name, '\\');
+                    if ($bs !== false) {
+                        $name = \substr($name, $bs + 1);
+                    }
+                }
                 $parts[] = \sprintf('%s %.1f', \preg_replace('/^Render/', '', $name), $m);
             }
             $detail = \sprintf(
