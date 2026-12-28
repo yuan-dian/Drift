@@ -8,7 +8,7 @@
 
 后面每一条追问都对着**同一次运行**，否则两次运行的时间戳与异步交付顺序不同，你会拼出一个不存在的因果。最简单的一次运行是：
 
-```
+```bash
 php bin/drift debug brief --page=table --frames=2
 ```
 
@@ -16,7 +16,7 @@ php bin/drift debug brief --page=table --frames=2
 
 ## 第 1 分钟：先读简报，不要先猜节点
 
-```
+```bash
 php bin/drift debug brief --page=table --frames=2
 ```
 
@@ -32,7 +32,7 @@ php bin/drift debug brief --page=table --frames=2
 
 拿着第 1 步的地址，看这个节点的整张卡：
 
-```
+```bash
 php bin/drift debug node table --node=32
 ```
 
@@ -45,7 +45,7 @@ php bin/drift debug node table --node=32
 
 要问"它为什么重建、谁一路写下来的"：
 
-```
+```bash
 php bin/drift debug report --page=table --frames=2 --why=32
 ```
 
@@ -55,13 +55,13 @@ php bin/drift debug report --page=table --frames=2 --why=32
 
 节点号对不上你眼睛看到的控件时，按帧回放结构树：
 
-```
+```bash
 php bin/drift debug tree --page=table --frames=2 --frame=1 --depth=4
 ```
 
 `--frame` 决定回放**哪一帧**：那时还没出生的节点不出现，那时已离开的节点也不出现，而今天已经回收、当时还活着的节点照样画出并标注。行尾的"重建"说明这一帧动过它。几何按同一帧贴好。比两帧之间发生了什么：
 
-```
+```bash
 php bin/drift debug tree-diff --page=table --frames=6 --base=2 --frame=4
 ```
 
@@ -69,7 +69,7 @@ php bin/drift debug tree-diff --page=table --frames=6 --base=2 --frame=4
 
 要看真机像素加几何线框，另起一个终端：
 
-```
+```bash
 php bin/drift debug web --page=table
 ```
 
@@ -79,7 +79,7 @@ php bin/drift debug web --page=table
 
 不知道节点号、只知道界面上写着什么：
 
-```
+```bash
 php bin/drift debug find --page=table --frames=2 --pattern=SizedBox
 ```
 
@@ -87,7 +87,7 @@ php bin/drift debug find --page=table --frames=2 --pattern=SizedBox
 
 网络没回来时看骨架与落地帧：
 
-```
+```bash
 php bin/drift debug network --page=async-table --frames=4 --resolve
 ```
 
@@ -97,7 +97,7 @@ php bin/drift debug network --page=async-table --frames=4 --resolve
 
 一次性的观察不算证据；能重跑才算。存成脚本：
 
-```
+```bash
 php bin/drift debug report --page=table --frames=2 --save=case.json
 php bin/drift debug report --replay=case.json --at=2
 php bin/drift debug report --replay=case.json --verify

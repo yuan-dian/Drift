@@ -6,12 +6,39 @@
 
 | 你写的是 | 通常要改什么 |
 |---|---|
-| 普通应用（只写 Widget / State / Application 组合根） | 大多数改动零感知；只有后台应用与单实例回调要看下面两条 |
+| 普通应用（只写 Widget / State / Application 组合根） | 大多数改动零感知；后台应用、单实例回调与多页导航看下面几节 |
+| 多页应用（导航栈 / 路由 / 存档） | 值对象路由与 `Router` 栈，去掉 `#[Route]` 注解依赖 |
+| 自定义 `Clipboard` / 平台剪贴板桥 | 多格式 MIME 协商四方法 |
+| 自定义 `Screen` / `FrameClock` | 按窗口显示器刷新率设帧节奏 |
 | 自定义 `WindowHost` / 平台桥 | 窗口生命周期契约、事件 wire 名 |
 | 自定义 `EditableText` / 文本后端 | IME 接口与文本度量签名 |
 | 自定义 `Canvas` / `RenderSurface` | 渲染表面契约与设备归属 |
 
 ## 应用侧
+
+### 值对象路由取代 `#[Route]` 注解
+
+`#[Route]`、`Drift\Route\`（`RouteCatalog` / `RouteDescriptor`）、`PageRegistry`、`NavigationStack`、`RouteTable::routeArgs()` 均已删除。导航身份由页面静态 `route(): NavItem`（顶级页）与 `Route` 值对象（参数页）声明，栈与守卫由 `Router` 持有，页面清单由 `gen-route-manifest.php` 编译期生成。
+
+```php
+// 旧：注解声明 + 启动期反射
+#[Route(id: 'buttons', title: '按钮 Button', icon: IconName::Square)]
+final class ButtonsPage extends ShowcasePage { /* ... */ }
+
+// 新：页面静态声明 + 组合根工厂表
+final class ButtonsPage extends ShowcasePage
+{
+    public static function route(): NavItem
+    {
+        return new NavItem('buttons', '按钮 Button', IconName::Square, self::class, null);
+    }
+}
+```
+
+- 带依赖的页工厂传 `null`，由 `RouteTable::navItems($entries, $pageFactories)` 按页面类提供；零依赖页可自带默认工厂。
+- 导航栈改用 `Router`（`push/pop/forward/replace/reset`）；守卫改为三参 `(Route $to, ?Route $from, NavigationAction $action)`，返回 `null` 拦截、返回路由重定向。
+- 带参路由实现 `Route` 契约（`kind()` / `key()` / `toArray()` / `fromArray()`）；存档恢复把单闭包解码器换成按 `kind()` 注册的解码器表。
+- 增删页面后重跑 `php tools/gen-route-manifest.php <app>`；改标题 / 图标 / 工厂无需重跑。完整写法见[路由与导航](../guides/routing.md)。
 
 ### `paddingOnly()` 没给的边改为 0
 
@@ -57,6 +84,16 @@ if (!SingleInstance::claim($platform, 'my-app', $payload)) {
 ```
 
 ## 平台桥侧
+
+### 剪贴板改为多格式 MIME 协商
+
+`Clipboard` 接口从 `hasText()` / `readText()` / `writeText()` 改为 `formats()` / `has(string $format): bool` / `read(string $format): string` / `write(array $formats): bool`，格式常量 `Clipboard::TEXT`（`text/plain`）与 `Clipboard::HTML`（`text/html`）。`Environment` 投影为 `clipboardFormats()` / `clipboardRead()` / `setClipboard(array)`；旧 `hasClipboardText()` / `setClipboardText()` 保留。
+
+自定义平台桥按需补格式：Win32 增 `RegisterClipboardFormat("HTML Format")`（CF_HTML 头读写）；macOS 增 `NSPasteboardTypeHTML`；X11 经 `TARGETS` 枚举并可按 `text/html` 读，写仍只 `text/plain`（xclip 单 target）。细节见[平台端口](../guides/platform-ports.md)。
+
+### `Screen::refreshRate()` 与帧节奏
+
+`Screen` 接口新增 `refreshRate(): ?float`（未知回退 60Hz）；`FrameClock::STALL_MS` 移除，`advance()` 去掉 `$suspendedMs` 参数，原生模态挂起统一走 `noteSuspended()`。自定义 `Screen` 需给出窗口所在显示器的刷新率；`EventLoop` 每秒重查并注入每窗 `FrameClock`，无欠账时只泵 IO / 任务 / 定时器、不产空帧。原生 vsync 未接，当前 120Hz 以内可用。
 
 ### 动作 wire 从 `uia-*` 改名 `a11y-*`
 

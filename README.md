@@ -36,7 +36,7 @@ Drift 是一个 **声明式 + 自绘 + 单语言 AOT** 的桌面 GUI 框架：�
 | Linux x64（X11） | 已过公开 CI 端到端门；缺 Wayland / IME 的 surrounding / 替换范围 / per-monitor DPI（AT-SPI 已接、真机未验） | ELF | `linux-build.yml` + `probes/linux_x11/build.sh` |
 | macOS arm64（AppKit） | 已过编译 + 真窗口探针门；缺 IME 的 surrounding / 替换范围 / 材质（NSAccessibility 已接、真机未验），未做人工真机验收，不作稳定承诺 | Mach-O | `macos-build.yml` + `probes/macos_apple/build.sh` |
 
-X11 已接 Skia 自绘与真机事件链、xclip UTF-8 剪贴板、zenity/yad 对话框与托盘、外观跟随、XIM 插入符定位、显示器 / 工作区、全屏 / 置顶、单实例唤起与文件拖放；缺口是 Wayland / per-monitor DPI / 系统色回读 / IME 的 surrounding / 替换范围（AT-SPI 语义桥已接、真机未验）。macOS 已接 Skia CPU 光栅真窗口、`NSPasteboard` 剪贴板、原生对话框 / 托盘菜单 / 通知、单实例、显示器、全屏 / 置顶与文件拖放；缺口是 IME 的 surrounding / 替换范围 / 材质 / `Wait` 光标（NSAccessibility 语义桥已接、真机未验）。逐端差异见[平台能力端口](docs/guides/platform-ports.md)。
+X11 已接 Skia 自绘与真机事件链、xclip 多格式剪贴板（读 `text/plain` 与 `text/html`、写 `text/plain`）、zenity/yad 对话框与托盘、外观跟随、XIM 插入符定位、显示器 / 工作区、全屏 / 置顶、单实例唤起与文件拖放；缺口是 Wayland / per-monitor DPI / 系统色回读 / IME 的 surrounding / 替换范围（AT-SPI 语义桥已接、真机未验）。macOS 已接 Skia CPU 光栅真窗口、`NSPasteboard` 剪贴板、原生对话框 / 托盘菜单 / 通知、单实例、显示器、全屏 / 置顶与文件拖放；缺口是 IME 的 surrounding / 替换范围 / 材质 / `Wait` 光标（NSAccessibility 语义桥已接、真机未验）。逐端差异见[平台能力端口](docs/guides/platform-ports.md)。
 
 ## 30 秒看懂
 
@@ -116,7 +116,7 @@ PHPX_HOME=/path/to/phpx bash probes/linux_x11/build.sh
 
 | 文件 | 含义 | 当前值 |
 |---|---|---|
-| [`VERSION`](VERSION) | 框架版本，也是 git tag 与 CHANGELOG 小节名的来源 | `0.1.0` |
+| [`VERSION`](VERSION) | 框架版本，也是 git tag 与 CHANGELOG 小节名的来源 | `0.2.0` |
 | [`DEPS_VERSION`](DEPS_VERSION) | 配套二进制依赖包 tag（与代码版本解耦） | `deps-v4` |
 | [`SKIA_REVISION`](SKIA_REVISION) | 二进制包对应的 Skia 源码 commit | `13ffba25`（M148） |
 

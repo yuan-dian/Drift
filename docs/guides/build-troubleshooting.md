@@ -25,7 +25,7 @@
 
 处于「有输出」状态时，每 20s 若静默超过 5s 会打一行心跳：
 
-```
+```text
 [drift-build] … 仍在编译（已 95s，最后进展 3s 前）
 ```
 
@@ -33,7 +33,7 @@
 
 ## 判定为停滞时会看到什么
 
-```
+```text
 [drift-build] ✗ tpc 停滞 300s（无输出、产物无更新；已耗时 312s）—— 已清掉整棵进程树
 [drift-build]   这是上游 tpc 的收尾死锁，不是本仓的编译错误。直接重跑：
 [drift-build]   php tools/drift-build.php hello
@@ -65,7 +65,7 @@ tasklist /FI "IMAGENAME eq php.exe" /NH
 
 **症状**：`drift-build` 打完工程信息就退出，日志里只有
 
-```
+```text
 PHP Fatal error:  Unable to start curl module in Unknown on line 0
 [drift-build] ✗ 构建失败（exit=-2，{0.2s}）
 ```
@@ -85,7 +85,7 @@ PHP Fatal error:  Unable to start curl module in Unknown on line 0
 
 裁剪结果会打一行：
 
-```
+```text
 [drift-build] 环境已裁剪 124 项（19383 字节，守 Windows 环境块上限）：CODEBUDDY_A2A_DISCOVERY_TTL_MS, …
 ```
 
@@ -95,7 +95,7 @@ PHP Fatal error:  Unable to start curl module in Unknown on line 0
 
 **症状**：构建 0.4 秒退出，`tpc` 的日志里是
 
-```
+```text
 Fatal error: Duplicate class App\Music\Bootstrap
 ```
 
@@ -104,7 +104,7 @@ Fatal error: Duplicate class App\Music\Bootstrap
 **原因**：`sources` 收得太宽，把两份声明同名符号的文件一起收进来。组合根已收成单份
 `bin/Bootstrap.php`，不再按平台分家；现在常见的同名形态是 C++ 桥的两套 stub：
 
-```
+```text
 cpp-src 下 win32 的 drift_win32.stub.php     ← drift_thread_id / drift_io_*
 cpp-src 下 x11 的 drift_x11.stub.php         ← 同名函数
 ```

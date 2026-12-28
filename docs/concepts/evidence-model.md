@@ -25,7 +25,7 @@
 
 ## 证据的三个成员
 
-```
+```text
 Evidence = (Drive, Facts, Findings)
 ```
 
@@ -99,7 +99,7 @@ Evidence = (Drive, Facts, Findings)
 
 所以约束链不是采出来的近似——而且它也不该是**记录**出来的：中间改写值（`tighten` 之后、`deflate` 之后、`loosen` 之后）都是 `layout()` 的局部变量，方法结束就没了。但复算的输入齐全：`appliedConstraints`（父给了什么）、`lastConstraints`（子实际收到了什么）、`Modifier`（全部修饰，见下）、父链可上溯。**沿父链重算一遍 `tighten → deflate → loosen` 就能逐值复现这条链**——这正是"复算优于采样"的又一次应用，和 `digest` 是同一个哲学：
 
-```
+```text
 TableBox 800×600
   ← 收到 tight(800, 600)
   ← Expanded 给 tight（父已用 200，剩余 600）
@@ -219,7 +219,7 @@ Chrome 能列出"元素上挂了哪些监听器"，因为 DOM 有 `addEventListe
 
 于是 `why(node)` 会多出这样一条边：
 
-```
+```text
 TableState  因为 api/rows.php 在 #41 帧返回（pending 3 帧，18.2ms）
 ```
 
@@ -245,7 +245,7 @@ TableState  因为 api/rows.php 在 #41 帧返回（pending 3 帧，18.2ms）
 
 第三条纪律：**节点 → 请求反查不建第二份真相**。`landed[]` 已在请求侧，对齐时扫网络窗口（500 条）即可。但要分三种"没有"：这条请求在窗口外、窗口内有请求但没有归因到这个节点、 node 根本不在因果记录里。空数组不区分这三者，等于把"没问题"和"没数据"说成一句。
 
-```
+```text
 align(node=2, frame=2)
   frame=2  node=2  path="PageShell > Card"
   causal:  {found:true,  frame:2, rebuilt:true, causes:1}
@@ -259,7 +259,6 @@ align(node=2, frame=2)
 **关于兼容**：S4 会把既有查询的 miss 形状归一为 `{found, reason, window}`（`network()` 现在没有 `found`，几何用 `reason` 而网络用 `miss`）。这是刻意的破坏：消费者只有四个（report / brief / network / panel），都能同步改；形状不统一每加一个消费者都要重学一遍三种拼法，代价远高于一次性收口。既有的 `miss` 字段保留为 `reason` 的别名一段时间，让外部脚本不立刻断，但判据只看归一后的形状。
 
 点选反查不属于 S4 的对齐本身：几何采样从根先序走，Element 与盒天然配对。反查按需走 `Element::boxOwners()`，焦点链已用同一份映射，口径不会分叉。
-
 
 ## 窗口是常态，不是异常
 
@@ -297,7 +296,7 @@ flowchart LR
 
 ## 投影：消费者只有视口，没有全景
 
-```
+```text
 project(facts, budget) → (view, omitted[])
 ```
 
@@ -381,7 +380,7 @@ S3a 的 `boxModel` / `constraints` 若只有测试在问，就还是"能力有�
 
 规则说**可复算的改写**，不说"这是 bug"：
 
-```
+```text
 · TableBox → Column 宽被放宽到 536（父内容 320，+216px，宽度修饰 536）   frame:1 node:21
 · Stack → SizedBox 宽被收紧到 202（父内容 760，-558px，宽度修饰 202）    frame:2 node:32
 ```

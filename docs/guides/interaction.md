@@ -1,6 +1,6 @@
 # 交互：命中、手势、焦点与浮层
 
-> 本篇解决：一次指针事件怎样从命中走到四相位与手势仲裁，键盘按什么顺序分派，浮层与语义事件怎样接回同一条链。
+> 本篇解决：一次指针事件怎样从命中走到四相位、手势仲裁与时间维度手势，键盘按什么顺序分派，浮层与语义事件怎样接回同一条链。
 
 ## 命中测试一次、三方消费
 
@@ -23,11 +23,15 @@
 
 点击链由 `TapTracker` 记"这一下是第几次点击"，它只有状态没有时钟，时间由 `Application::dispatchInput()` 的第二个参数注入。`PointerEvent::$clickCount` 未标注恒为 1，`isDoubleClick()` 判 `=== 2`。间隔、位移、同按键、修饰键全同这四条规则留在 PHP 侧，不搬进平台壳，否则没有真窗口的测试再也覆盖不到。
 
-## 手势竞技场
+## 手势竞技场与时间维度手势
 
 `GestureArena`（`src/Input/`）仲裁多个手势竞争同一指针，`GestureRecognizer` 各自申报意向。**Tap 必须居首**：指针 down 先声明 Tap 意向，拖动后到再仲裁；反过来拖到第二步就会断。合成鼠标移动必须真挪物理光标，只投递消息不挪光标会让 `TrackMouseEvent(TME_LEAVE)` 立刻回 `Leave`。
 
-竞技场的粒度是**一次按下**（`leave` / `up` 即关闭），所以跨两次按下的手势（双击、长按）不归它管：判定落点是点击链（`TapTracker` 给"这是第几次"，窗口就是 `intervalMs`）。双击 / 长按目前**没有识别器**，理由与将来的形状见裁决索引：要"双击行打开"的控件自己用 `pointer(ownsPress: true)` 读 `$event->clickCount`。
+竞技场按**一次按下**关闭（`leave` / `up` 即收口），但把按下时刻 `downMs` 带入政策，时间维度由 `poll(nowMs)` / `nextDeadlineMs()` 驱动：`AppShell::nextDeadlineMs()` 合并手势截止时刻，`runPumps()` 在 `PUMP_TIMERS` 段内先 `tick()` 再跑定时器，指针不动也能到点唤醒。
+
+- `Widget::onLongPress(\Closure $handler, float $holdMs = 500.0)`：回调收触发坐标；到点 claim，位移先过拖动阈值则让位给 drag。`move` 做位移裁决，`poll` / `up` 只做时间裁决。
+- `Widget::onDoubleTap(\Closure $handler)`：回调收触发坐标；点击链（`TapTracker`）给连击次数，只有声明本槽的控件才把单击延迟到连击窗口过期（其余控件 up 即激活）。连击窗口内恰好第二次按下才武装，三击不重复触发；非连击的新 down 一律作废挂起，一次点击不同时触发两个控件。
+- `leave` / `Esc` / 窗口失活清挂起与武装状态。
 
 `Esc` 在键盘链之前拦：浮层打开时先关可关闭的顶层，拖动中取消拖动，竞技场未裁决时丢弃这次手势意图并消费该键。
 

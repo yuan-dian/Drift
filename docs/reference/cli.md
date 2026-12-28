@@ -19,7 +19,7 @@
 | 命令 | 作用 |
 |---|---|
 | `php bin/drift verify` | 日常验证，跑 `static` + `behavior` 的快项 |
-| `php bin/drift verify --tier=pr` | PR 行为门，纳入 `feature` / `smoke`，不跑 `pages` / `reopen` |
+| `php bin/drift verify --tier=pr` | PR 行为门，纳入 `feature` / `pages` / `smoke`，不跑 `reopen` |
 | `php bin/drift verify --full` | 全量口径，补 `reopen` 这类交互慢项（`pages` / `smoke` 已在 `pr` 档），手动档与发版用这条 |
 | `php bin/drift verify --list` | 打印当前判据清单与分层计划，唯一权威 |
 | `php bin/drift verify --layer=corpus` | 跑题库对照，`--full` 之外单独指定 |
@@ -58,7 +58,7 @@
 
 以下命令不进验证计划、不进 CI，需要时手动跑：
 
-`debug eval` 是对**活宿主**求任意 PHP 表达式的兜底出口——固定出口答不了的一次性问题用它。先起一个开了开关的宿主（`drift debug serve --page=table --frames=1 --allow-eval`），再在另一个终端 `drift debug eval '$app->root()->id()'`；作用域注入 `$app` / `$session` / `$node`（`--node=N` 时）。默认关、只绑 loopback、结果不是证据；表达式若改了应用状态，回执会报 `evidenceChanged=true`。详见[调试器路线](../concepts/debugger-roadmap.md)与
+`debug eval` 是对**活宿主**求任意 PHP 表达式的兜底出口——固定出口答不了的一次性问题用它。先起一个开了开关的宿主（`drift debug serve --page=table --frames=1 --allow-eval`），再在另一个终端 `drift debug eval '$app->root()->id()'`；作用域注入 `$app` / `$session` / `$node`（`--node=N` 时）。默认关、只绑 loopback、结果不是证据；表达式若改了应用状态，回执会报 `evidenceChanged=true`。详见[调试器路线](../concepts/debugger-roadmap.md)。
 
 `debug probe` 是两个高频内省问题的结构化快捷方式：`--what=memory` 用 `gc_status()` / `memory_get_usage()` 报进程标量，并用 `WeakMap` 台账给出每个类型的对象从哪一帧起还活着（跨多次查询累积，`maxAge` 越大越可疑）；`--what=source --source=file:line` 用 `ReflectionMethod::getFileName()` 把 `debug report` 给出的调用点翻译成"哪个类的哪个方法、定义在第几行"。两者都是 L2 内省——当场读、不进证据包、不进指纹；内存是进程级（含同进程其他窗口），源码只看已加载类。报文原文走证据面的独立出口（`bodies` 开关），不在这里旁路。
 

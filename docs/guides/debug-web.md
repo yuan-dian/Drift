@@ -12,14 +12,14 @@
 
 一条命令：
 
-```
+```bash
 drift dev <app> --web               # 起应用 + 开 live 调试 + 起面板 + 打开浏览器
 ```
 
 它会替你置 `DRIFT_DEBUG_LIVE=1`，等 `.drift/session.json` 出现后伴生一个 `debug-web`；
 改 PHP 触发壳重启时，面板也跟着换到新会话（不会挂在旧端口上）。想分开起也仍然可以：
 
-```
+```bash
 DRIFT_DEBUG_LIVE=1 drift dev <app>
 php devtools/bin/debug-web.php --open     # 不用参数：自动接当前目录那个会话
 ```

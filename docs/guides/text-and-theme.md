@@ -163,7 +163,6 @@ Drift 的取舍（都是**有意的**，改之前先看代价）：
 - **默认链认候选文件名，命名家族认 `name` 表族名**：逻辑家族（`sans` / `serif` / `mono`）的默认链走包内字体或平台候选文件名，不依赖 fontconfig / 注册表索引；显式家族名（`FontFamily::named('Microsoft YaHei')`）与系统字体枚举读 `name` 表族名匹配，枚举按目录排序保证确定性。系统换了字体文件名时默认链失配，但枚举出的命名家族仍可用。
 - **没有回退缓存**：每个字形一次 `unicharToGlyph()`。Skia 内部有字形缓存，实测不是瓶颈；真要加就照 Skia Paragraph 的 `FallbackCache`（LRU）形态，别自己发明。
 
-
 ## 中文点阵字模是生成物
 
 `CjkGlyphData` 是**生成物，不要手改**。它由 `tools/font-gen-glyphs.py` 从 Noto Sans SC 在 64px 上渲染、按面积覆盖度降到 16×16 二值位图写出；覆盖范围由 `tools/font-scan-chars.php` 扫描全仓字符串字面量得到，收集所有非 ASCII 字符（汉字、中文标点、箭头等）。手写那部分字模在 `DeterministicFontData` 里优先，本表只补缺。
@@ -336,7 +335,6 @@ NumberFormat::of(null)->format(1234567.5);    // 根格式，用在没有环境�
 只有**产生子描述**的地方：`StatelessWidget::build()` / `State::build()` / `MultiChildRenderObjectWidget::buildChildren()` / 浮层面板的内容工厂。渲染盒（`RenderBox`）**拿不到** `BuildContext` —— 它只管几何与绘制，而文案在描述期就已经定好了。
 
 这条边界是刻意的：加一个能本地化的控件永远不用动渲染层。反过来说，若某个控件的新文案在 `createRenderObject()` 里拼，那一定是设计错了位置。
-
 
 **换语言有运行时入口**：`$app->setEnvironment($snapshot)`。它与换主题、换窗口档走**同一条**下发路径（`AppShell::pushContext()` → `Element::applyContext()`）：无状态节点立即重建，有状态节点标脏等帧末 settle。`with*()` 在值没变时返回同一实例，所以换语言不会顺带重建只读主题的控件，反之亦然。
 

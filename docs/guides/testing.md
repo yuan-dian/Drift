@@ -129,7 +129,7 @@ DataProvider 的 key 里，那些是给人读的内容，不是标识符。
 
 - **PR / push 主分支**：`verify.yml` 的 `gate-fast` 跑 `php bin/drift verify --json` 日常档，`windows-2022` + setup-php 的 8.4 / 8.5 版本矩阵，`coverage: none` / `fail-fast: true`，并有环境与版本 / 扩展断言（不信任安装结果）；`gate-behavior` 单版本跑 `verify --layer=behavior --tier=pr --json`，补 `feature` / `smoke` / `pages`（整页像素基线，36 页软光栅过渡档逐字节比，约 10s）。都不需要 MSVC / tpc。
 - **手动全量**：按需触发 `verify.yml` 的手动档，跑 `--full --json`（补 `reopen` 这类交互慢项；`pages` / `smoke` 已在 PR 门里）；发版 tag 由 `release.yml` 自动跑同一档。题库 `--layer=corpus` 是独立量具，不并进报告。
-- **报告断言**：跑 `verify --json` 的 workflow 都调 `.github/scripts/assert-verify-report.php <报告> [step id...]`。`gate-fast` 钉住 `unit`，`gate-behavior` 钉住 `unit / feature / smoke / pages`，手动全量与发布钉住 `unit / feature`；"PHPUnit 没装"被记成 `skip` 时，断言走独立路径读 `items[].status`，把"没测到"判红，不让整份报告仍显示通过。`windows-deps.yml` 只跑 `--layer=static` 且不传 step id，因为它的职责是产出依赖包，PHPUnit 不在其中——不装 composer 也不会把"没测到"记成通过。
+- **报告断言**：跑 `verify --json` 的 workflow 都调 `.github/scripts/assert-verify-report.php <报告> [step id...]`。`gate-fast` 钉住 `unit / debugscope / webroutes / budget`，`gate-behavior` 钉住 `unit / feature / smoke / pages / budget`，手动全量与发布钉住 `unit / feature`（以 workflow 实参为准）；"PHPUnit 没装"被记成 `skip` 时，断言走独立路径读 `items[].status`，把"没测到"判红，不让整份报告仍显示通过。`windows-deps.yml` 只跑 `--layer=static` 且不传 step id，因为它的职责是产出依赖包，PHPUnit 不在其中——不装 composer 也不会把"没测到"记成通过。
 - **AOT / T2**：`windows-build.yml` 在公开 `windows-2022` runner 上从源码构建 tpc / PHPX，取依赖包，全量编译 `hello` 并跑 `probe-window` 五判据，随后编 dev 壳跑 `golden --check --pages --backend=skia`（Skia CPU 参考基线）；`linux-build.yml` 在 `ubuntu-24.04` 上按 PHP 8.4 / 8.5 双矩阵编 Linux ELF（工具链取 swoole 官方 TypePHP / PHPX 的钉死 commit，不用 fork），并在 Xvfb + fluxbox 下跑端到端门（外部 `xclip` owner 的剪贴板判据、XSettings/环境外观、假助手验 dialog/tray 接线、XIM 插入符定位、WM/输入/IO/解码/干净退出）；`macos-build.yml` 在 `macos-15`（Apple Silicon）原生编译并跑真窗口 / 消息泵 / 剪贴板 / ImageIO 探针与 hello 全量可达性，但未做人工真机验收，不作稳定承诺。前置是 `deps-v4` 三平台资产已发布。`verify.yml` 的结构判据守着这三条通道不退化。CI 里的纯 PHP 判据不等于 AOT 真机构建通过。
 - **依赖包构建**：`deps.yml` 是唯一监听 `DEPS_VERSION` 的发布编排，等 `windows-deps.yml` / `linux-deps.yml` / `macos-deps.yml` 三条通道都成功后才组包、提交锁、打 tag、发布并逐平台回验；`release.yml` 只消费 artifact，不覆盖公共 deps tag。依赖与发版流程见[依赖与发布](./dependencies-and-release.md)。
 
@@ -185,8 +185,6 @@ Web 视图（`devtools/View/web/`）的错误几乎都不抛异常：少一段�
 6. 源码段点开：代码块行号右对齐、命中行整行有底色；超长行横向滚动（**不许折行** —— 折了就认不出缩进）；读不到时给一句人话，不是空框。
 
 **源码面板为什么不进端到端**：`/api/source` 的边界（逃逸、越界、大小、半径上限 ⇒ 最多 401 行）由 `SourceSnippetTest` 直测 `SourceCatalog`，参数名闭合由契约判据管；剩下的是样式。而页面挂着 `/api/events` 这条**永不结束**的 SSE，浏览器到自动化判据里就永远等不到"网络空闲" —— 这是不做端到端的又一条硬理由，不只是"依赖重"。
-
-
 
 ## 应用自己的控件树测试（`Drift\Testing`，@experimental）
 

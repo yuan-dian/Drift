@@ -216,7 +216,7 @@ private function pageFactories(): array
 }
 ```
 
-零依赖页**不写进表里** —— 页面自身的 `public static function route(): NavItem` 提供默认工厂 `static fn(): Widget|Page => new self()`；`ShowcaseRoutes::table($pageFactories)` 用组合根的工厂表覆写需要依赖的页。页面构造器就是依赖声明：`__construct(private readonly ButtonsStore $buttons)`。
+带依赖的页在 `route(): NavItem` 里把工厂写成 `null`，由 `ShowcaseRoutes::table($pageFactories)` 按页面类提供；零依赖页才自带默认工厂 `static fn(): Widget|Page => new self()` 且不必进表。页面构造器就是依赖声明：`__construct(private readonly ButtonsStore $buttons)`；漏注册工厂在 `RouteTable::navItems()` 即报 FATAL。
 
 导航身份（id / 标题 / 图标 / 页面类）全归页面的 `route(): NavItem`，`tools/gen-route-manifest.php` 只生成编译期可见的 `[XPage::route(), ...]` 静态清单：改标题、图标或工厂都不必重跑生成器，只有增删页面才需要；AOT 不能运行期扫目录，因此这份清单不可省。参数路由、导航栈与守卫见[路由与导航](routing.md)。
 

@@ -267,7 +267,6 @@
   位置实参一字不改，`music`（`type: path` 跨仓消费）零改动。`ErrorBoundary` / `AnimatedOpacity`
   顺带恢复构造属性提升 —— 改名让代码变短，不是变长。
 
-
 - **字形整段 `SkTextBlob`（A223）**：`draw_glyphs` 内部此前逐字 `drawSimpleText`——每个字
   一次 canvas 调用、各自建一个单字 glyph run。现在按 face 分段（一个 run 最多 2 段：
   拉丁缺字回退 CJK）后一次 `MakeFromPosGlyphs` + `drawTextBlob`。`DRIFT_NO_TEXTBLOB=1`

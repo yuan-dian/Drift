@@ -121,7 +121,7 @@ final class ButtonsPage extends ShowcasePage
     {
         return new NavItem(
             'buttons', '按钮 Button', IconName::Square, self::class,
-            static fn (): Widget|Page => new self(),
+            null, // 有依赖，工厂由组合根提供
         );
     }
 }
@@ -129,7 +129,7 @@ final class ButtonsPage extends ShowcasePage
 
 - `NavItem` 字段：`id`（导航身份 / `AutomationId` / `NamedRoute` id）、`title`、`icon`（`IconName` 枚举，编译期校验）、`pageClass`、`build`（默认工厂闭包，可省略）。需要注入依赖的页把 `build` 写成 `null`（或省略），由组合根工厂表提供；漏提供时 `RouteTable::navItems()` 注册即报 FATAL，不留调不通的 `new self()` 死闭包。
 - `php tools/gen-route-manifest.php <app>` 扫描 `public static function route(): NavItem`，生成 `RouteManifest::entries()`（`[XPage::route(), ...]`）静态清单；AOT 不能运行期扫目录，这份清单不可省。改标题 / 图标 / 工厂不需要重跑；只有增删页面才重跑。`--check` 只核对是否过期，漂移由 `verify` 的 `sceneset` step 盯住。
-- 装配路由表用 `RouteTable::navItems($entries, $pageFactories)`（框架统一做 `Page::host()` 包装）：需要注入依赖的页由组合根按页面类覆写工厂；零依赖页用自身的默认工厂。**构造器有必填参数的页面必须出现在工厂表里**，否则切到该页才 `ArgumentCountError`（`ShowcaseWiringContractTest` 把这类漏配变成静态红）。
+- 装配路由表用 `RouteTable::navItems($entries, $pageFactories)`（框架统一做 `Page::host()` 包装）：需要注入依赖的页由组合根按页面类覆写工厂；零依赖页用自身的默认工厂（也可留 `null` 并统一在工厂表注册）。`ShowcaseWiringContractTest` 把漏配工厂变成静态红。
 
 ## PageHost 的留存语义
 
