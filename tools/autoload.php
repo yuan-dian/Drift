@@ -49,6 +49,6 @@ if (!function_exists('drift_thread_id')) {
     }
 }
 
-// TypePHP 0.12.0 起 string 不可变，AOT 侧通过 `std::buffer()` 取可变字节缓冲；
-// dev 壳 / 测试的解释器侧补等价实现，让同一份业务源码两端都能跑（见文件头注）。
+// TypePHP 0.12.0 起 string 不可变，AOT 侧通过 `std::writeBuffer()` / `std::readBuffer()`
+// 取可变字节缓冲；dev 壳 / 测试的解释器侧补等价实现，让同一份业务源码两端都能跑（见文件头注）。
 require_once __DIR__ . '/fakes/buffer.php';

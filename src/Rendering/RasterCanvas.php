@@ -32,8 +32,8 @@ final class RasterCanvas implements SurfaceCanvas
     /** @var array<string, true> 非 COLR 彩色字形只提示一次 */
     private static array $colorFallbackWarned = [];
 
-    /** 可变字节缓冲：TypePHP 0.12.0 起 string 不可变，逐字节写走 std::buffer() */
-    private \buffer $pixels;
+    /** 可变字节缓冲：写走 std::writeBuffer()，读走 toString() 快照 */
+    private \Std\WriteBuffer $pixels;
     private float $offsetX = 0.0;
     private float $offsetY = 0.0;
 
@@ -78,7 +78,7 @@ final class RasterCanvas implements SurfaceCanvas
      * 换成一块同尺寸全透明缓冲，弹出时把本层缓冲按不透明度合成回父缓冲；
      * 裁剪矩形是压栈那一刻的裁剪（层内内容只落在其中）⇒ 弹出只扫那一块。
      *
-     * @var list<array{\buffer, float, int, int, int, int}>
+     * @var list<array{\Std\WriteBuffer, float, int, int, int, int}>
      */
     private array $layers = [];
 
@@ -106,7 +106,9 @@ final class RasterCanvas implements SurfaceCanvas
         ?Scale $scale = null,
         private readonly ?RasterCache $rasterCache = null,
     ) {
-        $this->pixels = \std::buffer(str_repeat("\x00", $width * $height * 4));
+        $length = $width * $height * 4;
+        $this->pixels = \std::writeBuffer($length);
+        $this->pixels->fill(0, $length);
         $this->clip = new Rect(0.0, 0.0, (float) $width, (float) $height);
         $this->scale = $scale ?? Scale::identity();
 
@@ -140,7 +142,30 @@ final class RasterCanvas implements SurfaceCanvas
     /** 读像素缓冲的一段字节；省略长度时读到末尾（对齐 substr 语义）。 */
     private function readBytes(int $offset, ?int $length = null): string
     {
-        return $this->pixels->read($offset, $length ?? ($this->pixels->length() - $offset));
+        $snapshot = $this->pixels->toString();
+
+        return \substr($snapshot, $offset, $length ?? (\strlen($snapshot) - $offset));
+    }
+
+    /** 整块替换像素缓冲（写缓冲只覆盖/追加，整块重写走新对象）。 */
+    private function replacePixels(string $bytes): void
+    {
+        $this->pixels = \std::writeBuffer(\strlen($bytes));
+        $this->pixels->writeBytes($bytes);
+    }
+
+    /** 覆盖写入一段字节。 */
+    private function writeBytesAt(int $offset, string $bytes): void
+    {
+        $this->pixels->seek($offset);
+        $this->pixels->writeBytes($bytes);
+    }
+
+    /** 覆盖写一个像素（预乘 RGBA 四字节）。 */
+    private function putPixel(int $offset, int $r, int $g, int $b, int $a): void
+    {
+        $this->pixels->seek($offset);
+        $this->pixels->writeBytes(\chr($r) . \chr($g) . \chr($b) . \chr($a));
     }
 
     /** 软光栅没有原生资源：永远可用、无直贴句柄、释放是空操作 */
@@ -161,12 +186,13 @@ final class RasterCanvas implements SurfaceCanvas
     /** 读一个像素（**预乘** RGBA，见 `toRgba()`） */
     public function pixelAt(int $x, int $y): Color
     {
+        $snapshot = $this->pixels->toString();
         $i = ($y * $this->width + $x) * 4;
         return new Color(
-            ord($this->pixels[$i]),
-            ord($this->pixels[$i + 1]),
-            ord($this->pixels[$i + 2]),
-            ord($this->pixels[$i + 3])
+            ord($snapshot[$i]),
+            ord($snapshot[$i + 1]),
+            ord($snapshot[$i + 2]),
+            ord($snapshot[$i + 3])
         );
     }
 
@@ -201,7 +227,7 @@ final class RasterCanvas implements SurfaceCanvas
         $px = $c0 . $c1 . $c2 . $c3;
         $w = $this->width;
         if ($x0 === 0 && $y0 === 0 && $x1 === $w && $y1 === $this->height) {
-            $this->pixels = \std::buffer(\str_repeat($px, $w * $this->height));
+            $this->replacePixels(\str_repeat($px, $w * $this->height));
 
             return;
         }
@@ -210,7 +236,7 @@ final class RasterCanvas implements SurfaceCanvas
         $stride = $w * 4;
         if ($x0 === 0 && $x1 === $w) {
             $mid = \str_repeat($px, ($y1 - $y0) * $w);
-            $this->pixels = \std::buffer(
+            $this->replacePixels(
                 ($y0 > 0 ? $this->readBytes(0, $y0 * $stride) : '')
                 . $mid
                 . ($y1 < $this->height ? $this->readBytes($y1 * $stride) : '')
@@ -239,7 +265,7 @@ final class RasterCanvas implements SurfaceCanvas
         if ($y1 < $this->height) {
             $parts[] = $this->readBytes($y1 * $stride);
         }
-        $this->pixels = \std::buffer(\implode('', $parts));
+        $this->replacePixels(\implode('', $parts));
     }
 
     public function save(): void
@@ -752,6 +778,7 @@ final class RasterCanvas implements SurfaceCanvas
         $dashOn = $dash !== null ? $dash->on : 0.0;
         $dashPhase = $dash !== null ? $dash->phase : 0.0;
 
+        $snapshot = $this->pixels->toString();
         for ($y = $ya; $y < $yb; $y++) {
             $spans = $this->clipRowSpansForRow($y);
             if ($spans === []) {
@@ -785,7 +812,7 @@ final class RasterCanvas implements SurfaceCanvas
                         continue; // 落在空段：跳过点（虚线的"虚"）
                     }
                 }
-                $this->blend($x, $y, $color);
+                $this->blend($x, $y, $color, 255, $snapshot);
             }
         }
     }
@@ -1720,6 +1747,7 @@ final class RasterCanvas implements SurfaceCanvas
         $stride = $iw * 4;
         $canvasW = $this->width;
 
+        $dst = $this->pixels->toString();
         foreach ($rowSrc as $rowIdx => $srcY) {
             $y = $y0 + $rowIdx;
             $rowSpans = $this->clipRowSpansForRow($y);
@@ -1741,17 +1769,17 @@ final class RasterCanvas implements SurfaceCanvas
 
                 $p = ($y * $canvasW + $x) * 4;
                 if ($sa === 255) {
-                    $this->pixels[$p] = $rgba[$si];
-                    $this->pixels[$p + 1] = $rgba[$si + 1];
-                    $this->pixels[$p + 2] = $rgba[$si + 2];
-                    $this->pixels[$p + 3] = "\xFF";
+                    $this->writeBytesAt($p, $rgba[$si] . $rgba[$si + 1] . $rgba[$si + 2] . "\xFF");
                     continue;
                 }
                 $inverse = 255 - $sa;
-                $this->pixels[$p] = \chr((int) \round((\ord($rgba[$si]) * $sa + \ord($this->pixels[$p]) * $inverse) / 255));
-                $this->pixels[$p + 1] = \chr((int) \round((\ord($rgba[$si + 1]) * $sa + \ord($this->pixels[$p + 1]) * $inverse) / 255));
-                $this->pixels[$p + 2] = \chr((int) \round((\ord($rgba[$si + 2]) * $sa + \ord($this->pixels[$p + 2]) * $inverse) / 255));
-                $this->pixels[$p + 3] = \chr(\min(255, $sa + (int) \round(\ord($this->pixels[$p + 3]) * $inverse / 255)));
+                $this->putPixel(
+                    $p,
+                    (int) \round((\ord($rgba[$si]) * $sa + \ord($dst[$p]) * $inverse) / 255),
+                    (int) \round((\ord($rgba[$si + 1]) * $sa + \ord($dst[$p + 1]) * $inverse) / 255),
+                    (int) \round((\ord($rgba[$si + 2]) * $sa + \ord($dst[$p + 2]) * $inverse) / 255),
+                    \min(255, $sa + (int) \round(\ord($dst[$p + 3]) * $inverse / 255)),
+                );
             }
         }
     }
@@ -1789,11 +1817,12 @@ final class RasterCanvas implements SurfaceCanvas
             if ($y1 < $this->height) {
                 $parts[] = $this->readBytes($y1 * $canvasStride);
             }
-            $this->pixels = \std::buffer(\implode('', $parts));
+            $this->replacePixels(\implode('', $parts));
 
             return;
         }
 
+        $dst = $this->pixels->toString();
         for ($y = $y0; $y < $y1; $y++) {
             $rowSpans = $this->clipRowSpansForRow($y);
             if ($rowSpans === []) {
@@ -1811,17 +1840,17 @@ final class RasterCanvas implements SurfaceCanvas
                 }
                 $p = ($y * $canvasW + $x) * 4;
                 if ($sa === 255) {
-                    $this->pixels[$p] = $pixels[$ti];
-                    $this->pixels[$p + 1] = $pixels[$ti + 1];
-                    $this->pixels[$p + 2] = $pixels[$ti + 2];
-                    $this->pixels[$p + 3] = "\xFF";
+                    $this->writeBytesAt($p, $pixels[$ti] . $pixels[$ti + 1] . $pixels[$ti + 2] . "\xFF");
                     continue;
                 }
                 $inverse = 255 - $sa;
-                $this->pixels[$p] = \chr((int) \round((\ord($pixels[$ti]) * $sa + \ord($this->pixels[$p]) * $inverse) / 255));
-                $this->pixels[$p + 1] = \chr((int) \round((\ord($pixels[$ti + 1]) * $sa + \ord($this->pixels[$p + 1]) * $inverse) / 255));
-                $this->pixels[$p + 2] = \chr((int) \round((\ord($pixels[$ti + 2]) * $sa + \ord($this->pixels[$p + 2]) * $inverse) / 255));
-                $this->pixels[$p + 3] = \chr(\min(255, $sa + (int) \round(\ord($this->pixels[$p + 3]) * $inverse / 255)));
+                $this->putPixel(
+                    $p,
+                    (int) \round((\ord($pixels[$ti]) * $sa + \ord($dst[$p]) * $inverse) / 255),
+                    (int) \round((\ord($pixels[$ti + 1]) * $sa + \ord($dst[$p + 1]) * $inverse) / 255),
+                    (int) \round((\ord($pixels[$ti + 2]) * $sa + \ord($dst[$p + 2]) * $inverse) / 255),
+                    \min(255, $sa + (int) \round(\ord($dst[$p + 3]) * $inverse / 255)),
+                );
             }
         }
     }
@@ -1967,10 +1996,11 @@ final class RasterCanvas implements SurfaceCanvas
             if ($y1 < $this->height) {
                 $parts[] = $this->readBytes($y1 * $canvasStride);
             }
-            $this->pixels = \std::buffer(\implode('', $parts));
+            $this->replacePixels(\implode('', $parts));
 
             return;
         }
+        $dst = $this->pixels->toString();
         for ($y = $y0; $y < $y1; $y++) {
             $rowSpans = $this->clipRowSpansForRow($y);
             if ($rowSpans === []) {
@@ -1988,18 +2018,18 @@ final class RasterCanvas implements SurfaceCanvas
                 }
                 $p = ($y * $canvasW + $x) * 4;
                 if ($sa === 255) {
-                    $this->pixels[$p] = $src[$si];
-                    $this->pixels[$p + 1] = $src[$si + 1];
-                    $this->pixels[$p + 2] = $src[$si + 2];
-                    $this->pixels[$p + 3] = "\xFF";
+                    $this->writeBytesAt($p, $src[$si] . $src[$si + 1] . $src[$si + 2] . "\xFF");
                     continue;
                 }
                 // 预乘 source-over，与 popLayer() 逐字同式
                 $inv = 255 - $sa;
-                $this->pixels[$p] = \chr((int) \round((\ord($src[$si]) * 255 + \ord($this->pixels[$p]) * $inv) / 255));
-                $this->pixels[$p + 1] = \chr((int) \round((\ord($src[$si + 1]) * 255 + \ord($this->pixels[$p + 1]) * $inv) / 255));
-                $this->pixels[$p + 2] = \chr((int) \round((\ord($src[$si + 2]) * 255 + \ord($this->pixels[$p + 2]) * $inv) / 255));
-                $this->pixels[$p + 3] = \chr(\min(255, $sa + (int) \round(\ord($this->pixels[$p + 3]) * $inv / 255)));
+                $this->putPixel(
+                    $p,
+                    (int) \round((\ord($src[$si]) * 255 + \ord($dst[$p]) * $inv) / 255),
+                    (int) \round((\ord($src[$si + 1]) * 255 + \ord($dst[$p + 1]) * $inv) / 255),
+                    (int) \round((\ord($src[$si + 2]) * 255 + \ord($dst[$p + 2]) * $inv) / 255),
+                    \min(255, $sa + (int) \round(\ord($dst[$p + 3]) * $inv / 255)),
+                );
             }
         }
     }
@@ -2029,7 +2059,9 @@ final class RasterCanvas implements SurfaceCanvas
             \min($this->width, (int) $this->clip->right()),
             \min($this->height, (int) $this->clip->bottom()),
         ];
-        $this->pixels = \std::buffer(str_repeat("\x00", $this->width * $this->height * 4));
+        $length = $this->width * $this->height * 4;
+        $this->pixels = \std::writeBuffer($length);
+        $this->pixels->fill(0, $length);
     }
 
     /**
@@ -2045,7 +2077,9 @@ final class RasterCanvas implements SurfaceCanvas
             return; // 未配对由录制侧拦截
         }
         $layerPixels = $this->pixels;
+        $layerSnapshot = $layerPixels->toString();
         $this->pixels = $frame[0];
+        $parentSnapshot = $this->pixels->toString();
         $factor = (float) $frame[1];
         if ($factor <= 0.0) {
             return;
@@ -2059,13 +2093,13 @@ final class RasterCanvas implements SurfaceCanvas
             $rowBase = $y * $width;
             for ($x = $x0; $x < $x1; $x++) {
                 $p = ($rowBase + $x) * 4;
-                $sa = \ord($layerPixels[$p + 3]);
+                $sa = \ord($layerSnapshot[$p + 3]);
                 if ($sa === 0) {
                     continue;
                 }
-                $sr = \ord($layerPixels[$p]);
-                $sg = \ord($layerPixels[$p + 1]);
-                $sb = \ord($layerPixels[$p + 2]);
+                $sr = \ord($layerSnapshot[$p]);
+                $sg = \ord($layerSnapshot[$p + 1]);
+                $sb = \ord($layerSnapshot[$p + 2]);
                 if ($factor < 1.0) {
                     $sr = (int) \round($sr * $factor);
                     $sg = (int) \round($sg * $factor);
@@ -2076,17 +2110,17 @@ final class RasterCanvas implements SurfaceCanvas
                     }
                 }
                 if ($sa === 255) {
-                    $this->pixels[$p] = \chr($sr);
-                    $this->pixels[$p + 1] = \chr($sg);
-                    $this->pixels[$p + 2] = \chr($sb);
-                    $this->pixels[$p + 3] = "\xFF";
+                    $this->putPixel($p, $sr, $sg, $sb, 255);
                     continue;
                 }
                 $inv = 255 - $sa;
-                $this->pixels[$p] = \chr((int) \round(($sr * 255 + \ord($this->pixels[$p]) * $inv) / 255));
-                $this->pixels[$p + 1] = \chr((int) \round(($sg * 255 + \ord($this->pixels[$p + 1]) * $inv) / 255));
-                $this->pixels[$p + 2] = \chr((int) \round(($sb * 255 + \ord($this->pixels[$p + 2]) * $inv) / 255));
-                $this->pixels[$p + 3] = \chr(\min(255, $sa + (int) \round(\ord($this->pixels[$p + 3]) * $inv / 255)));
+                $this->putPixel(
+                    $p,
+                    (int) \round(($sr * 255 + \ord($parentSnapshot[$p]) * $inv) / 255),
+                    (int) \round(($sg * 255 + \ord($parentSnapshot[$p + 1]) * $inv) / 255),
+                    (int) \round(($sb * 255 + \ord($parentSnapshot[$p + 2]) * $inv) / 255),
+                    \min(255, $sa + (int) \round(\ord($parentSnapshot[$p + 3]) * $inv / 255)),
+                );
             }
         }
     }
@@ -2276,6 +2310,7 @@ final class RasterCanvas implements SurfaceCanvas
         $cr = $color->r;
         $cg = $color->g;
         $cb = $color->b;
+        $dst = $this->pixels->toString();
 
         foreach ($mask->ink as $ink) {
             $x = $left + $ink[0];
@@ -2293,17 +2328,17 @@ final class RasterCanvas implements SurfaceCanvas
             }
             $i = ($y * $canvasW + $x) * 4;
             if ($alpha >= 255) {
-                $this->pixels[$i] = \chr($cr);
-                $this->pixels[$i + 1] = \chr($cg);
-                $this->pixels[$i + 2] = \chr($cb);
-                $this->pixels[$i + 3] = "\xFF";
+                $this->putPixel($i, $cr, $cg, $cb, 255);
                 continue;
             }
             $inverse = 255 - $alpha;
-            $this->pixels[$i] = \chr(\intdiv($cr * $alpha + \ord($this->pixels[$i]) * $inverse + 127, 255));
-            $this->pixels[$i + 1] = \chr(\intdiv($cg * $alpha + \ord($this->pixels[$i + 1]) * $inverse + 127, 255));
-            $this->pixels[$i + 2] = \chr(\intdiv($cb * $alpha + \ord($this->pixels[$i + 2]) * $inverse + 127, 255));
-            $this->pixels[$i + 3] = \chr(\min(255, $alpha + \intdiv(\ord($this->pixels[$i + 3]) * $inverse + 127, 255)));
+            $this->putPixel(
+                $i,
+                \intdiv($cr * $alpha + \ord($dst[$i]) * $inverse + 127, 255),
+                \intdiv($cg * $alpha + \ord($dst[$i + 1]) * $inverse + 127, 255),
+                \intdiv($cb * $alpha + \ord($dst[$i + 2]) * $inverse + 127, 255),
+                \min(255, $alpha + \intdiv(\ord($dst[$i + 3]) * $inverse + 127, 255)),
+            );
         }
     }
 
@@ -2318,6 +2353,7 @@ final class RasterCanvas implements SurfaceCanvas
         $clipRight = (int) $this->clip->right();
         $clipTop = (int) $this->clip->top;
         $clipBottom = (int) $this->clip->bottom();
+        $snapshot = $this->pixels->toString();
 
         for ($by = 0; $by < $bitmap->height; $by++) {
             $y = $top + $by;
@@ -2338,7 +2374,7 @@ final class RasterCanvas implements SurfaceCanvas
                 if ($coverage === 0) {
                     continue;
                 }
-                $this->blend($x, $y, $color, $coverage);
+                $this->blend($x, $y, $color, $coverage, $snapshot);
             }
         }
     }
@@ -2459,8 +2495,9 @@ final class RasterCanvas implements SurfaceCanvas
     private function fillSpanGrad(int $y, int $x0, int $x1, Gradient $g): void
     {
         $py = (float) ($y + 0.5);
+        $snapshot = $this->pixels->toString();
         for ($x = $x0; $x < $x1; $x++) {
-            $this->blend($x, $y, $this->gradientColorAt($g, (float) ($x + 0.5), $py));
+            $this->blend($x, $y, $this->gradientColorAt($g, (float) ($x + 0.5), $py), 255, $snapshot);
         }
     }
 
@@ -2536,6 +2573,7 @@ final class RasterCanvas implements SurfaceCanvas
         if ($xa >= $xb) {
             return;
         }
+        $dst = $this->pixels->toString();
 
         // 不透明：预编码四个单字节串，逐像素原地写（refcount==1 时是 O(1)）
         if ($opaque) {
@@ -2551,12 +2589,9 @@ final class RasterCanvas implements SurfaceCanvas
             [$c0, $c1, $c2, $c3] = $chunk;
 
             $base = $y * $this->width;
+            $chunkBytes = $c0 . $c1 . $c2 . $c3;
             for ($x = $xa; $x < $xb; $x++) {
-                $i = ($base + $x) * 4;
-                $this->pixels[$i] = $c0;
-                $this->pixels[$i + 1] = $c1;
-                $this->pixels[$i + 2] = $c2;
-                $this->pixels[$i + 3] = $c3;
+                $this->writeBytesAt(($base + $x) * 4, $chunkBytes);
             }
 
             return;
@@ -2566,10 +2601,11 @@ final class RasterCanvas implements SurfaceCanvas
         $base = $y * $this->width;
         for ($x = $xa; $x < $xb; $x++) {
             $i = ($base + $x) * 4;
-            $this->pixels[$i] = $lut[0][ord($this->pixels[$i])];
-            $this->pixels[$i + 1] = $lut[1][ord($this->pixels[$i + 1])];
-            $this->pixels[$i + 2] = $lut[2][ord($this->pixels[$i + 2])];
-            $this->pixels[$i + 3] = $lut[3][ord($this->pixels[$i + 3])];
+            $this->writeBytesAt(
+                $i,
+                $lut[0][\ord($dst[$i])] . $lut[1][\ord($dst[$i + 1])]
+                . $lut[2][\ord($dst[$i + 2])] . $lut[3][\ord($dst[$i + 3])],
+            );
         }
     }
 
@@ -2637,7 +2673,7 @@ final class RasterCanvas implements SurfaceCanvas
      * `$coverage` 是字形位图的覆盖度（0..255）：`alpha = 颜色 alpha × 覆盖率`，
      * 于是**抗锯齿的边缘**与"半透明色"走同一条混合路径，不另开一条。
      */
-    private function blend(int $x, int $y, Color $color, int $coverage = 255): void
+    private function blend(int $x, int $y, Color $color, int $coverage, string $snapshot): void
     {
         $i = ($y * $this->width + $x) * 4;
         $alpha = (int) round($color->a * $coverage / 255);
@@ -2646,17 +2682,17 @@ final class RasterCanvas implements SurfaceCanvas
         }
 
         if ($alpha === 255) {
-            $this->pixels[$i] = chr($color->r);
-            $this->pixels[$i + 1] = chr($color->g);
-            $this->pixels[$i + 2] = chr($color->b);
-            $this->pixels[$i + 3] = "\xFF";
+            $this->putPixel($i, $color->r, $color->g, $color->b, 255);
             return;
         }
 
         $inverse = 255 - $alpha;
-        $this->pixels[$i] = chr((int) round(($color->r * $alpha + ord($this->pixels[$i]) * $inverse) / 255));
-        $this->pixels[$i + 1] = chr((int) round(($color->g * $alpha + ord($this->pixels[$i + 1]) * $inverse) / 255));
-        $this->pixels[$i + 2] = chr((int) round(($color->b * $alpha + ord($this->pixels[$i + 2]) * $inverse) / 255));
-        $this->pixels[$i + 3] = chr(min(255, $alpha + (int) round(ord($this->pixels[$i + 3]) * $inverse / 255)));
+        $this->putPixel(
+            $i,
+            (int) round(($color->r * $alpha + ord($snapshot[$i]) * $inverse) / 255),
+            (int) round(($color->g * $alpha + ord($snapshot[$i + 1]) * $inverse) / 255),
+            (int) round(($color->b * $alpha + ord($snapshot[$i + 2]) * $inverse) / 255),
+            min(255, $alpha + (int) round(ord($snapshot[$i + 3]) * $inverse / 255)),
+        );
     }
 }

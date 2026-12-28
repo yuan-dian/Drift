@@ -37,9 +37,9 @@ concurrency:
 env:
   COMPOSER_NO_INTERACTION: 1
   COMPOSER_PROCESS_TIMEOUT: 0
-  # 与 Windows / Linux 门同批 0.12.0 pin（std::buffer / 字符串不可变）：CI 输入可复现。
-  TPC_REF: 321e8e449371aef4a891a3213735be90fa49bc79
-  PHPX_REF: 4305bfa2aee576e6383e4f7d26a66a13a32d8525
+  # 与 Windows / Linux 门同批 pin（std::writeBuffer / std::readBuffer）：CI 输入可复现。
+  TPC_REF: b6443e582c6a7aec21f4cdde0bfadfd41e4afcd0
+  PHPX_REF: 2123932404e5772e8952cc8011f3cebce5aee643
 
 jobs:
   macos-e2e:

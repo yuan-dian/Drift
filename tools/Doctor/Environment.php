@@ -30,13 +30,13 @@ final class Environment
     public const MIN_FONTS = 2;
 
     /**
-     * tpc 最低基线：0.12.0 字符串不可变 + std::buffer()（CI 与源码同批）。
+     * tpc 最低基线：字符串不可变 + `std::writeBuffer()` / `std::readBuffer()`（CI 与源码同批）。
      *
      * ★ `--version` 区分不了 commit 级能力 ⇒ 用 git 祖先判定；
-     *   旧编译器到构建期才报 `Unknown std method: buffer`。
+     *   旧编译器到构建期才报 `Unknown std method: writeBuffer`。
      * ★ 拿不到 git 历史不报 OK（那会假绿），报 WARN 让风险可见。
      */
-    public const TPC_MIN_COMMIT = '452a9fbb';
+    public const TPC_MIN_COMMIT = 'b2c0f870';
 
     /**
      * Windows 每进程环境块上限 32767 字节；留约 2.7KB 余量，免得踩边界。
