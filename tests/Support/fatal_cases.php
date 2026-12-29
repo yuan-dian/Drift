@@ -492,6 +492,11 @@ $cases = [
             ->bind(KeyChord::ctrl('R'), 'users.reload');
     },
 
+    // AltGr 冲突：Ctrl+Alt 在 Windows 上是 AltGr（AltGr+E = €），绑它抢文本输入 ⇒ Fatal。
+    'accel-altgr' => static function (): void {
+        AcceleratorTable::make()->bind(KeyChord::make('E', ctrl: true, alt: true), 'probe.euro');
+    },
+
     // ── 第 39 批（2026-10-28）：下面 10 例原住在 `tools/smoke.php` 的
     //    `if ($case === …)` 长链里。它们守的段落早已搬进 PHPUnit，只剩"要子进程
     //    才能验"的这一半留在 smoke ⇒ 连同 `runCase(__FILE__, …)` 一起搬过来，

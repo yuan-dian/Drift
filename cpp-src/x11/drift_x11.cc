@@ -598,6 +598,31 @@ static const char *keyName(KeySym sym)
     }
 }
 
+// 非拉丁布局（Cyrillic / 希腊 / 阿拉伯…）下 Ctrl/Alt+字母的 keysym 不是 ASCII，
+// keyName(sym) 给空；快捷键按**物理位**匹配（与 Win32 VK / macOS keyCode 同口径），
+// 用 X11 标准 keycode 表（evdev keycode + 8）补名 —— 只在 ctrl/alt 组合时启用，
+// 普通字符输入仍走 keysym / 文本。
+static const char *physicalKeyName(unsigned int keycode)
+{
+    switch (keycode) {
+        case 10: return "1"; case 11: return "2"; case 12: return "3";
+        case 13: return "4"; case 14: return "5"; case 15: return "6";
+        case 16: return "7"; case 17: return "8"; case 18: return "9";
+        case 19: return "0";
+        case 24: return "Q"; case 25: return "W"; case 26: return "E";
+        case 27: return "R"; case 28: return "T"; case 29: return "Y";
+        case 30: return "U"; case 31: return "I"; case 32: return "O";
+        case 33: return "P";
+        case 38: return "A"; case 39: return "S"; case 40: return "D";
+        case 41: return "F"; case 42: return "G"; case 43: return "H";
+        case 44: return "J"; case 45: return "K"; case 46: return "L";
+        case 52: return "Z"; case 53: return "X"; case 54: return "C";
+        case 55: return "V"; case 56: return "B"; case 57: return "N";
+        case 58: return "M";
+        default: return "";
+    }
+}
+
 // ── XDND v5：文件拖放（text/uri-list → 路径串） ─────────────────────────────
 struct XdndAtoms
 {
@@ -1037,6 +1062,9 @@ static Array eventToArray(const XEvent &ev)
                 break;
             }
             const char *name = sym != 0 ? keyName(sym) : "";
+            if (name[0] == '\0' && (ctrl || alt)) {
+                name = physicalKeyName(ev.key.keycode);
+            }
             if (text.empty() && name[0] == '\0') {
                 out.set("type", "noop");
                 break;

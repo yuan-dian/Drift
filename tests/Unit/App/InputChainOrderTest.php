@@ -3,42 +3,57 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Unit\App;
 
+use Drift\App\InputRouter;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
- * 键盘六环的派发顺序 —— 写错不报错，只是行为错。
+ * 输入顺序的契约：三张声明表是唯一真相，这里钉表的顺序与形状。
  *
- * Esc 晚一步会被输入框吃掉、菜单关不掉；激活早一步会让应用绑的 Enter 失效。
- * 这里按调用表达式的位置守序，不复制环的逻辑。
+ * 行为由 Feature 判据逐对验：Esc 浮层 / 手势在 `Overlay/*` 与 `LongPressDoubleTapTest`；
+ * 焦点链 vs 加速键、加速键 vs 激活在 `KeyRoutingPriorityTest`；控件键盘 vs 菜单键在
+ * `ContextMenuKeyTest`；浮层 > 捕获 > 禁用 > 窗口拖动 > ownsPress 在 `OverlayHitTest` /
+ * `PointerCaptureTest` / `PressClaimTest` / `TitleBarDragTest`。
  */
 final class InputChainOrderTest extends TestCase
 {
     #[Test]
-    public function testSixRingsDispatchInContractOrder(): void
+    public function testKeyboardStagesInContractOrder(): void
     {
-        $src = (string) file_get_contents(__DIR__ . '/../../../src/App/InputRouter.php');
-        $from = strpos($src, 'public function dispatch(');
-        $to = strpos($src, 'private function dispatchPointer(');
-        self::assertNotFalse($from);
-        self::assertNotFalse($to);
-        $body = substr($src, $from, $to - $from);
+        self::assertSame(
+            ['escape', 'editCommands', 'focusChain', 'accelerators', 'activate', 'contextMenuKey'],
+            array_column(InputRouter::KEY_STAGES, 'id'),
+        );
+        self::assertStageLabels(InputRouter::KEY_STAGES);
+    }
 
-        $anchors = [
-            'Esc 前置'      => 'KeyChord::escape()',
-            '⓪ 编辑命令'    => 'dispatchEditCommand($event)',
-            '① 焦点链'      => '$focus->dispatchKey($event)',
-            '② 加速键'      => '->accelerators()->resolve($event->chord)',
-            '③ 激活'        => 'activateFocused($event)',
-            '④ 上下文菜单键' => "KeyChord::shift('F10')",
-        ];
+    #[Test]
+    public function testPointerStagesInContractOrder(): void
+    {
+        self::assertSame(
+            ['overlay', 'capture', 'scrollBar', 'hitAndPhase'],
+            array_column(InputRouter::POINTER_STAGES, 'id'),
+        );
+        self::assertStageLabels(InputRouter::POINTER_STAGES);
+    }
 
-        $previous = -1;
-        foreach ($anchors as $label => $needle) {
-            $at = strpos($body, $needle);
-            self::assertNotFalse($at, "找不到 {$label} 的派发点（表达式改名 ⇒ 守卫一起改）");
-            self::assertGreaterThan($previous, $at, "{$label} 顺序颠倒：它必须在上一环之后");
-            $previous = $at;
+    #[Test]
+    public function testPointerPressStagesInContractOrder(): void
+    {
+        self::assertSame(
+            ['contextMenu', 'nonPrimary', 'disabled', 'windowDrag', 'pressFeedback', 'pointerOwner', 'gestureArena', 'activate'],
+            array_column(InputRouter::POINTER_PRESS_STAGES, 'id'),
+        );
+        self::assertStageLabels(InputRouter::POINTER_PRESS_STAGES);
+    }
+
+    /** @param list<array{id: string, label: string}> $stages */
+    private static function assertStageLabels(array $stages): void
+    {
+        $ids = array_column($stages, 'id');
+        self::assertSame(array_values(array_unique($ids)), $ids, '阶段 id 不能重复');
+        foreach ($stages as $stage) {
+            self::assertNotSame('', trim($stage['label']), $stage['id'] . ' 缺 label');
         }
     }
 }

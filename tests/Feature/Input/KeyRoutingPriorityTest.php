@@ -3,20 +3,29 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Input;
 
+use Drift\App\Application;
 use Drift\App\FocusManager;
+use Drift\Commands\CommandArg;
+use Drift\Commands\CommandHandler;
 use Drift\Dev\Smoke\App\AccelApplication;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
+use Drift\Input\AcceleratorTable;
 use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
+use Drift\Widget\Button;
+use Drift\Widget\Column;
 use Drift\Widget\Element;
+use Drift\Widget\Menu\ContextMenu;
+use Drift\Widget\Menu\MenuItem;
 use Drift\Widget\StatefulElement;
 use Drift\Widget\Table\Table;
 use Drift\Widget\Table\TableColumn;
 use Drift\Widget\Table\TableSelection;
 use Drift\Widget\TextField;
+use Drift\Widget\Widget;
 use Drift\Widget\TextFieldState;
 
 /**
@@ -182,10 +191,87 @@ final class KeyRoutingPriorityTest extends SmokeTestCase
         $this->flushChecks();
     }
 
+    /** ② 加速键排在 ③ 激活 / ④ 上下文菜单键之前：应用绑了 Enter / Shift+F10 就由命令拿走。 */
+    public function testAcceleratorsWinOverActivationAndContextMenuKey(): void
+    {
+        $app = new AcceleratorPriorityApplication();
+        $app->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(320.0, 240.0)));
+        $app->dispatchInput(KeyEvent::down(KeyChord::tab()));
+        check(
+            '顺序 · 前置：Tab 把焦点落到按钮（否则下面两条命中的是空焦点）',
+            $app->focus()?->focused()?->widget() instanceof Button,
+        );
+
+        $app->dispatchInput(KeyEvent::down(KeyChord::enter()));
+        check(
+            '顺序 · 应用绑 Enter ⇒ ② 加速键先于 ③ 激活（按钮 onPressed 不触发）',
+            $app->seen === ['probe.enter'],
+            'seen=[' . \implode(',', $app->seen) . ']',
+        );
+
+        $app->dispatchInput(KeyEvent::down(KeyChord::shift('F10')));
+        check(
+            '顺序 · 应用绑 Shift+F10 ⇒ ② 加速键先于 ④ 上下文菜单键（不弹菜单）',
+            $app->seen === ['probe.enter', 'probe.menuKey'] && !$app->isMenuOpen(),
+            'seen=[' . \implode(',', $app->seen) . '] menu=' . ($app->isMenuOpen() ? 'open' : 'closed'),
+        );
+
+        $this->flushChecks();
+    }
+
     private function fieldState(AccelApplication $app): mixed
     {
         $el = findElement($app->rootElement(), static fn(Element $e): bool => $e->widget() instanceof TextField);
 
         return $el instanceof StatefulElement ? $el->state() : null;
+    }
+}
+
+/** @internal 夹具：焦点按钮 + 绑了 Enter / Shift+F10 的加速键表 */
+final class AcceleratorPriorityApplication extends Application
+{
+    /** @var list<string> */
+    public array $seen = [];
+
+    public function buildRoot(): Widget
+    {
+        return Column::make()->children([
+            Button::make('ok')
+                ->onPressed(function (): void {
+                    $this->seen[] = 'button';
+                })
+                ->contextMenu(ContextMenu::make()->items([
+                    MenuItem::make('item')->command('probe.item'),
+                ])),
+        ]);
+    }
+
+    public function accelerators(): AcceleratorTable
+    {
+        return AcceleratorTable::make()
+            ->bind(KeyChord::enter(), 'probe.enter')
+            ->bind(KeyChord::shift('F10'), 'probe.menuKey');
+    }
+
+    public function commands(): iterable
+    {
+        $handler = new PriorityEchoHandler($this);
+
+        return ['probe.enter' => $handler, 'probe.menuKey' => $handler, 'probe.item' => $handler];
+    }
+}
+
+/** @internal */
+final class PriorityEchoHandler implements CommandHandler
+{
+    public function __construct(private readonly AcceleratorPriorityApplication $app)
+    {
+    }
+
+    public function handle(string $name, CommandArg $arg): bool
+    {
+        $this->app->seen[] = $name;
+
+        return true;
     }
 }

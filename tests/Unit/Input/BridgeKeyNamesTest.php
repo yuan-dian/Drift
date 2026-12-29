@@ -67,4 +67,29 @@ final class BridgeKeyNamesTest extends TestCase
             }
         }
     }
+
+    /** X11 非拉丁布局：Ctrl/Alt 组合的 keysym 不是 ASCII ⇒ 物理 keycode 表补名。 */
+    public function testX11PhysicalFallbackCoversLettersAndDigits(): void
+    {
+        $root = \dirname(__DIR__, 3);
+        $text = (string) \file_get_contents($root . '/cpp-src/x11/drift_x11.cc');
+        $start = \strpos($text, 'static const char *physicalKeyName');
+        self::assertNotFalse($start, 'X11 桥缺 physicalKeyName');
+        $end = \strpos($text, '// ── XDND', $start);
+        self::assertNotFalse($end, 'physicalKeyName 后缺边界标记');
+        $body = \substr($text, $start, $end - $start);
+
+        self::assertStringContainsString('name = physicalKeyName(ev.key.keycode);', $text);
+        \preg_match_all('/case\s+(\d+):\s*return\s+"([A-Z0-9])"/', $body, $m, \PREG_SET_ORDER);
+        $map = [];
+        foreach ($m as $hit) {
+            $map[$hit[1]] = $hit[2];
+        }
+        self::assertSame('R', $map['27'] ?? null, 'X11 keycode 27 = R');
+        self::assertSame('A', $map['38'] ?? null, 'X11 keycode 38 = A');
+        self::assertSame('1', $map['10'] ?? null, 'X11 keycode 10 = 1');
+        self::assertSame('0', $map['19'] ?? null, 'X11 keycode 19 = 0');
+        self::assertCount(36, $map, '字母 26 + 数字 10 必须全覆盖');
+        self::assertSame(\count($map), \count(\array_unique(\array_values($map))), '物理键名不能重复');
+    }
 }

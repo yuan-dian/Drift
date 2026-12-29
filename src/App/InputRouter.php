@@ -16,6 +16,7 @@ use Drift\Input\KeyChord;
 use Drift\Input\KeyEvent;
 use Drift\Input\PointerEvent;
 use Drift\Input\ScrollEvent;
+use Drift\Input\ShortcutResolution;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderObject;
 use Drift\Widget\Interaction\Activatable;
@@ -25,11 +26,9 @@ use Drift\Widget\Element;
 /**
  * 输入路由主体：键 / 指针 / 滚轮 / 文件拖放四侧的派发 + 手势状态。
  *
- * ★ 键盘六环顺序的唯一代码真相在 `dispatch()`，写错不报错、只是行为错：
- *   Esc（浮层 / 拖动 / 手势）⇒ ⓪编辑命令 ⇒ ①焦点链 ⇒ ②加速键 ⇒ ③激活 ⇒ ④上下文菜单键。
- *   Esc 必须排在 `dispatchKey` 之前，否则被焦点控件吃掉、菜单关不掉；
- *   ④ 排最后，控件 `keyboard()` 与应用加速键都能先认领。
- *   `InputChainOrderTest` 钉住这个顺序。
+ * ★ 顺序的唯一真相是下面三张表（`KEY_STAGES` / `POINTER_STAGES` / `POINTER_PRESS_STAGES`），
+ *   写错不报错、只是行为错：Esc 必须在焦点链之前，加速键必须早于激活，右键必须早于
+ *   激活与手势；`InputChainOrderTest` 钉住表顺序，行为判据见 `KeyRoutingPriorityTest` 等。
  *
  * 片间组合直连（`ScrollInputRouter` / `TextEditingBridge` / `OverlayManager`）；应用状态只走 `InputHost`，片不持副本。
  *
@@ -39,6 +38,49 @@ final class InputRouter
 {
     /** 一格滚轮的逻辑像素（策略归框架：平台只做 WHEEL_DELTA/120 的量化）。48 = 3 行 × 16px。 */
     private const float WHEEL_NOTCH_PX = 48.0;
+
+    /**
+     * 键盘派发顺序：先认领者赢，未认领（返回 false）落下一环。
+     *
+     * @var list<array{id: string, label: string}>
+     */
+    public const array KEY_STAGES = [
+        ['id' => 'escape', 'label' => 'Esc 前置：浮层 / 拖动 / 手势 / 挂起单击'],
+        ['id' => 'editCommands', 'label' => '编辑命令（Ctrl+C / X / V）'],
+        ['id' => 'focusChain', 'label' => '焦点链（keyboard() / EditableText）'],
+        ['id' => 'accelerators', 'label' => '加速键'],
+        ['id' => 'activate', 'label' => 'Enter / Space 激活（不消费）'],
+        ['id' => 'contextMenuKey', 'label' => '上下文菜单键（Shift+F10 / Apps）'],
+    ];
+
+    /**
+     * 指针阶段顺序：前三段在命中测试之前、所有相位都先问；`hitAndPhase` 做命中并按相位分流。
+     * 每段走 `bool &$handled` 返回「接管的游标（可为 null）」与「是否已接管」。
+     *
+     * @var list<array{id: string, label: string}>
+     */
+    public const array POINTER_STAGES = [
+        ['id' => 'overlay', 'label' => '浮层栈（模态遮罩 / 拦截区 / 层内派发）'],
+        ['id' => 'capture', 'label' => '指针捕获（捕获期不命中测试）'],
+        ['id' => 'scrollBar', 'label' => '滚动条（thumb 拖动 / 轨道翻页）'],
+        ['id' => 'hitAndPhase', 'label' => '命中测试与相位分流（down 走 POINTER_PRESS_STAGES）'],
+    ];
+
+    /**
+     * 按下（down）的裁决顺序：命中测试之后按表过，先认领者返回；最后一段兜底返回游标。
+     *
+     * @var list<array{id: string, label: string}>
+     */
+    public const array POINTER_PRESS_STAGES = [
+        ['id' => 'contextMenu', 'label' => '右键上下文菜单（弹在指针处）'],
+        ['id' => 'nonPrimary', 'label' => '中键吞掉'],
+        ['id' => 'disabled', 'label' => '禁用吞掉'],
+        ['id' => 'windowDrag', 'label' => '窗口拖动'],
+        ['id' => 'pressFeedback', 'label' => '按下态视觉（不消费）'],
+        ['id' => 'pointerOwner', 'label' => 'pointer(ownsPress) 接管'],
+        ['id' => 'gestureArena', 'label' => '手势竞技场（tap / drag / longPress / doubleTap）'],
+        ['id' => 'activate', 'label' => '焦点落上并激活 / 点选输入框'],
+    ];
 
     /** 进行中的手势竞技场。命中链上有 draggable / longPress / doubleTap 声明时开 */
     private ?GestureArena $gestureArena = null;
@@ -82,88 +124,19 @@ final class InputRouter
         }
 
         if ($event instanceof KeyEvent) {
-            // ESC 必须在 `dispatchKey` 之前拦，否则被焦点控件（输入框）吃掉。
-            if ($event->chord->is(KeyChord::escape())) {
-                // 不关的层（`dismissesOnEsc=false`）⇒ 吞掉但不关。"拒绝"不等于"放行"：
-                // 交回加速键链会让 Ctrl+W 绕过对话框。
-                $top = $this->overlayHost->overlays()->top();
-                if ($top !== null) {
-                    if (!$top->policy->dismissesOnEsc()) {
-                        return null;
-                    }
-
-                    $this->overlayHost->dismissOverlay($top);
-
+            foreach (self::KEY_STAGES as $stage) {
+                $handled = match ($stage['id']) {
+                    'escape' => $this->dispatchEscape($event),
+                    'editCommands' => $this->textEditing->dispatchEditCommand($event),
+                    'focusChain' => $this->dispatchFocusChain($event, $focus),
+                    'accelerators' => $this->dispatchAccelerator($event),
+                    'activate' => $this->dispatchActivate($event),
+                    'contextMenuKey' => $this->dispatchContextMenuKey($event, $focus),
+                    default => throw new \LogicException('未知键盘环：' . $stage['id']),
+                };
+                if ($handled) {
                     return null;
                 }
-
-                if ($this->drag?->isDragging() === true) {
-                    $this->cancelDrag();
-
-                    return null;
-                }
-
-                // 仅 arena 未裁决（按下未过阈值）⇒ ESC 丢弃这次手势意图并消费该键
-                if ($this->gestureArena !== null && !$this->gestureArena->isClosed()) {
-                    $this->gestureArena->leave();
-                    $this->gestureArena = null;
-                    $this->cancelPendingTap();
-
-                    return null;
-                }
-
-                if ($this->pendingTap !== null || $this->doubleTapArmed !== null) {
-                    $this->cancelPendingTap();
-
-                    return null;
-                }
-
-                // ESC 也取消文本框选手势（选区折叠归焦点控件的 Esc 分支）。
-                $this->textEditing->finishSelection();
-            }
-
-            // 第 ⓪ 环：编辑命令（`Ctrl+C` / `X` / `V`）。排最前是因为它要平台剪贴板，只有 App 层拿得到；
-            // 四条门控任一不满足就整族回落（不吞键）。
-            if ($this->textEditing->dispatchEditCommand($event)) {
-                return null;
-            }
-
-            // 第 ① 环：**焦点链**（`keyboard()` 声明者 → `EditableText`），**先于**加速键。
-            //   控件认得就吃、认不得返回 false 自然落给加速键（"谁处理谁赢"）；反过来靠
-            //   逐键白名单必然漏键。
-            //
-            // ★ 换焦点（Tab）后要把新焦点滚进视口，否则焦点环画在视口外。判据是"焦点
-            //   Element 变了"而不是"按的是 Tab" —— 控件吃别的键时焦点没动，不该滚。
-            $focusedBefore = $focus->focused();
-            if ($focus->dispatchKey($event)) {
-                if ($focus->focused() !== $focusedBefore) {
-                    $this->scrollInput->revealFocused();
-                }
-
-                return null;
-            }
-
-            // 第 ② 环：加速键。焦点控件没吃 ⇒ 才算全局快捷键。
-            $accel = $this->host->accelerators()->resolve($event->chord);
-            if ($accel !== null) {
-                $this->host->dispatch($accel);
-
-                return null;
-            }
-
-            // 第 ③ 环：焦点按钮的 Enter/Space 激活。排在加速键之后 ⇒ 应用绑 Enter 可覆盖。
-            $this->activateFocused($event);
-
-            // 第 ④ 环：上下文菜单键（`Shift+F10` / 菜单键 `Apps`）。**排最后** ⇒ 控件
-            //   `keyboard()` 与应用加速键都能先认领；它不是"激活"（`activateFocused`
-            //   只认 Enter/Space），所以单独一支，不并进去。
-            // ★ 与右键走同一个入口 `openContextMenu()`：指针与键盘在这里合流，
-            //   "沿父链找最近 `contextMenu()` 声明者"只有一份实现。
-            // ★ 键盘没有指针位置 ⇒ 点锚为空、退化为元素盒（与 WPF 的 `Shift+F10` 同形）。
-            if ($event->chord->is(KeyChord::shift('F10')) || $event->chord->is(KeyChord::make('Apps'))) {
-                $this->openContextMenu($focus->focused());
-
-                return null;
             }
 
             return null;
@@ -203,6 +176,96 @@ final class InputRouter
         }
 
         return null;
+    }
+
+    /** Esc 前置：浮层 → 拖动 → 未裁决手势 → 挂起单击；都没命中时收口选区并放行。 */
+    private function dispatchEscape(KeyEvent $event): bool
+    {
+        if (!$event->chord->is(KeyChord::escape())) {
+            return false;
+        }
+
+        // 不关的层（dismissesOnEsc=false）也吞掉：交回加速键会让 Ctrl+W 绕过对话框。
+        $top = $this->overlayHost->overlays()->top();
+        if ($top !== null) {
+            if ($top->policy->dismissesOnEsc()) {
+                $this->overlayHost->dismissOverlay($top);
+            }
+
+            return true;
+        }
+
+        if ($this->drag?->isDragging() === true) {
+            $this->cancelDrag();
+
+            return true;
+        }
+
+        if ($this->gestureArena !== null && !$this->gestureArena->isClosed()) {
+            $this->gestureArena->leave();
+            $this->gestureArena = null;
+            $this->cancelPendingTap();
+
+            return true;
+        }
+
+        if ($this->pendingTap !== null || $this->doubleTapArmed !== null) {
+            $this->cancelPendingTap();
+
+            return true;
+        }
+
+        $this->textEditing->finishSelection();
+
+        return false;
+    }
+
+    private function dispatchFocusChain(KeyEvent $event, FocusManager $focus): bool
+    {
+        $focusedBefore = $focus->focused();
+        if (!$focus->dispatchKey($event)) {
+            return false;
+        }
+        // 焦点 Element 真变了才把新焦点滚进视口（控件吃别的键不滚）。
+        if ($focus->focused() !== $focusedBefore) {
+            $this->scrollInput->revealFocused();
+        }
+
+        return true;
+    }
+
+    private function dispatchAccelerator(KeyEvent $event): bool
+    {
+        $table = $this->host->accelerators();
+        if ($table->resolveShortcut($event->chord) !== ShortcutResolution::Matched) {
+            return false;
+        }
+        $accel = $table->resolve($event->chord);
+        if ($accel === null) {
+            return false;
+        }
+        $this->host->dispatch($accel);
+
+        return true;
+    }
+
+    /** Enter / Space 激活焦点控件；不消费，后续环仍可认领。 */
+    private function dispatchActivate(KeyEvent $event): bool
+    {
+        $this->activateFocused($event);
+
+        return false;
+    }
+
+    private function dispatchContextMenuKey(KeyEvent $event, FocusManager $focus): bool
+    {
+        if (!$event->chord->is(KeyChord::shift('F10')) && !$event->chord->is(KeyChord::make('Apps'))) {
+            return false;
+        }
+        // 键盘没有指针位置 ⇒ 锚点退化为元素盒（与 WPF 的 Shift+F10 同形）。
+        $this->openContextMenu($focus->focused());
+
+        return true;
     }
 
     /**
@@ -264,39 +327,58 @@ final class InputRouter
     private function dispatchPointer(PointerEvent $event, Element $root, FocusManager $focus, ?float $timestampMs = null): ?CursorShape
     {
         // 新的 down 一律作废上一笔挂起的单击/双击待触发态；快照留给主树双击配对。
-        // 这样浮层、捕获、右键、禁用等所有早退分支都不会留下"到点误激活"的旧单击。
         $pendingBeforeDown = $event->isDown() ? $this->pendingTap : null;
         if ($event->isDown()) {
             $this->cancelPendingTap();
         }
 
-        // ── 浮层栈 ───────────────────────────────────────────────
-        // 循环而不是单次：右键点层外要"关掉这张再看下面"，关掉之后必须重新问。
-        // 每轮至少摘掉一层 ⇒ 必然终止。
+        foreach (self::POINTER_STAGES as $stage) {
+            $handled = false;
+            $cursor = match ($stage['id']) {
+                'overlay' => $this->pointerOverlayStage($event, $focus, $handled),
+                'capture' => $this->pointerCaptureStage($event, $handled),
+                'scrollBar' => $this->pointerScrollBarStage($event, $root, $focus, $handled),
+                'hitAndPhase' => $this->pointerHitAndPhaseStage($event, $root, $focus, $timestampMs, $pendingBeforeDown, $handled),
+                default => throw new \LogicException('未知指针阶段：' . $stage['id']),
+            };
+            if ($handled) {
+                return $cursor;
+            }
+        }
+
+        return null;
+    }
+
+    /** 浮层栈：层内派发；拦截区 move/up 不穿透不关；右键点层外关旧并继续往下派发。 */
+    private function pointerOverlayStage(PointerEvent $event, FocusManager $focus, bool &$handled): ?CursorShape
+    {
+        $handled = false;
         $overlayHit = $this->overlayHost->hitAt($event->x, $event->y);
         while ($overlayHit !== null) {
             if ($overlayHit->box !== null) {
+                $handled = true;
+
                 return $this->dispatchInsideOverlay($overlayHit->entry, $overlayHit->box, $event, $focus);
             }
 
-            // ── 点在这一层的拦截区（层外）────────────────────────
+            // 点在这一层的拦截区（层外）
             if (!$event->isDown()) {
-                // move/up/leave 在层外：不穿透、不关浮层（关只归 down）
                 if ($event->isMove() || $event->isLeave()) {
                     $focus->hoverTo(null);
                 }
+                $handled = true;
 
                 return null;
             }
 
-            // ★ 右键点面板外：关掉这张、**继续往下派发** —— Windows 的行为是
-            //   "右键换一处 = 关旧菜单 + 在新位置开菜单"，一次点击完成。
-            //   主键仍然吞掉：左键点外是"取消"，不该顺手点到下面的控件。
+            // 右键点面板外：关掉这张、继续往下（Windows 行为：右键换一处 = 关旧 + 新开）；
+            // 主键仍然吞掉（左键点外是取消，不该点到下面的控件）。
             if (!$event->isPrimary()) {
                 if (!$overlayHit->entry->policy->dismissesOnTapOutside()) {
-                    return null;   // "不关"不等于"放行"：关不掉就吞掉
-                }
+                    $handled = true;
 
+                    return null;
+                }
                 $this->overlayHost->dismissOverlay($overlayHit->entry);
                 $overlayHit = $this->overlayHost->hitAt($event->x, $event->y);
 
@@ -304,150 +386,82 @@ final class InputRouter
             }
 
             $this->releasePointer();   // 浮层优先于捕获
-
-            // 点浮层外 ⇒ 关且**吞掉该次按下**（不穿透）
             if ($overlayHit->entry->policy->dismissesOnTapOutside()) {
                 $this->overlayHost->dismissOverlay($overlayHit->entry);
             }
+            $handled = true;
 
             return null;
         }
 
-        // ── 指针捕获：捕获期**不命中测试** ─────────────────────
-        // 排在浮层之后（浮层优先于捕获）；不拦层外的浮层在上时仍能穿到捕获者。
+        return null;
+    }
+
+    private function pointerCaptureStage(PointerEvent $event, bool &$handled): ?CursorShape
+    {
+        $handled = false;
         $capture = $this->captureNode;
-        if ($capture !== null) {
-            $cursor = $this->dispatchToCapture($capture, $event);
-
-            if ($event->isUp() || $event->isLeave()) {
-                $this->releasePointer();   // 释放路径 ①：指针抬起 / 离开窗口
-                $this->host->focus()?->pressTo(null);
-            }
-
-            return $cursor;
+        if ($capture === null) {
+            return null;
+        }
+        $handled = true;
+        $cursor = $this->dispatchToCapture($capture, $event);
+        if ($event->isUp() || $event->isLeave()) {
+            $this->releasePointer();   // 释放路径 ①：指针抬起 / 离开窗口
+            $this->host->focus()?->pressTo(null);
         }
 
-        // ── 滚动条：拖动 thumb / 点轨道翻页 ───────────────────
-        // 条是 `paint()` 画的胶囊、不是子盒 ⇒ 命中测试看不见它，必须先于内容接管。
-        // 接管的是**整条轨道**：只接管 thumb 时，轨道上的按下会穿到内容（表格右缘一点就选中格子）。
+        return $cursor;
+    }
+
+    private function pointerScrollBarStage(PointerEvent $event, Element $root, FocusManager $focus, bool &$handled): ?CursorShape
+    {
+        $handled = false;
         if ($this->scrollInput->isDraggingThumb()) {
+            $handled = true;
             if ($event->isMove()) {
                 $this->scrollInput->dragThumb($event);
 
                 return null;
             }
+            $this->scrollInput->finishThumbDrag();
 
-            $this->scrollInput->finishThumbDrag();   // up / leave / 其它相位：本次拖动结束
+            return null;
+        }
+        if ($event->isDown() && $event->isPrimary()
+            && $this->scrollInput->beginBarPress($event->x, $event->y, $root, $focus)) {
+            $handled = true;
 
             return null;
         }
 
-        if ($event->isDown() && $event->isPrimary()
-            && $this->scrollInput->beginBarPress($event->x, $event->y, $root, $focus)) {
-            return null;   // 吞掉：条上的按下不算"点内容"
-        }
+        return null;
+    }
 
-        $hit = $focus->hitTest($event->x, $event->y, $root);   // ★ 只走一次树
+    private function pointerHitAndPhaseStage(
+        PointerEvent $event,
+        Element $root,
+        FocusManager $focus,
+        ?float $timestampMs,
+        ?array $pendingBeforeDown,
+        bool &$handled,
+    ): ?CursorShape {
+        $handled = true;
+        $hit = $focus->hitTest($event->x, $event->y, $root);   // 只走一次树
         $element = $hit === null ? null : $focus->elementAt($root, $hit);
 
         if ($event->isDown()) {
-            // 右键：找最近的 `ContextMenu` 声明者并打开，**弹在指针处**（Windows / WPF / Qt
-            //   的默认 Placement=MousePoint）。中键(`1`)不是右键 ⇒ 不弹，走下面的正常路径。
-            if ($event->isSecondary()) {
-                $this->openContextMenu($element, $event->x, $event->y);
-
-                return null;
-            }
-
-            // 中键：不弹上下文菜单，但也不该被当成主键（没有中键语义 ⇒ 吞掉按下，
-            //   免得"点一下中键"顺手激活了下面的按钮）。
-            if (!$event->isPrimary()) {
-                return null;
-            }
-
-            // 禁用的命中：吞掉本次按下，什么都不做（不激活、不捕获、不开 arena、不改光标）。
-            // ★ 必须排在 `pointer()` / `Draggable` 之前：它们在 `focusHit()` 之前接管按下，
-            //   而 `focusHit()` 自己会拦住禁用元素 ⇒ 只有这两条路能绕过禁用。
-            //   只拦主键 —— 禁用的控件不该连祖先的右键菜单一起吃掉。
-            if ($hit !== null && $hit->isDisabled()) {
-                return null;
-            }
-
-            // 窗口拖动：命中链上有 `windowDrag()` 声明者、且途中没有"自己处理按下"的控件 ⇒ 抓标题栏。
-            // 排在 `pointerOwner` 之前 —— 拖窗时这次按下根本不进控件树（不捕获、不改焦点、不激活）。
-            // `WM_NCHITTEST` 返 `HTCAPTION` 做不到：壳看不见控件树，AppBar 上的按钮会被连点击一起拖走。
-            $windowDrag = $this->windowDragOwner($element);
-            if ($windowDrag !== null) {
-                $this->beginWindowDrag($windowDrag);
-
-                return null;
-            }
-
-            // 按下态视觉：**先于**"谁接管这次按下"的所有分支 —— 用户按下就要有反馈，
-            // 而激活可能被手势竞技场推迟到 up（拖拽裁决），那时才画就晚了。
-            // 只对 `acceptsPress()` 的盒生效（目前是按钮族），其余盒收到也当没收到。
-            $focus->pressTo($element);
-
-            // `pointer(ownsPress: true)` 声明者 ⇒ 它接管本次按下（框架捕获它、把 down 交过去）。
-            //   down 归属：`ownsPress` > `Draggable`（arena 裁决）> 框架激活。
-            // 必须排在 `Draggable` 之前：`pointer()` 是"我自己处理指针"的最深声明，
-            //   否则"可排序列表里放一个 Slider"会被祖先的 Draggable 抢走按下，Slider 点不动。
-            // 焦点照旧落上去（键盘可达），只是不走 `activateFocusedWidget()`。
-            // 捕获后的 move/up 经 `dispatchToCapture()` 直达同一回调，复用四条收口路径。
-            $pointerOwner = $this->pointerOwner($element);
-            if ($pointerOwner !== null) {
-                $focus->focusHit($hit, $root);
-                $this->capturePointer($pointerOwner);
-
-                return $this->dispatchToCapture($pointerOwner, $event);
-            }
-
-            // 双击窗口内的**恰好第二次**按下 ⇒ 等本次 up 触发 doubleTap（三击不重复触发）
-            $owner = $this->gestureOwner($element);
-            $isSecondTap = $pendingBeforeDown !== null
-                && $event->clickCount === 2
-                && $timestampMs !== null
-                && $timestampMs <= $pendingBeforeDown['dueMs']
-                && $owner === $pendingBeforeDown['owner'];
-            if ($isSecondTap) {
-                $this->doubleTapArmed = $pendingBeforeDown['doubleTap'];
-            }
-            // 非连击 ⇒ 挂起已在顶部作废（不兑现：否则一次点击会同时触发旧控件与本次目标）
-
-            // 有手势声明者 ⇒ 开 arena，激活从 down 推迟到裁决（up 未过阈值 ⇒ Tap 胜 ⇒ 激活）。
-            if ($owner !== null) {
-                $this->beginGestureArena($owner, $hit, $root, $focus, $event, $timestampMs);
-
-                return $this->cursorFor($hit, $event->x, $event->y);
-            }
-
-            // 无手势竞争者 ⇒ 焦点真落在本次点击上就立即激活（空点击 / 不可聚焦 ⇒ 不激活）。
-            if ($focus->focusHit($hit, $root)) {
-                $this->activateFocusedWidget();
-
-                // 点进编辑中的输入框 ⇒ 按"第几次点击 / 有没有 Shift"落选区（`clickCount` 由壳标注）。
-                $this->textEditing->beginTextSelection(
-                    $event->x,
-                    $event->y,
-                    $event->clickCount,
-                    $event->shift,
-                );
-            }
-
-            return $this->cursorFor($hit, $event->x, $event->y);
+            return $this->dispatchPointerDown($event, $hit, $element, $root, $focus, $timestampMs, $pendingBeforeDown);
         }
 
         if ($event->isMove()) {
-            // 框选推进：down 在输入框上起的手势 ⇒ 延伸选区活动端。
             $this->textEditing->extendTextSelection($event->x, $event->y);
 
-            // 手势竞技场推进：时间（长按）或位移（拖动）先到点者胜
             $arena = $this->gestureArena;
             if ($arena !== null && !$arena->isClosed()) {
                 $arena->move($event->x, $event->y, $timestampMs);
             }
 
-            // 已在拖动（arena 已裁决出 Drag，或宿主直起）⇒ 刷新悬停目标
             if ($this->drag !== null && $this->drag->isDragging()) {
                 $this->updateDrag($event->x, $event->y);
             }
@@ -458,11 +472,9 @@ final class InputRouter
         }
 
         if ($event->isUp()) {
-            // 抬起即清按下态 —— 排在激活/结算之前：反馈的寿命是"按下期间"，
-            // 与命令是否真的执行无关（命令失败也不该让按钮一直按着）。
+            // 抬起即清按下态（在激活 / 结算之前）：命令失败也不该让按钮一直按着。
             $focus->pressTo(null);
 
-            // arena 未裁决 ⇒ 无人 claim ⇒ 第一个成员（Tap）胜 ⇒ 激活（或挂起等双击窗口）
             $arena = $this->gestureArena;
             if ($arena !== null && !$arena->isClosed()) {
                 $arena->up($event->x, $event->y, $timestampMs);
@@ -475,13 +487,96 @@ final class InputRouter
                 $this->dropDrag();
             }
 
-            $this->textEditing->finishSelection();   // 框选手势收口（选区本身留在字段里）
+            $this->textEditing->finishSelection();
 
             return null;
         }
 
-        // leave：无 SetCapture ⇒ 拖出窗外收不到后续事件，与"窗口失活"共用同一条收口路径。
+        // leave：与窗口失活共用同一条收口路径。
         $this->cancelActiveGestures();
+
+        return null;
+    }
+
+    private function dispatchPointerDown(
+        PointerEvent $event,
+        ?RenderBox $hit,
+        ?Element $element,
+        Element $root,
+        FocusManager $focus,
+        ?float $timestampMs,
+        ?array $pendingBeforeDown,
+    ): ?CursorShape {
+        foreach (self::POINTER_PRESS_STAGES as $stage) {
+            switch ($stage['id']) {
+                case 'contextMenu':
+                    if ($event->isSecondary()) {
+                        $this->openContextMenu($element, $event->x, $event->y);
+
+                        return null;
+                    }
+                    break;
+                case 'nonPrimary':
+                    if (!$event->isPrimary()) {
+                        return null;
+                    }
+                    break;
+                case 'disabled':
+                    // 必须排在 pointer() / Draggable 之前：它们在 focusHit 前接管，focusHit 拦不住。
+                    if ($hit !== null && $hit->isDisabled()) {
+                        return null;
+                    }
+                    break;
+                case 'windowDrag':
+                    // 排在 pointerOwner 之前 —— 拖窗时这次按下不进控件树。
+                    $windowDrag = $this->windowDragOwner($element);
+                    if ($windowDrag !== null) {
+                        $this->beginWindowDrag($windowDrag);
+
+                        return null;
+                    }
+                    break;
+                case 'pressFeedback':
+                    // 先于归属：激活可能被手势推迟到 up，按下反馈不能等到那时。
+                    $focus->pressTo($element);
+                    break;
+                case 'pointerOwner':
+                    // 排在 Draggable / arena 之前：pointer(ownsPress) 是最深的自处理声明。
+                    $pointerOwner = $this->pointerOwner($element);
+                    if ($pointerOwner !== null) {
+                        $focus->focusHit($hit, $root);
+                        $this->capturePointer($pointerOwner);
+
+                        return $this->dispatchToCapture($pointerOwner, $event);
+                    }
+                    break;
+                case 'gestureArena':
+                    $owner = $this->gestureOwner($element);
+                    $isSecondTap = $pendingBeforeDown !== null
+                        && $event->clickCount === 2
+                        && $timestampMs !== null
+                        && $timestampMs <= $pendingBeforeDown['dueMs']
+                        && $owner === $pendingBeforeDown['owner'];
+                    if ($isSecondTap) {
+                        $this->doubleTapArmed = $pendingBeforeDown['doubleTap'];
+                    }
+                    if ($owner !== null) {
+                        $this->beginGestureArena($owner, $hit, $root, $focus, $event, $timestampMs);
+
+                        return $this->cursorFor($hit, $event->x, $event->y);
+                    }
+                    break;
+                case 'activate':
+                    if ($focus->focusHit($hit, $root)) {
+                        $this->activateFocusedWidget();
+                        $this->textEditing->beginTextSelection($event->x, $event->y, $event->clickCount, $event->shift);
+                    }
+
+                    return $this->cursorFor($hit, $event->x, $event->y);
+                default:
+                    throw new \LogicException('未知按下裁决阶段：' . $stage['id']);
+            }
+        }
 
         return null;
     }
