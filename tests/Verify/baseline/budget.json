@@ -22,9 +22,9 @@
         }
     },
     "footprint": {
-        "srcPhpFiles": 650,
-        "srcPhpBytes": 4385982,
+        "srcPhpFiles": 651,
+        "srcPhpBytes": 4396693,
         "cppSrcFiles": 35,
-        "cppSrcBytes": 569778
+        "cppSrcBytes": 571241
     }
 }

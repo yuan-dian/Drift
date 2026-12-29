@@ -8,9 +8,12 @@ use Drift\App\FocusManager;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\Size;
+use Drift\Input\PointerEvent;
 use Drift\Widget\Column;
 use Drift\Widget\Element;
 use Drift\Widget\Button;
+use Drift\Widget\Padding;
+use Drift\Widget\Text;
 
 /**
  * 焦点链收集的**门控**（2026-11-01）：树的内容没变就不重收。
@@ -182,6 +185,32 @@ final class FocusCollectGateTest extends SmokeTestCase
         $fm->collect([$root]);
 
         check('焦点门控 · 稳态重收幂等（顺序不变、焦点不丢）', $fm->focused() === $first && $fm->order()[0] === $first);
+
+        $this->flushChecks();
+    }
+
+    /** 可聚焦是显式声明（`markFocusable()`）：容器、Text 即使挂了 `pointer()` 也不进焦点环 / Tab 序。 */
+    public function testContainersWithoutInteractionStayOutOfFocusRing(): void
+    {
+        $root = Column::make()->children([
+            Padding::make(Text::make('label'))->all(4.0),
+            Text::make('clickable')->pointer(static function (PointerEvent $event, Element $self): void {
+            }),
+            Button::make('ok'),
+        ])->createElement();
+        $root->mount(null, smokeContext());
+        $root->effectiveBox()?->layout(BoxConstraints::loose(new Size(300.0, 200.0)));
+
+        $fm = new FocusManager();
+        $fm->collect([$root]);
+
+        check(
+            '焦点门控 · 容器 / Text（即使挂了 pointer 回调）不进 Tab 序与可聚焦表，只剩 Button',
+            \count($fm->order()) === 1
+                && \count($fm->focusableIds()) === 1
+                && $fm->order()[0]->widget() instanceof Button,
+            'order=' . \count($fm->order()) . ' focusable=' . \count($fm->focusableIds()),
+        );
 
         $this->flushChecks();
     }

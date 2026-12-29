@@ -189,4 +189,34 @@ final class AfterSchedulerTest extends SmokeTestCase
         $app->frame(5400.0, $c);   // 距输入 400ms
         check('延时 · 基准取输入时刻（+400ms 才触发）', $fired === 1, 'fired=' . $fired);
     }
+
+    /** 回调里 `after(0)` 的到点时刻就是当前帧，但不得在本次 pump 重入（到期集合先快照）。 */
+    public function testNestedAfterZeroDoesNotReenterSamePump(): void
+    {
+        $app = $this->app();
+        $c = $this->constraints();
+        $ran = [];
+        $app->after(10, function () use ($app, &$ran): void {
+            $ran[] = 'outer';
+            $app->after(0, function () use (&$ran): void {
+                $ran[] = 'inner';
+            });
+        });
+
+        $app->frame(2100.0, $c);
+        check(
+            '延时 · 回调里 after(0)（同刻到期）不在本次 pump 重入',
+            $ran === ['outer'],
+            'ran=' . \implode(',', $ran),
+        );
+
+        $app->frame(2110.0, $c);
+        check(
+            '延时 · 同刻新排的 after(0) 下一帧照常触发',
+            $ran === ['outer', 'inner'],
+            'ran=' . \implode(',', $ran),
+        );
+
+        $this->flushChecks();
+    }
 }

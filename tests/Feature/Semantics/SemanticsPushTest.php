@@ -263,12 +263,22 @@ final class SemanticsPushTest extends SmokeTestCase
         });
         $app->attach(new SurfaceProbe(), BoxConstraints::tight(new Size(120.0, 120.0)));
         $pushes = 0;
+        $pipeline = $app->pipeline();
+        $sv = $pipeline->structureVersion();
+        $cv = $pipeline->contentVersion();
+        $lc = $pipeline->layoutCount();
 
         $app->frame(16.0, BoxConstraints::tight(new Size(160.0, 120.0)));
         check(
-            '语义推送 · resize 真重排 ⇒ 推一次',
-            $pushes === 1,
-            'pushes=' . $pushes . ' layout=' . $app->pipeline()->layoutCount(),
+            '语义推送 · resize 只改几何（结构/内容不变）⇒ 仍按 layout 推一次',
+            $pushes === 1
+                && $pipeline->structureVersion() === $sv
+                && $pipeline->contentVersion() === $cv
+                && $pipeline->layoutCount() > $lc,
+            'pushes=' . $pushes
+                . ' sv=' . $sv . '->' . $pipeline->structureVersion()
+                . ' cv=' . $cv . '->' . $pipeline->contentVersion()
+                . ' lc=' . $lc . '->' . $pipeline->layoutCount(),
         );
 
         $app->frame(32.0, BoxConstraints::tight(new Size(160.0, 120.0)));

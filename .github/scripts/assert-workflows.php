@@ -172,6 +172,175 @@ if (substr_count($verify, 'assert-verify-report.php verify-report.json') < 2
     fail('verify.yml 未在 gate-fast / gate-behavior 钉住 budget 预算门 step');
 }
 
+// ── 判据集 ↔ CI 双向对账 ────────────────────────────────────────────────
+// 正向：workflow 的 verify 参数合法，assert-verify-report 点名的 step 已注册且属于该次调用的选择集；
+// 反向：VerifyPlan 里非 manual 的 step 必须被某个 workflow 调用选到（fast / pr 必须被非 --full 调用覆盖）。
+require_once $root . '/tests/Verify/VerifyPlan.php';
+$planSteps = \Drift\Dev\Tests\Verify\VerifyPlan::steps($root);
+foreach ($planSteps as $key => $step) {
+    if (($step['id'] ?? '') !== $key) {
+        fail("VerifyPlan step 键 {$key} 与 id 不一致");
+    }
+}
+
+/** 按 verify.php 同一套规则算一次 workflow 调用的选择集 */
+function verifyInvocation(string $args, array $planSteps, string $where): array
+{
+    $layer = 'all';
+    $tierOpt = null;
+    $full = false;
+    $device = false;
+    $stepOpt = null;
+    foreach (preg_split('/\s+/', trim($args)) ?: [] as $tok) {
+        if ($tok === '' || $tok === '--json') {
+            continue;
+        }
+        if ($tok === '--full') {
+            $full = true;
+            continue;
+        }
+        if ($tok === '--device') {
+            $device = true;
+            continue;
+        }
+        if (preg_match('/^--app=[A-Za-z0-9_-]+$/', $tok) === 1) {
+            continue;
+        }
+        if (preg_match('/^--(layer|tier|step)=(.+)$/', $tok, $m) === 1) {
+            if ($m[1] === 'layer') {
+                $layer = $m[2];
+            } elseif ($m[1] === 'tier') {
+                $tierOpt = $m[2];
+            } else {
+                $stepOpt = $m[2];
+            }
+            continue;
+        }
+        fail($where . ' 的 verify 参数未纳入对账（' . $tok . '）');
+    }
+    if (!in_array($layer, ['all', 'static', 'behavior', 'device'], true)) {
+        fail($where . ' 的 verify --layer=' . $layer . ' 不是可对账的层');
+    }
+    if ($tierOpt !== null && ($full || !in_array($tierOpt, ['fast', 'pr', 'full'], true))) {
+        fail($where . ' 的 verify 档位组合非法（--tier=' . $tierOpt . ($full ? ' + --full' : '') . '）');
+    }
+    $tier = $tierOpt ?? ($full ? 'full' : 'fast');
+
+    if ($stepOpt !== null) {
+        if (!isset($planSteps[$stepOpt])) {
+            fail($where . ' 的 verify --step=' . $stepOpt . ' 未在 VerifyPlan 注册');
+        }
+
+        return ['selected' => [$stepOpt => true], 'regular' => false];
+    }
+
+    $selected = [];
+    $rank = \Drift\Dev\Tests\Verify\VerifyPlan::tierRank($tier);
+    foreach ($planSteps as $id => $s) {
+        if ($s['layer'] === 'device') {
+            if ($device) {
+                $selected[$id] = true;
+            }
+            continue;
+        }
+        if ($layer !== 'all' && $s['layer'] !== $layer) {
+            continue;
+        }
+        if (\Drift\Dev\Tests\Verify\VerifyPlan::tierRank($s['tier']) <= $rank) {
+            $selected[$id] = true;
+        }
+    }
+
+    return ['selected' => $selected, 'regular' => !$full && $tier !== 'full'];
+}
+
+$invocations = [];
+$jobInvokes = [];
+$jobAsserts = [];
+$assertedCount = 0;
+foreach (glob($root . '/.github/workflows/*.yml') ?: [] as $wfPath) {
+    $rel = substr(str_replace('\\', '/', $wfPath), strlen(str_replace('\\', '/', $root)) + 1);
+    $inJobs = false;
+    $jobKey = null;
+    $jobName = '';
+    foreach (explode("\n", (string) file_get_contents($wfPath)) as $i => $line) {
+        $lineNo = $i + 1;
+        if (preg_match('/^[A-Za-z_][A-Za-z0-9_-]*:/', $line) === 1) {
+            $inJobs = str_starts_with($line, 'jobs:');
+            $jobKey = null;
+            continue;
+        }
+        if (!$inJobs) {
+            continue;
+        }
+        if (preg_match('/^  ([A-Za-z0-9_-]+):\s*$/', $line, $m) === 1) {
+            $jobKey = $rel . '#' . $m[1];
+            $jobName = $m[1];
+            continue;
+        }
+        if ($jobKey === null) {
+            continue;
+        }
+        $where = $rel . ':' . $lineNo . '（' . $jobName . '）';
+        if (preg_match('/\bphp\s+bin\/drift\s+verify((?:\s+[^\s|;&]+)*)/', $line, $m) === 1) {
+            $invocations[$where] = verifyInvocation($m[1], $planSteps, $where);
+            $jobInvokes[$jobKey][] = $where;
+        }
+        if (preg_match('/assert-verify-report\.php\s+(\S+)((?:\s+[A-Za-z0-9_:-]+)*)/', $line, $m) === 1) {
+            $ids = preg_split('/\s+/', trim($m[2])) ?: [];
+            $assertedCount += count($ids);
+            $jobAsserts[$jobKey][] = ['where' => $where, 'ids' => $ids];
+        }
+    }
+}
+
+foreach ($jobAsserts as $jobKey => $asserts) {
+    $invokes = $jobInvokes[$jobKey] ?? [];
+    if ($invokes === []) {
+        fail($jobKey . ' 断言了 verify 报告，但同一 job 没有可对账的 verify 调用');
+    }
+    foreach ($asserts as $assert) {
+        foreach ($assert['ids'] as $id) {
+            if (!isset($planSteps[$id])) {
+                fail($assert['where'] . ' 点名了未注册的 step：' . $id . '（VerifyPlan 里没有）');
+            }
+            $hit = false;
+            foreach ($invokes as $where) {
+                if (isset($invocations[$where]['selected'][$id])) {
+                    $hit = true;
+                    break;
+                }
+            }
+            if (!$hit) {
+                fail($assert['where'] . ' 点名的 step ' . $id . '（' . $planSteps[$id]['layer'] . '/' . $planSteps[$id]['tier'] . '）不在该 job 的 verify 调用选择集里 —— 报告里不会有它');
+            }
+        }
+    }
+}
+
+$coveredAny = [];
+$coveredRegular = [];
+foreach ($invocations as $inv) {
+    foreach (array_keys($inv['selected']) as $id) {
+        $coveredAny[$id] = true;
+        if ($inv['regular']) {
+            $coveredRegular[$id] = true;
+        }
+    }
+}
+foreach ($planSteps as $id => $s) {
+    if ($s['tier'] === 'manual') {
+        continue;   // 只随 --device / 平台构建通道跑，由各自 workflow 守
+    }
+    if (!isset($coveredAny[$id])) {
+        fail("VerifyPlan step {$id}（{$s['layer']}/{$s['tier']}）没有任何 workflow 的 verify 调用会选到 —— 漏在 CI 之外");
+    }
+    if ($s['tier'] !== 'full' && !isset($coveredRegular[$id])) {
+        fail("VerifyPlan step {$id}（{$s['layer']}/{$s['tier']}）只被 --full 调用覆盖 —— {$s['tier']} 档必须由非 --full 的常规门跑到");
+    }
+}
+fwrite(STDOUT, '  ok     判据集 ↔ CI 双向对账：' . count($planSteps) . ' 个 step / ' . count($invocations) . ' 次 verify 调用 / 报告断言点名 ' . $assertedCount . " 个\n");
+
 // ★ 分发可达性守卫：probe 靠 PHPRC + PATH 跑绿，不等于用户双击能跑。
 // AOT / dev 两个包都必须自带 phpx 的完整传递依赖；少一个就是 0xC0000135。
 // 段级断言而不是全文 contains：防止把拷贝行只加进其中一个包就骗过守卫。

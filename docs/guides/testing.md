@@ -63,6 +63,18 @@ DataProvider 的 key 里，那些是给人读的内容，不是标识符。
 
 典型的有牙判据是"接线对账 + 变异自证"成对出现：静态对账检查声明与消费一致，变异检查把声明撤掉后确实会红。只断"有像素变化"不算牙齿——形状退回整盒矩形时它照样绿，要成对断言（顶点不吃色 + 弧线吃色）。文档检查不在这套体系里，命名纪律只保留 lint 的 `project-name` 规则。
 
+**可执行版（首批，手动跑）**：`php tools/mutation-check.php` 读 `tests/Mutation/registry.php`（声明式：每个受检测试方法登记 `edits`（`src/` 文件 + 唯一锚点 from/to）或 `diagnostic` 理由），逐条应用变异 → 只跑该判据 → 必须红（非 0 退出；124 超时 / 127 起进程失败视为基建错误记 `error`，不算 killed；PHPUnit 的 2=测试异常仍算 killed）→ `finally` 还原；锚点漂移报 error 而不是静默跳过；受检文件里未登记的方法列为「未分类」，`--strict` 下算失败。只动 `src/` 且要求目标文件工作区干净，不进 `verify`；首批接入 `VisualWritePointTest` / `GestureArenaTest` / `LongPressDoubleTapTest` / `CanvasSurfaceTest` 4 个类，其余留作未分类清单逐批补。
+
+## 已知红注册表
+
+`tests/Verify/baseline/known-red.txt` 只登记**测试自身无法拥有的非确定性**（墙钟预算抖动），不登记代码错或契约变更 —— 那些必须修。禁止用 `#[ignore]` / `markTestSkipped` 藏红（SKIP≠通过）。
+
+注册表非空时 runner 才对 PHPUnit 的 `unit` / `feature` step（含分片）追加 `--log-junit`，只豁免 XML 里精确命中的登记用例；注册表在开跑前校验（畸形立即失败），空表不产 JUnit；PHPUnit 退出码 2（测试异常）按红归一，不与探针协议的 2（没测到）混淆；注册表畸形、重复、缺原因或追踪卡、JUnit 缺失或畸形、构建或进程失败（XML 无失败却非 0）一律不豁免（fail-closed）。`lint` / `apiface` / `budget` / `smoke` / `pages` 不参与豁免。
+
+- 条目格式：`<Class::method> # <reason> [card: <token>]`，按 `[default]` + `[linux]` / `[windows]` / `[macos]` 分段；段内与全表不得重复。
+- `--full` 跑出 `NOW GREEN: 删除注册表条目 …` 时立即删条目；稳定两轮全量跑绿即应退场。
+- 注册表默认空；`DRIFT_KNOWN_RED_FILE` 可覆盖路径（判据自测 / 本地实验）。`--step` 单通道退出码原样透传，不受注册表影响。
+
 ## dev 绿 ≠ AOT 绿
 
 以下触发条件只在 T2 暴露，dev 壳全绿也照炸或静默错：
@@ -129,7 +141,7 @@ DataProvider 的 key 里，那些是给人读的内容，不是标识符。
 
 - **PR / push 主分支**：`verify.yml` 的 `gate-fast` 跑 `php bin/drift verify --json` 日常档，`windows-2022` + setup-php 的 8.4 / 8.5 版本矩阵，`coverage: none` / `fail-fast: true`，并有环境与版本 / 扩展断言（不信任安装结果）；`gate-behavior` 单版本跑 `verify --layer=behavior --tier=pr --json`，补 `feature` / `smoke` / `pages`（整页像素基线，36 页软光栅过渡档逐字节比，约 10s）。都不需要 MSVC / tpc。
 - **手动全量**：按需触发 `verify.yml` 的手动档，跑 `--full --json`（补 `reopen` 这类交互慢项；`pages` / `smoke` 已在 PR 门里）；发版 tag 由 `release.yml` 自动跑同一档。题库 `--layer=corpus` 是独立量具，不并进报告。
-- **报告断言**：跑 `verify --json` 的 workflow 都调 `.github/scripts/assert-verify-report.php <报告> [step id...]`。`gate-fast` 钉住 `unit / debugscope / webroutes / budget`，`gate-behavior` 钉住 `unit / feature / smoke / pages / budget`，手动全量与发布钉住 `unit / feature`（以 workflow 实参为准）；"PHPUnit 没装"被记成 `skip` 时，断言走独立路径读 `items[].status`，把"没测到"判红，不让整份报告仍显示通过。`windows-deps.yml` 只跑 `--layer=static` 且不传 step id，因为它的职责是产出依赖包，PHPUnit 不在其中——不装 composer 也不会把"没测到"记成通过。
+- **报告断言**：跑 `verify --json` 的 workflow 都调 `.github/scripts/assert-verify-report.php <报告> [step id...]`。`gate-fast` 钉住 `unit / debugscope / webroutes / budget`，`gate-behavior` 钉住 `unit / feature / smoke / pages / budget`，手动全量与发布钉住 `unit / feature`（以 workflow 实参为准）；"PHPUnit 没装"被记成 `skip` 时，断言走独立路径读 `items[].status`，把"没测到"判红，不让整份报告仍显示通过。`windows-deps.yml` 只跑 `--layer=static` 且不传 step id，因为它的职责是产出依赖包，PHPUnit 不在其中——不装 composer 也不会把"没测到"记成通过。`assert-workflows.php` 另做双向对账：workflow 里 `verify` 的选项与 `assert-verify-report` 点名的 step 必须已在 `VerifyPlan` 注册且落在该 job 的选择集内；`VerifyPlan` 里非 `manual` 的 step 必须被某个 workflow 调用选到（`fast` / `pr` 必须由非 `--full` 调用覆盖），新加 step 不会静默漏在 CI 外。
 - **AOT / T2**：`windows-build.yml` 在公开 `windows-2022` runner 上从源码构建 tpc / PHPX，取依赖包，全量编译 `hello` 并跑 `probe-window` 五判据，随后编 dev 壳跑 `golden --check --pages --backend=skia`（Skia CPU 参考基线）；`linux-build.yml` 在 `ubuntu-24.04` 上按 PHP 8.4 / 8.5 双矩阵编 Linux ELF（工具链取 swoole 官方 TypePHP / PHPX 的钉死 commit，不用 fork），并在 Xvfb + fluxbox 下跑端到端门（外部 `xclip` owner 的剪贴板判据、XSettings/环境外观、假助手验 dialog/tray 接线、XIM 插入符定位、WM/输入/IO/解码/干净退出）；`macos-build.yml` 在 `macos-15`（Apple Silicon）原生编译并跑真窗口 / 消息泵 / 剪贴板 / ImageIO 探针与 hello 全量可达性，但未做人工真机验收，不作稳定承诺。前置是 `deps-v4` 三平台资产已发布。`verify.yml` 的结构判据守着这三条通道不退化。CI 里的纯 PHP 判据不等于 AOT 真机构建通过。
 - **依赖包构建**：`deps.yml` 是唯一监听 `DEPS_VERSION` 的发布编排，等 `windows-deps.yml` / `linux-deps.yml` / `macos-deps.yml` 三条通道都成功后才组包、提交锁、打 tag、发布并逐平台回验；`release.yml` 只消费 artifact，不覆盖公共 deps tag。依赖与发版流程见[依赖与发布](./dependencies-and-release.md)。
 
@@ -191,23 +203,29 @@ Web 视图（`devtools/View/web/`）的错误几乎都不抛异常：少一段�
 框架内部的 `Drift\Dev\*` 夹具不对外承诺。应用要测自己的树，用独立包：
 
 ```php
+use Drift\Input\KeyChord;
+use Drift\Input\SemanticsRole;
 use Drift\Testing\Finder;
 use Drift\Testing\Harness;
 
-$h = Harness::make($app->buildRoot(), 1280.0, 900.0)->pump();
-self::assertCount(1, $h->find(Finder::text("Submit")));
-self::assertNotNull($h->first(Finder::key("submit-button")));
+$h = Harness::make($app->buildRoot(), 1280.0, 900.0);
+self::assertTrue($h->expect(SemanticsRole::Button, 'Submit')->enabled());
+self::assertTrue($h->click(SemanticsRole::Button, 'Submit'));
+self::assertCount(1, $h->find(Finder::text('Done')));
+self::assertNotNull($h->first(Finder::key('submit-button')));
 self::assertGreaterThan(0, $h->surface()->list()->count());
 ```
 
-四件事要记牢：
+六件事要记牢：
 
-1. `pump()` 走完整 `Frame::run()`；只 `settle()` 时 `LayoutBuilder` 还没拿到约束，树是空的。
+1. `make()` 内部挂真实 `Application` 并跑首帧（`Application::attach()` 语义）；之后用 `pump()` / `advance(ms)` 推进，时间由 `advance()` 注入，不 sleep。
 2. `Finder::text()` 认三种来源：`Text::content()`、`Button::label()`（按钮标签是控件字段、不是子节点）、叶子产盒的 `RenderText`（`LiveText` 没有 `build()`，文字只在盒里）。
-3. `Finder` 还可按 `key()` / `type()` / `semantics()` 查，查的是可见语义不是渲染盒。
-4. 公开面不绑定断言库，`check()` / `SmokeTestCase` 是框架内部搬冒烟段的转接器。
+3. `Finder` 还可按 `key()` / `type()` / `semantics()` 查；语义族按 `SemanticsRole` + 可访问名查：`expect()` / `node()` / `nodes()` / `semantics()`。
+4. 驱动：`click()`（节点中心 move→down→up）、`doubleClick()`（同刻两次点击，`TapTracker` 标 `clickCount=2`）、`activate()`（读屏 `Invoke` 路径）、`focus()`、`press(KeyChord)`、`typeText()`、`scroll()`、低层 `pointerDown/Move/Up`；`click` / `doubleClick` / `activate` / `focus` / `press` / `typeText` / `scroll` / `pointerUp` / `advance` 自动跑一帧。连续 `click()` 不推进时钟，同刻多次会按连击链处理（声明了 `onDoubleTap` 的控件走双击）；两次独立单击先 `advance()` 过连击窗口。
+5. 公开面不绑定断言库：`Expectation` 方法返回 bool；状态断言要求恰好一个匹配，多匹配返回 false（先用 `count()` 排查）。
+6. 未命名交互控件审计：`a11yAudit()` 返回 `list<array{id:int, role:string, name:string, type:string, element:int}>` —— 已发布交互角色节点缺名（`role` 非空、`id` 为语义节点 id、`type` 为控件短类名；禁用控件仍进 UIA 树，照报）与「可聚焦却未声明语义」的控件（`role` / `name` 为空、`id` 为 0、`element` 为 `spl_object_id` 区分实例；禁用与 `inert()` 子树不算）。debug 下结构 / 内容 / 可聚焦集合变化时审计并经 `error_log`（stderr）去重报出；首帧早于焦点链建立，挂载收尾补审一次。
 
-`Harness` 住在顶层 `testing/`，不进任何应用的 AOT sources；`RecordingSurface` 只有一份实现（内部引用也用同一个 FQN，没有第二层子类）。`@experimental`：当前只有 pump + 查询 + 绘制命令表，输入注入（tap/type/scroll）等有了第二个真实消费者再加。
+`Harness` 住在顶层 `testing/`，不进任何应用的 AOT sources；`RecordingSurface` 只有一份实现（内部引用也用同一个 FQN，没有第二层子类）。`@experimental`：当前有挂载/推进、输入注入、语义查询与断言、按可见语义查询与绘制命令表；像素输出走 `surface()->raster()`（PNG 编码待有消费者再加）。
 
 ## 相关
 

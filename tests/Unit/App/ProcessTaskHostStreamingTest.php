@@ -18,7 +18,7 @@ use Drift\Dev\Tests\Support\SmokeTestCase;
  * |---|---|---|
  * | 1 | 256KB 回复 ≤ 8 帧交付 | 每帧只读 8KB ⇒ 32 帧（~0.5s）；1MB ≈ 2s |
  * | 2 | 往返内容逐字节一致 | outbox 部分写被截断 / 重排 ⇒ 行协议坏 |
- * | 3 | 1MiB 参数 `submit()` 不阻塞（< 100ms） | 阻塞写 stdin 在管道满时卡 UI 帧 |
+ * | 3 | 1MiB 参数 `submit()` 不阻塞（worker stdin 非阻塞） | 阻塞写 stdin 在管道满时卡 UI 帧 |
  *
  * ★ 每条提交都必须挂 `catch()`：Future 结算没人接会走 Fatal 序列，测试进程直接消失。
  */
@@ -59,6 +59,18 @@ final class ProcessTaskHostStreamingTest extends SmokeTestCase
             }
             $c->future->resolve($c->value);
         }, $budgetMs);
+    }
+
+    /** @return array<int, resource> 各 worker 的 stdin 管道 */
+    private static function workerInputs(ProcessTaskHost $host): array
+    {
+        $workers = (new \ReflectionProperty(ProcessTaskHost::class, 'workers'))->getValue($host);
+        $pipes = [];
+        foreach ($workers as $index => $worker) {
+            $pipes[$index] = $worker['in'];
+        }
+
+        return $pipes;
     }
 
     /** 1–2：大回复在预算内循环读完，帧数不随字节数线性摊开，内容逐字节一致。 */
@@ -104,11 +116,22 @@ final class ProcessTaskHostStreamingTest extends SmokeTestCase
         $errors = [];
         $values = [];
 
-        $t0 = \microtime(true);
         self::submit($host, new NamedEchoJob($payload), $errors, $values);
-        $submitMs = (\microtime(true) - $t0) * 1000.0;
 
-        check('1MiB 参数 submit() 不阻塞 UI（< 100ms）', $submitMs < 100.0, 'submit=' . \round($submitMs) . 'ms');
+        // 不判墙钟（负载下会抖）：直接钉机制 —— worker 的 stdin 必须是非阻塞管道，
+        // 写不完的字节留在 outbox 由下帧 `flush()` 续写（见 `pumpOutbox()`）。
+        $inputs = self::workerInputs($host);
+        $blocked = [];
+        foreach ($inputs as $index => $pipe) {
+            if ((\stream_get_meta_data($pipe)['blocked'] ?? true) !== false) {
+                $blocked[] = $index;
+            }
+        }
+        check(
+            '1MiB 参数 submit() 不阻塞 UI（worker stdin 是非阻塞管道）',
+            $inputs !== [] && $blocked === [],
+            'workers=' . \count($inputs) . ' blocked=' . \implode(',', $blocked),
+        );
 
         $deadline = \microtime(true) + 15.0;
         while ($values === [] && $errors === [] && \microtime(true) < $deadline) {
