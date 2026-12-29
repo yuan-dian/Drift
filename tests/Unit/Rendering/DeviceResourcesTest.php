@@ -379,6 +379,43 @@ final class DeviceResourcesTest extends SmokeTestCase
 
         $this->flushChecks();
     }
+
+    /**
+     * 构建失败策略：超预算 store 被拒（失败不入表）、失败重试不挤掉成功项、
+     * 能装下的第三次成功入表且不逐出旧项。
+     */
+    public function testFailedStoreIsNotCachedAndRetryKeepsSuccessfulEntries(): void
+    {
+        $cache = new RasterCache(24, 8);
+        $good = new RasterTile(2, 2, false, \str_repeat("\0", 16), 0);
+        $tooBig = new RasterTile(4, 4, false, \str_repeat("\0", 64), 0);
+        $small = new RasterTile(2, 1, false, \str_repeat("\0", 8), 0);
+
+        check(
+            '资源表 · 前置：成功项入表',
+            $cache->store('good', $good) && $cache->find('good') === $good,
+            'count=' . $cache->count(),
+        );
+        check(
+            '资源表 · 超预算 store 被拒（失败不入表）',
+            !$cache->store('bad', $tooBig) && $cache->find('bad') === null,
+            'count=' . $cache->count(),
+        );
+        check(
+            '资源表 · 失败重试仍被拒且不挤掉成功项',
+            !$cache->store('bad', $tooBig) && $cache->find('good') === $good
+                && $cache->count() === 1 && $cache->evictions() === 0,
+            'count=' . $cache->count() . ' evict=' . $cache->evictions(),
+        );
+        check(
+            '资源表 · 能装下的资源第三次成功，旧成功项仍在',
+            $cache->store('small', $small) && $cache->find('good') === $good && $cache->find('small') === $small
+                && $cache->count() === 2 && $cache->evictions() === 0,
+            'count=' . $cache->count() . ' evict=' . $cache->evictions(),
+        );
+
+        $this->flushChecks();
+    }
 }
 
 /** @internal 计数字形面：只给设备资源表测试数 `rasterizeGlyph()` 次数 */

@@ -5,6 +5,7 @@ namespace Drift\Dev\Tests\Feature\Rendering;
 
 use Drift\Dev\Bench\FrameTaxApp;
 use Drift\Dev\Tests\Support\SmokeTestCase;
+use Drift\Errors;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\DamageRegion;
 use Drift\Geometry\Rect;
@@ -146,6 +147,27 @@ final class CanvasSurfaceTest extends SmokeTestCase
         check('CanvasSurface · 上下文建失败记一次尝试', skiaContextCreateCount() === 1, (string) skiaContextCreateCount());
         $surface->endFrame();
 
+        $diagHits = static function (): int {
+            $n = 0;
+            foreach (Errors::recentDiagnostics() as $message) {
+                if (\str_contains($message, '[DX] render/skia-context-failed')) {
+                    $n++;
+                }
+            }
+
+            return $n;
+        };
+        check('CanvasSurface · 上下文建失败留一条 [DX] render/skia-context-failed', $diagHits() === 1, 'hits=' . $diagHits());
+
+        $failed2 = $surface->beginFrame(8.0);
+        check(
+            'CanvasSurface · 连续失败仍重试、不缓存失败，且只报一次',
+            $failed2 instanceof SkiaCanvas && !$failed2->isValid()
+                && skiaContextCreateCount() === 2 && $diagHits() === 1,
+            'creates=' . skiaContextCreateCount() . ' hits=' . $diagHits(),
+        );
+        $surface->endFrame();
+
         unset($GLOBALS['DRIFT_SMOKE_SKIA_FAIL_CONTEXT_CREATE']);
         $recovered = $surface->beginFrame(16.0);
         check(
@@ -153,7 +175,7 @@ final class CanvasSurfaceTest extends SmokeTestCase
             $recovered instanceof SkiaCanvas && $recovered->isValid() && $recovered !== $failed,
             $recovered instanceof SkiaCanvas && $recovered->isValid() ? 'same canvas' : 'not valid',
         );
-        check('CanvasSurface · 重试成功只多建一个上下文', skiaContextCreateCount() === 2, (string) skiaContextCreateCount());
+        check('CanvasSurface · 重试成功只多建一个上下文', skiaContextCreateCount() === 3, (string) skiaContextCreateCount());
 
         $surface->release();
         check('CanvasSurface · 恢复后的上下文随 release 释放', skiaContextDestroyCount() === 1, (string) skiaContextDestroyCount());

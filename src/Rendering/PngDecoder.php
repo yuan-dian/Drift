@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Rendering;
 
-use Drift\Errors;
+use Drift\Diagnostics;
 
 /**
  * 纯 PHP 的 PNG 解码（W8-1 资源管线的入口）。
@@ -491,8 +491,8 @@ final class PngDecoder
     private static function fail(string $origin, string $why): ?ImageHandle
     {
         // ★ DIAGNOSTIC 而不是 Fatal：坏图不该让应用崩（与找不到字体同档），
-        //   但必须留痕 —— 否则"图没显示"变成无头案。
-        Errors::report(sprintf('PngDecoder：%s —— %s', $why, $origin), Errors::DIAGNOSTIC);
+        //   但必须留痕 —— 否则"图没显示"变成无头案。同一坏输入只报一次。
+        Diagnostics::degradedKeyed('png/decode-failed', $origin . '|' . $why, sprintf('PngDecoder：%s —— %s', $why, $origin));
 
         return null;
     }

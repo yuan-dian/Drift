@@ -24,6 +24,13 @@ final class Diagnostics
     /** @var array<string, true> 本进程已报过的 key */
     private static array $reported = [];
 
+    /**
+     * 动态 key 的按桶去重：`scope => [key => true]`，桶满清空重来。
+     *
+     * @var array<string, array<string, true>>
+     */
+    private static array $bounded = [];
+
     private function __construct()
     {
     }
@@ -47,10 +54,34 @@ final class Diagnostics
         Errors::report(self::PREFIX . $key . ': ' . $message, Errors::DIAGNOSTIC);
     }
 
+    /**
+     * 同 `degraded()`，但 key 来自开放集合（图片路径 / 字形码位等）：按 `$scope`
+     * 分桶去重，桶满清空重来 ⇒ 内存有界，重复失败只留一条。
+     */
+    public static function degradedKeyed(string $scope, string $key, string $message, int $limit = 64): void
+    {
+        if ($scope === '' || $key === '') {
+            Errors::report('Diagnostics::degradedKeyed() 的 scope / key 不能为空');
+        }
+
+        $bucket = self::$bounded[$scope] ?? [];
+        if (isset($bucket[$key])) {
+            return;
+        }
+        if (\count($bucket) >= $limit) {
+            $bucket = [];
+        }
+        $bucket[$key] = true;
+        self::$bounded[$scope] = $bucket;
+
+        Errors::report(self::PREFIX . $scope . ': ' . $message, Errors::DIAGNOSTIC);
+    }
+
     /** @internal 测试与多实例场景：只清去重状态，不动 `Errors` 的 ring */
     public static function reset(): void
     {
         self::$reported = [];
+        self::$bounded = [];
     }
 
     /** @return list<string> 已报过的 key（时间正序） */

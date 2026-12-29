@@ -83,4 +83,35 @@ final class DiagnosticsTest extends SmokeTestCase
 
         $this->flushChecks();
     }
+
+    public function testKeyedDegradedDedupesPerScopeAndClearsWhenBucketIsFull(): void
+    {
+        Diagnostics::reset();
+        $before = \count(Errors::recentDiagnostics());
+
+        Diagnostics::degradedKeyed('probe/scope', 'a', '第一次 A', 2);
+        Diagnostics::degradedKeyed('probe/scope', 'a', '重复 A', 2);
+        Diagnostics::degradedKeyed('probe/scope', 'b', '第一次 B', 2);
+        Diagnostics::degradedKeyed('probe/scope', 'c', '桶满清空后 C', 2);
+        Diagnostics::degradedKeyed('probe/scope', 'a', '清空后 A 再来', 2);
+        Diagnostics::degradedKeyed('probe/other', 'a', '别的 scope', 2);
+
+        $ring = \array_slice(Errors::recentDiagnostics(), $before);
+        check(
+            'Diagnostics · keyed 同 scope 同 key 只记一次，桶满清空后旧 key 可再记',
+            \count($ring) === 5
+                && $ring[0] === '[DX] probe/scope: 第一次 A'
+                && $ring[1] === '[DX] probe/scope: 第一次 B'
+                && $ring[2] === '[DX] probe/scope: 桶满清空后 C'
+                && $ring[3] === '[DX] probe/scope: 清空后 A 再来',
+            \json_encode($ring, \JSON_UNESCAPED_UNICODE) ?: '',
+        );
+        check(
+            'Diagnostics · scope 之间互不串桶',
+            $ring[4] === '[DX] probe/other: 别的 scope',
+            $ring[4] ?? '',
+        );
+
+        $this->flushChecks();
+    }
 }

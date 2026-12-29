@@ -31,14 +31,16 @@ function diagnostic_php_sources(string $dir): array
     return $out;
 }
 
-/** @return list<string> `Diagnostics::degraded('key', ...)` 里的 key（去重） */
+/** @return list<string> `Diagnostics::degraded('key', ...)` / `degradedKeyed('scope', ...)` 的键（去重） */
 function diagnostic_keys(array $sources): array
 {
     $keys = [];
     foreach ($sources as $src) {
-        if (\preg_match_all('/Diagnostics::degraded\(\s*\'([^\']+)\'/', $src, $m)) {
-            foreach ($m[1] as $key) {
-                $keys[$key] = true;
+        foreach (['/Diagnostics::degraded\(\s*\'([^\']+)\'/', '/Diagnostics::degradedKeyed\(\s*\'([^\']+)\'/'] as $pattern) {
+            if (\preg_match_all($pattern, $src, $m)) {
+                foreach ($m[1] as $key) {
+                    $keys[$key] = true;
+                }
             }
         }
     }
@@ -96,6 +98,13 @@ if ($selftest) {
                 "<?php Diagnostics::degraded('a', '1'); Diagnostics::degraded('a', '2');",
             ]),
             'want' => ['a'],
+        ],
+        [
+            'name' => 'degradedKeyed 的动态 key 也按 scope 抓',
+            'got' => diagnostic_keys([
+                "<?php Diagnostics::degradedKeyed('image/missing', \$path, '缺少');",
+            ]),
+            'want' => ['image/missing'],
         ],
         [
             'name' => 'tests 里多出来的合成 key 不误报',

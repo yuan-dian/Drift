@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Text;
 
+use Drift\Diagnostics;
 use Drift\Errors;
 
 /**
@@ -127,10 +128,11 @@ final class BitmapFontFace implements FontFace
     {
         $rows = $this->glyphs[$codepoint] ?? null;
         if ($rows === null) {
-            // 回退链本应先问 hasGlyph；走到这里说明选 face 的逻辑错了 —— 不静默
-            Errors::report(
+            // 回退链本应先问 hasGlyph；走到这里说明选 face 的逻辑错了 —— 不静默，同一缺字只报一次。
+            Diagnostics::degradedKeyed(
+                'text/glyph-missing',
+                $this->family . '|' . $codepoint,
                 sprintf('%s 未覆盖 U+%04X，步进按 0 计', $this->family, $codepoint),
-                Errors::DIAGNOSTIC
             );
             return 0.0;
         }

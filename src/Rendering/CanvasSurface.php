@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Rendering;
 
+use Drift\Diagnostics;
 use Drift\Geometry\DamageRegion;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Scale;
@@ -179,6 +180,12 @@ final class CanvasSurface implements RenderSurface
                 // 上下文建失败（句柄 0）不留成粘性状态：下一帧再试一次，别让一次 OOM 把窗口永久画不出来
                 $context = SkiaContext::create();
                 $this->skiaContext = $context;
+                if (!$context->isValid()) {
+                    Diagnostics::degraded(
+                        'render/skia-context-failed',
+                        'Skia 上下文创建失败（桥返回句柄 0）；下一帧重试，不缓存失败。',
+                    );
+                }
             }
 
             return new SkiaCanvas($this->width, $this->height, $this->background, $scale, $this->rasterCache, $context);

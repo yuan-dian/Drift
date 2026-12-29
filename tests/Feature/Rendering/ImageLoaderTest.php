@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Feature\Rendering;
 
 use Drift\Dev\Tests\Support\SmokeTestCase;
+use Drift\Errors;
 use Drift\Rendering\ImageLoader;
 
 /**
@@ -167,13 +168,89 @@ final class ImageLoaderTest extends SmokeTestCase
 
         ImageLoader::setCacheLimits($quadBytes - 1, 0);
         ImageLoader::clearCache();
+        $before = \count(Errors::recentDiagnostics());
         $loaded = ImageLoader::load($quad, 0);
-        check('单张超限 · 仍返回真图（不能因此降级成占位）', $loaded !== null && $loaded->width > 0);
+        $loadedAgain = ImageLoader::load($quad, 0);
+        $oversizedHits = 0;
+        foreach (\array_slice(Errors::recentDiagnostics(), $before) as $message) {
+            if (\str_contains($message, '[DX] image/oversized')) {
+                $oversizedHits++;
+            }
+        }
+        check('单张超限 · 仍返回真图（不能因此降级成占位）', $loaded !== null && $loadedAgain !== null && $loaded->width > 0);
         check(
             '单张超限 · 不进缓存（否则一张图就能顶穿上限）',
             ImageLoader::cacheSize() === 0 && ImageLoader::cacheBytes() === 0,
             'size=' . ImageLoader::cacheSize() . ' bytes=' . ImageLoader::cacheBytes(),
         );
+        check(
+            '单张超限 · 连续两次只报一条 [DX] image/oversized',
+            $oversizedHits === 1,
+            'hits=' . $oversizedHits,
+        );
+        $this->flushChecks();
+    }
+
+    /**
+     * 失败两次只警告一次 + 第三次成功 + 成功项未被挤掉（P1-5）。
+     */
+    public function testFailedLoadsWarnOnceThenThirdAttemptSucceedsWithoutEvictingSuccess(): void
+    {
+        $good = ImageLoader::load('demo/quad.png');
+        check('失败缓存 · 前置：成功项入缓存', $good !== null && ImageLoader::cacheSize() === 1, 'size=' . ImageLoader::cacheSize());
+
+        $missing = \sys_get_temp_dir() . '/drift-missing-' . \bin2hex(\random_bytes(4)) . '.png';
+        $before = \count(Errors::recentDiagnostics());
+        $m1 = ImageLoader::load($missing);
+        $m2 = ImageLoader::load($missing);
+        $missingHits = 0;
+        foreach (\array_slice(Errors::recentDiagnostics(), $before) as $message) {
+            if (\str_contains($message, '[DX] image/missing')) {
+                $missingHits++;
+            }
+        }
+        check(
+            '找不到图 · 两次失败只报一条 [DX] image/missing，且不入缓存',
+            $m1 === null && $m2 === null && $missingHits === 1 && ImageLoader::cacheSize() === 1 && ImageLoader::cacheEvictions() === 0,
+            'hits=' . $missingHits . ' size=' . ImageLoader::cacheSize() . ' evict=' . ImageLoader::cacheEvictions(),
+        );
+
+        $tmp = (string) \tempnam(\sys_get_temp_dir(), 'drift-bad-');
+        $badPng = $tmp . '.png';
+        \rename($tmp, $badPng);
+        \file_put_contents($badPng, "\x89PNG\r\n\x1a\n" . \str_repeat('x', 32));
+        try {
+            $before = \count(Errors::recentDiagnostics());
+            $d1 = ImageLoader::load($badPng);
+            $d2 = ImageLoader::load($badPng);
+            $decodeHits = 0;
+            $pngHits = 0;
+            foreach (\array_slice(Errors::recentDiagnostics(), $before) as $message) {
+                if (\str_contains($message, '[DX] image/decode-failed')) {
+                    $decodeHits++;
+                }
+                if (\str_contains($message, '[DX] png/decode-failed')) {
+                    $pngHits++;
+                }
+            }
+            check(
+                '坏图 · 两次失败只报一条 image/decode-failed 与 png/decode-failed，不挤掉成功项',
+                $d1 === null && $d2 === null && $decodeHits === 1 && $pngHits === 1
+                    && ImageLoader::cacheSize() === 1 && ImageLoader::cacheEvictions() === 0,
+                'decode=' . $decodeHits . ' png=' . $pngHits . ' size=' . ImageLoader::cacheSize() . ' evict=' . ImageLoader::cacheEvictions(),
+            );
+
+            \file_put_contents($badPng, (string) \file_get_contents(repoRoot() . '/assets/demo/quad.png'));
+            $fixed = ImageLoader::load($badPng);
+            check(
+                '坏图 · 修好后第三次成功入缓存（失败未被缓存），原成功项仍在',
+                $fixed !== null && ImageLoader::cacheSize() === 2 && ImageLoader::cacheEvictions() === 0
+                    && ImageLoader::load('demo/quad.png') === $good,
+                'size=' . ImageLoader::cacheSize() . ' evict=' . ImageLoader::cacheEvictions(),
+            );
+        } finally {
+            @\unlink($badPng);
+        }
         $this->flushChecks();
     }
 }

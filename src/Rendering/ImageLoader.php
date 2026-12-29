@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Rendering;
 
-use Drift\Errors;
+use Drift\Diagnostics;
 
 /**
  * 图片资源的定位 + 解码 + 缓存。
@@ -33,8 +33,6 @@ final class ImageLoader
     private static int $maxEntries = self::DEFAULT_MAX_ENTRIES;
 
     private static int $evictions = 0;
-
-    private static bool $oversizedReported = false;
 
     /** 显式基目录（空 = 只用候选目录） */
     private static string $baseDir = '';
@@ -118,11 +116,11 @@ final class ImageLoader
     {
         $resolved = self::resolve($path);
         if ($resolved === null) {
-            Errors::report(sprintf(
+            Diagnostics::degradedKeyed('image/missing', $path, sprintf(
                 'ImageLoader：找不到图片 %s（候选目录：%s）',
                 $path,
                 implode(' / ', self::candidates()),
-            ), Errors::DIAGNOSTIC);
+            ));
 
             return null;
         }
@@ -148,10 +146,10 @@ final class ImageLoader
         if ($image !== null) {
             self::cachePut($key, $image);
         } else {
-            Errors::report(sprintf(
+            Diagnostics::degradedKeyed('image/decode-failed', $key, sprintf(
                 'ImageLoader：解不出图片 %s（PNG 解码器与壳的 WIC 都没成功）',
                 $resolved,
-            ), Errors::DIAGNOSTIC);
+            ));
         }
 
         return $image;
@@ -177,7 +175,6 @@ final class ImageLoader
         self::$cache = [];
         self::$cacheBytes = 0;
         self::$evictions = 0;
-        self::$oversizedReported = false;
     }
 
     /** 缓存条目数（测试用：证明"第二次不再解码"） */
@@ -221,15 +218,12 @@ final class ImageLoader
     {
         $bytes = $handle->width * $handle->height * 4;
         if (self::$maxBytes > 0 && $bytes > self::$maxBytes) {
-            // 单张就超上限：不缓存。这种情况会反复发生，只报一次免得刷屏。
-            if (!self::$oversizedReported) {
-                self::$oversizedReported = true;
-                Errors::report(sprintf(
-                    'ImageLoader：单张解码结果 %d 字节超过缓存上限 %d，本张不进缓存（可调用 setCacheLimits 调高）',
-                    $bytes,
-                    self::$maxBytes,
-                ), Errors::DIAGNOSTIC);
-            }
+            // 单张就超上限：不缓存；同一上限只报一次。
+            Diagnostics::degradedKeyed('image/oversized', (string) self::$maxBytes, sprintf(
+                'ImageLoader：单张解码结果 %d 字节超过缓存上限 %d，本张不进缓存（可调用 setCacheLimits 调高）',
+                $bytes,
+                self::$maxBytes,
+            ));
 
             return;
         }
