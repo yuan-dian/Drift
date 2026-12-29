@@ -115,14 +115,20 @@ if (!\class_exists('Std\\WriteBuffer', false)) {
             if ($length === 0) {
                 return;
             }
-            if ($this->position > \strlen($this->data)) {
-                $this->data = \str_pad($this->data, $this->position, "\x00");
-            }
-            $end = $this->position + $length;
+            $pos = $this->position;
+            $end = $pos + $length;
             if ($end > \strlen($this->data)) {
                 $this->data = \str_pad($this->data, $end, "\x00");
             }
-            $this->data = \substr($this->data, 0, $this->position) . $data . \substr($this->data, $end);
+            // 小写入就地覆盖（随机写 O(1)/字节）；大块一次拼接。原实现每次
+            // substr().data.substr() 都整段复制缓冲 ⇒ 逐像素填充退化成 O(缓冲 × 像素)。
+            if ($length <= 64) {
+                for ($i = 0; $i < $length; $i++) {
+                    $this->data[$pos + $i] = $data[$i];
+                }
+            } else {
+                $this->data = \substr_replace($this->data, $data, $pos, $length);
+            }
             $this->position = $end;
         }
 

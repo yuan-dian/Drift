@@ -2573,7 +2573,6 @@ final class RasterCanvas implements SurfaceCanvas
         if ($xa >= $xb) {
             return;
         }
-        $dst = $this->pixels->toString();
 
         // 不透明：预编码四个单字节串，逐像素原地写（refcount==1 时是 O(1)）
         if ($opaque) {
@@ -2598,6 +2597,7 @@ final class RasterCanvas implements SurfaceCanvas
         }
 
         // 半透明：目标字节预混合表（alpha 在本 span 内恒定 ⇒ 每像素 4 次查表）
+        $dst = $this->pixels->toString();
         $base = $y * $this->width;
         for ($x = $xa; $x < $xb; $x++) {
             $i = ($base + $x) * 4;
