@@ -87,7 +87,26 @@ final class DependencyMatrixTest extends SmokeTestCase
         $this->flushChecks();
     }
 
-    /** @return array{allowed: array, cycles: array, exceptions: array, flow: array, exceptionFlow: array} */
+    public function testSubtreeDenyHasLegalTrafficAndNoViolation(): void
+    {
+        $matrix = $this->matrix();
+        foreach ($matrix['deny'] as $prefix => $allowedFrom) {
+            check(
+                '依赖矩阵 · 禁边 ' . $prefix . ' 仍有允许层（' . implode('/', $allowedFrom) . '）的真实引用',
+                ($matrix['denyLegal'][$prefix] ?? 0) > 0,
+                'traffic=0',
+            );
+        }
+        check(
+            '依赖矩阵 · 禁边子树当前零违规',
+            $matrix['denyViolation'] === [],
+            implode(', ', $matrix['denyViolation']),
+        );
+
+        $this->flushChecks();
+    }
+
+    /** @return array{allowed: array, cycles: array, exceptions: array, flow: array, exceptionFlow: array, deny: array, denyLegal: array, denyViolation: array} */
     private function matrix(): array
     {
         $rc = new \ReflectionClass(DependencyDirection::class);
@@ -96,6 +115,7 @@ final class DependencyMatrixTest extends SmokeTestCase
         $unlayered = $constant('UNLAYERED');
         $exceptions = $constant('FILE_EXCEPTIONS');
         $cycles = $constant('DOCUMENTED_CYCLES');
+        $deny = $constant('SUBTREE_DENY');
 
         $project = Project::scan(dirname(__DIR__, 3), [], ['src']);
         $segment = static function (string $fqn) use ($unlayered): ?string {
@@ -109,6 +129,8 @@ final class DependencyMatrixTest extends SmokeTestCase
 
         $flow = [];
         $exceptionFlow = [];
+        $denyLegal = [];
+        $denyViolation = [];
         foreach ($project->files() as $file) {
             $from = $file->namespace();
             if (!str_starts_with($from, Project::FRAMEWORK_PREFIX)) {
@@ -121,6 +143,20 @@ final class DependencyMatrixTest extends SmokeTestCase
             }
 
             foreach ($file->references() as $reference) {
+                foreach ($deny as $prefix => $allowedFrom) {
+                    if (!str_starts_with($reference['name'], $prefix)) {
+                        continue;
+                    }
+                    if (DependencyDirection::subtreeDenyPrefix($fromSegment, $reference['name'], $file->path()) === null) {
+                        // 同 OS 目录内的互引仍允许，但不算「选择点流量」；只数跨目录 / 跨层引用。
+                        if (preg_match('~^src/Platform/(Win32|X11|Macos)/~', $file->path()) !== 1) {
+                            $denyLegal[$prefix] = ($denyLegal[$prefix] ?? 0) + 1;
+                        }
+                    } else {
+                        $denyViolation[] = $file->path() . ':' . $reference['name'];
+                    }
+                }
+
                 $toSegment = $segment($reference['name']);
                 if ($toSegment === null || !isset($allowed[$toSegment]) || $toSegment === $fromSegment) {
                     continue;
@@ -140,6 +176,9 @@ final class DependencyMatrixTest extends SmokeTestCase
             'exceptions' => $exceptions,
             'flow' => $flow,
             'exceptionFlow' => $exceptionFlow,
+            'deny' => $deny,
+            'denyLegal' => $denyLegal,
+            'denyViolation' => array_values(array_unique($denyViolation)),
         ];
     }
 }

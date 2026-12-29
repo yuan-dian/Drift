@@ -61,6 +61,12 @@ function drift_lint_selftest(string $root, Linter $linter): bool
             'src/Core/UsesWidget.php:' . Diagnostic::ERROR,
             'src/Net/Rogue.php:' . Diagnostic::ERROR,
             'src/Widget/UsesRogue.php:' . Diagnostic::ERROR,
+            // 子命名空间禁边：Widget→Skia 画布、App→Win32 实现都该响；
+            // `Rendering/UsesSkiaGood.php` 一条都不该有（允许层内引用不误报）。
+            'src/Widget/UsesSkia.php:' . Diagnostic::ERROR,
+            'src/App/UsesWin32.php:' . Diagnostic::ERROR,
+            // 跨 OS 互引仍响；同 OS 实现互引（UsesWin32Self.php）不该响。
+            'src/Platform/Win32/UsesMacos.php:' . Diagnostic::ERROR,
         ],
         'internal-leak' => [
             'apps/Bad.php:' . Diagnostic::ERROR,

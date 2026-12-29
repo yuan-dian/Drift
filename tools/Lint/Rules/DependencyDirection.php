@@ -171,6 +171,20 @@ final class DependencyDirection implements Rule, RepoScope
         'src/Input/ThemeChangedEvent.php' => ['Theme'],
     ];
 
+    /**
+     * 子命名空间禁边：层段白名单只看首段，具体后端 / 具体平台实现还要再收一层。
+     *
+     * 键 = 目标类型 FQN 前缀（`Rendering\Skia*`、`Platform\<Os>\`），值 = 允许来源的层段。
+     * 后端只有 `CanvasSurface`、平台只有 `PlatformFactory` 这两个选择点；其他层
+     * 只认 `SurfaceCanvas` / `Platform` 端口 —— 与控件逻辑不依赖 Skia 同一条边界。
+     */
+    private const SUBTREE_DENY = [
+        'Drift\Rendering\Skia' => ['Rendering'],
+        'Drift\Platform\Win32\\' => ['Platform'],
+        'Drift\Platform\X11\\' => ['Platform'],
+        'Drift\Platform\Macos\\' => ['Platform'],
+    ];
+
     public function name(): string
     {
         return 'dependency-direction';
@@ -246,6 +260,27 @@ final class DependencyDirection implements Rule, RepoScope
                     }
                     continue;
                 }
+                $denied = self::subtreeDenyPrefix($fromSegment, $to, $file->path());
+                if ($denied !== null) {
+                    $key = $file->path() . ':' . $to;
+                    if (!isset($seen[$key])) {
+                        $seen[$key] = true;
+                        $found[] = new Diagnostic(
+                            $this->name(),
+                            Diagnostic::ERROR,
+                            $file->path(),
+                            $reference['line'],
+                            sprintf(
+                                '%s 不得引用具体后端 / 平台实现 %s（%s 子树只允许 %s 层）',
+                                $fromSegment,
+                                $to,
+                                $denied,
+                                implode('/', self::SUBTREE_DENY[$denied])
+                            )
+                        );
+                    }
+                    continue;
+                }
                 if (in_array($toSegment, self::ALLOWED[$fromSegment], true)) {
                     continue;
                 }
@@ -271,6 +306,37 @@ final class DependencyDirection implements Rule, RepoScope
         }
 
         return $found;
+    }
+
+    /**
+     * 命中禁边前缀返回该前缀；允许来源或未命中返回 null。
+     *
+     * ★ OS 子树再收一层：同层内只放行平台根下的选择点（`PlatformFactory` 等）与同 OS 实现目录，
+     *   禁止 `Platform\Win32\*` 互引 `Platform\Macos\*` 这类跨 OS 引用。
+     * ★ 规则与 `DependencyMatrixTest` 共用本判定，避免两处放行逻辑漂移。
+     *
+     * @internal
+     */
+    public static function subtreeDenyPrefix(string $fromSegment, string $to, string $fromPath): ?string
+    {
+        $path = \str_replace('\\', '/', $fromPath);
+        foreach (self::SUBTREE_DENY as $prefix => $allowedFrom) {
+            if (!\str_starts_with($to, $prefix)) {
+                continue;
+            }
+            if (!\in_array($fromSegment, $allowedFrom, true)) {
+                return $prefix;
+            }
+            if (\preg_match('~^Drift\\\\Platform\\\\(Win32|X11|Macos)\\\\$~', $prefix, $m) === 1
+                && \preg_match('~^src/Platform/(Win32|X11|Macos)/~', $path, $src) === 1
+                && $src[1] !== $m[1]) {
+                return $prefix;
+            }
+
+            return null;
+        }
+
+        return null;
     }
 
     /** namespace 的层段：`Drift\Core` → `Core`（顶层 `Drift;` 由调用方前置跳过） */

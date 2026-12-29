@@ -85,12 +85,6 @@ final class RenderRichText extends RenderBox
         return $this->paragraph;
     }
 
-    /** @internal 冒烟 / 调试：span 列表 */
-    public function spans(): array
-    {
-        return $this->spans;
-    }
-
     /** 第一个带 tag 的 run 的标识（`''` = 没有链接）—— Enter 的落点 */
     public function firstTag(): string
     {

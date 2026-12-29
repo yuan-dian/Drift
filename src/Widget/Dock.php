@@ -93,12 +93,6 @@ final class Dock extends RenderBoxWidget
         };
     }
 
-    /** @internal */
-    public function overflowValue(): Overflow
-    {
-        return $this->policy;
-    }
-
     public function createRenderObject(BuildContext $context): RenderBox
     {
         return new RenderDock($this->policy);
