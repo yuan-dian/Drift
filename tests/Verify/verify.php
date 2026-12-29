@@ -55,7 +55,7 @@ function verify_usage(int $code = 2): never
 用法：php bin/drift verify [--full | --tier=fast|pr|full]
                           [--layer=static|behavior|device|corpus|all]
                           [--shard=<unit|feature>:<目录>] [--step=<id>]
-                          [--device] [--app=<name>] [--json] [--list]
+                          [--device] [--app=<name>] [--json] [--report=<file>] [--list]
 
   --tier=pr   纳入 fast + pr（PR 行为门）；默认 fast
   --full      等价于 --tier=full（手动档 / 发版）
@@ -63,11 +63,88 @@ function verify_usage(int $code = 2): never
   --shard     增量选跑一个 PHPUnit 目录；裁剪结果不能当验收报告
   --step      单通道透传（供 tests/Contracts/run-corpus.php --suite=v2 使用）
   --list      打印分层计划与分片清单（唯一事实源 VerifyPlan）
+  --json      完整 JSON 报告走 stdout（机器消费，单行）
+  --report    完整 JSON 报告落盘，stdout 只打可读摘要（CI 日志用）
 
   0 = 全过，1 = 有项红，2 = 没测到。
 
 TXT);
     exit($code);
+}
+
+/** @param list<array{id: string, status: string, exitCode: int, durationMs: int, stdout: string, stderr: string}> $items */
+function verify_payload(array $items, string $layer, string $tier, bool $full, bool $partial, array $redNotes, int $code): array
+{
+    $payload = [
+        'ok'       => $code === 0,
+        'layer'    => $layer,
+        'tier'     => $tier,
+        'full'     => $full,
+        'partial'  => $partial,
+        'items'    => $items,
+        'exitCode' => $code,
+    ];
+    if ($redNotes !== []) {
+        $payload['knownRedNotes'] = $redNotes;
+    }
+
+    return $payload;
+}
+
+/** @param array<string, mixed> $payload */
+function verify_write_report(string $path, array $payload): void
+{
+    $encoded = \json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    if ($encoded === false || \file_put_contents($path, $encoded . "\n") === false) {
+        \fwrite(STDERR, "verify: 报告落盘失败：{$path}\n");
+        exit(2);
+    }
+}
+
+/** 可读摘要只留失败尾巴：子进程全量输出仍完整存在 --json / --report 里。 */
+function verify_tail(string $text, int $maxLines = 30, int $maxBytes = 4000): string
+{
+    $text = \trim($text);
+    if ($text === '') {
+        return '';
+    }
+    $lines = \preg_split('/\r\n|\r|\n/', $text) ?: [];
+    if (\count($lines) > $maxLines) {
+        $omitted = \count($lines) - $maxLines;
+        $lines = \array_slice($lines, -$maxLines);
+        $text = "…前 {$omitted} 行略…\n" . \implode("\n", $lines);
+    }
+    if (\strlen($text) > $maxBytes) {
+        $text = '…前 ' . (\strlen($text) - $maxBytes) . " 字节略…\n" . \substr($text, -$maxBytes);
+    }
+
+    return $text;
+}
+
+/** @param array<string, mixed> $r */
+function verify_item(array $r): array
+{
+    return [
+        'id' => $r['id'],
+        'status' => $r['exitCode'] === 0 ? 'ok' : (Triage::unmeasured($r['exitCode']) ? 'skip' : 'fail'),
+        'exitCode' => $r['exitCode'], 'durationMs' => $r['durationMs'],
+        'stdout' => $r['stdout'], 'stderr' => $r['stderr'],
+    ];
+}
+
+/** @param array<string, mixed> $r */
+function verify_print_row(array $r): void
+{
+    echo '  ' . ($r['exitCode'] === 0 ? 'ok  ' : (Triage::unmeasured($r['exitCode']) ? 'SKIP' : 'FAIL')) . '  '
+        . \str_pad((string) $r['id'], 14) . $r['label'] . '（' . $r['durationMs'] . "ms）\n";
+    if ($r['exitCode'] !== 0) {
+        foreach (['stdout' => $r['stdout'], 'stderr' => $r['stderr']] as $k => $v) {
+            $tail = verify_tail((string) $v);
+            if ($tail !== '') {
+                echo '        [' . $k . '] ' . $tail . "\n";
+            }
+        }
+    }
 }
 
 /**
@@ -207,8 +284,9 @@ if (\in_array('--help', $args, true) || \in_array('-h', $args, true)) {
     verify_usage(0);
 }
 
-$listOnly = \in_array('--list', $args, true);
-$json     = \in_array('--json', $args, true);
+$listOnly   = \in_array('--list', $args, true);
+$json       = \in_array('--json', $args, true);
+$reportPath = verify_opt($args, 'report');
 $full     = \in_array('--full', $args, true);
 $device   = \in_array('--device', $args, true);
 $layer    = verify_opt($args, 'layer') ?? 'all';
@@ -325,9 +403,19 @@ $results = verify_run_steps($root, $runSteps, $withJunit);
 // 单通道 / corpus：输出与退出码原样透传，不做汇总、不归一化（不吃 known-red）。
 if ($mode === 'step' || $mode === 'corpus') {
     $r = $results[0];
+    $stepCode = $r['exitCode'] === 127 ? 2 : $r['exitCode'];
+    if ($reportPath !== null) {
+        $payload = verify_payload(
+            [verify_item($r)], $layer, $tier, $full, false, [], $stepCode,
+        );
+        verify_write_report($reportPath, $payload);
+        verify_print_row($r);
+        echo "  完整报告：{$reportPath}\n";
+        exit($stepCode);
+    }
     \fwrite(STDOUT, $r['stdout']);
     \fwrite(STDERR, $r['stderr']);
-    exit($r['exitCode'] === 127 ? 2 : $r['exitCode']);
+    exit($stepCode);
 }
 
 $redNotes = [];
@@ -377,38 +465,24 @@ $failed      = $triage['failed'];
 $notMeasured = $triage['notMeasured'];
 $code        = $triage['code'];
 
-if ($json) {
-    $payload = [
-        'ok'       => $code === 0,
-        'layer'    => $layer,
-        'tier'     => $tier,
-        'full'     => $full,
-        'partial'  => $mode === 'shard',
-        'items'    => \array_map(static fn(array $r): array => [
-            'id' => $r['id'],
-            'status' => $r['exitCode'] === 0 ? 'ok' : (Triage::unmeasured($r['exitCode']) ? 'skip' : 'fail'),
-            'exitCode' => $r['exitCode'], 'durationMs' => $r['durationMs'],
-            'stdout' => $r['stdout'], 'stderr' => $r['stderr'],
-        ], $results),
-        'exitCode' => $code,
-    ];
-    if ($redNotes !== []) {
-        $payload['knownRedNotes'] = $redNotes;
+if ($json || $reportPath !== null) {
+    $payload = verify_payload(
+        \array_map('verify_item', $results), $layer, $tier, $full, $mode === 'shard', $redNotes, $code,
+    );
+    if ($reportPath !== null) {
+        verify_write_report($reportPath, $payload);
     }
-    echo \json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) . "\n";
-    exit($code);
+    if ($json) {
+        echo \json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) . "\n";
+        exit($code);
+    }
 }
 
 foreach ($results as $r) {
-    echo '  ' . ($r['exitCode'] === 0 ? 'ok  ' : (Triage::unmeasured($r['exitCode']) ? 'SKIP' : 'FAIL')) . '  '
-        . \str_pad($r['id'], 14) . $r['label'] . '（' . $r['durationMs'] . "ms）\n";
-    if ($r['exitCode'] !== 0) {
-        foreach (['stdout' => $r['stdout'], 'stderr' => $r['stderr']] as $k => $v) {
-            if (\trim($v) !== '') {
-                echo '        [' . $k . '] ' . \trim($v) . "\n";
-            }
-        }
-    }
+    verify_print_row($r);
+}
+if ($reportPath !== null) {
+    echo "  完整报告：{$reportPath}\n";
 }
 $total = \count($results);
 if ($failed === [] && $notMeasured === []) {

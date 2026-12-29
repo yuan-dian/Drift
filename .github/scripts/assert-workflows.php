@@ -195,6 +195,9 @@ function verifyInvocation(string $args, array $planSteps, string $where): array
         if ($tok === '' || $tok === '--json') {
             continue;
         }
+        if (preg_match('/^--report=[A-Za-z0-9_.-]+$/', $tok) === 1) {
+            continue;
+        }
         if ($tok === '--full') {
             $full = true;
             continue;

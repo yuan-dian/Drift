@@ -76,7 +76,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          php bin/drift verify --full --json | tee verify-report.json
+          php bin/drift verify --full --report=verify-report.json
 
       # 发版闸门不许靠没测到洗绿：unit / feature 没跑到就不该创建 draft release。
       - name: Assert full gate really ran (unit / feature)

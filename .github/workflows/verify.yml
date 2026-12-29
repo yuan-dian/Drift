@@ -120,7 +120,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          php bin/drift verify --json | tee verify-report.json
+          php bin/drift verify --report=verify-report.json
       - name: Assert workflow gates stay real
         shell: bash
         run: php .github/scripts/assert-workflows.php
@@ -164,7 +164,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          php bin/drift verify --layer=behavior --tier=pr --json | tee verify-report.json
+          php bin/drift verify --layer=behavior --tier=pr --report=verify-report.json
       - name: Assert behavior gate really ran
         shell: bash
         run: php .github/scripts/assert-verify-report.php verify-report.json unit feature smoke pages budget
@@ -209,7 +209,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          php bin/drift verify --full --json | tee verify-report.json
+          php bin/drift verify --full --report=verify-report.json
       - name: Assert full gate really ran (unit / feature)
         shell: bash
         run: php .github/scripts/assert-verify-report.php verify-report.json unit feature

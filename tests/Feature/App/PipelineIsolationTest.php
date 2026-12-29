@@ -380,16 +380,20 @@ final class PipelineIsolationTest extends SmokeTestCase
         $a = $this->makeButtonApp('甲');
         $b = $this->makeButtonApp('乙');
 
-        // 让两条序列错开：A 已发到 2（下一个 3），B 已发到 1（下一个 2）
+        // debug 的 a11y 挂载补审会先建一次语义树并给 A 的根发号；清零以模拟"新节点首次建树"。
+        $aRoot = $a->root();
+        self::assertNotNull($aRoot);
+        $aRoot->semanticsId = 0;
+
+        // 让两条序列错开：A 挂载补审发到 1、再手推 1 次到 2（下一个 3）；B 停在 1（下一个 2）
         $a->pipeline()->nextSemanticsId();
-        $a->pipeline()->nextSemanticsId();
-        $b->pipeline()->nextSemanticsId();
 
         $id = 0;
-        Pipeline::scoped($b->pipeline(), function () use ($a, &$id): void {
-            $nodes = SemanticsBuilder::build([$a->root()])->toArrays()['nodes'];
+        Pipeline::scoped($b->pipeline(), function () use ($aRoot, &$id): void {
+            $nodes = SemanticsBuilder::build([$aRoot])->toArrays()['nodes'];
             $id = (int) ($nodes[0]['id'] ?? 0);
         });
+        $bNext = $b->pipeline()->nextSemanticsId();
 
         check(
             'D3 · 环境在 B 时建 A 的语义树 ⇒ id 取 A 的序列（3，不是 B 的 2）',
@@ -398,8 +402,8 @@ final class PipelineIsolationTest extends SmokeTestCase
         );
         check(
             'D3 · B 的发号器没被 A 的语义树消耗（下一个仍是 2）',
-            $b->pipeline()->nextSemanticsId() === 2,
-            'B=' . $b->pipeline()->nextSemanticsId(),
+            $bNext === 2,
+            'B=' . $bNext,
         );
 
         $this->flushChecks();

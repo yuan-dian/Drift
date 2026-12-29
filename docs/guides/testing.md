@@ -34,7 +34,7 @@ T1 也能验一部分**真窗口**行为：`verify --device` 的 `window` 档（
 
 ```bash
 composer verify                      # T0 日常（static + behavior 快项）
-composer verify -- --step=unit       # 单点调试；-- --json 机器可读
+composer verify -- --step=unit       # 单点调试；-- --json 机器可读、-- --report=<file> 落盘
 composer verify:pr                   # T0 PR 行为门（快项 + feature / smoke / pages）
 composer verify:full                 # T0 全量（补 reopen 这类交互慢项）
 composer checks                      # 当前判据清单（--list，顺序即执行顺序）
@@ -43,7 +43,7 @@ composer build -- <app>              # T2 AOT 构建（tpc 增量）
 composer probe -- <app>              # T2 真机探针
 ```
 
-裸命令仍在 `tools/` 下（CI、真机探针、调试直接调），但不能据它另抄一份清单：`php bin/drift verify --json`、`php tools/phpunit-run.php unit`、探针脚本都只是转发后的落点。`bin/drift test` 在没装 PHPUnit 时返回 `2`，**不算通过**；AOT 等价检查用 `0 / 1 / 2` 分别表示等价、不等价、无法完成，别把 `2` 当绿。
+裸命令仍在 `tools/` 下（CI、真机探针、调试直接调），但不能据它另抄一份清单：`php bin/drift verify --report=verify-report.json`、`php tools/phpunit-run.php unit`、探针脚本都只是转发后的落点。`--json` 把完整报告（含各 step 全量 stdout/stderr）打到 stdout，适合机器管道；`--report=<file>` 把完整报告落盘，stdout 只打逐项摘要与失败尾部（最多 30 行 / 4000 字节），CI 日志不再被单行 JSON 与子进程噪声淹没。`bin/drift test` 在没装 PHPUnit 时返回 `2`，**不算通过**；AOT 等价检查用 `0 / 1 / 2` 分别表示等价、不等价、无法完成，别把 `2` 当绿。
 
 计划按 `static / behavior / device / corpus` 组织。tier 有序：`fast`（日常）⊂ `pr`（PR 行为门）⊂ `full`（手动 / 发版）；`manual` 只随 `--device`。题库全量对照是 `--layer=corpus` 的独立量具，**不进 verify 报告**。`--shard` 分片只回答"我改的这块还绿吗"，不能当验收报告；覆盖率由 `--full` + corpus 回答。
 
@@ -139,9 +139,9 @@ DataProvider 的 key 里，那些是给人读的内容，不是标识符。
 
 ## CI 矩阵与全量档
 
-- **PR / push 主分支**：`verify.yml` 的 `gate-fast` 跑 `php bin/drift verify --json` 日常档，`windows-2022` + setup-php 的 8.4 / 8.5 版本矩阵，`coverage: none` / `fail-fast: true`，并有环境与版本 / 扩展断言（不信任安装结果）；`gate-behavior` 单版本跑 `verify --layer=behavior --tier=pr --json`，补 `feature` / `smoke` / `pages`（整页像素基线，36 页软光栅过渡档逐字节比，约 10s）。都不需要 MSVC / tpc。
-- **手动全量**：按需触发 `verify.yml` 的手动档，跑 `--full --json`（补 `reopen` 这类交互慢项；`pages` / `smoke` 已在 PR 门里）；发版 tag 由 `release.yml` 自动跑同一档。题库 `--layer=corpus` 是独立量具，不并进报告。
-- **报告断言**：跑 `verify --json` 的 workflow 都调 `.github/scripts/assert-verify-report.php <报告> [step id...]`。`gate-fast` 钉住 `unit / debugscope / webroutes / budget`，`gate-behavior` 钉住 `unit / feature / smoke / pages / budget`，手动全量与发布钉住 `unit / feature`（以 workflow 实参为准）；"PHPUnit 没装"被记成 `skip` 时，断言走独立路径读 `items[].status`，把"没测到"判红，不让整份报告仍显示通过。`windows-deps.yml` 只跑 `--layer=static` 且不传 step id，因为它的职责是产出依赖包，PHPUnit 不在其中——不装 composer 也不会把"没测到"记成通过。`assert-workflows.php` 另做双向对账：workflow 里 `verify` 的选项与 `assert-verify-report` 点名的 step 必须已在 `VerifyPlan` 注册且落在该 job 的选择集内；`VerifyPlan` 里非 `manual` 的 step 必须被某个 workflow 调用选到（`fast` / `pr` 必须由非 `--full` 调用覆盖），新加 step 不会静默漏在 CI 外。
+- **PR / push 主分支**：`verify.yml` 的 `gate-fast` 跑 `php bin/drift verify --report=verify-report.json` 日常档，`windows-2022` + setup-php 的 8.4 / 8.5 版本矩阵，`coverage: none` / `fail-fast: true`，并有环境与版本 / 扩展断言（不信任安装结果）；`gate-behavior` 单版本跑 `verify --layer=behavior --tier=pr --report=verify-report.json`，补 `feature` / `smoke` / `pages`（整页像素基线，36 页软光栅过渡档逐字节比，约 10s）。都不需要 MSVC / tpc。
+- **手动全量**：按需触发 `verify.yml` 的手动档，跑 `--full --report=verify-report.json`（补 `reopen` 这类交互慢项；`pages` / `smoke` 已在 PR 门里）；发版 tag 由 `release.yml` 自动跑同一档。题库 `--layer=corpus` 是独立量具，不并进报告。
+- **报告断言**：跑 `verify --report=<file>` 的 workflow 都调 `.github/scripts/assert-verify-report.php <报告> [step id...]`（完整报告仍作为 artifact 上传，CI 日志只走可读摘要）。`gate-fast` 钉住 `unit / debugscope / webroutes / budget`，`gate-behavior` 钉住 `unit / feature / smoke / pages / budget`，手动全量与发布钉住 `unit / feature`（以 workflow 实参为准）；"PHPUnit 没装"被记成 `skip` 时，断言走独立路径读 `items[].status`，把"没测到"判红，不让整份报告仍显示通过。`windows-deps.yml` 只跑 `--layer=static` 且不传 step id，因为它的职责是产出依赖包，PHPUnit 不在其中——不装 composer 也不会把"没测到"记成通过。`assert-workflows.php` 另做双向对账：workflow 里 `verify` 的选项与 `assert-verify-report` 点名的 step 必须已在 `VerifyPlan` 注册且落在该 job 的选择集内；`VerifyPlan` 里非 `manual` 的 step 必须被某个 workflow 调用选到（`fast` / `pr` 必须由非 `--full` 调用覆盖），新加 step 不会静默漏在 CI 外。
 - **AOT / T2**：`windows-build.yml` 在公开 `windows-2022` runner 上从源码构建 tpc / PHPX，取依赖包，全量编译 `hello` 并跑 `probe-window` 五判据，随后编 dev 壳跑 `golden --check --pages --backend=skia`（Skia CPU 参考基线）；`linux-build.yml` 在 `ubuntu-24.04` 上按 PHP 8.4 / 8.5 双矩阵编 Linux ELF（工具链取 swoole 官方 TypePHP / PHPX 的钉死 commit，不用 fork），并在 Xvfb + fluxbox 下跑端到端门（外部 `xclip` owner 的剪贴板判据、XSettings/环境外观、假助手验 dialog/tray 接线、XIM 插入符定位、WM/输入/IO/解码/干净退出）；`macos-build.yml` 在 `macos-15`（Apple Silicon）原生编译并跑真窗口 / 消息泵 / 剪贴板 / ImageIO 探针与 hello 全量可达性，但未做人工真机验收，不作稳定承诺。前置是 `deps-v4` 三平台资产已发布。`verify.yml` 的结构判据守着这三条通道不退化。CI 里的纯 PHP 判据不等于 AOT 真机构建通过。
 - **依赖包构建**：`deps.yml` 是唯一监听 `DEPS_VERSION` 的发布编排，等 `windows-deps.yml` / `linux-deps.yml` / `macos-deps.yml` 三条通道都成功后才组包、提交锁、打 tag、发布并逐平台回验；`release.yml` 只消费 artifact，不覆盖公共 deps tag。依赖与发版流程见[依赖与发布](./dependencies-and-release.md)。
 

@@ -175,26 +175,33 @@ XML;
     {
         $root = \dirname(__DIR__, 3);
         $cmd = [\PHP_BINARY, $root . '/tests/Verify/verify.php', ...$args];
-        $env = [];
-        foreach ($_ENV + $_SERVER as $k => $v) {
-            if (\is_string($v)) {
-                $env[$k] = $v;
+        // ★ Windows 上把 $_ENV + $_SERVER 拼成数组传给 proc_open 会让子 PHP 丢 SYSTEMROOT 等
+        //   环境项、curl 扩展启动失败（exit -2）；env=null 继承父进程环境块，仅用 putenv 传覆盖项。
+        $previous = \getenv('DRIFT_KNOWN_RED_FILE');
+        $set = $redFile !== null;
+        if ($set) {
+            \putenv('DRIFT_KNOWN_RED_FILE=' . $redFile);
+        } else {
+            \putenv('DRIFT_KNOWN_RED_FILE');
+        }
+        try {
+            $proc = \proc_open($cmd,
+                [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+                $pipes, $root, null, ['bypass_shell' => true]);
+            \fclose($pipes[0]);
+            $out = (string) \stream_get_contents($pipes[1]);
+            $err = (string) \stream_get_contents($pipes[2]);
+            \fclose($pipes[1]);
+            \fclose($pipes[2]);
+
+            return ['code' => \proc_close($proc), 'out' => $out . $err];
+        } finally {
+            if ($previous === false) {
+                \putenv('DRIFT_KNOWN_RED_FILE');
+            } else {
+                \putenv('DRIFT_KNOWN_RED_FILE=' . $previous);
             }
         }
-        if ($redFile !== null) {
-            $env['DRIFT_KNOWN_RED_FILE'] = $redFile;
-        }
-
-        $proc = \proc_open($cmd,
-            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-            $pipes, $root, $env, ['bypass_shell' => true]);
-        \fclose($pipes[0]);
-        $out = (string) \stream_get_contents($pipes[1]);
-        $err = (string) \stream_get_contents($pipes[2]);
-        \fclose($pipes[1]);
-        \fclose($pipes[2]);
-
-        return ['code' => \proc_close($proc), 'out' => $out . $err];
     }
 
     private function writeRegistry(string $content): string
