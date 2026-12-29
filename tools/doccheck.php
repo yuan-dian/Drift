@@ -143,6 +143,12 @@ function lineAnchors(string $src): array
 
 $root = dirname(__DIR__);
 require_once $root . '/tools/autoload.php';
+if (in_array('--selftest', $argv ?? [], true)) {
+    \Drift\Dev\Lint\DocSymbols::selftest();
+    \Drift\Dev\Lint\PlatformMatrix::selftest();
+    fwrite(STDOUT, "doccheck 自测通过：文档符号审计与平台矩阵校验\n");
+    exit(0);
+}
 $docs = $root . '/docs';
 $files = collectDocs($docs);
 $errors = [];
@@ -200,6 +206,28 @@ foreach (STALE_CLAIMS as $rel => $claims) {
             $errors[] = $rel . ': 口径回潮 ' . $claim . '（' . $why . '）';
         }
     }
+}
+
+// 文档-API 反向审计：现行文档反引号里的 `Type::member` 必须能在源码找到。
+// docs/decisions/ 是历史快照（记录当时的代码状态），不按现状校验。
+$symbolRefs = 0;
+$symbolIndex = \Drift\Dev\Lint\DocSymbols::index($root);
+foreach ($files as $file) {
+    $rel = substr($file, strlen($root) + 1);
+    if (str_starts_with($rel, 'docs/decisions/')) {
+        continue;
+    }
+    $result = \Drift\Dev\Lint\DocSymbols::check((string) file_get_contents($file), $symbolIndex);
+    $symbolRefs += $result['references'];
+    foreach ($result['errors'] as $problem) {
+        $errors[] = $rel . ':' . $problem;
+    }
+}
+
+$matrixPath = $docs . '/guides/platform-ports.md';
+$matrix = \Drift\Dev\Lint\PlatformMatrix::check(is_file($matrixPath) ? (string) file_get_contents($matrixPath) : '');
+foreach ($matrix['errors'] as $problem) {
+    $errors[] = 'docs/guides/platform-ports.md: ' . $problem;
 }
 
 /**
@@ -277,6 +305,7 @@ foreach (\Drift\DevTools\Cli\Doc::problems((string) file_get_contents($docs . '/
 }
 
 fwrite(STDOUT, sprintf("文档检查：%d 篇 / %d 条链接 / %d 条裁决\n", count($files), $linkCount, $decisionCount));
+fwrite(STDOUT, sprintf("文档符号引用：%d 条（现行文档）；平台矩阵：%d 行 × 3 平台\n", $symbolRefs, $matrix['rows']));
 if ($errors !== []) {
     foreach ($errors as $error) {
         fwrite(STDERR, '  ERROR ' . $error . "\n");
@@ -284,4 +313,4 @@ if ($errors !== []) {
     fwrite(STDERR, sprintf("文档检查失败：%d 个问题\n", count($errors)));
     exit(1);
 }
-fwrite(STDOUT, "文档检查通过：链接、结构、裁决表、导航与口径哨兵均完整\n");
+fwrite(STDOUT, "文档检查通过：链接、结构、裁决表、导航、口径哨兵、符号引用与平台矩阵均完整\n");

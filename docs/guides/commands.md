@@ -53,9 +53,13 @@ public function commands(): iterable
 
 public function accelerators(): AcceleratorTable
 {
-    return AcceleratorTable::make()->bind(KeyChord::ctrl('R'), 'showcase.refresh');
+    return AcceleratorTable::make()->bind(KeyChord::ctrl('R'), 'showcase.refresh', '刷新');
 }
 ```
+
+`bind($chord, $command, $label = null)` 的 `$label` 是帮助里的可读名（省略回落命令名）：`shortcutHelp(?OsFamily)` 按标签稳定排出 `[shortcut, label, command]` 行（显示按 `OsFamily` 本地化，macOS 为 ⌘/⌥ 符号）。`resolveShortcut($chord)` 是纯状态解析：`Matched`（命中）、`Conflict`（`Ctrl+Alt` 与 AltGr 输入字符同形，一律不匹配）、`NotAccelerator`（未绑定的普通文本/导航键）、`None`（未绑定的修饰键或 F 键）；`Ctrl+Alt` 双修饰与重复绑定都在 `bind()` 处 Fatal，不静默覆盖。
+
+**边界**：不另设 ShortcutRegistry / owner 作用域 —— 键位只住本表，上下文可用性归 `CommandGate`（同名命令在不同上下文是否可发由门控回答，不由键位回答）。
 
 `ShowcaseCommands` 是具名 `CommandHandler`：只认 `showcase.refresh`，别的名字返回 `false`。handler 需要的平台能力（弹通知、剪贴板、对话框、开模态）由组合根在构造时按需递进去——常见形态是递一个 `Environment`，handler 自己从上面取；它住应用侧，拿门面合法，但具体平台实现仍只出现在 Bootstrap。
 

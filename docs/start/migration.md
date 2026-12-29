@@ -18,7 +18,7 @@
 
 ### 值对象路由取代 `#[Route]` 注解
 
-`#[Route]`、`Drift\Route\`（`RouteCatalog` / `RouteDescriptor`）、`PageRegistry`、`NavigationStack`、`RouteTable::routeArgs()` 均已删除。导航身份由页面静态 `route(): NavItem`（顶级页）与 `Route` 值对象（参数页）声明，栈与守卫由 `Router` 持有，页面清单由 `gen-route-manifest.php` 编译期生成。
+`#[Route]`、`Drift\Route\`（`RouteCatalog` / `RouteDescriptor`）、`PageRegistry`、`NavigationStack`、`RouteTable::routeArgs()` 均已删除。导航身份由页面静态 `route(): NavItem`（顶级页）与 `Route` 值对象（参数页）声明，栈与守卫由 `Router` 持有，页面清单由 `gen-route-manifest.php` 编译期生成。 <!-- doccheck:allow-missing: 迁移说明列出已删除 / 改名的旧 API -->
 
 ```php
 // 旧：注解声明 + 启动期反射
@@ -42,7 +42,7 @@ final class ButtonsPage extends ShowcasePage
 
 ### `paddingOnly()` 没给的边改为 0
 
-`Widget::paddingOnly()` 从"`null` = 保留上一次的那一边"改为"没给的边 = 0"，与 `EdgeInsets::only()` / `Padding::only()` 同口径；参数类型也从 `?float` 变为 `float`（默认 `0.0`）。要一次写全就用它，要合并请显式给值：
+`Widget::paddingOnly()` 从"`null` = 保留上一次的那一边"改为"没给的边 = 0"，与 `EdgeInsets::only()` / `Padding::only()` 同口径；参数类型也从 `?float` 变为 `float`（默认 `0.0`）。要一次写全就用它，要合并请显式给值： <!-- doccheck:allow-missing: 迁移说明列出已删除 / 改名的旧 API -->
 
 ```php
 // 旧：null 保留之前的 8，只把右边改成 2
@@ -54,7 +54,7 @@ $w->paddingOnly(left: 8.0, right: 2.0);
 $w->padding(EdgeInsets::only(left: 8.0, right: 2.0));
 ```
 
-同批修正：`paddingAll()` / `paddingOnly()` 改为经虚方法 `padding()`，`Column` / `Row` / `LazyColumn` / `LazyGrid` / `PopupPanel` 上不再绕过覆写落进 `$mods`（之前 `PopupPanel::paddingAll(8)` 会与默认内距 4 叠加）。`Flex::paddingAll()` 的覆写删除（继承基类同一实现）。
+同批修正：`paddingAll()` / `paddingOnly()` 改为经虚方法 `padding()`，`Column` / `Row` / `LazyColumn` / `LazyGrid` / `PopupPanel` 上不再绕过覆写落进 `$mods`（之前 `PopupPanel::paddingAll(8)` 会与默认内距 4 叠加）。`Flex::paddingAll()` 的覆写删除（继承基类同一实现）。 <!-- doccheck:allow-missing: 迁移说明列出已删除 / 改名的旧 API -->
 
 ### 零窗口后台循环
 
@@ -93,7 +93,7 @@ if (!SingleInstance::claim($platform, 'my-app', $payload)) {
 
 ### `Screen::refreshRate()` 与帧节奏
 
-`Screen` 接口新增 `refreshRate(): ?float`（未知回退 60Hz）；`FrameClock::STALL_MS` 移除，`advance()` 去掉 `$suspendedMs` 参数，原生模态挂起统一走 `noteSuspended()`。自定义 `Screen` 需给出窗口所在显示器的刷新率；`EventLoop` 每秒重查并注入每窗 `FrameClock`，无欠账时只泵 IO / 任务 / 定时器、不产空帧。原生 vsync 未接，当前 120Hz 以内可用。
+`Screen` 接口新增 `refreshRate(): ?float`（未知回退 60Hz）；`FrameClock::STALL_MS` 移除，`advance()` 去掉 `$suspendedMs` 参数，原生模态挂起统一走 `noteSuspended()`。自定义 `Screen` 需给出窗口所在显示器的刷新率；`EventLoop` 每秒重查并注入每窗 `FrameClock`，无欠账时只泵 IO / 任务 / 定时器、不产空帧。原生 vsync 未接，当前 120Hz 以内可用。 <!-- doccheck:allow-missing: 迁移说明列出已删除 / 改名的旧 API -->
 
 ### 动作 wire 从 `uia-*` 改名 `a11y-*`
 
@@ -130,7 +130,7 @@ uia-scroll     → a11y-scroll
 
 第三方 `Canvas` / `RenderSurface` 实现要跟上这些契约变化：
 
-- `RenderDevice` 与 `CanvasSurface::device()` 已删；设备职责合进 `CanvasSurface`，关窗由 `AppShell::willDestroy()` 调 `RenderSurface::release()`。
+- `RenderDevice` 与 `CanvasSurface::device()` 已删；设备职责合进 `CanvasSurface`，关窗由 `AppShell::willDestroy()` 调 `RenderSurface::release()`。 <!-- doccheck:allow-missing: 迁移说明列出已删除 / 改名的旧 API -->
 - `RenderSurface::beginFrame()` 带可选损伤区；`SurfacePresenter::present()` 尾参是物理像素损伤矩形（`null` = 整帧）。
 - `Canvas` 新增 `drawLayer()` / `drawPicture()` / `pushClipRegion()`；`Canvas::capabilities()` 返回按 profile 声明的 `CapabilityTable`。
 

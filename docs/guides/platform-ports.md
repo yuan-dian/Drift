@@ -10,13 +10,64 @@
 - 时间、主题、DPI、剪贴板、托盘、IME 都走端口；平台不支持就返回 `null` 或空，绝不伪造。
 - Win32 最完整；X11 缺 Wayland / per-monitor DPI，macOS 缺材质，两端真机读屏未验。
 
-## 平台现状一览
+## 平台现状
 
-| 平台 | 状态 | T2 入口 | 已知缺口 |
-|---|---|---|---|
-| Win32 x64 | 完整桌面实现 | `drift-build`（增量）+ `probe-window`；发版用 `--full` | 触控 / 笔未做；`tray()` / `notifier()` 已接（`Shell_NotifyIconW`；回调走 `NOTIFYICON_VERSION_4`，Explorer 重启按 `TaskbarCreated` 重加图标；通知走 `NIF_INFO` 气泡，未装托盘时自动补默认图标；托盘右键菜单 `Tray::setMenu()` 走原生 `TrackPopupMenuEx`，设了菜单后右键不再发 `context`）；`Screen::monitors()` 已接（含每屏缩放与可用区） |
-| Linux x64（X11） | 已过公开 CI 端到端门，桌面窗口能力齐全 | `bash probes/linux_x11/build.sh`（Xvfb + fluxbox + xclip + yad + Linux Skia `.a`） | 无 Wayland / per-monitor DPI（每屏一值）；AT-SPI 语义桥已接（dlopen libdbus，真机未验）；IME 走 XIM（回调风格由框架画预编辑串，position 回退系统自绘，提交串已接；surrounding / 选区替换未接）；单实例激活载荷走能力目录 mailbox；全屏 / 置顶 / 单实例锁 / 显示器枚举（含逐屏工作区）/ XDND 文件拖放已接并经门探针验（单实例的跨进程唤起与拖放未真机验证）；系统色靠 HC 兜底配色；材质空实现；剪贴板经 `TARGETS` 枚举可读多格式、写仅 `text/plain`，对话框/托盘/打开地址/系统通知分别依赖 zenity 或 yad、托盘宿主、xdg-open、notify-send（缺失时 `notifier()` 为 `null`）；`fatalBox()` 先写 stderr，有 zenity/xmessage 时再弹助手；托盘右键菜单已接（`Tray::setMenu()` 走 yad 原生菜单 + 桥内 FIFO 回灌；仍是 XEmbed/GtkStatusIcon，无 XEmbed 宿主的桌面不保证图标出现） |
-| macOS arm64（AppKit） | 已过编译 + 真窗口探针门（**未做人工真机验收，不作为稳定平台承诺**） | `bash probes/macos_apple/build.sh`（clang + Objective-C++ + macOS Skia `.a`）+ `probes/macos_apple/app-gate.sh`（hello 编译可达性）；CI 见 `macos-build.yml` | 键位已收口 ⌘/⌃ 分离、方向键名、`⌘←/→` 行首行尾与 `⌥` 特殊字符、`⌃` Emacs 键、编辑动作走 `TextIntent`；`⌃Y` 未接（kill ring）；菜单快捷键按平台显示；渲染已接 Skia CPU 光栅（`CanvasSurface` + `MacosPresenter` 直读 Skia 位图指针，省掉逐像素 swizzle 与 PHP 字符串；`view.image` 仍需复制一份长期持有；不做 Metal 直贴，deps 包未开 Ganesh）；`dialog()` 走同步 `NSOpenPanel` / `NSSavePanel` / `NSAlert`（`runModal`，模态时长入 `consumeModalBlockedMs()`）；`notifier()` 走 `UNUserNotificationCenter`（需 bundle id，裸可执行文件 `notify()` 返回 `false`）；`tray()` 已接 `NSStatusItem + NSMenu` 原生托盘与右键菜单，与 Win32 / X11 共用五键 IR（含框架分配的 `id`）与 `tray` / `tray-menu` 事件；`instanceLock()` 走 `flock` 文件锁 + `NSRunningApplication` 唤起；全屏保存 / 恢复 styleMask 与 frame（`NSApp.presentationOptions` 按窗口引用计数）而非 `toggleFullScreen:`（避免嵌套 runloop）；置顶走 `NSFloatingWindowLevel`；`Screen::monitors()` 读 `NSScreen.screens`；文件拖放走 `NSDraggingDestination`（`text/uri-list` 等价的文件 URL，客户区物理坐标）；IME 的 preedit / commit 已接（`NSTextInputClient` + `firstRectForCharacterRange:`），surrounding / 替换范围未接；`imeCaret()` 已接；`NSAccessibility` 语义桥已接（代理元素，真机未验）；材质空实现；`Wait` 光标回落箭头（macOS 无公开的 busy 光标 API） |
+| 平台 | 状态 | 构建 / 验收入口 |
+|---|---|---|
+| Win32 x64 | 完整桌面实现 | `drift-build`（增量）+ `probe-window`；发版用 `--full` |
+| Linux x64（X11） | 已过公开 CI 端到端门，桌面窗口能力齐全 | `bash probes/linux_x11/build.sh`（Xvfb + fluxbox + xclip + yad + Linux Skia `.a`） |
+| macOS arm64（AppKit） | 已过编译 + 真窗口探针门（**未做人工真机验收，不作为稳定平台承诺**） | `bash probes/macos_apple/build.sh`（clang + Objective-C++ + macOS Skia `.a`）+ `probes/macos_apple/app-gate.sh`（hello 编译可达性）；CI 见 `macos-build.yml` |
+
+## 能力支持矩阵
+
+<!-- platform-matrix:start -->
+
+三态口径：
+
+- **支持**：原生实现符合端口契约；
+- **退化**：可用但有明确让步——依赖外部助手、能力子集或运行时条件（括号注记）；
+- **不支持**：显式 no-op，或端口恒 `null` / 空。
+
+括号里的「真机未验」是验证状态，不改变三态。
+
+| 能力 | Win32 x64 | Linux x64（X11） | macOS arm64（AppKit） | 端口 |
+|---|---|---|---|---|
+| 窗口生命周期（建 / 显 / 隐 / 聚焦 / 关闭守卫 / 销毁） | 支持 | 支持 | 支持 | `Platform::window()` |
+| 全屏 / 最大化 / 最小化 / 置顶 | 支持 | 支持（依赖窗口管理器配合） | 支持 | `WindowHost::setFullscreen()` |
+| 无边框与顶条拖动 | 支持 | 支持（EWMH `_NET_WM_MOVERESIZE`） | 支持 | `WindowHost::setFrameless()` |
+| 标题 / 最小尺寸 / 窗口位置 | 支持 | 支持 | 支持 | `WindowHost::place()` |
+| 多显示器枚举与工作区 | 支持（含每屏缩放与可用区） | 支持（含逐屏工作区） | 支持 | `Screen::monitors()` |
+| DPI 缩放 | 支持（per-monitor） | 退化（每屏一值 `Xft.dpi`） | 支持（per-window） | `Screen::scale()` |
+| 刷新率 | 支持（`EnumDisplaySettingsW`） | 支持（RandR CRTC 估算） | 支持（可变刷新回退 `maximumFramesPerSecond`） | `Screen::refreshRate()` |
+| 系统主题跟随 | 支持（`WM_SETTINGCHANGE`） | 支持（XSettings 每 250ms 轮询 + 环境变量兜底） | 支持（`effectiveAppearance` + 通知） | `Screen::systemTheme()` |
+| 高对比度与系统色 | 支持 | 退化（HC 用兜底配色，无系统色） | 支持（HC 读语义色） | `Screen::appearance()` |
+| 多格式剪贴板 | 支持（`CF_UNICODETEXT` + `CF_HTML`） | 退化（`TARGETS` 读多格式，写仅 `text/plain`） | 支持（`NSPasteboard` String / HTML） | `Platform::clipboard()` |
+| 原生对话框 | 支持 | 退化（zenity / yad 外部进程，缺则 `null`） | 支持（`NSOpenPanel` / `NSSavePanel` / `NSAlert`） | `Platform::dialog()` |
+| 托盘与托盘菜单 | 支持（`Shell_NotifyIconW` + 原生菜单） | 退化（yad + XEmbed 宿主依赖） | 支持（`NSStatusItem` + `NSMenu`） | `Platform::tray()` |
+| 系统通知 | 支持（`NIF_INFO` 气泡） | 退化（`notify-send`，缺则 `null`） | 退化（`UNUserNotificationCenter`，需 bundle id，裸可执行返回 `false`） | `Platform::notifier()` |
+| 外部打开 URL | 支持 | 退化（`xdg-open`，缺则 `null`） | 支持（`NSWorkspace`） | `Platform::launcher()` |
+| IME 组字与提交 | 支持（真机已验） | 退化（XIM；无输入法服务器退回键位表） | 支持（真机未验） | `Platform::imeCaret()` |
+| 无障碍语义桥 | 支持（UIA，真机未验） | 支持（AT-SPI，真机未验） | 支持（NSAccessibility，真机未验） | `WindowHost::pushSemantics()` |
+| 文件拖放 | 支持（`WM_DROPFILES`） | 支持（XDND v5，未真机） | 支持（`NSDraggingDestination`，未真机） | `InputSource` |
+| 单实例与激活载荷 | 支持 | 支持（`flock` + 能力目录 mailbox） | 支持（`flock` + `NSRunningApplication`） | `Platform::instanceLock()` |
+| 窗口材质（透明 / 模糊 / 圆角） | 支持（按 `materialCapabilities()` 能力位，Win10/11 有差） | 不支持（no-op，能力位 0） | 不支持（no-op，能力位 0） | `WindowHost::applyMaterial()` |
+| 光标形状 | 支持 | 支持（标准 cursor font） | 退化（`Wait` 回落箭头） | `WindowHost::setCursor()` |
+| 系统语言 | 支持 | 支持 | 支持 | `Platform::uiLanguages()` |
+| 致命错误框 | 支持（`MessageBoxW`） | 退化（先写 stderr，有 zenity / xmessage 才弹） | 支持（先写 stderr，`NSAlert` 可选） | `Platform::fatalBox()` |
+| 触控 / 笔输入 | 不支持（未实现） | 不支持（未实现） | 不支持（未实现） | — |
+| 零窗口后台循环（托盘常驻） | 支持 | 支持 | 支持 | `WindowSet::background()` |
+
+<!-- platform-matrix:end -->
+
+## 平台细节
+
+> 矩阵只给三态；各平台已接能力与已知缺口的展开备注看下表。
+
+| 平台 | 已知缺口与实现细节 |
+|---|---|
+| Win32 x64 | 触控 / 笔未做；`tray()` / `notifier()` 已接（`Shell_NotifyIconW`；回调走 `NOTIFYICON_VERSION_4`，Explorer 重启按 `TaskbarCreated` 重加图标；通知走 `NIF_INFO` 气泡，未装托盘时自动补默认图标；托盘右键菜单 `Tray::setMenu()` 走原生 `TrackPopupMenuEx`，设了菜单后右键不再发 `context`）；`Screen::monitors()` 已接（含每屏缩放与可用区） |
+| Linux x64（X11） | 无 Wayland / per-monitor DPI（每屏一值）；AT-SPI 语义桥已接（dlopen libdbus，真机未验）；IME 走 XIM（回调风格由框架画预编辑串，position 回退系统自绘，提交串已接；surrounding / 选区替换未接）；单实例激活载荷走能力目录 mailbox；全屏 / 置顶 / 单实例锁 / 显示器枚举（含逐屏工作区）/ XDND 文件拖放已接并经门探针验（单实例的跨进程唤起与拖放未真机验证）；系统色靠 HC 兜底配色；材质空实现；剪贴板经 `TARGETS` 枚举可读多格式、写仅 `text/plain`，对话框/托盘/打开地址/系统通知分别依赖 zenity 或 yad、托盘宿主、xdg-open、notify-send（缺失时 `notifier()` 为 `null`）；`fatalBox()` 先写 stderr，有 zenity/xmessage 时再弹助手；托盘右键菜单已接（`Tray::setMenu()` 走 yad 原生菜单 + 桥内 FIFO 回灌；仍是 XEmbed/GtkStatusIcon，无 XEmbed 宿主的桌面不保证图标出现） |
+| macOS arm64（AppKit） | 键位已收口 ⌘/⌃ 分离、方向键名、`⌘←/→` 行首行尾与 `⌥` 特殊字符、`⌃` Emacs 键、编辑动作走 `TextIntent`；`⌃Y` 未接（kill ring）；菜单快捷键按平台显示；渲染已接 Skia CPU 光栅（`CanvasSurface` + `MacosPresenter` 直读 Skia 位图指针，省掉逐像素 swizzle 与 PHP 字符串；`view.image` 仍需复制一份长期持有；不做 Metal 直贴，deps 包未开 Ganesh）；`dialog()` 走同步 `NSOpenPanel` / `NSSavePanel` / `NSAlert`（`runModal`，模态时长入 `consumeModalBlockedMs()`）；`notifier()` 走 `UNUserNotificationCenter`（需 bundle id，裸可执行文件 `notify()` 返回 `false`）；`tray()` 已接 `NSStatusItem + NSMenu` 原生托盘与右键菜单，与 Win32 / X11 共用五键 IR（含框架分配的 `id`）与 `tray` / `tray-menu` 事件；`instanceLock()` 走 `flock` 文件锁 + `NSRunningApplication` 唤起；全屏保存 / 恢复 styleMask 与 frame（`NSApp.presentationOptions` 按窗口引用计数）而非 `toggleFullScreen:`（避免嵌套 runloop）；置顶走 `NSFloatingWindowLevel`；`Screen::monitors()` 读 `NSScreen.screens`；文件拖放走 `NSDraggingDestination`（`text/uri-list` 等价的文件 URL，客户区物理坐标）；IME 的 preedit / commit 已接（`NSTextInputClient` + `firstRectForCharacterRange:`），surrounding / 替换范围未接；`imeCaret()` 已接；`NSAccessibility` 语义桥已接（代理元素，真机未验）；材质空实现；`Wait` 光标回落箭头（macOS 无公开的 busy 光标 API） |
 
 ## 光栅后端怎么选
 

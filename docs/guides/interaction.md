@@ -37,20 +37,24 @@
 
 ## 键盘六环优先级
 
-`InputRouter::dispatch()` 对 `KeyEvent` 按固定顺序过环，谁先认领谁赢。本表是唯一文档真相，代码真相在同一方法的注释里，由 `InputChainOrderTest` 钉住顺序：
+`InputRouter::dispatch()` 对 `KeyEvent` 按固定顺序过环，谁先认领谁赢。本表是唯一文档真相，代码真相是 `InputRouter::KEY_STAGES` 声明表（`dispatch()` 按表遍历），由 `InputChainOrderTest` 钉住顺序：
 
 | 环 | 内容 | 说明 |
 |---|---|---|
 | Esc | 浮层 / 拖动 / 手势 | 在五环之前拦：浮层开着先关顶层，拖动中取消拖动，竞技场未裁决就丢弃手势意图并吞键（交回加速键会让 `Ctrl+W` 绕过对话框） |
 | ⓪ | 编辑命令 | `Ctrl+C/X/V` 等，要平台剪贴板，只有 App 层拿得到；四条门控任一不满足整族回落 |
 | ① | 焦点链 | `FocusManager::dispatchKey()`：控件的 `keyboard()` 声明者 → `EditableText::handleKey()` |
-| ② | 加速键 | `Application::accelerators()->resolve($chord)`，命中后 `dispatch()` 命令 |
+| ② | 加速键 | `Application::accelerators()->resolveShortcut($chord) === Matched` 才 `dispatch()` 命令；`Ctrl+Alt` 与 AltGr 同形不匹配（`bind` 即 Fatal） |
 | ③ | Enter / Space 激活 | `activateFocused()`，排在加速键之后，应用绑 Enter 可覆盖 |
 | ④ | 上下文菜单键 | `Shift+F10` / 菜单键 `Apps`，与右键同一个 `openContextMenu()` |
 
 焦点控件认不得就返回 false，自然落到下一环；反过来靠逐键白名单必然漏键。`keyboard()` 的回调返回 `KeyResult` 三态：`Handled` 吃掉、`Owned` 不吃但键仍归它、`Declined` 交回框架默认语义。只想认领一两个键的控件用 `Declined` 把其余键还给框架——方向键仍能走几何导航。
 
 方向键在没人认领时是几何导航：把焦点交给该方向上几何最近的可聚焦节点，候选来自可聚焦表而非 Tab 序。`PageUp` / `PageDown` / `Home` / `End` 归滚动容器，接收者由 `ScrollMetrics` 的主轴与视口读数定，焦点为空时取视口面积最大的滚动容器，不猜树序第一个。
+
+## 指针优先级
+
+指针先走三段前导（所有相位都生效）：浮层（模态遮罩 / 拦截区 / 层内派发）→ 指针捕获（捕获期不做命中测试）→ 滚动条（thumb 拖动 / 轨道翻页），再命中测试。**按下**按 `InputRouter::POINTER_PRESS_STAGES` 裁决：右键上下文菜单 → 中键 / 禁用吞掉 → 窗口拖动 → 按下态视觉（不消费）→ `pointer(ownsPress)` 接管 → 手势竞技场（tap / drag / longPress / doubleTap）→ 聚焦并激活。代码真相是 `InputRouter::POINTER_STAGES` / `POINTER_PRESS_STAGES`，顺序由 `InputChainOrderTest` 钉住，让位行为见 `PressClaimTest` / `PointerCaptureTest` / `TitleBarDragTest`。
 
 ## 焦点链与 roving tabindex
 
@@ -109,7 +113,7 @@ private function panel(): \Closure
 
 ## 语义事件
 
-控件用 `Widget::semantics(Role, name, value, enabled)` 声明语义，这是字段赋值不是虚方法覆写；不声明就不进语义树。`SemanticsBuilder` 遍历树收成语义树，`AppShell::pumpSemantics()` 在帧末把扁平快照推给当前平台的 sink（Win32 UIA / macOS NSAccessibility / X11 AT-SPI），没有 sink 就不建、零开销。`Range` 类控件另用 `semanticsRange(float, float)`，与 `semantics()` 正交。
+控件用 `Widget::semantics(Role, name, value, enabled)` 声明语义，这是字段赋值不是虚方法覆写；不声明就不进语义树。`SemanticsBuilder` 遍历树收成语义树，`Application::setSemanticsSink()`（`Window` 装配到 `WindowHost::pushSemantics()`）在帧末把扁平快照推给当前平台的 sink（Win32 UIA / macOS NSAccessibility / X11 AT-SPI），没有 sink 就不建、零开销。`Range` 类控件另用 `semanticsRange(float, float)`，与 `semantics()` 正交。
 
 读屏的"点一下"不是另一条路：`SemanticsInvokeEvent` 进输入队列后，`Application` 在节点中心派发一次合成 tap（必须 `move → down → up` 三件），交回既有输入路由，与鼠标点同路。`SemanticsSetValueEvent` 走 `Application::setSemanticsValue()`：节点几何中心 → `hitTest` → 沿 Element 父链找 `SemanticsValueEditable` → 调控件自己的回写（`onChanged` / `emit`）。`SemanticsExpandEvent` 对应展开折叠。这些事件都带载荷，与主题、失活事件同队同轮循环；三端桥只入队，不在平台回调（COM / AX / D-Bus）里跑 PHP。
 

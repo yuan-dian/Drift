@@ -119,7 +119,7 @@ $this->flow = $this->asyncCommand(fn (array $paths): Future => AsyncScope::task(
 - `await(Future $future, ?callable $onProgress = null)` 成功返回值、失败原样抛异常，于是"第三步失败回退重来"就是普通 `try/catch`。第二个参数是**进度入口**：订阅正确顺序由它保证，不必记 `onProgress()` 的坑。
 - `sleep(int $ms): bool` 必须判返回值。`false` 表示这个作用域没有定时器（`task()` 没给第二参），这一次**没有睡**；在 `while` 里忽略它会退化成零延时重试，一轮一轮发请求且不报错。
 - 取消是往协程投 `AsyncCancelled` 异常，所以 body 里的 `catch (\Throwable)` 会连它一起接住。业务侧写 `catch (AsyncCancelled $e) { throw $e; }` 放在前面；即使忘了，`await()` / `sleep()` 入口也会把取消重新抛出来。
-- `src/Async` 不许依赖 `Drift\Platform`：定时器靠注入。`Environment::delay()` 是组合根递下来的能力（`AsyncScope::task()` 的第二参就是它），控件与命令不自己去拿平台。
+- `src/Async` 不许依赖 `Drift\Platform`：定时器靠注入。延迟能力由组合根注入（`AsyncScope::task()` 的第二参 `$delay` 就是它，通常接 `Environment::after()` 一侧的定时器），控件与命令不自己去拿平台。
 
 用协程体**造命令**时不必再手写 `make()` 包 `task()`：`AsyncCommand::scoped($body, $delay)` 收 `AsyncScope`，忽略命令参数；`scopedArg($body, $delay)` 的 body 多收一个**命令参数**（先参数、后 scope，形如 `fn ($entry, AsyncScope $co)`）。两者都是 `make()` 的加法快捷入口，旧写法照常可用。
 

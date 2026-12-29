@@ -186,7 +186,7 @@ Chrome 能列出"元素上挂了哪些监听器"，因为 DOM 有 `addEventListe
 
 原方案是 `RecordingTransport` 装饰器包住后端、再在 `submitWorker` 两端补同样的记录。实现前核对发现这条路的**写入点有两个**：装饰器覆盖帧内路径，`submitWorker` 里手写的两条记录覆盖 worker 路径。两处写同一套骨架，迟早漂移——而漂移的正好是"上传为什么慢"这类最该被记录的请求。既然 `AsyncHttp::request()` 本来就是两条路径的共同入口，**在门面挂一次**才是单点：
 
-- 发起：`request()` 在校验之后、分流之前调 `Recorder::tapNetworkStart()`，返回 requestId；
+- 发起：`request()` 在校验之后、分流之前调 `Trace::networkStart()`（转发到录制器的 `TraceSink::noteNetworkStart()`），返回 requestId；
 - 结算：给两条路径返回的 Future 挂同一个 `Future::onSettle()` 观察钩子，成功记 status / 字节 / 耗时，失败记失败态；
 - 进度：multipart 的 `onProgress` 只在**根任务**那条 Future 上传播（`then()` 派生链收不到），所以进度观察下推到 `submitWorker()` 内部的根 Future；在派生 Future 上挂只会得到 `derived-chain` 诊断且永远收不到。
 

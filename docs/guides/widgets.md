@@ -111,7 +111,7 @@
 | 视图读一个源 | `Bind::of`（`Readable`）/ `Bind::on`（读方法） | 需要 `BuildContext` 才用 `Bind::make` |
 | 视图读一个列表 | `Each::of` / `Each::on` | 大量行 ⇒ `LazyColumn` |
 | 异步动作（四态 / 去重 / 取消） | `AsyncCommand` | 手写 `bool + error` 三个字段就是第二套簿记 |
-| 协程式异步 | `AsyncScope` + `Future`；造命令用 `AsyncCommand::scoped()` / `scopedArg()` | 别用 `Future::timeout()`；两个入口按 body 的 arity 分，见[异步开发](./async.md#asyncscope把多步流水线写成顺序代码) |
+| 协程式异步 | `AsyncScope` + `Future`；造命令用 `AsyncCommand::scoped()` / `scopedArg()` | 别用 `Future` 级 timeout（没有这个方法）；两个入口按 body 的 arity 分，见[异步开发](./async.md#asyncscope把多步流水线写成顺序代码) |
 | 异步四态视图 | `AsyncView` | 只要一个 loading 态 ⇒ `Spinner`；它不产盒，套 `padding()` 会报错 |
 | 跨进程后台任务 | `NamedJob` + `JobProgress` | 会阻塞 UI 的重活不要留在帧内 |
 | 动画值 | `AnimationController` + `Curve` | 隐式动画 ⇒ `AnimatedBox` / `AnimatedOpacity` |

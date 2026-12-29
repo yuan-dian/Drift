@@ -74,7 +74,7 @@ flowchart LR
 
 框架已经接好线的声明式缝（`overlayPanel()` / `tooltip()`）仍然有效，那些能力不需要门面。
 
-能力**向下传**依旧是显式的：`buildRoot()` 把门面交给根控件，根再交给需要它的子控件。**不做** `BuildContext::environment()` 式向上查找 —— 判据与 `theme()` 不同：主题沿途可能被 `ThemeScope` 覆盖，门面是每窗唯一那一个，藏进上下文只会让"它从哪来"更难查。
+能力**向下传**依旧是显式的：`buildRoot()` 把门面交给根控件，根再交给需要它的子控件。**不做**藏在 `BuildContext` 里的环境向上查找 —— 判据与 `theme()` 不同：主题沿途可能被 `ThemeScope` 覆盖，门面是每窗唯一那一个，藏进上下文只会让"它从哪来"更难查。
 
 **语境值不是门面**：`BuildContext::env()`（locale / 消息表 / 应用自定义）走的是"下行快照 + 按键读取"，与主题同一条管道（`Widget::childContext()`），不是向上查找。区别在于它承载的是**可覆盖的纯值**（`EnvironmentScope` 按键合并一份新快照），而窗口能力门面承载的是**每窗唯一的实现**——后者仍显式传。
 
@@ -104,7 +104,7 @@ flowchart LR
 
 | 机制 | 为什么不做 |
 |---|---|
-| `BuildContext::of` / `InheritedWidget` 式查找 | 环境是只读快照，向上查找破坏单向下行与静态可判定性 |
+| `InheritedWidget` 式向上查找（`BuildContext` 只在构造时收快照） | 环境是只读快照，向上查找破坏单向下行与静态可判定性 |
 | Vue `reactive()` 式读写拦截 | 读**已**自动登记（`Cell` / `Computed` 读点）；不借的是"改属性即追踪"的可变代理 |
 | `v-model` 式双向绑定 | 控件受控，值只由应用改 |
 | CSS 层叠与流式布局 | 布局是 `RenderBox` 约束下行的纯函数结果 |
@@ -124,7 +124,7 @@ flowchart LR
 | 浮层 · 菜单 · 模态 · 快捷消息 | `overlays()`（只读）、`dismissOverlay()`、`overlayFade()`、`showMenu()`、`closeMenu()`（只关菜单层）、`closeAllOverlays()`、`isMenuOpen()`、`showModal()`、`closeModal()`、`isModalOpen()`、`modal()`、`showSnackbar()`、`dismissSnackbar()`、`hasSnackbar()`、`snackbarEntry()`、`snackbarQueueLength()`、`toggleWidgetPanel()` |
 | 拖放 | `drag()`（读面；相位只由 `dispatchInput()` 的指针序列推进，不提供直调起拖 / 移动 / 放下 / 取消的入口） |
 | 异步 · 定时器 · IO | `after()`、`cancelAfter()`、`hasPolledAsync()`、`submit()`、`submitWith()`、`taskHost()`、`io()`、`http()` |
-| 语义与 IME | `setSemanticsSink()`、`semanticsTree()`、`semanticsMode()`、`setSemanticsExpanded()`、`setSemanticsValue()`、`setSemanticsScroll()`、`invokeSemanticsNode()`、`imeCaretRect()` |
+| 语义与 IME | `setSemanticsSink()`、`semanticsTree()`、`a11yAudit()`、`semanticsMode()`、`setSemanticsExpanded()`、`setSemanticsValue()`、`setSemanticsScroll()`、`invokeSemanticsNode()`、`imeCaretRect()` |
 | 量具 · 线程守卫 · 端口 | `frameStats()`、`noteFrameCost()`、`metrics()`、`assertUiThread()`、`uiThreadId()`、`clipboard()` |
 | 调试叠加 | `setDebugHighlight()`、`setDebugOverlay()`、`requestOverlayRepaint()` |
 | 调试拾取 | `setDebugPickArmed()`、`debugPickArmed()` |

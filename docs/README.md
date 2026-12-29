@@ -120,5 +120,5 @@
 3. **正文不写开发史**：日期更新段、分期表、完成记录不进指南与概念页，统一进 CHANGELOG 与裁决索引；裁决号只在解释"为什么"时作溯源引用，不拿来记功。
 4. **不手抄会漂的清单**：判据清单只在 `php bin/drift verify --list`，公开面清单只在 `php tools/lint.php --api`。能力按语义分家、不另建矩阵：ABI 看 `.stub.php`，运行期能力看 `debug capabilities`，平台现状看[平台端口](guides/platform-ports.md)。
 5. **裁决要写失效条件**：写进[裁决索引](decisions/README.md)时同时回答"什么条件下这条结论需要重评"。
-6. **提交前跑文档检查**：`php tools/doccheck.php`。它守链接可达、页面结构、无行号锚点、无旧路径、裁决表完整、导航无孤儿，并阻止开发史回流正文。
+6. **提交前跑文档检查**：`php tools/doccheck.php`。它守链接可达、页面结构、无行号锚点、无旧路径、裁决表完整、导航无孤儿，核对现行文档反引号里的 `Type::member` 符号引用（类在仓库内就必须有该成员；`docs/decisions/` 是历史快照不查；刻意引用已删旧 API 的行尾写 `<!-- doccheck:allow-missing: 理由 -->`）与 `platform-ports.md` 的三态能力矩阵，并阻止开发史回流正文；`php tools/doccheck.php --selftest` 跑两套自测。
 7. **段落要短**：一段只说一件事；超过三句的段落改成要点或表格。长页开头给「速览」（最多三条），不重复正文。
