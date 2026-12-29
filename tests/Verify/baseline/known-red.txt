@@ -1,0 +1,14 @@
+# 已知红注册表 —— 只登记测试自身无法拥有的非确定性（墙钟预算抖动）。
+#
+# 纪律：
+#   * 代码错 / 契约变了必须修，不登记；禁止 #[ignore] / markTestSkipped 藏红。
+#   * 每条必须带原因与追踪卡 [card: <token>]；缺任一项 ⇒ verify 拒绝豁免（fail-closed）。
+#   * --full 跑出 NOW GREEN 时删除对应条目；稳定两轮全量跑绿即应退场。
+#   * 只作用于汇总运行（含分片）里的 PHPUnit unit / feature step；`--step` 单跑原样透传，
+#     lint / apiface / budget / smoke / pages 不豁免。
+#   * 可用环境变量 DRIFT_KNOWN_RED_FILE 覆盖本文件（判据自测 / 本地实验）。
+#
+# 格式：<Class::method> # <reason> [card: <token>]
+# 段：[default] + [linux] / [windows] / [macos]
+#
+# [default]

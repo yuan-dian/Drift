@@ -68,6 +68,15 @@ final class TriageTest extends TestCase
         self::assertCount(1, $t['notMeasured']);
     }
 
+    public function testNormalizePhpunitErrorCodeTwoAsRed(): void
+    {
+        self::assertSame(1, Triage::normalize(2, true), 'PHPUnit 的 2=测试异常，按红计而不是没测到');
+        self::assertSame(2, Triage::normalize(2, false), '探针协议的 2 仍是没测到');
+        self::assertSame(1, Triage::normalize(1, true));
+        self::assertSame(0, Triage::normalize(0, true));
+        self::assertSame(127, Triage::normalize(127, true));
+    }
+
     public function testUnmeasuredRejectsZeroAndRedCodes(): void
     {
         self::assertFalse(Triage::unmeasured(0));

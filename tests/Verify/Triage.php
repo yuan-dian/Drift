@@ -20,6 +20,15 @@ final class Triage
     }
 
     /**
+     * 把外部工具的原始退出码归一到本表三态：PHPUnit 用 `2` 表示测试 error（异常 / 断言外错误），
+     * 与探针协议的 `2 = 没测到` 冲突 —— PHPUnit step 的 2 必须按红（1）记。
+     */
+    public static function normalize(int $code, bool $phpunit): int
+    {
+        return $phpunit && $code === 2 ? 1 : $code;
+    }
+
+    /**
      * @param list<array{exitCode: int}> $results
      * @return array{code: int, failed: list<array{exitCode: int}>, notMeasured: list<array{exitCode: int}>}
      *         `code`：有没测到的 ⇒ 2（不能当验收）；否则有红 ⇒ 1；否则 0。

@@ -26,11 +26,13 @@ declare(strict_types=1);
  *   `cmd.exe` 二次解释（与 `bin/drift` 同法）。
  */
 
+use Drift\Dev\Tests\Verify\KnownRed;
 use Drift\Dev\Tests\Verify\Triage;
 use Drift\Dev\Tests\Verify\VerifyPlan;
 
 require __DIR__ . '/VerifyPlan.php';
 require __DIR__ . '/Triage.php';
+require __DIR__ . '/KnownRed.php';
 
 $root = \dirname(__DIR__, 2);
 $args = \array_slice($argv, 1);
@@ -92,14 +94,27 @@ function verify_missing(string $root, array $command): array
     return $bad;
 }
 
+/** PHPUnit step 才接 JUnit 结构化输出（已知红注册表只覆盖 PHPUnit 用例） */
+function verify_is_phpunit(array $command): bool
+{
+    foreach ($command as $part) {
+        if (\str_contains($part, 'vendor/bin/phpunit') || \basename($part) === 'phpunit') {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 /**
  * 并发跑一组 step：全部起飞后再统一收割，墙钟 = 最慢一条。
  * 输出走非阻塞管道，避免 PHPUnit / smoke 的大输出把管道堵死。
  *
  * @param list<array{id: string, label: string, command: list<string>}> $steps
+ * @param bool $junit 仅已知红注册表非空时要求 PHPUnit 产 JUnit XML（默认空表零开销）
  * @return list<array{id: string, label: string, exitCode: int, stdout: string, stderr: string, durationMs: int}>
  */
-function verify_run_steps(string $root, array $steps): array
+function verify_run_steps(string $root, array $steps, bool $junit = false): array
 {
     // ★ 输出重定向到**临时文件**而不是管道：Windows 上 `stream_set_blocking(false)`
     //   对 proc_open 管道不生效，`stream_get_contents()` 会阻塞到该进程 EOF ⇒
@@ -113,9 +128,18 @@ function verify_run_steps(string $root, array $steps): array
     $live = [];
     foreach ($steps as $s) {
         $t0  = \hrtime(true);
-        $log = $dir . '/' . \preg_replace('/[^A-Za-z0-9_.-]/', '_', $s['id']) . '.log';
+        $key = \preg_replace('/[^A-Za-z0-9_.-]/', '_', $s['id']);
+        $log = $dir . '/' . $key . '.log';
+        $junitFile = null;
+        $command = $s['command'];
+        $isPhpunit = verify_is_phpunit($command);
+        if ($junit && $isPhpunit && !\in_array('--log-junit', $command, true)) {
+            $junitFile = $dir . '/' . $key . '.junit.xml';
+            $command[] = '--log-junit';
+            $command[] = $junitFile;
+        }
         $proc = \proc_open(
-            $s['command'],
+            $command,
             [0 => ['file', 'nul', 'r'], 1 => ['file', $log, 'w'], 2 => ['file', $log, 'a']],
             $pipes,
             $root,
@@ -124,11 +148,11 @@ function verify_run_steps(string $root, array $steps): array
         );
         if (!\is_resource($proc)) {
             $live[] = ['id' => $s['id'], 'label' => $s['label'], 't0' => $t0, 'log' => $log,
-                'handle' => null, 'code' => 127, 'endT' => \hrtime(true)];
+                'junit' => $junitFile, 'phpunit' => $isPhpunit, 'handle' => null, 'code' => 127, 'endT' => \hrtime(true)];
             continue;
         }
         $live[] = ['id' => $s['id'], 'label' => $s['label'], 't0' => $t0, 'log' => $log,
-            'handle' => $proc, 'code' => -1, 'endT' => 0];
+            'junit' => $junitFile, 'phpunit' => $isPhpunit, 'handle' => $proc, 'code' => -1, 'endT' => 0];
     }
 
     // 只轮询进程状态、不碰管道 ⇒ 不会阻塞；durationMs 记「起飞 → 该进程自己结束」，
@@ -162,12 +186,17 @@ function verify_run_steps(string $root, array $steps): array
         // stdout 与 stderr 写进同一个文件：失败详情（PHPUnit / lint 的 stderr）
         // 必须在报告里可见，不值得为了分流再开第二个临时文件。
         $out[] = [
-            'id' => $r['id'], 'label' => $r['label'], 'exitCode' => $r['code'],
+            'id' => $r['id'], 'label' => $r['label'], 'exitCode' => Triage::normalize($r['code'], $r['phpunit']),
             'stdout' => \is_file($r['log']) ? (string) \file_get_contents($r['log']) : '',
             'stderr' => '',
             'durationMs' => (int) \round(($r['endT'] - $r['t0']) / 1e6),
+            'junitXml' => $r['junit'] !== null && \is_file($r['junit'])
+                ? (string) \file_get_contents($r['junit']) : null,
         ];
         @\unlink($r['log']);
+        if ($r['junit'] !== null) {
+            @\unlink($r['junit']);
+        }
     }
     @\rmdir($dir);
 
@@ -277,18 +306,69 @@ foreach ($selected as $id => $s) {
     }
 }
 
+// 已知红注册表先读先校验（畸形立即失败，不先跑完整套）；空表时不产 JUnit。
+$redFile = \getenv('DRIFT_KNOWN_RED_FILE') ?: ($root . '/tests/Verify/baseline/known-red.txt');
+try {
+    $allowed = KnownRed::registry($redFile);
+} catch (\Throwable $e) {
+    \fwrite(STDERR, 'verify: 已知红注册表畸形，拒绝豁免：' . $e->getMessage() . "\n");
+    exit(1);
+}
+$withJunit = $allowed !== [] && $mode !== 'step' && $mode !== 'corpus';
+
 $runSteps = [];
 foreach ($selected as $s) {
     $runSteps[] = ['id' => $s['id'], 'label' => $s['label'], 'command' => $s['command']];
 }
-$results = verify_run_steps($root, $runSteps);
+$results = verify_run_steps($root, $runSteps, $withJunit);
 
-// 单通道 / corpus：输出与退出码原样透传，不做汇总、不归一化。
+// 单通道 / corpus：输出与退出码原样透传，不做汇总、不归一化（不吃 known-red）。
 if ($mode === 'step' || $mode === 'corpus') {
     $r = $results[0];
     \fwrite(STDOUT, $r['stdout']);
     \fwrite(STDERR, $r['stderr']);
     exit($r['exitCode'] === 127 ? 2 : $r['exitCode']);
+}
+
+$redNotes = [];
+if ($allowed !== []) {
+    foreach ($results as &$r) {
+        if (Triage::unmeasured($r['exitCode']) || $r['junitXml'] === null) {
+            continue;
+        }
+        try {
+            $parsed = KnownRed::parseJUnit($r['junitXml']);
+        } catch (\Throwable $e) {
+            if ($r['exitCode'] !== 0) {
+                $redNotes[] = $r['id'] . ': JUnit 解析失败，拒绝豁免（' . $e->getMessage() . '）';
+            }
+            continue;
+        }
+        if ($r['exitCode'] === 0) {
+            // 已绿 step：全量跑时提醒退场（只报真跑了且通过的条目）
+            if ($full) {
+                foreach (KnownRed::judge([], $parsed['passed'], $allowed, true)['nowGreen'] as $g) {
+                    $redNotes[] = 'NOW GREEN: 删除注册表条目 ' . $g;
+                }
+            }
+            continue;
+        }
+        // 进程 / 构建失败（XML 里没有失败用例却非 0）⇒ 不豁免
+        if ($parsed['failed'] === []) {
+            continue;
+        }
+        $verdict = KnownRed::judge($parsed['failed'], $parsed['passed'], $allowed, $full);
+        if ($verdict['ok']) {
+            $r['exitCode'] = 0;
+            $redNotes[] = $r['id'] . ': KNOWN RED ' . \implode(', ', $verdict['knownRed']);
+            foreach ($verdict['nowGreen'] as $g) {
+                $redNotes[] = 'NOW GREEN: 删除注册表条目 ' . $g;
+            }
+        } else {
+            $redNotes[] = $r['id'] . ': 非登记失败 ' . \implode(', ', $verdict['unexpected']);
+        }
+    }
+    unset($r);
 }
 
 // 三态：0 过 / 2 与 127 没测到 / 其余（1、3…）红。口径与理由见 Triage。
@@ -298,7 +378,7 @@ $notMeasured = $triage['notMeasured'];
 $code        = $triage['code'];
 
 if ($json) {
-    echo \json_encode([
+    $payload = [
         'ok'       => $code === 0,
         'layer'    => $layer,
         'tier'     => $tier,
@@ -311,7 +391,11 @@ if ($json) {
             'stdout' => $r['stdout'], 'stderr' => $r['stderr'],
         ], $results),
         'exitCode' => $code,
-    ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) . "\n";
+    ];
+    if ($redNotes !== []) {
+        $payload['knownRedNotes'] = $redNotes;
+    }
+    echo \json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) . "\n";
     exit($code);
 }
 
@@ -331,6 +415,9 @@ if ($failed === [] && $notMeasured === []) {
     echo '  ---  ' . $total . " 项全过 ---\n";
 } else {
     echo '  ---  红 ' . \count($failed) . ' / 没测到 ' . \count($notMeasured) . ' / 共 ' . $total . " 项 ---\n";
+}
+foreach ($redNotes as $note) {
+    echo '        [known-red] ' . $note . "\n";
 }
 if ($mode === 'shard') {
     echo '  ⚠ 分片结果只是增量反馈，不能当验收报告（覆盖率看 --full + corpus）。' . "\n";
