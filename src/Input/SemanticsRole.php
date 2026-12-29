@@ -127,4 +127,22 @@ enum SemanticsRole: string
 
     /** 连续取值（`Slider`）—— value = 「42」这种读数（W8-2） */
     case Slider = 'slider';
+
+    /**
+     * 是否是**交互角色**（可聚焦 / 可操作，读屏要靠可访问名识别）。
+     *
+     * ★ 穷尽 `match` 无 default：新增角色必须在这里归一次类（漏了运行期抛
+     *   `UnhandledMatchError`，不会静默当成结构角色）。
+     *
+     * @api
+     */
+    public function isInteractive(): bool
+    {
+        return match ($this) {
+            self::Button, self::TextField, self::ComboBox, self::Checkbox,
+            self::Radio, self::Switch, self::Slider, self::MenuItem, self::TreeItem => true,
+            self::Scroll, self::Table, self::Tree, self::Row, self::Dialog,
+            self::MenuBar, self::Menu, self::Separator, self::Progress => false,
+        };
+    }
 }

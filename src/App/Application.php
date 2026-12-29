@@ -691,6 +691,19 @@ abstract class Application implements ApplicationHost, FrameDriver
         $this->shell->semantics()->setSink($sink);
     }
 
+    /**
+     * 未命名交互控件审计：返回 `list<array{id:int, role:string, name:string, type:string, element:int}>`。
+     *
+     * `role` 为空 ⇒ 可聚焦但未声明语义（Tab 停靠、读屏看不见；`id`=0，用 `element` 区分实例）；
+     * 否则为交互角色但缺可访问名（`id` 为语义节点 id，`type` 为控件短类名）。
+     *
+     * @return list<array{id:int, role:string, name:string, type:string, element:int}>
+     */
+    public function a11yAudit(): array
+    {
+        return $this->shell->semantics()->audit();
+    }
+
     /** 现建语义树给 dev 内省（A77）；与 UIA 推送同口径，不进每帧、不进证据。 */
     public function semanticsTree(): SemanticsTree
     {

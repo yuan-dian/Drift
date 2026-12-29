@@ -34,13 +34,14 @@ final class ContractTest extends TestCase
             return Text::make('Built')->key('node');
         });
 
+        // `make()` 内部 attach 即跑首帧：builder 已拿到帧给出的真实约束（只 mount 不跑帧时它是空壳）。
         $harness = Harness::make($root);
-        // builder 要帧给出的真实约束；mount 后它还没跑，树里没有这段文本。
-        self::assertCount(0, $harness->find(Finder::text('Built')));
-
-        $harness->pump();
         self::assertCount(1, $harness->find(Finder::text('Built')));
         self::assertNotNull($harness->first(Finder::key('node')));
+
+        // 再推一帧仍稳定（同一棵树不重复展开成两份）。
+        $harness->pump();
+        self::assertCount(1, $harness->find(Finder::text('Built')));
     }
 
     public function testTextFindsButtonLabelThatHasNoTextChild(): void

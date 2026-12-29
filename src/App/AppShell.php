@@ -107,6 +107,12 @@ final class AppShell
     /** 语义树推送与 UIA 动作（一个窗口一份）。 */
     private readonly SemanticsRuntime $semantics;
 
+    /** @var array<string, true> debug 下已报过的未命名交互控件键（同一条只报一次） */
+    private array $a11yReported = [];
+
+    /** 上次审计的（结构 / 内容 / 可聚焦数）签名；空串 = 尚未审过 */
+    private string $a11ySignature = '';
+
     /** 输入模态、点击链、输入时刻与输入编排（一个窗口一份）。 */
     private readonly InteractionRuntime $interaction;
 
@@ -386,6 +392,9 @@ final class AppShell
             $this->overlayHost->onHoverHit($hit);
         });
         $this->focus->collect([$root]);
+        if (Errors::isDebug()) {
+            $this->auditA11y();   // 首帧 audit 早于焦点链建立，这里补审一次
+        }
     }
 
     /**
@@ -808,6 +817,11 @@ final class AppShell
             $this->semantics->pump();
         });
 
+        // debug 下结构变化时审计一次未命名交互控件（release 零成本）。
+        if (Errors::isDebug()) {
+            $this->auditA11y();
+        }
+
         // 放在语义推送之后：语义推送里若改状态，本帧不会再 settle，须算帧外。
         $this->continueFrame($settleSkipBefore, $paintSkipBefore);
         $this->pipeline->endFrame();
@@ -816,6 +830,35 @@ final class AppShell
             FramePhase::end($this->frameTrace);
             $this->frameTrace = null;
         }
+    }
+
+    /** debug 下结构 / 内容 / 可聚焦集合变化时审计一次；同一条只报一次（消失后再现才重报）。 */
+    private function auditA11y(): void
+    {
+        if ($this->focus === null) {
+            return;   // 首帧早于焦点链建立（挂载收尾补审）
+        }
+        $signal = $this->pipeline->structureVersion() . ':' . $this->pipeline->contentVersion()
+            . ':' . \count($this->focus->focusableIds());
+        if ($signal === $this->a11ySignature) {
+            return;
+        }
+        $this->a11ySignature = $signal;
+
+        $seen = [];
+        foreach ($this->semantics->audit() as $row) {
+            $ref = $row['id'] > 0 ? 'id=' . $row['id'] : 'element=' . $row['element'];
+            $key = $row['type'] . ':' . $row['role'] . ':' . $row['name'] . ':' . $ref;
+            $seen[$key] = true;
+            if (isset($this->a11yReported[$key])) {
+                continue;
+            }
+            $what = $row['role'] === ''
+                ? '可聚焦但未声明语义（Tab 能停靠、读屏看不见）'
+                : '交互控件缺少可访问名（role=' . $row['role'] . '）';
+            \error_log('[a11y] ' . $what . ' type=' . $row['type'] . ' ' . $ref);
+        }
+        $this->a11yReported = $seen;
     }
 
     /**

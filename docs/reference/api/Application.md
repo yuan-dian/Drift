@@ -10,7 +10,7 @@
 | 种类 | class |
 | 层 | App |
 | 源文件 | `src/App/Application.php` |
-| 公开成员 | 72（方法 72 · 属性 0 · 常量 0） |
+| 公开成员 | 73（方法 73 · 属性 0 · 常量 0） |
 
 每窗口的根树、帧循环、焦点、输入与浮层住 `AppShell`；本类保留公共
 入口，应用、组合根与测试的调用方式不变。
@@ -30,7 +30,7 @@
 | 线程与 IME | `uiThreadId()` · `assertUiThread()` · `imeCaretRect()` |
 | 子类扩展点 | `buildRoot()`（抽象） · `onCloseRequested()` · `onSystemThemeChanged()` · `onTrayActivated()` |
 
-## 方法（72）
+## 方法（73）
 
 ### `__construct()`
 
@@ -431,6 +431,19 @@ public function setSemanticsSink(callable $sink): void
 ```
 
 注入语义树消费者；不注入 ⇒ 不建语义树。
+
+### `a11yAudit()`
+
+```php
+public function a11yAudit(): array
+```
+
+未命名交互控件审计：返回 `list<array{id:int, role:string, name:string, type:string, element:int}>`。
+
+`role` 为空 ⇒ 可聚焦但未声明语义（Tab 停靠、读屏看不见；`id`=0，用 `element` 区分实例）；
+否则为交互角色但缺可访问名（`id` 为语义节点 id，`type` 为控件短类名）。
+
+**返回** `list<array{id:int, role:string, name:string, type:string, element:int}>`
 
 ### `semanticsTree()`
 

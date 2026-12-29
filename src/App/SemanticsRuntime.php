@@ -9,6 +9,7 @@ use Drift\Input\InputEvent;
 use Drift\Input\PointerEvent;
 use Drift\Input\SemanticsExpandEvent;
 use Drift\Input\SemanticsInvokeEvent;
+use Drift\Input\SemanticsRole;
 use Drift\Input\SemanticsScrollEvent;
 use Drift\Input\SemanticsSetValueEvent;
 use Drift\Input\SemanticsTree;
@@ -73,6 +74,70 @@ final class SemanticsRuntime
     public function tree(): SemanticsTree
     {
         return $this->build($this->host->focus()?->focused());
+    }
+
+    /**
+     * 未命名交互控件审计：返回 `list<array{id:int, role:string, name:string, type:string, element:int}>`。
+     *
+     * ★ 已发布交互角色节点缺名（含空串）：`id` 为语义节点 id，`type` 为控件短类名；禁用控件
+     *   仍会进 UIA 树、读屏仍会念，所以照报（`element` 恒 0）。
+     * ★ 可聚焦却未声明语义：`role` / `name` 为空、`id` 为 0、`type` 为控件短类名、`element` 为
+     *   `spl_object_id`（区分同类的多个控件）；禁用与 `inert()` 子树不报（Tab 不到、读屏不念）。
+     *
+     * @return list<array{id:int, role:string, name:string, type:string, element:int}>
+     */
+    public function audit(): array
+    {
+        $out = [];
+        $tree = $this->build($this->host->focus()?->focused());
+        foreach ($tree->nodes as $node) {
+            $role = SemanticsRole::tryFrom($node->role);
+            if ($role !== null && $role->isInteractive() && $node->name === '') {
+                $out[] = ['id' => $node->id, 'role' => $node->role, 'name' => '', 'type' => $node->type, 'element' => 0];
+            }
+        }
+
+        $focusable = $this->host->focus()?->focusableIds() ?? [];
+        if ($focusable !== []) {
+            foreach ($this->host->treeRoots() as $root) {
+                $this->collectUnpublished($root, $focusable, false, $out);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param array<int, int> $focusable `spl_object_id` ⇒ 1
+     * @param list<array{id:int, role:string, name:string, type:string, element:int}> $out
+     */
+    private function collectUnpublished(Element $el, array $focusable, bool $disabled, array &$out): void
+    {
+        $widget = $el->widget();
+        if ($widget->mods()->inert()) {
+            return;
+        }
+
+        $off = $disabled || $widget->mods()->disabled();
+        if (!$off && isset($focusable[\spl_object_id($el)]) && $widget->semanticsSpec() === null) {
+            $class = \get_class($widget);
+            $pos = \strrpos($class, '\\');
+            $out[] = [
+                'id' => 0,
+                'role' => '',
+                'name' => '',
+                'type' => $pos === false ? $class : \substr($class, $pos + 1),
+                'element' => \spl_object_id($el),
+            ];
+        }
+
+        $count = $el->childCount();
+        for ($i = 0; $i < $count; $i++) {
+            $child = $el->childAt($i);
+            if ($child !== null) {
+                $this->collectUnpublished($child, $focusable, $off, $out);
+            }
+        }
     }
 
     /**
