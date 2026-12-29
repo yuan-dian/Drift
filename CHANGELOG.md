@@ -20,6 +20,8 @@
 
 ## Unreleased
 
+- **tpc / phpx pin 同批升级，修 Windows AOT 的 C2280**：此前 pin 的 phpx `21239324` 在 `typephp_array_write.h` 里把 `ValueCapture` / `ArrayDimAssignment` 按值传给 `typephp_assign_dim` / `typephp_assign_string_dim`，MSVC 因 union 的拷贝构造被隐式删除而报 31 处 `error C2280`（`67d13f17` 起即存在，本轮新增诊断去重再增 2 处）。三平台 workflow 同批升到配对的 `TPC_REF 9a849f44` / `PHPX_REF 0fda55b7`（与编译器 vendor 解析出的 dev-master 一致），新版改按右值引用绑定快照，消除 MSVC 拷贝。
+
 - **CI 判据修复与日志收口**：debug 的 a11y 挂载补审会先建语义树并给节点发号，`PipelineIsolationTest::testSemanticsIdsIssuedFromOwningWindow` 改为清零根 ID 后只手推一次 A 的序列，不再依赖"挂载不建树"的旧前提；`KnownRedTest` 子进程改以 `env=null` 继承父环境并用 `putenv` 传 `DRIFT_KNOWN_RED_FILE`，修 Windows 上拼 `$_ENV + $_SERVER` 致子 PHP curl 启动失败（exit -2）。`verify.php` 新增 `--report=<file>`：完整 JSON 落盘，stdout 只打逐项摘要与失败尾部（30 行 / 4000 字节），`verify.yml` / `release.yml` 从 `--json | tee` 迁到该模式，`--json` 原样保留；`assert-workflows.php` 纳入 `--report` 参数对账，新增 `ReportModeTest`。
 
 - **快捷键边界收口与 AltGr 防护（`AcceleratorTable`；Breaking：`Ctrl+Alt` 组合绑定改 Fatal）**：不另设 ShortcutRegistry / owner 作用域 —— `AcceleratorTable` 继续是唯一「chord → 命令」表，上下文可用性归 `CommandGate`。`bind($chord, $command, $label = null)` 增可选帮助标签，新增 `shortcutHelp(?OsFamily)` 稳定输出 `[shortcut, label, command]` 行（本地化显式收 `OsFamily`）；新增 `ShortcutResolution` 枚举与 `resolveShortcut(KeyChord)` 纯函数（`Matched` / `Conflict` / `NotAccelerator` / `None`），`InputRouter` 加速键阶段改按 `Matched` 派发。`Ctrl+Alt` 与 Windows AltGr 输入字符同形（AltGr+E = €），`bind()` 对 `ctrl && alt` 直接 Fatal（`accel-altgr` 子进程判据）。非拉丁布局：Win32（VK）与 macOS（keyCode 回退）本已按物理位，X11 桥在 `ctrl||alt` 且 keysym 无 ASCII 名时按标准 keycode 表补物理键名（`physicalKeyName`，覆盖 A–Z / 0–9，`BridgeKeyNamesTest` 对账）。判据：`AcceleratorTableTest` 增状态解析、帮助快照与 AltGr Fatal；A303。

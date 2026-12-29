@@ -47,9 +47,9 @@ concurrency:
 env:
   COMPOSER_NO_INTERACTION: 1
   COMPOSER_PROCESS_TIMEOUT: 0
-  # 与 Windows 门同批：本机全量 AOT 验过的 tpc（std::writeBuffer / std::readBuffer）+ phpx；pin 住保证 CI 输入可复现。
-  TPC_REF: b6443e582c6a7aec21f4cdde0bfadfd41e4afcd0
-  PHPX_REF: 2123932404e5772e8952cc8011f3cebce5aee643
+  # 与 Windows 门同批 pin（std::writeBuffer / std::readBuffer、phpx 修 MSVC C2280）；CI 输入可复现。
+  TPC_REF: 9a849f44a80047e448437e27fc553e403ee252d4
+  PHPX_REF: 0fda55b7b948397ebfb78acc17feba4965c9654e
 
 jobs:
   x11-e2e:
