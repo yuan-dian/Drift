@@ -56,10 +56,38 @@ final class Errors
      *
      * ★ 只收这一截后缀：前缀文案与级别是调用方的语义，不在这里决定。
      *   文件名用 `basename` 而非全路径 —— 日志里全路径既长又泄露部署目录。
+     *   AOT release 没有源码跟踪时位置为空，退化回纯消息（不拼 `（:0）`）。
      */
     public static function describe(\Throwable $e): string
     {
-        return sprintf('%s（%s:%d）', $e->getMessage(), basename($e->getFile()), $e->getLine());
+        $location = self::location($e);
+
+        return $location === null ? $e->getMessage() : \sprintf('%s（%s）', $e->getMessage(), $location);
+    }
+
+    /**
+     * 异常的源码位置 `basename:行`；位置不可用（空文件 / 行号 ≤ 0）时返回 null。
+     *
+     * ★ AOT release 默认不生成源码跟踪（`traceDebugInfo` 仅 `--debug` 构建有），
+     *   此时异常对象的 file/line 为空 —— 调用方按 null 处理，不要伪造位置。
+     */
+    public static function location(\Throwable $e): ?string
+    {
+        return self::formatLocation($e->getFile(), $e->getLine());
+    }
+
+    /**
+     * 位置字符串的唯一拼装点（`location` 与测试共用）。
+     *
+     * @internal
+     */
+    public static function formatLocation(string $file, int $line): ?string
+    {
+        if ($file === '' || $line <= 0) {
+            return null;
+        }
+
+        return \basename($file) . ':' . $line;
     }
 
     /**

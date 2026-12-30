@@ -270,6 +270,8 @@ Text::make($ctx->text('my.hello', '你好'))
 | `time.hour` / `.minute` / `.second` | `TimeView` 三列表头 + 格子的无障碍名 | 时 / 分 / 秒 |
 | `modal.close` | `Modal` 右上关闭按钮 | 关闭 |
 | `error.placeholder` | `ErrorPlaceholder`，取 `:message` | `此内容出错：:message` |
+| `error.placeholder.source` | `ErrorPlaceholder` 次行，取 `:source` | `位置：:source` |
+| `error.placeholder.label` | `ErrorPlaceholder` 次行，取 `:label` | `上下文：:label` |
 | `error.unknown` | 错误边界拿不到异常消息时 | 未知错误 |
 | `async.idle` / `.loading` / `.error` / `.retry` | `AsyncView` 三态的默认支 | 尚未加载 / 加载中… / 加载失败 / 重试 |
 | `async.unavailable` | 源返回的不是 `AsyncValue` | 异步状态不可用 |

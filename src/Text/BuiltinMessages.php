@@ -86,6 +86,8 @@ final class BuiltinMessages
 
         // 前缀走占位符：语序在别的语言里会翻过来（`Failed: X` / `X 出错`）
         'error.placeholder' => 'Something went wrong: :message',
+        'error.placeholder.source' => 'Location: :source',
+        'error.placeholder.label' => 'Context: :label',
         'error.unknown' => 'Unknown error',
 
         'modal.close' => 'Close',

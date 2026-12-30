@@ -117,6 +117,18 @@ final class ErrorBoundaryElement extends StatelessElement
         return $this->caught?->getMessage();
     }
 
+    /** 捕获异常的源码位置；位置不可用（AOT release）时为 null */
+    public function caughtSource(): ?string
+    {
+        return $this->caught === null ? null : Errors::location($this->caught);
+    }
+
+    /** 本边界的上下文标签（来自 `ErrorBoundary::make($child, $label)`） */
+    public function caughtLabel(): ?string
+    {
+        return $this->widget instanceof ErrorBoundary ? $this->widget->label() : null;
+    }
+
     private function capture(Throwable $e): void
     {
         $this->caught = $e;
@@ -136,7 +148,9 @@ final class ErrorBoundaryElement extends StatelessElement
     private function swapToPlaceholder(): void
     {
         $message = $this->caught?->getMessage() ?? $this->context->text('error.unknown', '未知错误');
-        $this->updateChildren([ErrorPlaceholder::make($message)]);
+        $source = $this->caughtSource();
+        $label = $this->caughtLabel();
+        $this->updateChildren([ErrorPlaceholder::make($message, $source, $label)]);
         $this->adoptBoxes();
     }
 }

@@ -62,12 +62,41 @@ final class ErrorBoundaryTest extends SmokeTestCase
             '错误边界 · 占位带错误原文（G2：不吞不改写）',
             str_contains((string) $ebCtor->caughtMessage(), 'construct boom'),
         );
+        $source = $ebCtor instanceof ErrorBoundaryElement ? $ebCtor->caughtSource() : null;
+        check(
+            '错误边界 · 捕获记录异常源码位置（文件:行）',
+            $source !== null && preg_match('/^ConstructBoom\.php:\d+$/', $source) === 1,
+            'source=' . var_export($source, true),
+        );
+        $placeholder = $ebCtor->childAt(0)?->widget();
+        check(
+            '错误边界 · 占位透传位置且无标签时为 null',
+            $placeholder instanceof ErrorPlaceholder
+                && $placeholder->source() === $source
+                && $placeholder->label() === null,
+        );
         $ebCtor->effectiveBox()?->layout(BoxConstraints::tight(new Size(240.0, 80.0)));
         check(
             '错误边界 · 占位可布局出墨（Center+Text 真画了东西）',
             inkCount(spinCanvas($ebCtor->effectiveBox(), 240, 80), Color::white()) > 0,
         );
 
+        $this->flushChecks();
+    }
+
+    public function testBoundaryLabelFlowsIntoPlaceholder(): void
+    {
+        $eb = ErrorBoundary::make(ConstructBoom::make(), 'demo')->createElement();
+        $eb->mount(null, smokeContext());
+
+        check(
+            '错误边界 · 标签透传到占位（页面/浮层上下文）',
+            $eb instanceof ErrorBoundaryElement
+                && $eb->hasCaught()
+                && $eb->caughtLabel() === 'demo'
+                && $eb->childAt(0)?->widget() instanceof ErrorPlaceholder
+                && $eb->childAt(0)?->widget()->label() === 'demo',
+        );
         $this->flushChecks();
     }
 

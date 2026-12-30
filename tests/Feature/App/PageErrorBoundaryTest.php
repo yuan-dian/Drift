@@ -49,6 +49,12 @@ final class PageErrorBoundaryTest extends SmokeTestCase
             (string) $caught?->caughtMessage(),
         );
         check('页面边界 · 坏页子树换成占位', $caught?->childAt(0)?->widget() instanceof ErrorPlaceholder);
+        check(
+            '页面边界 · 占位上下文带页面 id',
+            $caught?->caughtLabel() === 'bad'
+                && $caught?->childAt(0)?->widget() instanceof ErrorPlaceholder
+                && $caught?->childAt(0)?->widget()->label() === 'bad',
+        );
         check('页面边界 · 未访问的兄弟页首帧不构建（懒挂载）', $ok->builds === 0, 'builds=' . $ok->builds);
 
         // 切到兄弟页：窗口还活着，且兄弟页只构建一次（不被坏页牵连重建）。

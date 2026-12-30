@@ -71,9 +71,33 @@ final class ErrorsDescribeTest extends SmokeTestCase
     {
         $src = file_get_contents(repoRoot() . '/src/Errors.php');
         check(
-            'Errors.php · 三元组单点在 describe 内',
-            str_contains($src, 'basename($e->getFile())') && str_contains($src, 'function describe('),
+            'Errors.php · 三元组单点在 location 内',
+            str_contains($src, 'basename($file)') && str_contains($src, 'function location('),
             'missing single point',
+        );
+        $this->flushChecks();
+    }
+
+    public function testLocationDegradesWhenFileOrLineUnavailable(): void
+    {
+        $e = new \RuntimeException('x');
+        $loc = Errors::location($e);
+        check(
+            'location · 解释器下给 basename:行',
+            is_string($loc) && preg_match('/^ErrorsDescribeTest\.php:\d+$/', $loc) === 1,
+            'loc=' . var_export($loc, true),
+        );
+        check(
+            'formatLocation · 空文件 → null',
+            Errors::formatLocation('', 0) === null && Errors::formatLocation('', 10) === null,
+        );
+        check(
+            'formatLocation · 行号 ≤ 0 → null',
+            Errors::formatLocation('/a/Foo.php', 0) === null && Errors::formatLocation('/a/Foo.php', -1) === null,
+        );
+        check(
+            'formatLocation · 正常 → basename:行',
+            Errors::formatLocation('/a/b/Foo.php', 12) === 'Foo.php:12',
         );
         $this->flushChecks();
     }

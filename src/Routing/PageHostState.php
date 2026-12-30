@@ -296,7 +296,8 @@ final class PageHostState extends State
             // 默认给每个路由页面套一层边界（A45）：这里而非 Page::host() 才是
             // 页面生命周期的唯一漏斗 —— 缓存与 Offstage 保活都在这里。
             if ($widget instanceof PageHost && $widget->guardsPages()) {
-                $page = ErrorBoundary::make($page);
+                $label = $route instanceof NamedRoute ? $route->id : $key;
+                $page = ErrorBoundary::make($page, $label);
             }
             $this->pages[$key] = $page;
         }

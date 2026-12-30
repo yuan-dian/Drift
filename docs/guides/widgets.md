@@ -102,6 +102,8 @@
 | 通知条 | `Snackbar` | 需要用户决策 ⇒ `Modal` |
 | 页面外壳 | `PageShell` + `AppBar` + `Dock` / `TabView` | 自己拼顶栏会漏掉滚动与安全区 |
 
+> 错误占位：`ErrorPlaceholder` 次行显示 `位置：文件:行` 与 `上下文：页面 id / overlay#编号`；位置来自 `Errors::location()`，AOT release 默认无源码跟踪（`--debug` 构建 / dev 壳 / 解释器有）时只显示消息与上下文。
+
 ### 状态、数据、异步
 
 | 要做什么 | 用 | 别用它 |

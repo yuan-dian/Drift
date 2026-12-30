@@ -40,21 +40,27 @@ final class ErrorBoundary extends RenderBoxWidget
 {
     private readonly Widget $child;
 
-    public function __construct(Widget $child)
+    public function __construct(Widget $child, private readonly ?string $label = null)
     {
         $this->child = $child;
 
         parent::__construct();
     }
 
-    public static function make(Widget $child): self
+    public static function make(Widget $child, ?string $label = null): self
     {
-        return new self($child);
+        return new self($child, $label);
     }
 
     public function child(): Widget
     {
         return $this->child;
+    }
+
+    /** 边界上下文标签（页面 key / 浮层编号），占位次行展示；null = 未提供 */
+    public function label(): ?string
+    {
+        return $this->label;
     }
 
     #[\Override]

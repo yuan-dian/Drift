@@ -75,6 +75,26 @@ final class FrameworkTextTest extends TestCase
         )));
     }
 
+    public function testErrorPlaceholderShowsSourceAndLabel(): void
+    {
+        $widget = ErrorPlaceholder::make('boom', 'Foo.php:12', 'users');
+
+        self::assertSame('Foo.php:12', $widget->source());
+        self::assertSame('users', $widget->label());
+        self::assertSame(
+            ['此内容出错：boom', '位置：Foo.php:12 · 上下文：users'],
+            $this->texts($this->mount($widget, smokeContext())),
+        );
+        self::assertSame(
+            ['Failed: boom', 'Location: Foo.php:12 · Context: users'],
+            $this->texts($this->mount($widget, $this->english([
+                'error.placeholder' => 'Failed: :message',
+                'error.placeholder.source' => 'Location: :source',
+                'error.placeholder.label' => 'Context: :label',
+            ]))),
+        );
+    }
+
     public function testAsyncViewDefaultArmsFollowMessages(): void
     {
         $view = AsyncView::of(

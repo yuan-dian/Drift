@@ -120,6 +120,13 @@ final class OverlayErrorBoundaryTest extends SmokeTestCase
             $badRoot?->childAt(0)?->widget() instanceof ErrorPlaceholder,
         );
         check(
+            '浮层边界 · 占位上下文带浮层编号',
+            $badRoot instanceof ErrorBoundaryElement
+                && $badRoot->caughtLabel() === 'overlay#' . $bad?->id
+                && $badRoot->childAt(0)?->widget() instanceof ErrorPlaceholder
+                && $badRoot->childAt(0)?->widget()->label() === 'overlay#' . $bad?->id,
+        );
+        check(
             '浮层边界 · 兄弟浮层仍健康（隔离粒度是层，不是整栈）',
             $good?->element instanceof ErrorBoundaryElement
                 && !$good->element->hasCaught()

@@ -20,6 +20,8 @@
 
 ## Unreleased
 
+- **错误占位显示异常位置与上下文**：`Errors::location()` 给 `basename:行`（`Errors::formatLocation()` 在文件为空或行号 ≤ 0 时返回 null；`describe()` 无位置时退化回纯消息，不拼 `（:0）`）；`ErrorPlaceholder::make($message, $source = null, $label = null)` 次行按消息表显示 `位置：…` / `上下文：…`（新增内置键 `error.placeholder.source` / `.label`）；`ErrorBoundary::make($child, $label = null)` 透传上下文，`PageHostState` 传页面 id、`OverlayManager` 传 `overlay#<id>`；`ErrorBoundaryElement` 增 `caughtSource()` / `caughtLabel()`。AOT release 默认无源码跟踪（`traceDebugInfo` 仅 `--debug` 生成），位置为 null 时占位只显示消息与上下文；`api-surface.json` 同步。
+
 - **核心审查修复：盒生命周期统一收口、未处理拒绝延后判定、State 定时器清理泄漏与浮层全清复位**：
   - `Element::syncBox()` 成为全仓唯一的盒创建 / 复用收口（`createBox()` / `reuseBox()`，`StatefulElement` 覆写接 State 直产盒）：`StatefulElement` 的旧 `syncBox()` 绕过 `bumpLayoutEpoch` / `noteReplaced` / `bindPipeline` / `bindElement` / `inheritRuntimeState` / `markLayoutDirtyUp` 与方向化修饰，导致顶层 `LiveText` 等 State 叶控件值变后不重排也不重绘、`Spinner` 动画每帧换盒并重排父级、`mount()` 双造盒；现全部走同一协议。新增 `@api` `StatefulWidget::updateRenderObjectFromState()` 做同配置复用判定（`LiveText` / `Image` 实现；`Spinner` 经 `RenderSpinner::setStep()` 就地推进纯绘制步进，`RenderImage::matchesConfiguration()` 供判定）。
   - `Future` 未处理失败判定从「结算瞬间无 `links`」改为**延迟登记**：帧末 / `EventLoop` 每轮 / `Future::flushUnhandled()` 统一报 Fatal，`chain()` 认领即销号；修 `CurlMultiTransport::submit()` 同步 `reject()` 后调用方 `then()->catch()` 被当场误杀（`AsyncHttp` 的 add_handle 失败路径）。
