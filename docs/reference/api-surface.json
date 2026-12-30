@@ -1307,6 +1307,7 @@
         "StatefulWidget": "",
         "StatefulWidget::createRenderObjectFromState()": "public function createRenderObjectFromState(BuildContext $context, State $state): ?RenderBox",
         "StatefulWidget::createState()": "abstract public function createState(): State",
+        "StatefulWidget::updateRenderObjectFromState()": "public function updateRenderObjectFromState(RenderBox $box, BuildContext $context, State $state): bool",
         "StatelessElement": "",
         "StatelessWidget": "",
         "StatelessWidget::build()": "abstract public function build(BuildContext $ctx): Widget",

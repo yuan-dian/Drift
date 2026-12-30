@@ -239,9 +239,17 @@ final class OverlayManager
             $e->element?->unmount();
         }
 
+        // 时序件全复位：未到点的 Tooltip 排期不取消的话，到点还会拿旧目标重新弹出来。
+        if ($this->tooltipTimer !== null) {
+            $this->host->cancelAfter($this->tooltipTimer);
+            $this->tooltipTimer = null;
+        }
+        $this->tooltipTarget = null;
         $this->tooltipEntry = null;
         $this->tooltipShown = false;
+
         $this->snackEntry = null;
+        $this->snackQueue = [];
 
         if ($this->snackTimer !== null) {
             $this->host->cancelAfter($this->snackTimer);

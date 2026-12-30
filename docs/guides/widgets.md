@@ -137,6 +137,8 @@ final class BrandCaption extends StatelessWidget
 
 `createState()` 只在挂载时调一次，更新时 `Element` 复用同一个 `State`。想让 State 读到新描述，在 `State::didUpdateWidget()` 里处理，而不是换一个 State 实例。`StatefulWidget` 还可以覆写 `createRenderObjectFromState()` 直接从 State 产盒，适合"有态、有盒、没有子"的叶子控件；一旦有子就别走这条路，否则子层会被静默丢掉。
 
+这类叶子的盒生命周期也统一走 `Element::syncBox()`（绑定、旧盒失效、损伤与方向化修饰都只有这一条路）：`createRenderObjectFromState()` 只负责造盒，不要在回调里自己绑管线 / 落修饰。配置与 State 都没变时想避免换盒，覆写 `updateRenderObjectFromState()` 做全同判定（`LiveText` / `Image` 已实现；`Spinner` 的步进是纯绘制量，就地在盒上推进而不再每帧换盒重排）。
+
 ## setState 只标脏
 
 `State::setState(callable $change)` 不是"立刻改画面"：它在回调里改字段，然后 `markDirty()` 打脏位，真正的 `build()` 在帧末由 `StatefulElement` 统一做。同一个字段写回原值也应该早退——

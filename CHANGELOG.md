@@ -20,6 +20,13 @@
 
 ## Unreleased
 
+- **核心审查修复：盒生命周期统一收口、未处理拒绝延后判定、State 定时器清理泄漏与浮层全清复位**：
+  - `Element::syncBox()` 成为全仓唯一的盒创建 / 复用收口（`createBox()` / `reuseBox()`，`StatefulElement` 覆写接 State 直产盒）：`StatefulElement` 的旧 `syncBox()` 绕过 `bumpLayoutEpoch` / `noteReplaced` / `bindPipeline` / `bindElement` / `inheritRuntimeState` / `markLayoutDirtyUp` 与方向化修饰，导致顶层 `LiveText` 等 State 叶控件值变后不重排也不重绘、`Spinner` 动画每帧换盒并重排父级、`mount()` 双造盒；现全部走同一协议。新增 `@api` `StatefulWidget::updateRenderObjectFromState()` 做同配置复用判定（`LiveText` / `Image` 实现；`Spinner` 经 `RenderSpinner::setStep()` 就地推进纯绘制步进，`RenderImage::matchesConfiguration()` 供判定）。
+  - `Future` 未处理失败判定从「结算瞬间无 `links`」改为**延迟登记**：帧末 / `EventLoop` 每轮 / `Future::flushUnhandled()` 统一报 Fatal，`chain()` 认领即销号；修 `CurlMultiTransport::submit()` 同步 `reject()` 后调用方 `then()->catch()` 被当场误杀（`AsyncHttp` 的 add_handle 失败路径）。
+  - `State::after()` 改为单一清理闭包 + `pendingAfter` id 集合（触发 / `cancelAfter()` 即清），不再每次排期追加一个 `onDispose` 闭包（长寿命页面此前单调累积）。
+  - `OverlayManager::closeAllOverlays()` 取消未到点的 Tooltip 排期并清 `tooltipTarget` / 排队 `Snackbar`（此前 500ms 内全清后旧提示仍会弹回）。
+  - `Pipeline` 的 `dirtyLayout` / `constraintObservers` / `closeHooks` 改 `spl_object_id` 键映射：去重、注销 O(1)，保持登记顺序。
+
 - **tpc / phpx pin 同批升级，修 Windows AOT 的 C2280**：此前 pin 的 phpx `21239324` 在 `typephp_array_write.h` 里把 `ValueCapture` / `ArrayDimAssignment` 按值传给 `typephp_assign_dim` / `typephp_assign_string_dim`，MSVC 因 union 的拷贝构造被隐式删除而报 31 处 `error C2280`（`67d13f17` 起即存在，本轮新增诊断去重再增 2 处）。三平台 workflow 同批升到配对的 `TPC_REF 9a849f44` / `PHPX_REF 0fda55b7`（与编译器 vendor 解析出的 dev-master 一致），新版改按右值引用绑定快照，消除 MSVC 拷贝。
 
 - **CI 判据修复与日志收口**：debug 的 a11y 挂载补审会先建语义树并给节点发号，`PipelineIsolationTest::testSemanticsIdsIssuedFromOwningWindow` 改为清零根 ID 后只手推一次 A 的序列，不再依赖"挂载不建树"的旧前提；`KnownRedTest` 子进程改以 `env=null` 继承父环境并用 `putenv` 传 `DRIFT_KNOWN_RED_FILE`，修 Windows 上拼 `$_ENV + $_SERVER` 致子 PHP curl 启动失败（exit -2）。`verify.php` 新增 `--report=<file>`：完整 JSON 落盘，stdout 只打逐项摘要与失败尾部（30 行 / 4000 字节），`verify.yml` / `release.yml` 从 `--json | tee` 迁到该模式，`--json` 原样保留；`assert-workflows.php` 纳入 `--report` 参数对账，新增 `ReportModeTest`。

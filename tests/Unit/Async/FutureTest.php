@@ -398,6 +398,102 @@ final class FutureTest extends SmokeTestCase
     }
 
     /**
+     * ★ 回归：后端**同步 reject** 的 task（返回前就失败）后续再挂 `then()->catch()`
+     *   必须能被接住，不能因为"此刻还没 links"当场 Fatal。
+     *
+     * 真实路径：`CurlMultiTransport::submit()` 在 `curl_multi_add_handle` 失败时
+     *   `pending()` 后立刻 `reject()` 再返回，`AsyncHttp::request()` 随后 `then()`。
+     * 另一面：真没人接的失败仍要报（已由 smoke 的 `taskerr` / `allerr` 守）。
+     */
+    public function testSynchronouslyRejectedTaskCanBeCaughtLater(): void
+    {
+        $failed = Future::pending();
+        $failed->reject(new \RuntimeException('同步失败'));
+
+        check(
+            'Future · 同步 reject 的 task 先登记为未处理（不立即 Fatal）',
+            Future::unhandledCount() === 1,
+            'unhandled=' . Future::unhandledCount(),
+        );
+
+        $caught = null;
+        $failed->then(static fn(mixed $v): mixed => $v)->catch(function (\Throwable $e) use (&$caught): void {
+            $caught = $e;
+        });
+        check(
+            'Future · 同步 reject 后挂 then()->catch() 能接住',
+            $caught instanceof \RuntimeException && $caught->getMessage() === '同步失败',
+        );
+        check(
+            'Future · 认领后延迟登记清空（flush 不再 Fatal）',
+            Future::unhandledCount() === 0,
+            'unhandled=' . Future::unhandledCount(),
+        );
+
+        // 聚合器同样：入参是已 reject 的 task，按失败传播且可 catch
+        $task = Future::pending();
+        $task->reject(new \RuntimeException('组里同步坏'));
+        $allCaught = null;
+        Future::all([$task])->catch(function (\Throwable $e) use (&$allCaught): void {
+            $allCaught = $e;
+        });
+        check(
+            'Future::all · 入参是已 reject 的 task ⇒ 聚合体可 catch（不 Fatal）',
+            $allCaught instanceof \RuntimeException && $allCaught->getMessage() === '组里同步坏',
+        );
+        check('Future · 全部认领后无延迟未处理项', Future::unhandledCount() === 0);
+
+        Future::flushUnhandled(); // 不应触发 Fatal：空表直接返回
+    }
+
+    /**
+     * ★ 聚合器在"入参已 reject"时构造期就结算了；`task` 标记是接线之后才补上的。
+     *   补标记时必须补记未处理，否则调用方漏 `catch()` 会静默吞掉失败（G2 反面）。
+     */
+    public function testAllAndRaceOverAlreadyRejectedTaskRegisterUnhandled(): void
+    {
+        $task = Future::pending();
+        $task->reject(new \RuntimeException('已失败任务'));
+
+        $all = Future::all([$task]);
+        check(
+            'Future::all · 入参已 reject 且调用方未 catch ⇒ 进入未处理登记',
+            Future::unhandledCount() === 1,
+            'unhandled=' . Future::unhandledCount(),
+        );
+        $caught = null;
+        $all->catch(function (\Throwable $e) use (&$caught): void {
+            $caught = $e;
+        });
+        check(
+            'Future::all · 之后挂 catch 可接住并销号',
+            $caught instanceof \RuntimeException && $caught->getMessage() === '已失败任务'
+                && Future::unhandledCount() === 0,
+            'caught=' . ($caught === null ? 'null' : $caught->getMessage()) . ' unhandled=' . Future::unhandledCount(),
+        );
+
+        $task2 = Future::pending();
+        $task2->reject(new \RuntimeException('race 已失败任务'));
+        $winner = Future::race([$task2]);
+        check(
+            'Future::race · 入参已 reject 且未 catch ⇒ 进入未处理登记',
+            Future::unhandledCount() === 1,
+            'unhandled=' . Future::unhandledCount(),
+        );
+        $caught2 = null;
+        $winner->catch(function (\Throwable $e) use (&$caught2): void {
+            $caught2 = $e;
+        });
+        check(
+            'Future::race · 之后挂 catch 可接住并销号',
+            $caught2 instanceof \RuntimeException && $caught2->getMessage() === 'race 已失败任务'
+                && Future::unhandledCount() === 0,
+        );
+
+        Future::flushUnhandled();
+    }
+
+    /**
      * `allSettled`：**每条各自成败**，结果按入参键序；一条失败不取消兄弟。
      *
      * ★ 与 `testAllCancelsTheRestOnFailure()` 是同一条场景的**相反判据** ——

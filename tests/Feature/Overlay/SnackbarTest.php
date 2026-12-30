@@ -247,4 +247,32 @@ final class SnackbarTest extends SmokeTestCase
             'has=' . ($app->hasSnackbar() ? 'yes' : 'no'),
         );
     }
+
+    public function testCloseAllOverlaysClearsSnackbarQueue(): void
+    {
+        $app = $this->boot();
+        $c = $this->constraints();
+        $app->frame(1000.0, $c);
+        $app->push(Snackbar::make('第一条'));
+        $app->push(Snackbar::make('第二条'));
+        check(
+            'Snackbar · 两条入队（第一条在显示、第二条排队）',
+            $app->hasSnackbar() && $app->snackbarQueueLength() === 1,
+            'has=' . ($app->hasSnackbar() ? 'yes' : 'no') . ' queue=' . $app->snackbarQueueLength(),
+        );
+
+        $app->closeAllOverlays();
+        check(
+            'Snackbar · closeAllOverlays 同时清当前条与排队队列',
+            !$app->hasSnackbar() && $app->snackbarQueueLength() === 0 && $app->snackbarEntry() === null,
+            'has=' . ($app->hasSnackbar() ? 'yes' : 'no') . ' queue=' . $app->snackbarQueueLength(),
+        );
+
+        $app->frame(1500.0, $c);
+        check(
+            'Snackbar · 全清后不再被旧定时器 / 队列复活',
+            !$app->hasSnackbar() && $app->snackbarQueueLength() === 0,
+            'has=' . ($app->hasSnackbar() ? 'yes' : 'no') . ' queue=' . $app->snackbarQueueLength(),
+        );
+    }
 }

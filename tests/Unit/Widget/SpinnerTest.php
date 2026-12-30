@@ -145,7 +145,7 @@ final class SpinnerTest extends SmokeTestCase
         );
     }
 
-    // ③ 相位：tick 只标脏 ⇒ 帧末重建 ⇒ 换新盒、相位 +1、墨变
+    // ③ 相位：tick 只标脏 ⇒ 帧末重建 ⇒ 复用盒就地推进 step、墨变
     public function testTickAndFrameRebuild(): void
     {
         $root = $this->mountSpinner(40.0);
@@ -168,8 +168,8 @@ final class SpinnerTest extends SmokeTestCase
         $frame->run($root, BoxConstraints::tight(new Size(200.0, 200.0)), 16.0);
         $box2 = $root->effectiveBox();
         check(
-            'Spinner · 帧末重建后换成新盒',
-            $box2 !== $box && $box2 instanceof RenderSpinner,
+            'Spinner · 帧末重建复用同一盒（只推进绘制步进，不换盒不重排父级）',
+            $box2 === $box && $box2 instanceof RenderSpinner,
         );
         check('Spinner · 相位前进一步（step 0 → 1）', $state instanceof SpinnerState && $state->step() === 1);
         check(

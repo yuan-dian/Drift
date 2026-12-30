@@ -319,7 +319,9 @@ final class Pipeline
 
     /**
      * 关闭时要跑的清场钩子（`onClose()` 登记，`close()` 跑完即清）。
-     * @var list<array{source: object, hook: \Closure}>
+     * 键 = `spl_object_id($source)`：同一对象只占一位（O(1) 去重），值序 = 登记序。
+     *
+     * @var array<int, array{source: object, hook: \Closure}>
      */
     private array $closeHooks = [];
 
@@ -483,14 +485,13 @@ final class Pipeline
             return;
         }
 
-        foreach ($this->closeHooks as $registered) {
-            if ($registered['source'] === $source) {
-                // 首次那条继续用：每次 push / submit 都追加一条，会让关闭时跑 N 遍同样的清扫。
-                return;
-            }
+        $key = \spl_object_id($source);
+        if (isset($this->closeHooks[$key])) {
+            // 首次那条继续用：每次 push / submit 都追加一条，会让关闭时跑 N 遍同样的清扫。
+            return;
         }
 
-        $this->closeHooks[] = ['source' => $source, 'hook' => \Closure::fromCallable($hook)];
+        $this->closeHooks[$key] = ['source' => $source, 'hook' => \Closure::fromCallable($hook)];
     }
 
     /** @internal 见 {@see self::close()} */
@@ -601,7 +602,7 @@ final class Pipeline
      * 语义在 `Drift\Widget\ConstraintObserver`，`Frame` 侧做 `instanceof` 过滤。
      * 表通常为空（只有 `LayoutBuilder` / 按尺寸分支的容器在里）。
      *
-     * @var list<object>
+     * @var array<int, object> 键 = `spl_object_id` ⇒ 去重 / 注销 O(1)（保持登记序）
      */
     private array $constraintObservers = [];
 
@@ -611,11 +612,7 @@ final class Pipeline
      */
     public function addConstraintObserver(object $observer): void
     {
-        if (\in_array($observer, $this->constraintObservers, true)) {
-            return;
-        }
-
-        $this->constraintObservers[] = $observer;
+        $this->constraintObservers[\spl_object_id($observer)] = $observer;
     }
 
     /**
@@ -624,12 +621,7 @@ final class Pipeline
      */
     public function removeConstraintObserver(object $observer): void
     {
-        $at = \array_search($observer, $this->constraintObservers, true);
-        if ($at === false) {
-            return;
-        }
-
-        \array_splice($this->constraintObservers, $at, 1);
+        unset($this->constraintObservers[\spl_object_id($observer)]);
     }
 
     /**
@@ -638,7 +630,7 @@ final class Pipeline
      */
     public function constraintObservers(): array
     {
-        return $this->constraintObservers;
+        return \array_values($this->constraintObservers);
     }
 
     /** @internal 夹具用：登记表必须被注销干净（不泄漏） */
@@ -746,7 +738,7 @@ final class Pipeline
      * 待局部重排的重排边界（`RenderBox` 登记，`RenderBox::flushDirtyLayout()` 消费）。
      * Core 不依赖 Layout ⇒ 存 `object`，消费侧 `instanceof RenderBox` 过滤。
      *
-     * @var list<object>
+     * @var array<int, object> 键 = `spl_object_id` ⇒ 登记 / 撤回 O(1)（保持登记序）
      */
     private array $dirtyLayout = [];
 
@@ -756,18 +748,13 @@ final class Pipeline
      */
     public function noteLayoutDirty(object $box): void
     {
-        if (!\in_array($box, $this->dirtyLayout, true)) {
-            $this->dirtyLayout[] = $box;
-        }
+        $this->dirtyLayout[\spl_object_id($box)] = $box;
     }
 
     /** @internal 盒被替换：撤掉它之前登记的脏项 */
     public function forgetLayoutDirty(object $box): void
     {
-        $at = \array_search($box, $this->dirtyLayout, true);
-        if ($at !== false) {
-            \array_splice($this->dirtyLayout, $at, 1);
-        }
+        unset($this->dirtyLayout[\spl_object_id($box)]);
     }
 
     /** @internal 有没有待局部重排的边界（`Frame` 判"要不要进 layout"） */
@@ -784,7 +771,7 @@ final class Pipeline
      */
     public function takeDirtyLayout(): array
     {
-        $list = $this->dirtyLayout;
+        $list = \array_values($this->dirtyLayout);
         $this->dirtyLayout = [];
 
         return $list;

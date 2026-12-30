@@ -42,6 +42,19 @@ final class RenderImage extends RenderBox
     ) {
     }
 
+    /** 新配置与本盒是否等价（句柄身份 / 适配 / 请求尺寸） */
+    public function matchesConfiguration(
+        ImageHandle $image,
+        ImageFit $fit,
+        float $requestedWidth,
+        float $requestedHeight,
+    ): bool {
+        return $this->image === $image
+            && $this->fit === $fit
+            && $this->requestedWidth === $requestedWidth
+            && $this->requestedHeight === $requestedHeight;
+    }
+
     protected function performLayout(BoxConstraints $constraints): Size
     {
         $w = $this->naturalWidth();

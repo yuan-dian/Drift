@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Drift\Widget;
 
+use Drift\Layout\RenderBox;
+
 /**
  * `StatefulWidget` 的 Element。
  *
@@ -53,32 +55,41 @@ final class StatefulElement extends Element
     }
 
     /**
-     * 造盒：**先问 State，再走基座**。
+     * 造盒：**先问 State，再走基座**（换盒收口仍由基类 `Element::syncBox()` 负责）。
      *
-     * @internal 由 `Element::mount()` / `syncChildren()` 调
+     * @internal
      */
     #[\Override]
-    protected function syncBox(): void
+    protected function createBox(): ?RenderBox
     {
-        $box = null;
         $state = $this->state;
         $widget = $this->widget;
         if ($state !== null && $widget instanceof StatefulWidget) {
             $box = $widget->createRenderObjectFromState($this->context, $state);
-        }
+            if ($box !== null) {
+                $this->boxFromState = true;
 
-        if ($box !== null) {
-            $this->box = $box;
-            $this->boxFromState = true;
-            // `setMods()` 不能省：少了它 `Spinner->padding(8)` 的修饰无处可去。
-            $box->setCursor($widget->cursorShape());
-            $box->setMods($widget->mods());
-
-            return;
+                return $box;
+            }
         }
 
         $this->boxFromState = false;
-        parent::syncBox();
+
+        return parent::createBox();
+    }
+
+    /** 既有盒是否与当前 State / 描述等价（State 叶控件实现 `updateRenderObjectFromState()`） */
+    #[\Override]
+    protected function reuseBox(): bool
+    {
+        $box = $this->box;
+        $state = $this->state;
+        $widget = $this->widget;
+        if ($box !== null && $this->boxFromState && $state !== null && $widget instanceof StatefulWidget) {
+            return $widget->updateRenderObjectFromState($box, $this->context, $state);
+        }
+
+        return parent::reuseBox();
     }
 
     #[\Override]
@@ -100,11 +111,11 @@ final class StatefulElement extends Element
             return; // 未挂载：没有 State 就没有子层
         }
 
-        // 叶子：只换盒，不产子、不调 build()；盒里带 State 当前值。
+        // 叶子：State 直产盒，不产子、不调 build()；盒里带 State 当前值。
         // `consumeDirty()`（上面那句）不能省，否则 settle() 的重建判据永远为真。
         if ($this->boxFromState) {
-            // 叶子不调 noteRebuilt()：rebuiltCount 量的是 build 次数，叶子只换盒不跑 build。
-            // LiveTextTest 钉住"值变零重建"，加计数会让它误判成走了通用 build 路径。
+            // 叶子不调 noteRebuilt()：rebuiltCount 量的是 build 次数，叶子只换盒 / 就地推进盒
+            // 不跑 build。LiveTextTest 钉住"值变零重建"，加计数会误判成走了通用 build 路径。
             $this->syncBox();
 
             return;

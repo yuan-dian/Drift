@@ -32,9 +32,29 @@ final class RenderSpinner extends RenderBox
 
     public function __construct(
         private readonly float $diameter,
-        private readonly int $step,
+        private int $step,
         private readonly Color $color,
     ) {
+    }
+
+    /** 配置是否等价（直径 + 颜色）。步进是纯绘制量，走 `setStep()` 就地推进。 */
+    public function matchesConfiguration(float $diameter, Color $color): bool
+    {
+        return $this->diameter === $diameter && $this->color->equals($color);
+    }
+
+    /**
+     * 推进步进（只影响绘制，不重排）：变了才标重绘。
+     * 动画每帧只换这一步，不换盒 ⇒ 不触发父级重排。
+     */
+    public function setStep(int $step): void
+    {
+        if ($this->step === $step) {
+            return;
+        }
+
+        $this->step = $step;
+        $this->markPaintChanged();
     }
 
     protected function performLayout(BoxConstraints $constraints): Size

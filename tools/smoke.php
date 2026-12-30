@@ -296,6 +296,8 @@ if (str_starts_with($caseArg, '--case=')) {
         Future::all([$task])->then(function (array $values): void {
         });
         $task->reject(new RuntimeException('组里的任务失败了，没人接'));
+        // 裸脚本不经帧 / 事件循环 ⇒ 显式收口未处理失败判定（见 Future::flushUnhandled）。
+        Future::flushUnhandled();
     }
 
     if ($case === 'constraints') {

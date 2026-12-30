@@ -93,6 +93,8 @@ final class FetchUsersJob implements NamedJob, TimedJob
 
 **任务失败没人 `catch()` 会走 Fatal 序列**：失败被吞掉的表现是界面永远转圈且不报错。提交与挂回调写在同一同步块里就能满足。判"没人接"只看链末端，因此 `$f->then($ok)->catch($err)` 是**一条链**，不要写成 `$f->then($ok); $f->catch($err);`（后者派生出一条没人接的失败链）。
 
+未处理判定**不在结算那一瞬**执行：task 失败且此刻无回调时先登记，由帧末 / `EventLoop` 每轮统一报（裸脚本不经帧与事件循环时显式调 `Future::flushUnhandled()`）。因此"后端同步 reject 返回、调用方随后再挂 `catch()`"（例如 `CurlMultiTransport::submit()` 的 add_handle 失败）能被正常接住，不再被误判为无人处理。
+
 - `Future::resolved()` / `rejected()` 造的是**值**，不是任务；只有 `pending()` 造的（及从中链出的）才在"没人接"时喊。
 - `Future::all($futures)`：全部成功才算成功，结果按**入参键序**返回；任一条失败则其余被取消；空数组立刻成功为 `[]`。
 - `Future::allSettled()`：各自成败，元素含 `ok` / `value` / `error`（消息字符串）/ `code`，永不失败。

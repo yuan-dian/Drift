@@ -6,6 +6,7 @@ namespace Drift\App;
 use Drift\Debug\Trace;
 
 use Drift\App\Io\IoPoller;
+use Drift\Async\Future;
 use Drift\Commands\CommandArg;
 use Drift\Commands\CommandHandler;
 use Drift\Commands\CommandRouter;
@@ -472,6 +473,7 @@ final class AppShell
                 $this->pipeline->scheduleNextFrame();
             }
 
+            Future::flushUnhandled();
             $this->pipeline->endFrame();
         });
     }
@@ -733,6 +735,7 @@ final class AppShell
 
             // 动画与 `after()` 照常推进，故续跑判据照样要跑，否则最小化期间动画停在半路。
             $this->continueFrame($settleSkipBefore, $paintSkipBefore);
+            Future::flushUnhandled();
             $this->pipeline->endFrame();
 
             if ($this->frameTrace !== null) {
@@ -824,6 +827,7 @@ final class AppShell
 
         // 放在语义推送之后：语义推送里若改状态，本帧不会再 settle，须算帧外。
         $this->continueFrame($settleSkipBefore, $paintSkipBefore);
+        Future::flushUnhandled();
         $this->pipeline->endFrame();
 
         if ($this->frameTrace !== null) {
@@ -880,6 +884,7 @@ final class AppShell
         Pipeline::scoped($this->pipeline, function () use ($timestampMs): void {
             $this->lastTimestampMs = $timestampMs;
             $this->runPumps($timestampMs, false);
+            Future::flushUnhandled();
         });
     }
 

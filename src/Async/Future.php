@@ -48,6 +48,19 @@ final class Future
      */
     private bool $task = false;
 
+    /**
+     * 延迟判定的未处理失败：`task` 且在 reject 时刻没有 `$links` 的节点。
+     * 键 = `spl_object_id`，值 = `[Future, \Throwable]`。
+     *
+     * ★ 不能看"结算那一瞬的 links"：后端可能在返回 Future 之前就同步 reject
+     *   （`CurlMultiTransport::submit()` 的 add_handle 失败），调用方的 `.catch()`
+     *   还没挂上。登记后由帧末 / 事件循环每轮 / `flushUnhandled()` 统一判定
+     *   （与 Dart / Node 的 unhandledRejection 同口径）；`chain()` 认领即销号。
+     *
+     * @var array<int, array{0: self, 1: \Throwable}>
+     */
+    private static array $unhandled = [];
+
     /** 由 `chain()` 派生出来的节点 —— 进度只喂根任务，挂在这里的 sink 收不到 */
     private bool $derived = false;
 
@@ -358,6 +371,43 @@ final class Future
     }
 
     /**
+     * 报告仍未被任何 `catch()` 认领的失败任务（Fatal）。
+     *
+     * 自动调用于 `AppShell::frame()` / `pump()` / `tickBackground()` 与
+     * `EventLoop::run()` 每轮；不经事件循环的裸脚本（测试 / 工具）显式调一次即可。
+     * 已被 `chain()` 认领的节点在 `chain()` 处销号，不会重复报。
+     *
+     * @internal 事件循环 / 测试 / 工具的收口点
+     */
+    public static function flushUnhandled(): void
+    {
+        if (self::$unhandled === []) {
+            return;
+        }
+
+        $pending = self::$unhandled;
+        self::$unhandled = [];
+
+        foreach ($pending as $entry) {
+            $future = $entry[0];
+            $error = $entry[1];
+            if ($future->state === self::REJECTED && !$future->cancelled && $future->links === [] && $future->task) {
+                Errors::report(\sprintf(
+                    '异步任务失败且没有 catch() —— %s: %s',
+                    \get_class($error),
+                    $error->getMessage(),
+                ));
+            }
+        }
+    }
+
+    /** @internal 判据用：延迟登记里还有几条未处理失败 */
+    public static function unhandledCount(): int
+    {
+        return \count(self::$unhandled);
+    }
+
+    /**
      * `all()` / `race()` 的共同前置：校验 + 收集 + 有没有真任务。
      *
      * 键必须原样保留（`all()` 按入参键序返回）；`$anyTask` 只看入参本身。
@@ -458,8 +508,9 @@ final class Future
 
         // 标记放在**接线之后**：入参若在 `all()` 之前就已失败，聚合体在接线时
         //   当场结算 —— 那一刻调用方还不可能挂过 `catch()`，当场喊 Fatal 是误报。
-        //   "挂了 `then` 却没人接失败"仍然会喊（标记由链末端继承）。
+        //   结算完成后再补记未处理（调用方之后挂 `catch()` 会在 `chain()` 处销号）。
         $all->task = $anyTask;
+        $all->noteUnhandledIfTask();
 
         return $all;
     }
@@ -555,8 +606,9 @@ final class Future
             });
         }
 
-        // 同 `all()`：标记在接线之后（构造期结算不喊，之后没人接才喊）
+        // 同 `all()`：标记在接线之后补记未处理（构造期结算不立即喊，调用方仍可 catch）
         $winner->task = $anyTask;
+        $winner->noteUnhandledIfTask();
 
         return $winner;
     }
@@ -601,8 +653,9 @@ final class Future
     /**
      * 内部结算为失败（`reject()` 与链上传播的唯一落点）。
      *
-     * 喊 Fatal 的判据只有两个：**`$links === []`（没人挂过任何回调）** 且
-     *   **`$this->task`**。链式传播不会重复喊，因为中间节点必然有 `$links`。
+     * 无人接管的判据仍是 **`$links === []` 且 `$this->task`**，但报告推迟到
+     * `flushUnhandled()`（帧末 / 事件循环每轮）：同步 reject 之后调用方仍有机会挂
+     * `catch()`，`chain()` 一挂上就销号。
      */
     private function rejectCore(\Throwable $error): void
     {
@@ -616,16 +669,11 @@ final class Future
         $links = $this->links;
         $this->links = [];
 
-        // 判"有没有人接"要看**整条链**：`$f->then($ok)->catch($err)` 里 `$f` 没有
-        //   err 处理器，但错误会传到下游由 `catch` 接住 —— 只看直连会把正常链判成
-        //   事故。⇒ 判据是"链的末端没人接"，由末端自己判，天然只喊一次。
-        // 只有任务才喊：值在构造那一瞬 `$links` 必然为空。
+        // 判"有没有人接"**不能**看此刻的 links：后端可能在返回 Future 前就同步 reject，
+        //   调用方的 catch() 还没挂上（先登记、帧末再判，见 $unhandled 注释）。
+        // 只有任务才登记：值（rejected() 等）构造即结算、links 必然为空，不该喊。
         if ($links === [] && $this->task) {
-            Errors::report(\sprintf(
-                '异步任务失败且没有 catch() —— %s: %s',
-                \get_class($error),
-                $error->getMessage(),
-            ));
+            self::$unhandled[\spl_object_id($this)] = [$this, $error];
         }
 
         // 同 resolve()：观察者在 links 之前，失败也要记结算（否则失败的请求永远挂在途）。
@@ -636,9 +684,25 @@ final class Future
         }
     }
 
+    /** 结算后才补上 `task` 标记（`all()` / `race()` 接线之后）：仍无人接 ⇒ 登记未处理 */
+    private function noteUnhandledIfTask(): void
+    {
+        if ($this->task
+            && $this->state === self::REJECTED
+            && !$this->cancelled
+            && $this->links === []
+            && $this->error !== null) {
+            self::$unhandled[\spl_object_id($this)] = [$this, $this->error];
+        }
+    }
+
     /** 挂一条链（`then` / `catch` 的唯一落点） */
     private function chain(?\Closure $ok, ?\Closure $err): self
     {
+        // 有人往本节点挂链 ⇒ 未处理失败的责任移交下游：`catch()` 会消费错误，
+        //   `then()` 传播到 `$next` 时若仍无人接，那里会重新登记。
+        unset(self::$unhandled[\spl_object_id($this)]);
+
         // 取消要回到上游：链上每个节点都不是任务的持有者，真正的活在上游的根上。
         $parent = $this;
         $next = new self(static function () use ($parent): void {
@@ -725,6 +789,9 @@ final class Future
     /** 把本 Future 的结算原样转给 `$next`（摊平用；已结算则立刻转） */
     private function forwardTo(self $next): void
     {
+        // 摊平是把本节点的失败转交给 `$next` ⇒ 本节点不再算未处理（同上个认领点）。
+        unset(self::$unhandled[\spl_object_id($this)]);
+
         // 摊平 ⇒ 取消的**目标要改指内层**：`then` 的回调返回另一条 Future 时，
         //   真正在跑的是它，而外层此刻已结算（钩子空转）。此刻 `$next` 还没交回给
         //   调用方，覆盖是安全的。

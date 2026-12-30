@@ -263,17 +263,19 @@ abstract class Element implements AnimationHost
     }
 
     /**
-     * 造 / 换渲染盒。
+     * 造 / 换渲染盒 —— 全仓唯一的盒生命周期入口（普通盒与 State 直产盒共用）。
+     *
+     * 复用 / 换新由 `reuseBox()` 与 `createBox()` 决定；换新时在这里一次做全：
+     * bumpLayoutEpoch、旧盒 noteReplaced、绑定管线与宿主、状态移交、上传脏布局。
+     * 任何路径都不得绕过（绕过 = 布局 / 绘制静默停在旧值）。
      *
      * @internal
      */
     protected function syncBox(): void
     {
-        // ① 先问控件：能不能把新配置写进**既有盒**？
+        // ① 先问：能不能复用既有盒？
         //    能 ⇒ 盒不换、layoutEpoch 不动（几何不作废）、运行时态不丢、祖先不必重排。
-        $reused = $this->box !== null
-            && $this->widget instanceof RenderBoxWidget
-            && $this->widget->updateRenderObject($this->box, $this->context);
+        $reused = $this->reuseBox();
 
         if (!$reused) {
             // 全仓唯一的盒创建点：bumpLayoutEpoch 记"新盒 ⇒ 必须重排"。
@@ -285,9 +287,7 @@ abstract class Element implements AnimationHost
             if ($previous !== null) {
                 $previous->noteReplaced();
             }
-            $this->box = $this->widget instanceof RenderBoxWidget
-                ? $this->widget->createRenderObject($this->context)
-                : null;
+            $this->box = $this->createBox();
             $this->box?->bindPipeline($pipeline);
 
             // 悬停 / 按下态住在盒上 ⇒ 换盒时须交回，否则 setState() 会清零。
@@ -357,6 +357,32 @@ abstract class Element implements AnimationHost
                 \get_class($this->widget)
             ));
         }
+    }
+
+    /**
+     * 造一个新盒（`null` = 本节点不产盒）。`StatefulElement` 覆写：先问 State 直产盒。
+     *
+     * @internal 盒生命周期扩展点（只给 Element 子类）
+     */
+    protected function createBox(): ?RenderBox
+    {
+        return $this->widget instanceof RenderBoxWidget
+            ? $this->widget->createRenderObject($this->context)
+            : null;
+    }
+
+    /**
+     * 既有盒能否原样复用（true = 不换盒）。`StatefulElement` 覆写：先问 State 等价判定。
+     *
+     * @internal 盒生命周期扩展点（只给 Element 子类）
+     */
+    protected function reuseBox(): bool
+    {
+        $box = $this->box;
+
+        return $box !== null
+            && $this->widget instanceof RenderBoxWidget
+            && $this->widget->updateRenderObject($box, $this->context);
     }
 
     /**

@@ -100,6 +100,50 @@ final class StateAfterTest extends SmokeTestCase
         $this->flushChecks();
     }
 
+    public function testRepeatedAfterDoesNotAccumulateDisposers(): void
+    {
+        [$app, $tight] = $this->boot();
+        $state = $this->probeState($app);
+        $baseline = $state->disposerCount();
+
+        $fired = 0;
+        for ($i = 0; $i < 20; $i++) {
+            $state->after(10, static function () use (&$fired): void {
+                $fired++;
+            });
+        }
+        check(
+            'State::after · 20 次排期只多一条清理（不按调用次数累积闭包）',
+            $state->disposerCount() === $baseline + 1,
+            'baseline=' . $baseline . ' now=' . $state->disposerCount(),
+        );
+
+        $app->frame(100.0, $tight);
+        check('State::after · 20 条到期回调全部触发', $fired === 20, 'fired=' . $fired);
+        check('State::after · 触发后清理条数不增长', $state->disposerCount() === $baseline + 1);
+
+        for ($i = 0; $i < 10; $i++) {
+            $id = $state->after(50, static function () use (&$fired): void {
+                $fired++;
+            });
+            if ($i % 2 === 0) {
+                $state->cancelAfter($id);
+            }
+        }
+        check('State::after · 再排 + 取消仍不增长', $state->disposerCount() === $baseline + 1);
+        $app->frame(200.0, $tight);
+        check('State::after · 取消的一半不触发、其余触发', $fired === 25, 'fired=' . $fired);
+
+        $state->after(500, static function () use (&$fired): void {
+            $fired++;
+        });
+        $app->closeMenu();
+        $app->frame(1000.0, $tight);
+        check('State::after · 卸载取消剩余定时器', $fired === 25, 'fired=' . $fired);
+
+        $this->flushChecks();
+    }
+
     public function testAfterFailureCarriesOwnerInRelease(): void
     {
         $log = \sys_get_temp_dir() . '/drift-state-after-' . \getmypid() . '.log';

@@ -64,4 +64,23 @@ final class Spinner extends StatefulWidget
             $context->color(ColorToken::Accent),
         );
     }
+
+    /**
+     * 直径与颜色不变 ⇒ 复用同一盒、只推进绘制步进（动画不再每帧换盒 + 重排父级）。
+     */
+    #[\Override]
+    public function updateRenderObjectFromState(RenderBox $box, BuildContext $context, State $state): bool
+    {
+        if (!$box instanceof RenderSpinner || !$state instanceof SpinnerState) {
+            return false;
+        }
+
+        if (!$box->matchesConfiguration($this->diameter, $context->color(ColorToken::Accent))) {
+            return false;
+        }
+
+        $box->setStep($state->step());
+
+        return true;
+    }
 }

@@ -102,6 +102,53 @@ final class LiveTextTest extends SmokeTestCase
         check('对照 · ReactiveText 值变确实重建（证明判据能区分两条路径）', $rebuilt > 0, "rebuilt=+{$rebuilt}");
         $this->flushChecks();
     }
+
+    /**
+     * 顶层裸叶（应用根直接是 LiveText，无产盒父容器）：值变必须走完整换盒协议——
+     * bumpLayoutEpoch / markLayoutDirtyUp 把重排与重绘都举起来。缺任一条 ⇒ 画面静默不动。
+     */
+    public function testTopLevelLeafValueChangeTriggersLayoutAndPaint(): void
+    {
+        $cell = Cell::of(1)->named('bare');
+        [$app, $tight] = $this->frame(new LiveTextBare($cell));
+
+        $boxBefore = $this->findBox($app->root(), RenderText::class);
+        check('直写 · 顶层裸叶有文本盒', $boxBefore instanceof RenderText);
+
+        $layoutBefore = $app->pipeline()->layoutCount();
+        $paintBefore = $app->pipeline()->paintRunCount();
+
+        $cell->set(2);
+        $app->frame(32.0, $tight);
+
+        $boxAfter = $this->findBox($app->root(), RenderText::class);
+        check('直写 · 顶层裸叶值变入新盒', $boxAfter?->content() === '2');
+        check(
+            '直写 · 顶层裸叶值变触发重排（无产盒父容器也不跳过 layout）',
+            $app->pipeline()->layoutCount() > $layoutBefore,
+            'layout=' . $layoutBefore . '→' . $app->pipeline()->layoutCount(),
+        );
+        check(
+            '直写 · 顶层裸叶值变触发重绘（不是整段跳过 paint）',
+            $app->pipeline()->paintRunCount() > $paintBefore,
+            'paint=' . $paintBefore . '→' . $app->pipeline()->paintRunCount(),
+        );
+        $this->flushChecks();
+    }
+}
+
+/** 顶层裸叶：根 Stateless 直接返回 LiveText，中间没有任何产盒容器。 */
+final class LiveTextBare extends StatelessWidget
+{
+    public function __construct(private readonly Cell $cell)
+    {
+        parent::__construct();
+    }
+
+    public function build(BuildContext $ctx): Widget
+    {
+        return LiveText::of($this->cell);
+    }
 }
 
 /** 叶子响应式文本 + 一个兄弟盒，值从外部 Cell 注入。 */

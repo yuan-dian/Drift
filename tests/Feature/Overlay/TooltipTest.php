@@ -341,6 +341,26 @@ final class TooltipTest extends SmokeTestCase
         );
     }
 
+    public function testCloseAllOverlaysCancelsPendingTooltipTimer(): void
+    {
+        $app = $this->boot();
+        $c = $this->constraints();
+        $buttons = $this->buttons($app);
+
+        $app->frame(1000.0, $c);
+        $this->hover($app, $buttons[1]);   // 排期 500ms（due = 1500）
+        $app->closeAllOverlays();
+
+        $app->frame(1600.0, $c);
+        check(
+            'Tooltip · closeAllOverlays 取消未到点的提示排期（到点也不弹回）',
+            $app->overlayCount() === 0,
+            'count=' . $app->overlayCount(),
+        );
+
+        $this->flushChecks();
+    }
+
     public function testAdjacentSwitchIsImmediate(): void
     {
         $app = $this->boot();

@@ -39,6 +39,12 @@ abstract class State
     /** @var array<int, \Closure(): void> 卸载时必跑的清理，键 = 自增 id（可替换） */
     private array $disposers = [];
 
+    /** @var array<int, true> 本 State 排下且尚未触发的 after() 定时器 id（卸载时统一取消） */
+    private array $pendingAfter = [];
+
+    /** 首次 after() 记下的定时器宿主；单一清理闭包靠它撤销全部 pendingAfter */
+    private ?TimerHost $afterHost = null;
+
     /** @var array<string, int> 命名订阅槽 → disposer id（同名再挂即替换） */
     private array $watchSlots = [];
 
@@ -348,10 +354,32 @@ abstract class State
             return 0;
         }
 
-        $id = $host->afterOwned($milliseconds, $callback, \get_class($this));
-        $this->onDispose(static function () use ($host, $id): void {
-            $host->cancelAfter($id);
-        });
+        // 清理只登记**一条**（id 集合统一取消）：每次 after() 追加一个 onDispose 闭包
+        //   会在长寿命页面里单调累积 —— 定时器触发 / cancelAfter 后那些闭包也不会被释放。
+        if ($this->afterHost === null) {
+            $this->afterHost = $host;
+            $this->onDispose(function () use ($host): void {
+                foreach ($this->pendingAfter as $id => $_) {
+                    $host->cancelAfter($id);
+                }
+                $this->pendingAfter = [];
+                $this->afterHost = null;
+            });
+        }
+
+        $id = 0;
+        $fired = false;
+        $wrapped = function () use (&$id, &$fired, $callback): void {
+            $fired = true;
+            if ($id !== 0) {
+                unset($this->pendingAfter[$id]);
+            }
+            $callback();
+        };
+        $id = $host->afterOwned($milliseconds, $wrapped, \get_class($this));
+        if (!$fired && $id !== 0) {
+            $this->pendingAfter[$id] = true;
+        }
 
         return $id;
     }
@@ -363,6 +391,8 @@ abstract class State
      */
     public function cancelAfter(int $id): void
     {
+        unset($this->pendingAfter[$id]);
+
         $host = $this->element?->pipelineOf()->timerHost();
         if ($host instanceof TimerHost) {
             $host->cancelAfter($id);
@@ -495,6 +525,12 @@ abstract class State
     public function reactiveDependencyCount(): int
     {
         return \count($this->reactiveDeps);
+    }
+
+    /** @internal 已登记的清理闭包条数（判据：不随 after() 次数增长） */
+    public function disposerCount(): int
+    {
+        return \count($this->disposers);
     }
 
     /**

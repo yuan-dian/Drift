@@ -129,6 +129,17 @@ final class Image extends StatefulWidget
         return new RenderImage($handle, $this->fit, $this->width, $this->height);
     }
 
+    /** 句柄 / 适配 / 尺寸都没变 ⇒ 复用同一盒（父级重建或无关 setState 不再白换盒）。 */
+    #[\Override]
+    public function updateRenderObjectFromState(RenderBox $box, BuildContext $context, State $state): bool
+    {
+        if (!$box instanceof RenderImage || !$state instanceof ImageState) {
+            return false;
+        }
+
+        return $box->matchesConfiguration($state->handle(), $this->fit, $this->width, $this->height);
+    }
+
     /**
      * 无 Element 场景（单测 / 裸用）的同步产盒：只解析本地源，网络源给占位。
      *

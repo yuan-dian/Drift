@@ -31,7 +31,7 @@ abstract class StatefulWidget extends Widget
      *
      * ★ 只在"有态 + 有盒 + **无子**"时用（`Spinner`）；有子的（`TextField` 的 label、
      *   `ScrollView` 的内容）套上去会静默丢掉子层，继续走 `build()`。
-     * ★ 修饰照样生效：`StatefulElement::syncBox()` 走同一条 `setMods()`。
+     * ★ 修饰、换盒、绑定与脏布局由 `Element::syncBox()` 统一收口，不要在这里自己落。
      * ★ 构造顺序：`mount()` 里 `createState()` 先于本方法 ⇒ `$state` 已可用。
      *
      * @api
@@ -39,5 +39,20 @@ abstract class StatefulWidget extends Widget
     public function createRenderObjectFromState(BuildContext $context, State $state): ?RenderBox
     {
         return null;
+    }
+
+    /**
+     * 既有盒与当前 State / 描述是否等价（true = 复用同一盒，false = 换新盒）。
+     *
+     * 与 `RenderBoxWidget::updateRenderObject()` 同契约：只做全同判定；影响布局的字段
+     * 变了必须返 false（`RenderText` 的段落是 `performLayout()` 产物，就地换内容会画旧字）。
+     * 纯绘制量（如 `Spinner` 的步进）由盒自己的方法就地推进并标重绘。
+     * 默认 `false` ⇒ State 叶控件每次重建都换盒（由 `Element::syncBox()` 走完整换盒协议）。
+     *
+     * @api
+     */
+    public function updateRenderObjectFromState(RenderBox $box, BuildContext $context, State $state): bool
+    {
+        return false;
     }
 }

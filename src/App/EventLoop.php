@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\App;
 
+use Drift\Async\Future;
 use Drift\Errors;
 use Drift\Input\CloseRequestedEvent;
 use Drift\Platform\Platform;
@@ -264,6 +265,9 @@ final class EventLoop
                     $background->tickBackground($platform->now());
                     $ticker?->afterFrame();
                 }
+
+                // 帧末收口：本轮流经的输入 / 泵 / 应用级事件里出现的"失败没人接"在此统一判。
+                Future::flushUnhandled();
 
                 // 没有窗口也没有后台成员 ⇒ 收工（有后台成员时表空照样继续）。
                 if ($apps === [] && $background === null) {

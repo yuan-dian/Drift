@@ -81,6 +81,23 @@ final class LiveText extends StatefulWidget
             $context->metrics(),
         );
     }
+
+    /**
+     * 值与样式都和现有盒一致 ⇒ 复用（父级重建不再白换盒）；值变 ⇒ false 走统一换盒协议。
+     */
+    #[\Override]
+    public function updateRenderObjectFromState(RenderBox $box, BuildContext $context, State $state): bool
+    {
+        if (!$box instanceof RenderText || !$state instanceof LiveTextState) {
+            return false;
+        }
+
+        return $box->matchesConfiguration(
+            $this->prefix . (string) $state->value() . $this->suffix,
+            $this->resolvedStyle($context),
+            $context->metrics(),
+        );
+    }
 }
 
 /**
