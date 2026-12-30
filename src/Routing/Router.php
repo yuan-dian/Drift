@@ -30,6 +30,9 @@ final class Router implements Readable
 
     private int $index = 0;
 
+    /** 最近一次成功导航动作（转场方向等）；冷启动恢复 / 初始为 null */
+    private ?NavigationAction $lastAction = null;
+
     /** 当前路由（`Route|null`）；格子按路由 key 门控通知 */
     private Cell $current;
 
@@ -182,6 +185,16 @@ final class Router implements Readable
     }
 
     /**
+     * 最近一次成功导航的动作（转场方向等用途）；冷启动恢复 / 初始为 null。
+     *
+     * @api
+     */
+    public function lastAction(): ?NavigationAction
+    {
+        return $this->lastAction;
+    }
+
+    /**
      * 入栈：新路由截断前进历史（浏览器语义）。重复入栈同一路由不拦截（应用层决定是否短路）。
      *
      * @api
@@ -197,6 +210,7 @@ final class Router implements Readable
         $this->stack = \array_slice($this->stack, 0, $this->index + 1);
         $this->stack[] = $target;
         $this->index = \count($this->stack) - 1;
+        $this->lastAction = NavigationAction::Push;
         $this->sync($before);
 
         return true;
@@ -220,6 +234,7 @@ final class Router implements Readable
         }
         $this->stack[$this->index - 1] = $target;
         $this->index--;
+        $this->lastAction = NavigationAction::Pop;
         $this->sync($before);
 
         return true;
@@ -243,6 +258,7 @@ final class Router implements Readable
         }
         $this->stack[$this->index + 1] = $target;
         $this->index++;
+        $this->lastAction = NavigationAction::Forward;
         $this->sync($before);
 
         return true;
@@ -268,6 +284,7 @@ final class Router implements Readable
             $this->stack = \array_slice($this->stack, 0, $this->index + 1);
             $this->stack[$this->index] = $target;
         }
+        $this->lastAction = NavigationAction::Replace;
         $this->sync($before);
 
         return true;
@@ -288,6 +305,7 @@ final class Router implements Readable
         }
         $this->stack = [$target];
         $this->index = 0;
+        $this->lastAction = NavigationAction::Reset;
         $this->sync($before);
 
         return true;

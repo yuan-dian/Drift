@@ -10,7 +10,7 @@
 | 种类 | class |
 | 层 | Routing |
 | 源文件 | `src/Routing/Router.php` |
-| 公开成员 | 14（方法 14 · 属性 0 · 常量 0） |
+| 公开成员 | 15（方法 15 · 属性 0 · 常量 0） |
 
 与 `RouteTable` 分工：表是静态声明（路由类 → 工厂），本类管「现在在哪、
 怎么返回、参数是什么」。实现 `Readable`：`get()` 在 build 期读 = 订阅；
@@ -23,7 +23,7 @@ degraded 诊断并回落 `$home`。
 
 当前路由的格子按 `key()` 判等：`replace()` 成同一路由不通知订阅者。
 
-## 方法（14）
+## 方法（15）
 
 ### `fromArray()`
 
@@ -80,6 +80,14 @@ public function canPop(): bool
 ```php
 public function canGoForward(): bool
 ```
+
+### `lastAction()`
+
+```php
+public function lastAction(): ?NavigationAction
+```
+
+最近一次成功导航的动作（转场方向等用途）；冷启动恢复 / 初始为 null。
 
 ### `push()`
 

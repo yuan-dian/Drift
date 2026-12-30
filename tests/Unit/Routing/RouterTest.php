@@ -308,6 +308,35 @@ final readonly class UserDetailRoute implements Route
     {
         return new self((int) ($data['userId'] ?? 0));
     }
+
+    #[Test]
+    public function testLastActionTracksSuccessfulNavigation(): void
+    {
+        $router = new Router(new NamedRoute('home'));
+        self::assertNull($router->lastAction());
+        self::assertTrue($router->push(new NamedRoute('users')));
+        self::assertSame(NavigationAction::Push, $router->lastAction());
+        self::assertTrue($router->pop());
+        self::assertSame(NavigationAction::Pop, $router->lastAction());
+        self::assertTrue($router->forward());
+        self::assertSame(NavigationAction::Forward, $router->lastAction());
+        self::assertTrue($router->replace(new NamedRoute('settings')));
+        self::assertSame(NavigationAction::Replace, $router->lastAction());
+        self::assertTrue($router->reset(new NamedRoute('home')));
+        self::assertSame(NavigationAction::Reset, $router->lastAction());
+
+        // 守卫拦下 / 栈底 pop 失败不改变最近动作
+        $blocked = new Router(new NamedRoute('a'));
+        $blocked->guard(static fn (): ?Route => null);
+        self::assertFalse($blocked->push(new NamedRoute('b')));
+        self::assertNull($blocked->lastAction());
+        self::assertFalse($blocked->pop());
+        self::assertNull($blocked->lastAction());
+
+        // 冷启动恢复不携带动作
+        $restored = Router::fromArray($router->toArray(), new NamedRoute('home'));
+        self::assertNull($restored->lastAction());
+    }
 }
 
 /** 仅用于验证 NavItem 静态链接的类名。 */

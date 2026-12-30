@@ -48,6 +48,9 @@ final class PageHost extends StatefulWidget
     /** 切页转场时长（毫秒）。`0` = 关闭（默认） */
     private float $transitionMs = 0.0;
 
+    /** 切页转场的合成效果；null = 默认 fade（不叠加变换） */
+    private ?PageTransition $transitionEffect = null;
+
     /** 页面子树是否默认套错误边界（A45；严格模式可关） */
     private bool $guarded = true;
 
@@ -164,6 +167,27 @@ final class PageHost extends StatefulWidget
     public function transitionMs(): float
     {
         return $this->transitionMs;
+    }
+
+    /**
+     * 切页转场的合成效果：默认 `fade` 交叉淡化；`PageTransition::scale()` 叠加缩放、
+     * `PageTransition::slide()` 按 `Router::lastAction()` 方向叠加平移。需先
+     * `transition($durationMs)` 给时长才生效（`0` = 关闭）。
+     *
+     * @api
+     */
+    public function transitionEffect(PageTransition $effect): self
+    {
+        $this->mutate();
+        $this->transitionEffect = $effect;
+
+        return $this;
+    }
+
+    /** @internal PageHostState 读它 */
+    public function transitionEffectValue(): ?PageTransition
+    {
+        return $this->transitionEffect;
     }
 
     /**

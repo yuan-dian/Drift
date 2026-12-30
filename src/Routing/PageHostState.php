@@ -63,6 +63,9 @@ final class PageHostState extends State
     /** @var array<string, AnimationController> 路由 key → 出场进度（仅转场模式，懒建） */
     private array $fades = [];
 
+    /** @var array<string, int> 路由 key → slide 方向（±1）；收口清空，打断保留已入场页方向 */
+    private array $slideDirs = [];
+
     public function initState(): void
     {
         /** @var PageHost $widget */
@@ -123,7 +126,7 @@ final class PageHostState extends State
         foreach (\array_keys($this->visited) as $visitedKey) {
             // 未访问的路由不建槽：构造工厂与子树挂载都推迟到首次进入。
             // Key 是刚需：所有 Offstage 同类，无 Key 时 diff 退化为按位置配对。
-            $hosted[] = $this->slot($visitedKey, $visitedKey === $key);
+            $hosted[] = $this->slot($visitedKey, $visitedKey === $key, $ctx->width);
         }
 
         // 当前路由不在表里 ⇒ 什么都不显示（开放域，§12.1 第 2 条）
@@ -164,6 +167,7 @@ final class PageHostState extends State
                 $this->pages[$visitedKey],
                 $this->routes[$visitedKey],
                 $this->fades[$visitedKey],
+                $this->slideDirs[$visitedKey],
             );
         }
     }
@@ -191,12 +195,14 @@ final class PageHostState extends State
 
         if ($busy) {
             $this->markDirty();
+        } elseif ($this->slideDirs !== []) {
+            $this->slideDirs = [];
         }
 
         return $busy;
     }
 
-    private function slot(string $key, bool $isCurrent): Widget
+    private function slot(string $key, bool $isCurrent, float $width): Widget
     {
         $page = $this->pageFor($key);
 
@@ -206,6 +212,19 @@ final class PageHostState extends State
             $alpha = $fade !== null ? $fade->value() : ($isCurrent ? 1.0 : 0.0);
             // `inert` 而不是 `disabled`：退场页还画着，但对交互已经不存在。
             $page = Opacity::make($alpha, $page)->inert(!$isCurrent);
+            $effect = $this->transitionEffect();
+            if ($effect !== null) {
+                if ($effect->isScale()) {
+                    $from = $effect->scaleFrom();
+                    $page = $page->scale($from + (1.0 - $from) * $alpha);
+                } elseif ($effect->isSlide()) {
+                    $dir = $this->slideDirs[$key] ?? 0;
+                    if ($dir !== 0) {
+                        $offset = $width * $effect->slideFraction() * (1.0 - $alpha);
+                        $page = $page->translate($dir * $offset, 0.0);
+                    }
+                }
+            }
             $visible = $isCurrent || $alpha > 0.0;
         } else {
             $visible = $isCurrent;
@@ -238,6 +257,13 @@ final class PageHostState extends State
         return $widget instanceof PageHost ? $widget->transitionMs() : 0.0;
     }
 
+    private function transitionEffect(): ?PageTransition
+    {
+        $widget = $this->widget();
+
+        return $widget instanceof PageHost ? $widget->transitionEffectValue() : null;
+    }
+
     /**
      * 起一段转场：新页入场、旧页出场。
      *
@@ -249,6 +275,30 @@ final class PageHostState extends State
 
         if ($duration <= 0.0 || $to === '') {
             return;
+        }
+
+        $dir = 0;
+        $widget = $this->widget();
+        $effect = $widget instanceof PageHost ? $widget->transitionEffectValue() : null;
+        if ($from !== '' && $widget instanceof PageHost && $effect !== null && $effect->isSlide()) {
+            $source = $widget->source();
+            $action = $source instanceof Router ? $source->lastAction() : null;
+            if ($action === NavigationAction::Push || $action === NavigationAction::Forward) {
+                $dir = 1;
+            } elseif ($action === NavigationAction::Pop) {
+                $dir = -1;
+            }
+        }
+        if ($dir === 0) {
+            $this->slideDirs = [];
+        } else {
+            // 已在本轮转场里的页保留方向（打断时从当前位移继续），新页按动作方向入场。
+            if (!isset($this->slideDirs[$to])) {
+                $this->slideDirs[$to] = $dir;
+            }
+            if (!isset($this->slideDirs[$from])) {
+                $this->slideDirs[$from] = -$dir;
+            }
         }
 
         // 首帧（`$from` 是空串）不转场：首页直接到位。

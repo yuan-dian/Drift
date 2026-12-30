@@ -22,8 +22,8 @@
         }
     },
     "footprint": {
-        "srcPhpFiles": 651,
-        "srcPhpBytes": 4409375,
+        "srcPhpFiles": 652,
+        "srcPhpBytes": 4415720,
         "cppSrcFiles": 35,
         "cppSrcBytes": 571241
     }

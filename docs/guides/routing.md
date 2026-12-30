@@ -138,7 +138,7 @@ final class ButtonsPage extends ShowcasePage
 | `NamedRoute`（顶级页 / tab） | 访问过即保活（切走再切回 `State` 还在） | 访问过即保活 |
 | 自定义 `Route`（参数路由） | 只保留仍在 `Router::stack()` 里的页；被 `push` 截断 / `replace` / `reset` 移出栈的页在下次重建时释放（含转场退场页在淡出结束后释放） | 已访问即保活（不受栈约束） |
 
-`transition(220.0)` 开启交叉淡化：新旧两页叠放短时共存，退场页 `inert()`（不接指针、不进焦点与语义），收口后隐藏并（参数路由）释放。默认关闭，换页瞬时。
+`transition(220.0)` 开启交叉淡化：新旧两页叠放短时共存，退场页 `inert()`（不接指针、不进焦点与语义），收口后隐藏并（参数路由）释放。默认关闭，换页瞬时。`transitionEffect(PageTransition::scale(0.9))` 在淡化之外叠加缩放（起点缩放比 `(0,1)`，默认 0.96；首帧与收口恒为 1，绘制期变换不重排）；`transitionEffect(PageTransition::slide(0.25))` 叠加平移（`fraction` 是位移占窗口宽比例 `(0,1]`，方向取 `Router::lastAction()`：`Push`/`Forward` 从右进、`Pop` 从左进，`Replace`/`Reset` 或无 `Router` 源退化为 fade）。`Router::lastAction()` 给最近一次成功导航动作（`Push` / `Pop` / `Forward` / `Replace` / `Reset`），供按方向做转场。
 
 ## 常见坑
 

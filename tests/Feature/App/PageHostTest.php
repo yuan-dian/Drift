@@ -9,6 +9,7 @@ use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Routing\NamedRoute;
 use Drift\Routing\NoPage;
 use Drift\Routing\PageHost;
+use Drift\Routing\PageTransition;
 use Drift\Routing\Route;
 use Drift\Routing\RouteTable;
 use Drift\Routing\Router;
@@ -353,6 +354,220 @@ final class PageHostTest extends SmokeTestCase
                 && $liveC instanceof OffstageElement && $liveC->childCount() === 0,
         );
         check('转场 · 当前页仍是同一批缓存实例（State 没被重建掉）', $state?->cachedCount() === 3);
+
+        $this->flushChecks();
+    }
+
+    public function testTransitionScaleEffectScalesBothPages(): void
+    {
+        $context = smokeContext();
+        $page = Cell::of('a')->named('test.page.transition.scale');
+        $table = RouteTable::make()
+            ->named('a', static fn (): Widget => Text::make('A'))
+            ->named('b', static fn (): Widget => Text::make('B'));
+
+        $host = PageHost::make()->from($page)->table($table)
+            ->transition(200.0)
+            ->transitionEffect(PageTransition::scale(0.9));
+        $element = $host->createElement();
+        $element->mount(null, $context);
+        $state = $element->state();
+        check('缩放转场 · 前提：拿到 PageHostState', $state instanceof \Drift\Routing\PageHostState);
+
+        // 首帧不播：alpha 1、缩放 1（不缩放）
+        $first = $element->childAt(0)?->childAt(0)?->childAt(0)?->widget();
+        $firstTransform = $first instanceof Opacity ? $first->mods()->transform() : null;
+        $firstScale = $firstTransform === null ? 1.0 : $firstTransform->scaleX();
+        check(
+            '缩放转场 · 首帧不播：alpha=1 且缩放=1',
+            $first instanceof Opacity
+                && $first->mods()->composeOpacity() === 1.0
+                && \abs($firstScale - 1.0) < 1e-9,
+            'scale=' . \var_export($firstScale, true),
+        );
+
+        $page->set('b');
+        $element->settle();
+        $state?->tickFrame(1000.0);
+        $element->settle();
+        $state?->tickFrame(1100.0);  // 半程 alpha 0.5
+        $element->settle();
+        $midA = $element->childAt(0)?->childAt(0)?->childAt(0)?->widget();
+        $midB = $element->childAt(0)?->childAt(1)?->childAt(0)?->widget();
+        $scaleA = $midA instanceof Opacity ? $midA->mods()->transform()?->scaleX() : null;
+        $scaleB = $midB instanceof Opacity ? $midB->mods()->transform()?->scaleX() : null;
+        check(
+            '缩放转场 · 半程两页缩放 = from + (1-from)*alpha（0.9 → 0.95）',
+            $scaleA !== null && $scaleB !== null
+                && \abs($scaleA - 0.95) < 1e-6 && \abs($scaleB - 0.95) < 1e-6,
+            \sprintf('a=%s b=%s', \var_export($scaleA, true), \var_export($scaleB, true)),
+        );
+
+        // 未设效果 ⇒ 保持默认 fade（不写 transform）
+        $plain = PageHost::make()->from(Cell::of('a'))->table($table)->transition(200.0);
+        $plainEl = $plain->createElement();
+        $plainEl->mount(null, $context);
+        $plainW = $plainEl->childAt(0)?->childAt(0)?->childAt(0)?->widget();
+        check(
+            '缩放转场 · 未设效果时保持 fade（不写 transform）',
+            $plainW instanceof Opacity && $plainW->mods()->transform() === null,
+        );
+
+        $this->flushChecks();
+    }
+
+    public function testTransitionSlideFollowsNavigationDirection(): void
+    {
+        $context = smokeContext();   // width = 320.0
+        $router = new Router(new NamedRoute('a'));
+        $table = RouteTable::make()
+            ->named('a', static fn (): Widget => Text::make('A'))
+            ->named('b', static fn (): Widget => Text::make('B'));
+
+        $host = PageHost::make()->from($router)->table($table)
+            ->transition(200.0)
+            ->transitionEffect(PageTransition::slide(0.5));
+        $element = $host->createElement();
+        $element->mount(null, $context);
+        $state = $element->state();
+        check('滑动转场 · 前提：拿到 PageHostState', $state instanceof \Drift\Routing\PageHostState);
+
+        // 首帧不播：无位移
+        $first = $element->childAt(0)?->childAt(0)?->childAt(0)?->widget();
+        check(
+            '滑动转场 · 首帧不播：无位移',
+            $first instanceof Opacity && $first->mods()->composeDx() === 0.0,
+        );
+
+        // push：新页从右进（+）、旧页向左出（-）；半程 alpha 0.5 ⇒ 位移 320*0.5*0.5 = 80
+        $router->push(new NamedRoute('b'));
+        $element->settle();
+        $state?->tickFrame(1000.0);
+        $element->settle();
+        $state?->tickFrame(1100.0);
+        $element->settle();
+        $old = $element->childAt(0)?->childAt(0)?->childAt(0)?->widget();
+        $new = $element->childAt(0)?->childAt(1)?->childAt(0)?->widget();
+        $oldDx = $old instanceof Opacity ? $old->mods()->composeDx() : null;
+        $newDx = $new instanceof Opacity ? $new->mods()->composeDx() : null;
+        check(
+            '滑动转场 · push：旧页左移 -80、新页右移 +80（半程）',
+            $oldDx !== null && $newDx !== null
+                && \abs($oldDx + 80.0) < 1e-6 && \abs($newDx - 80.0) < 1e-6,
+            \sprintf('old=%s new=%s', \var_export($oldDx, true), \var_export($newDx, true)),
+        );
+
+        $state?->tickFrame(1200.0);
+        $element->settle();
+        $state?->tickFrame(1300.0);
+        $element->settle();
+
+        // pop：新页（a）从左进（-）、旧页（b）向右出（+）
+        $router->pop();
+        $element->settle();
+        $state?->tickFrame(2000.0);
+        $element->settle();
+        $state?->tickFrame(2100.0);
+        $element->settle();
+        $popNew = $element->childAt(0)?->childAt(0)?->childAt(0)?->widget();
+        $popOld = $element->childAt(0)?->childAt(1)?->childAt(0)?->widget();
+        $newDx2 = $popNew instanceof Opacity ? $popNew->mods()->composeDx() : null;
+        $oldDx2 = $popOld instanceof Opacity ? $popOld->mods()->composeDx() : null;
+        check(
+            '滑动转场 · pop：新页左进 -80、旧页右出 +80（半程）',
+            $newDx2 !== null && $oldDx2 !== null
+                && \abs($newDx2 + 80.0) < 1e-6 && \abs($oldDx2 - 80.0) < 1e-6,
+            \sprintf('new=%s old=%s', \var_export($newDx2, true), \var_export($oldDx2, true)),
+        );
+
+        // 非 Router 源（Cell）无方向来源 ⇒ 退化为 fade（不写位移）
+        $plainHost = PageHost::make()->from(Cell::of('a'))->table($table)
+            ->transition(200.0)
+            ->transitionEffect(PageTransition::slide(0.5));
+        $plainEl = $plainHost->createElement();
+        $plainEl->mount(null, $context);
+        $plainW = $plainEl->childAt(0)?->childAt(0)?->childAt(0)?->widget();
+        check(
+            '滑动转场 · 无方向来源时退化为 fade（不写位移）',
+            $plainW instanceof Opacity && $plainW->mods()->composeDx() === 0.0,
+        );
+
+        $this->flushChecks();
+    }
+
+    public function testTransitionSlideInterruptKeepsDirectionContinuous(): void
+    {
+        $context = smokeContext();   // width = 320.0
+        $router = new Router(new NamedRoute('a'));
+        $table = RouteTable::make()
+            ->named('a', static fn (): Widget => Text::make('A'))
+            ->named('b', static fn (): Widget => Text::make('B'))
+            ->named('c', static fn (): Widget => Text::make('C'));
+
+        $host = PageHost::make()->from($router)->table($table)
+            ->transition(200.0)
+            ->transitionEffect(PageTransition::slide(0.5));
+        $element = $host->createElement();
+        $element->mount(null, $context);
+        $state = $element->state();
+        check('滑动打断 · 前提：拿到 PageHostState', $state instanceof \Drift\Routing\PageHostState);
+
+        // a → b 到半程：a=-80、b=+80
+        $router->push(new NamedRoute('b'));
+        $element->settle();
+        $state?->tickFrame(1000.0);
+        $element->settle();
+        $state?->tickFrame(1100.0);
+        $element->settle();
+        $b = $element->childAt(0)?->childAt(1)?->childAt(0)?->widget();
+        $bDx = $b instanceof Opacity ? $b->mods()->composeDx() : null;
+        check(
+            '滑动打断 · 前提：半程 b 在 +80',
+            $bDx !== null && \abs($bDx - 80.0) < 1e-6,
+            'b=' . \var_export($bDx, true),
+        );
+
+        // 半程再 push c：b 变旧页但保留原方向（继续向右出 +80），c 从右侧整段进入（+160）
+        $router->push(new NamedRoute('c'));
+        $element->settle();
+        $b2 = $element->childAt(0)?->childAt(1)?->childAt(0)?->widget();
+        $c = $element->childAt(0)?->childAt(2)?->childAt(0)?->widget();
+        $bDx2 = $b2 instanceof Opacity ? $b2->mods()->composeDx() : null;
+        $cDx = $c instanceof Opacity ? $c->mods()->composeDx() : null;
+        check(
+            '滑动打断 · b 保留原方向（+80，不翻转），c 从右侧进入（+160）',
+            $bDx2 !== null && $cDx !== null
+                && \abs($bDx2 - 80.0) < 1e-6 && \abs($cDx - 160.0) < 1e-6,
+            \sprintf('b=%s c=%s', \var_export($bDx2, true), \var_export($cDx, true)),
+        );
+
+        // 收口后当前页位移归零
+        for ($t = 1200.0; $t <= 1800.0; $t += 100.0) {
+            $state?->tickFrame($t);
+            $element->settle();
+        }
+        $doneC = $element->childAt(0)?->childAt(2)?->childAt(0)?->widget();
+        check(
+            '滑动打断 · 收口后当前页位移归零',
+            $doneC instanceof Opacity && $doneC->mods()->composeDx() === 0.0,
+        );
+
+        // Replace 无方向 ⇒ 退化为 fade（两页无位移）
+        $router->replace(new NamedRoute('a'));
+        $element->settle();
+        $state?->tickFrame(2000.0);
+        $element->settle();
+        $state?->tickFrame(2100.0);
+        $element->settle();
+        $rOld = $element->childAt(0)?->childAt(2)?->childAt(0)?->widget();
+        $rNew = $element->childAt(0)?->childAt(0)?->childAt(0)?->widget();
+        $rOldDx = $rOld instanceof Opacity ? $rOld->mods()->composeDx() : null;
+        $rNewDx = $rNew instanceof Opacity ? $rNew->mods()->composeDx() : null;
+        check(
+            '滑动打断 · Replace 无方向退化为 fade（两页无位移）',
+            $rOldDx === 0.0 && $rNewDx === 0.0,
+            \sprintf('old=%s new=%s', \var_export($rOldDx, true), \var_export($rNewDx, true)),
+        );
 
         $this->flushChecks();
     }

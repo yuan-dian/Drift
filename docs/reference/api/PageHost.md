@@ -10,7 +10,7 @@
 | 种类 | class |
 | 层 | Routing |
 | 源文件 | `src/Routing/PageHost.php` |
-| 公开成员 | 8（方法 8 · 属性 0 · 常量 0） |
+| 公开成员 | 9（方法 9 · 属性 0 · 常量 0） |
 
 **懒挂载**：未访问的页不构造也不挂载（工厂首次进入才调），首帧只付当前页的
   成本；访问过的页留在 `Offstage` 里保活，切走再切回 `State` 原样还在。
@@ -34,7 +34,7 @@ PageHost::make()
 **未命中的页名原样保留**：什么都不显示，而不是崩。兜底页是应用自己的决定
   （再 route 一个名字叫 '404' 的就是了）—— 框架替它选页面就是替它做了一个产品决定。
 
-## 方法（8）
+## 方法（9）
 
 ### `make()`
 
@@ -105,6 +105,16 @@ public function transition(float $durationMs = 220.0): self
   会让整块画面在转场中途整体变亮或变暗，而那种闪变没人会归因到曲线。
 转场中再切页是安全的：每页一个控制器、各自朝自己的目标跑，打断只是
   多起一段，不存在"全局进度被谁接管"的问题。
+
+### `transitionEffect()`
+
+```php
+public function transitionEffect(PageTransition $effect): self
+```
+
+切页转场的合成效果：默认 `fade` 交叉淡化；`PageTransition::scale()` 叠加缩放、
+`PageTransition::slide()` 按 `Router::lastAction()` 方向叠加平移。需先
+`transition($durationMs)` 给时长才生效（`0` = 关闭）。
 
 ### `guard()`
 

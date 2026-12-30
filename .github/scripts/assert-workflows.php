@@ -1871,6 +1871,8 @@ $namedRoutePhp = (string) @file_get_contents($root . '/src/Routing/NamedRoute.ph
 $navItemPhp = (string) @file_get_contents($root . '/src/Routing/NavItem.php');
 $routerPhp = (string) @file_get_contents($root . '/src/Routing/Router.php');
 $routeTablePhp = (string) @file_get_contents($root . '/src/Routing/RouteTable.php');
+$pageHostPhp = (string) @file_get_contents($root . '/src/Routing/PageHost.php');
+$pageTransitionPhp = (string) @file_get_contents($root . '/src/Routing/PageTransition.php');
 $pageHostStatePhp = (string) @file_get_contents($root . '/src/Routing/PageHostState.php');
 $reducerStatePhp = (string) @file_get_contents($root . '/src/Reducer/ReducerState.php');
 $reducerViewPhp = (string) @file_get_contents($root . '/src/Reducer/ReducerView.php');
@@ -1905,6 +1907,12 @@ $routeAnchors = [
     [$routerPhp, 'public static function fromArray(', 'Router 丢掉冷启动恢复'],
     [$routeTablePhp, 'public function route(string $routeClass, callable $factory): self', 'RouteTable 丢掉带参数路由登记'],
     [$routeTablePhp, 'public function named(string $id, callable $factory): self', 'RouteTable 丢掉无参数页名登记'],
+    [$routerPhp, 'public function lastAction(): ?NavigationAction', 'Router 丢掉最近导航动作（转场方向）'],
+    [$pageHostPhp, 'public function transitionEffect(PageTransition $effect): self', 'PageHost 丢掉转场效果入口'],
+    [$pageTransitionPhp, 'final readonly class PageTransition', 'PageTransition 值对象丢失'],
+    [$pageTransitionPhp, 'public static function slide(float $fraction = 0.25): self', 'PageTransition 丢掉滑动转场'],
+    [$pageHostStatePhp, '$page->scale(', 'PageHostState 转场未叠加缩放'],
+    [$pageHostStatePhp, '$page->translate(', 'PageHostState 转场未叠加平移'],
     [$pageHostStatePhp, '$this->visited[$key] = true;', 'PageHostState 退回预建全部页 —— 懒挂载失效'],
     // 装配收口：页面只有 host() 一条路，宿主只有 Page::host() 一个调用方
     [$pagePhp, 'final public function host(): Widget', '页面装配入口被覆写或改名 —— 挂载语义会分叉'],
@@ -1942,7 +1950,7 @@ foreach ($routeAnchors as [$text, $needle, $label]) {
     }
 }
 // 反向判据 1：热路径不许出现反射或动态类名构造。
-$hotPathPhp = $routerPhp . $routeTablePhp . $pageHostStatePhp . $reducerStatePhp;
+$hotPathPhp = $routerPhp . $routeTablePhp . $pageHostPhp . $pageTransitionPhp . $pageHostStatePhp . $reducerStatePhp;
 if (preg_match('/Reflection|getAttributes\(|new\s+\$/', $hotPathPhp)) {
     fail('路由热路径出现反射 / 动态构造 —— 每帧都要走 zendvm 且 tree shaking 失效');
 }

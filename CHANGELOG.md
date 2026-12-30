@@ -20,6 +20,8 @@
 
 ## Unreleased
 
+- **切页转场可叠加缩放 / 滑动（`PageTransition`）与 `Router::lastAction()`**：新增 `Drift\Routing\PageTransition`（`fade()` 默认 / `scale(float $from = 0.96)` / `slide(float $fraction = 0.25)`，越界抛 `InvalidArgumentException`）；`PageHost::transitionEffect(PageTransition $effect)` 在 `transition()` 基础上叠加合成变换，`PageHostState::slot()` 用 `Opacity::make(...)->scale(from + (1-from)*alpha)` 或 `->translate(dir * (±1) * width * fraction * (1-alpha), 0)`（绘制期变换/合成槽不重排，恒等不写 transform，首帧/收口零开销；默认 fade 行为与像素基线不变）；`Router::lastAction(): ?NavigationAction` 记录最近成功导航动作（守卫拦下 / 栈底失败 / `fromArray` 不改），slide 方向按页记录（Push/Forward 从右、Pop 从左，Replace/Reset 或无 Router 源退化 fade；已在本轮转场的页保留原方向，打断时从当前位移继续，收口清空）；`api-surface.json` 与生成式 API 参考同步。
+
 - **错误占位显示异常位置与上下文**：`Errors::location()` 给 `basename:行`（`Errors::formatLocation()` 在文件为空或行号 ≤ 0 时返回 null；`describe()` 无位置时退化回纯消息，不拼 `（:0）`）；`ErrorPlaceholder::make($message, $source = null, $label = null)` 次行按消息表显示 `位置：…` / `上下文：…`（新增内置键 `error.placeholder.source` / `.label`）；`ErrorBoundary::make($child, $label = null)` 透传上下文，`PageHostState` 传页面 id、`OverlayManager` 传 `overlay#<id>`；`ErrorBoundaryElement` 增 `caughtSource()` / `caughtLabel()`。AOT release 默认无源码跟踪（`traceDebugInfo` 仅 `--debug` 生成），位置为 null 时占位只显示消息与上下文；`api-surface.json` 同步。
 
 - **核心审查修复：盒生命周期统一收口、未处理拒绝延后判定、State 定时器清理泄漏与浮层全清复位**：
