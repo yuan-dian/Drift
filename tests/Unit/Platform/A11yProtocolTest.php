@@ -167,6 +167,13 @@ final class A11yProtocolTest extends SmokeTestCase
                 && \str_contains($x11, 'driftX11A11yDispatch()'),
         );
         check(
+            '桥 · X11 D-Bus 私有连接必须先 close 再 unref（libdbus 否则退出时 abort）',
+            \str_contains($atspi, 'DRIFT_DBUS_SYM(p_conn_close, dbus_connection_close)')
+                && \str_contains($atspi, 'p_conn_close(session);')
+                && \str_contains($atspi, 'p_conn_close(conn);')
+                && \str_contains($atspi, 'p_conn_close(g_conn);'),
+        );
+        check(
             'wire · 三端统一用 a11y-*，Win32 不再发 uia-*',
             \str_contains($win32, '"a11y-invoke"') && !\str_contains($win32, '"uia-invoke"')
                 && \str_contains($win32, '"a11y-scroll"') && !\str_contains($win32, '"uia-scroll"'),

@@ -64,6 +64,7 @@ void (*p_flush)(DBusConnection *) = nullptr;
 dbus_bool_t (*p_register_path)(DBusConnection *, const char *, const DBusObjectPathVTable *, void *) = nullptr;
 dbus_bool_t (*p_unregister_path)(DBusConnection *, const char *) = nullptr;
 void (*p_conn_unref)(DBusConnection *) = nullptr;
+void (*p_conn_close)(DBusConnection *) = nullptr;
 DBusMessage *(*p_new_method_call)(const char *, const char *, const char *, const char *) = nullptr;
 DBusMessage *(*p_new_method_return)(DBusMessage *) = nullptr;
 DBusMessage *(*p_new_signal)(const char *, const char *, const char *) = nullptr;
@@ -113,6 +114,7 @@ bool loadLib()
     DRIFT_DBUS_SYM(p_register_path, dbus_connection_register_object_path)
     DRIFT_DBUS_SYM(p_unregister_path, dbus_connection_unregister_object_path)
     DRIFT_DBUS_SYM(p_conn_unref, dbus_connection_unref)
+    DRIFT_DBUS_SYM(p_conn_close, dbus_connection_close)
     DRIFT_DBUS_SYM(p_new_method_call, dbus_message_new_method_call)
     DRIFT_DBUS_SYM(p_new_method_return, dbus_message_new_method_return)
     DRIFT_DBUS_SYM(p_new_signal, dbus_message_new_signal)
@@ -575,6 +577,9 @@ bool ensureConnected()
         }
         p_msg_unref(r);
     }
+    // `dbus_bus_get_private` 返回私有连接：必须先 close 再 unref，否则 libdbus
+    // 在最后一个引用被丢弃时判定"连接未关闭"并 abort（退出码 -6）。
+    p_conn_close(session);
     p_conn_unref(session);
     if (address.empty()) {
         return false;
@@ -586,6 +591,7 @@ bool ensureConnected()
     }
     p_set_exit_on_disconnect(conn, 0);
     if (!p_bus_register(conn, &err)) {
+        p_conn_close(conn);
         p_conn_unref(conn);
         return false;
     }
@@ -1333,5 +1339,16 @@ void driftX11A11yForgetWindow(int hwnd)
         } else {
             ++it;
         }
+    }
+    // 最后一个窗口关掉后释放私有连接：同样必须先 close 再 unref（否则 libdbus
+    // 断言 abort）；重置 g_tried 让同进程后续再开窗还能重新连接。
+    if (g_windows.empty()) {
+        p_conn_close(g_conn);
+        p_conn_unref(g_conn);
+        g_conn = nullptr;
+        g_tried = false;
+        g_name.clear();
+        g_nodes.clear();
+        g_children.clear();
     }
 }
