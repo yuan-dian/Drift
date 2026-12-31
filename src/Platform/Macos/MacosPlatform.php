@@ -31,6 +31,7 @@ use Drift\Platform\Launcher;
 use Drift\Platform\Notifier;
 use Drift\Platform\Platform;
 use Drift\Platform\PlatformHooks;
+use Drift\Platform\ProfileDir;
 use Drift\Platform\QueueInputSource;
 use Drift\Platform\Screen;
 use Drift\Platform\SurfaceProvider;
@@ -460,7 +461,7 @@ final class MacosPlatform implements Platform
     public function configDir(): string
     {
         // `~/Library/Application Support`，不含应用身份（与 X11 / Win32 同契约）。
-        return drift_macos_config_dir();
+        return ProfileDir::resolve(drift_macos_config_dir());
     }
 
     /**

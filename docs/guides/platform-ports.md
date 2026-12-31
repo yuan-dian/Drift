@@ -119,7 +119,7 @@ PlatformFactory::create(RenderBackend::Skia);  // 强制 Skia；无桥时降级 
 | `surface()` 返回 `null` | 平台**没有渲染能力** | 与"provider 在、但表面还没 resize"分开；后者是第二种状态 |
 | 值域里的哨兵 | `configDir()` 空串 = 没有这个概念；`uiLanguages()` 空数组 = 平台答不上来（与"用户没偏好"同一处理）；`position()` 为 `null` = 最小化、位置不可信；`imeCaret()` 为 `null` = 无插入符；`waitEvents` 的 `-1 / 0 / >0` = 无限等 / 只探 / 等到点 | 消费者跳过对应能力，不要报成错误 |
 
-`configDir()` 只给**平台基础目录**（Win32 `%APPDATA%` / X11 `$XDG_CONFIG_HOME`），不含应用身份——框架名不进用户目录，多个 Drift 应用不会互撞。组合根把应用名交给 `WindowSet`，框架经 `AppPaths` 拼出 `<base>/<app>/window.state`；单实例激活载荷也放在同一应用身份目录，读完即删；分隔符按平台自动处理。这个两层模型与 Qt 的 `setApplicationName()`、Electron 的 `package.json` `name`、Tauri 的 `bundleIdentifier` 一致。
+`configDir()` 只给**平台基础目录**（Win32 `%APPDATA%` / X11 `$XDG_CONFIG_HOME`），不含应用身份——框架名不进用户目录，多个 Drift 应用不会互撞。组合根把应用名交给 `WindowSet`，框架经 `AppPaths` 拼出 `<base>/<app>/window.state`；单实例激活载荷也放在同一应用身份目录，读完即删；分隔符按平台自动处理。这个两层模型与 Qt 的 `setApplicationName()`、Electron 的 `package.json` `name`、Tauri 的 `bundleIdentifier` 一致。整个基础目录可被 `DRIFT_PROFILE_DIR` 代换（A310）：设了非空路径后所有状态与单实例锁都落到该 profile 下，探针/自检/多 profile 用它隔离，普通启动不设则行为不变。
 
 `uiLanguages()` 是第二个**进程级**查询（同样不收句柄）：BCP 47 列表、用户最想要的在前。它不返回壳服务也不返回 `?Locale` —— 是平台事实，不是策略；挑哪门语言由应用在组合根协商（`LocaleNegotiator`，见 [文本、主题与字体](./text-and-theme.md#系统语言从哪来)）。
 

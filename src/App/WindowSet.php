@@ -118,8 +118,11 @@ final class WindowSet
             $beforeRestore($window);
         }
 
+        // 先拿屏幕端口：恢复几何要按当前显示器工作区做可见性适配（`WindowStateStore::fitToWorkAreas`）。
+        $screen = $this->platform->screen($handle);
+
         $state = new WindowStateStore($this->statePath, $slot);
-        $state->restore($host, $handle);
+        $state->restore($host, $handle, $screen);
 
         $provider = $this->platform->surface($handle);
         if ($provider === null) {
@@ -128,7 +131,6 @@ final class WindowSet
             return $window;   // 不可达：`report()` 走中止序列，不返回
         }
 
-        $screen = $this->platform->screen($handle);
         $surface = $provider->surface();
         $window->mount($surface, $screen, $state);
 

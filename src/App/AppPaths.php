@@ -14,7 +14,7 @@ use function rtrim;
  * 两层分离对齐成熟 GUI 框架（身份只声明一次，框架拼路径）；框架名不进用户目录 ⇒
  * 多个 Drift 应用不会因同名状态文件互相覆盖。
  *
- * 基础目录来自 `Platform::configDir()`（PHP 侧禁 getenv，只能平台回答）；
+ * 基础目录来自 `Platform::configDir()`（平台桥回答，可被 `DRIFT_PROFILE_DIR` 整体代换）；
  * 分隔符用 `DIRECTORY_SEPARATOR`，不在共享代码里写死 `'\\'` —— X11 下反斜杠是合法
  * 文件名字符，写死会拼出 `.../.config/Drift\hello.window` 这种怪文件。
  *

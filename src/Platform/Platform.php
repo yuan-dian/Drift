@@ -108,6 +108,8 @@ interface Platform
      *   应用身份由组合根声明一次，`WindowSet` 经 `AppPaths` 拼成 `<base>/<appname>/<file>`。
      * 每个平台都有，且不随窗口/表面/输入而变；"没有这个概念"用空字符串（消费者跳过持久化），不用 null。
      * getenv('APPDATA') 在 PHP 侧被禁 ⇒ 只能由平台实现回答。只给路径，不创建目录。
+     * ★ 生效值可被 `DRIFT_PROFILE_DIR` 覆盖（{@see ProfileDir}，供探针 / 自检 / 多 profile
+     *   隔离）；三端实现统一先过 `ProfileDir::resolve(native)`，覆盖后锁与 mailbox 随之隔离。
      */
     public function configDir(): string;
 

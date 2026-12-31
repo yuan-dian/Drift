@@ -6,10 +6,13 @@ namespace Drift\Dev\Tests\Feature\State;
 use Drift\App\AppPaths;
 use Drift\App\WindowStateStore;
 use Drift\Dev\Smoke\WindowState\FakeWindowHost;
+use Drift\Dev\Tests\Support\HeadlessScreen;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Errors;
 use Drift\Geometry\Point;
+use Drift\Geometry\Rect;
 use Drift\Geometry\Size;
+use Drift\Platform\Monitor;
 
 /**
  * 窗口状态（§5.4 / M5）。
@@ -283,6 +286,124 @@ final class WindowStateTest extends SmokeTestCase
             trim($upgraded),
         );
 
+        $this->flushChecks();
+    }
+
+    /**
+     * 恢复几何按当前显示器工作区适配：拔屏 / 分辨率变小 / 脏数据都不会把窗口放到看不见的地方。
+     * 规则与 Win32 桥 §5.4 同口径：只平移、只对超界尺寸封顶，不改普通窗口大小。
+     */
+    public function testRestoreFitsGeometryToWorkAreas(): void
+    {
+        $path = $this->statePath;
+        $primary = new Monitor(
+            Rect::fromLtrb(0.0, 0.0, 1920.0, 1080.0),
+            Rect::fromLtrb(0.0, 0.0, 1920.0, 1040.0),
+            1.0,
+            true,
+        );
+        $secondary = new Monitor(
+            Rect::fromLtrb(1920.0, 0.0, 3840.0, 1080.0),
+            Rect::fromLtrb(1920.0, 0.0, 3840.0, 1040.0),
+            1.0,
+            false,
+        );
+        // 顺序故意副屏在前：选择目标不能依赖枚举顺序
+        $screen = (new HeadlessScreen())->withMonitors([$secondary, $primary]);
+
+        $cases = [
+            '部分越界整体推回（不缩尺寸）' => [1500.0, 900.0, 800.0, 600.0, 1120.0, 440.0, 800.0, 600.0],
+            '全在屏外 ⇒ 移到最近工作区原点' => [5000.0, 5000.0, 800.0, 600.0, 1920.0, 0.0, 800.0, 600.0],
+            '左/上越界 ⇒ 贴工作区边' => [-200.0, -50.0, 800.0, 600.0, 0.0, 0.0, 800.0, 600.0],
+            '副屏内的窗口原样保留' => [2200.0, 100.0, 800.0, 600.0, 2200.0, 100.0, 800.0, 600.0],
+            '脏尺寸封顶到工作区并集包络' => [100.0, 100.0, 9000.0, 7000.0, 0.0, 0.0, 3840.0, 1040.0],
+        ];
+        foreach ($cases as $label => [$x, $y, $w, $h, $ex, $ey, $ew, $eh]) {
+            file_put_contents($path, "v=2\nmain.x={$x}\nmain.y={$y}\nmain.w={$w}\nmain.h={$h}\nmain.max=0\n");
+            $win = new FakeWindowHost();
+            (new WindowStateStore($path))->restore($win, 7, $screen);
+            $r = $win->placed[0][0] ?? null;
+            check(
+                'State · ' . $label,
+                $r !== null
+                    && abs($r->left - $ex) < 0.01 && abs($r->top - $ey) < 0.01
+                    && abs($r->width - $ew) < 0.01 && abs($r->height - $eh) < 0.01,
+                $r === null ? 'placed=0' : sprintf('(%s,%s %sx%s)', $r->left, $r->top, $r->width, $r->height),
+            );
+        }
+
+        // 缩放 1.25：逻辑 → 物理再夹取（工作区物理 2400×1300 ⇒ 逻辑 1920×1040）
+        $hidpi = (new HeadlessScreen())->withScale(1.25)->withMonitors([
+            new Monitor(
+                Rect::fromLtrb(0.0, 0.0, 2400.0, 1300.0),
+                Rect::fromLtrb(0.0, 0.0, 2400.0, 1300.0),
+                1.25,
+                true,
+            ),
+        ]);
+        file_put_contents($path, "v=2\nmain.x=1800\nmain.y=500\nmain.w=800\nmain.h=600\nmain.max=0\n");
+        $winHidpi = new FakeWindowHost();
+        (new WindowStateStore($path))->restore($winHidpi, 7, $hidpi);
+        $r = $winHidpi->placed[0][0] ?? null;
+        check(
+            'State · 缩放 1.25 下按物理工作区夹取后折回逻辑像素',
+            $r !== null
+                && abs($r->left - 1120.0) < 0.01 && abs($r->top - 440.0) < 0.01
+                && abs($r->width - 800.0) < 0.01 && abs($r->height - 600.0) < 0.01,
+            $r === null ? 'placed=0' : sprintf('(%s,%s %sx%s)', $r->left, $r->top, $r->width, $r->height),
+        );
+
+        // 平台答不上来（monitors() 为空）⇒ 原样恢复，不擅自夹取
+        file_put_contents($path, "v=2\nmain.x=5000\nmain.y=5000\nmain.w=800\nmain.h=600\nmain.max=0\n");
+        $winEmpty = new FakeWindowHost();
+        (new WindowStateStore($path))->restore($winEmpty, 7, new HeadlessScreen());
+        $r = $winEmpty->placed[0][0] ?? null;
+        check(
+            'State · monitors() 为空 ⇒ 原样恢复（平台没接枚举不是错误）',
+            $r !== null && $r->left === 5000.0 && $r->top === 5000.0 && $r->width === 800.0 && $r->height === 600.0,
+            $r === null ? 'placed=0' : sprintf('(%s,%s %sx%s)', $r->left, $r->top, $r->width, $r->height),
+        );
+
+        $this->flushChecks();
+    }
+
+    /** 原子写：成功/失败都不留临时文件，替换失败只报一条 Diagnostic 且不抛异常 */
+    public function testPersistIsAtomicAndLeavesNoTempFiles(): void
+    {
+        $dir = sys_get_temp_dir() . '/drift-state-atomic-' . bin2hex(random_bytes(4));
+        mkdir($dir, 0777, true);
+        $path = $dir . '/window.state';
+        $win = new FakeWindowHost(Point::of(10.0, 20.0), Size::of(800.0, 600.0), false);
+
+        (new WindowStateStore($path))->persist($win, 7);
+        $residue = glob($dir . '/*.tmp.*') ?: [];
+        $before = is_file($path) ? (string) file_get_contents($path) : '';
+        check(
+            'State · 原子写成功：内容完整且无临时文件残留',
+            $before !== '' && str_contains($before, 'main.x=10') && $residue === [],
+            trim($before) . ' residue=' . implode(',', $residue),
+        );
+
+        // 目标路径被目录占住 ⇒ 替换失败；只报一条 Diagnostic，不抛异常，原现场（目录）与临时文件都清干净
+        $blocked = $dir . '/blocked.state';
+        mkdir($blocked);
+        Errors::reset();
+        $threw = false;
+        try {
+            (new WindowStateStore($blocked))->persist($win, 7);
+        } catch (\Throwable) {
+            $threw = true;
+        }
+        $residue = glob($dir . '/*.tmp.*') ?: [];
+        check(
+            'State · 原子写替换失败：不抛异常、报一条 Diagnostic、无临时残留',
+            !$threw && count(Errors::recentDiagnostics()) === 1 && $residue === [],
+            'threw=' . ($threw ? '1' : '0') . ' diag=' . count(Errors::recentDiagnostics()) . ' residue=' . implode(',', $residue),
+        );
+
+        @unlink($path);
+        @rmdir($blocked);
+        @rmdir($dir);
         $this->flushChecks();
     }
 }

@@ -51,6 +51,7 @@
 import atexit
 import ctypes
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -134,6 +135,9 @@ def launch(exe, args=(), cwd=None, env_extra=None, pipes=False):
 
     env = dict(os.environ)
     env["PHPRC"] = ini
+    # 强制隔离 profile：不碰用户真实配置目录，也不受外层 shell 变量影响；
+    # 需要特定 profile 的探针在 env_extra 里覆盖。同一探针进程内多次启动共享它。
+    env["DRIFT_PROFILE_DIR"] = profile_dir()
     if env_extra:
         env.update(env_extra)
 
@@ -634,44 +638,37 @@ def park_pointer():
     user32.SetCursorPos(5, 5)
 
 
-# ─────────────────────────── 用户状态隔离 ───────────────────────────
+# ─────────────────────────── profile 隔离 ───────────────────────────
 #
-# ★ 应用退出时会写 `%APPDATA%\<app>\window.state`（真实用户的窗口几何）。
-#   探针要验的是**默认尺寸**，留着上次的几何会把正确行为判成 FAIL；
-#   而"跑一次测试就把用户的窗口位置改掉"更不可接受。
-#   ⇒ 起进程前挪开、收尾时原样还回去（`atexit` 兜异常路径）。
-#   原来只有 `probe-window.py` 自己做这件事，其余 8 个探针都没做 —— 迟早出事。
+# ★ 框架的持久化都在基础配置目录下的 `<应用名>/`：`window.state`、业务恢复文件、
+#   激活 mailbox、单实例锁（X11/macOS 锁文件；Win32 命名 mutex 按该目录作用域化）。
+#   原来探针只挪走 `window.state`，业务状态与 mailbox 仍会写进用户真实目录。
+#   ⇒ 起进程时把 `DRIFT_PROFILE_DIR` 指到本次探针进程专属的临时目录：
+#     不读/写真实配置，同一探针内多次启动又共享同一 profile（单实例的第二份
+#     仍看得见第一份的锁）。进程退出清理；旧写法 `StateStash` 与
+#     `DRIFT_NO_SINGLE_INSTANCE` 一并退役。
 
-def _state_path(app_name):
-    appdata = os.environ.get("APPDATA")
-
-    return os.path.join(appdata, app_name, "window.state") if appdata else None
+_PROFILE_DIR = None
 
 
-class StateStash:
-    def __init__(self, app_name):
-        self.path = _state_path(app_name)
-        self.saved = None
-        self.done = False
+def new_profile() -> str:
+    """新建一个独立的临时基础配置目录（退出时清理）。"""
+    directory = tempfile.mkdtemp(prefix="drift-probe-profile-")
+    atexit.register(shutil.rmtree, directory, ignore_errors=True)
+    return directory
 
-    def take(self):
-        if not self.path or not os.path.isfile(self.path):
-            return
-        with open(self.path, "rb") as fh:
-            self.saved = fh.read()
-        os.remove(self.path)
 
-    def restore(self):
-        if self.done or not self.path:
-            return
-        self.done = True
-        if self.saved is None:
-            if os.path.isfile(self.path):
-                os.remove(self.path)
-            return
-        os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        with open(self.path, "wb") as fh:
-            fh.write(self.saved)
+def profile_dir() -> str:
+    """本次探针进程默认的临时基础配置目录（模块级单例，惰性创建，退出清理）。"""
+    global _PROFILE_DIR
+    if _PROFILE_DIR is None:
+        _PROFILE_DIR = new_profile()
+    return _PROFILE_DIR
+
+
+def state_path(app_name: str) -> str:
+    """临时 profile 下该应用的窗口状态文件路径（探针要预置/读取时用）。"""
+    return os.path.join(profile_dir(), app_name, "window.state")
 
 
 # ─────────────────────────── 一个产物 = 一个 App ───────────────────────────
@@ -684,7 +681,7 @@ class App:
     """
 
     def __init__(self, exe, title, args=(), interactive=True, settle=0.6, timeout=20.0,
-                 isolate_state=True, env_extra=None, state_name=None):
+                 env_extra=None):
         self.exe = exe if os.path.isabs(exe) else os.path.join(ROOT, exe)
         self.title = title
         self.args = tuple(args)
@@ -695,17 +692,9 @@ class App:
         self.timeout = timeout
         self.proc = None
         self.hwnd = None
-        # ★ 状态文件按**应用名**命名（showcase.window），不是 exe 名。换运行形态
-        #   （dev.exe / php.exe）时若按 exe 名隔离，隔离会落空 ⇒ 还原了上次的窗口
-        #   尺寸，判据 ② 报「1130x640」，看起来像渲染不一致，其实只是状态没隔离。
-        self._state = StateStash(state_name or os.path.splitext(os.path.basename(self.exe))[0]) \
-            if isolate_state else None
 
     # ── 生命周期 ──
     def __enter__(self):
-        if self._state is not None:
-            self._state.take()
-            atexit.register(self._state.restore)   # 崩了也要还回去
         self.proc = launch(self.exe, self.args, env_extra=self.env_extra)
         self.hwnd = wait_window(self.title, self.proc, self.timeout)
         if self.interactive:
@@ -732,8 +721,6 @@ class App:
                     self.proc.wait(timeout=timeout)
                 except Exception:
                     pass
-        if self._state is not None:
-            self._state.restore()
 
     # ── 截图 / 输入（都转到模块函数，App 不另存一份逻辑）──
     def grab(self):

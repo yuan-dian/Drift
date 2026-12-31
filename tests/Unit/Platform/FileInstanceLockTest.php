@@ -163,4 +163,43 @@ final class FileInstanceLockTest extends TestCase
         self::assertSame('_', FileInstanceLock::safeId(''));
         self::assertSame('demo.app-1', FileInstanceLock::safeId('demo.app-1'));
     }
+
+    /**
+     * 锁句柄必须 close-on-exec：`ProcessTaskHost` 用 proc_open 起 worker，
+     * 子进程若继承 fd，会把 flock 一起带走 —— 主进程退出后新实例永远进不来。
+     */
+    #[Test]
+    public function testLockHandleIsCloseOnExecAcrossChildProcesses(): void
+    {
+        $dir = $this->tempDir();
+        $primary = FileInstanceLock::acquire('cloexec', $dir, static fn (): bool => true);
+        self::assertNotNull($primary);
+        self::assertTrue($primary->isPrimary());
+
+        $proc = proc_open(
+            [PHP_BINARY, '-r', 'usleep(800000);'],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            null,
+            null,
+            ['bypass_shell' => true],
+        );
+        self::assertIsResource($proc, '子进程起不来');
+        fclose($pipes[0]);
+        try {
+            $primary->release();
+            $again = FileInstanceLock::acquire('cloexec', $dir, static fn (): bool => true);
+            self::assertNotNull($again);
+            self::assertTrue($again->isPrimary(), '子进程不得继承锁句柄（否则 flock 随子进程继续占用）');
+            $again->release();
+        } finally {
+            @proc_terminate($proc);
+            foreach ([1, 2] as $i) {
+                if (isset($pipes[$i]) && is_resource($pipes[$i])) {
+                    fclose($pipes[$i]);
+                }
+            }
+            @proc_close($proc);
+        }
+    }
 }

@@ -7,6 +7,7 @@ use Drift\App\Restoration\RestorableValue;
 use Drift\App\Restoration\RestorationBucket;
 use Drift\App\Restoration\RestorationStore;
 use Drift\Dev\Tests\Support\SmokeTestCase;
+use Drift\Errors;
 use Drift\Routing\NamedRoute;
 use Drift\Routing\Route;
 use Drift\Routing\RouteTable;
@@ -117,6 +118,41 @@ final class RestorationTest extends SmokeTestCase
         $loaded->bucket()->write('y', 'z');
         check('与落盘值相同的写入不标脏（不会每次退出都白写）', !$loaded->bucket()->isDirty());
         check('落盘内容确实是 y=z', str_contains((string) file_get_contents($this->path), '"y": "z"'));
+
+        $this->flushChecks();
+    }
+
+    /** 业务状态与窗口几何同一套原子写：成功无残留，失败报一条 Diagnostic 且保持脏 */
+    public function testPersistIsAtomicAndKeepsDirtyOnFailure(): void
+    {
+        $store = new RestorationStore($this->path);
+        $store->bucket()->write('k', 'v');
+        $store->persist();
+        check(
+            '业务状态 · 原子写成功：内容落盘、无临时文件残留',
+            str_contains((string) file_get_contents($this->path), '"k": "v"')
+                && (glob($this->path . '.tmp.*') ?: []) === [],
+        );
+
+        $blocked = $this->path . '.blocked';
+        mkdir($blocked);
+        $failing = new RestorationStore($blocked);
+        $failing->bucket()->write('k', 'v');
+        Errors::reset();
+        $threw = false;
+        try {
+            $failing->persist();
+        } catch (\Throwable) {
+            $threw = true;
+        }
+        check(
+            '业务状态 · 替换失败：不抛异常、报一条 Diagnostic、保持脏、无临时残留',
+            !$threw && count(Errors::recentDiagnostics()) === 1
+                && $failing->bucket()->isDirty()
+                && (glob($blocked . '.tmp.*') ?: []) === [],
+            'threw=' . ($threw ? '1' : '0') . ' diag=' . count(Errors::recentDiagnostics()),
+        );
+        @rmdir($blocked);
 
         $this->flushChecks();
     }

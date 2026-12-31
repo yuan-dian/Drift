@@ -31,6 +31,7 @@ use Drift\Platform\Launcher;
 use Drift\Platform\Notifier;
 use Drift\Platform\Platform;
 use Drift\Platform\PlatformHooks;
+use Drift\Platform\ProfileDir;
 use Drift\Platform\QueueInputSource;
 use Drift\Platform\Screen;
 use Drift\Platform\SurfaceProvider;
@@ -436,7 +437,7 @@ final class X11Platform implements Platform
 
     public function configDir(): string
     {
-        return drift_x11_config_dir();
+        return ProfileDir::resolve(drift_x11_config_dir());
     }
 
     /**

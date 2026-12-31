@@ -107,11 +107,9 @@ def main() -> int:
         print(f"✗ 找不到 {PROFILE['exe']} —— 先跑 `php tools/drift-build.php {app}`")
         return 2
 
-    # ★ 状态文件是**用户的真实配置**（`%APPDATA%\<app>\window.state`）：探针要反复改它，
-    #   必须先备份、结束时原样还回去。不还回去等于"跑一次测试就改掉用户的窗口位置"。
-    stash = win.StateStash(app)
-    stash.take()
-    state_path = stash.path
+    # ★ 探针进程走临时 profile（`probe_win.launch` 注入 `DRIFT_PROFILE_DIR`），
+    #   不碰用户的真实配置；下面直接读写该 profile 下的状态文件。
+    state_path = win.state_path(app)
 
     def launch(settle: float | None = None):
         """起一轮：等**两个**窗口都出来。`wait_window` 各自带超时与死因。"""
@@ -128,112 +126,110 @@ def main() -> int:
 
         return proc, main_hwnd, second_hwnd
 
-    try:
-        # ── 第一轮：多窗口基本盘 + 关窗语义 + 状态分组 ──────────────────────
-        proc, main_hwnd, second_hwnd = launch()
-        print(f"hwnd(main) = {main_hwnd}   hwnd(second) = {second_hwnd}   process poll = {proc.poll()}")
+    # ── 第一轮：多窗口基本盘 + 关窗语义 + 状态分组 ──────────────────────
+    proc, main_hwnd, second_hwnd = launch()
+    print(f"hwnd(main) = {main_hwnd}   hwnd(second) = {second_hwnd}   process poll = {proc.poll()}")
 
-        check("① 两个窗口都在", bool(main_hwnd) and bool(second_hwnd),
-              f"main={main_hwnd} second={second_hwnd}")
+    check("① 两个窗口都在", bool(main_hwnd) and bool(second_hwnd),
+          f"main={main_hwnd} second={second_hwnd}")
 
-        if main_hwnd and second_hwnd:
-            for hwnd, title in ((main_hwnd, TITLE_MAIN), (second_hwnd, TITLE_SECOND)):
-                w, h = win.client_size(hwnd)
-                dpr = win.dpr_of(hwnd)
-                want_w, want_h = LOGICAL[title]
-                # 允许 2px 误差：客户区尺寸由系统按 dpr 取整，不是我们算的
-                ok_size = abs(w - want_w * dpr) <= 2 and abs(h - want_h * dpr) <= 2
-                check(f"② {title} 客户区 = 声明的逻辑尺寸 × dpr", ok_size,
-                      f"{w}x{h}（期望 {want_w}x{want_h} × {dpr}）")
+    if main_hwnd and second_hwnd:
+        for hwnd, title in ((main_hwnd, TITLE_MAIN), (second_hwnd, TITLE_SECOND)):
+            w, h = win.client_size(hwnd)
+            dpr = win.dpr_of(hwnd)
+            want_w, want_h = LOGICAL[title]
+            # 允许 2px 误差：客户区尺寸由系统按 dpr 取整，不是我们算的
+            ok_size = abs(w - want_w * dpr) <= 2 and abs(h - want_h * dpr) <= 2
+            check(f"② {title} 客户区 = 声明的逻辑尺寸 × dpr", ok_size,
+                  f"{w}x{h}（期望 {want_w}x{want_h} × {dpr}）")
 
-                # ★ 内容与 probe-window 共用同一判据：阈值只区分"画了"与"全白"，
-                #   不衡量内容多少（hello ~0.2%，users 8.9%）。
-                stats = content_stats(win.grab(hwnd)[2], w, h)
-                check(f"③ {title} 有内容（不是空白窗口）", stats["ok"],
-                      f"非白 {stats['ratio'] * 100:.2f}%，{stats['colors']} 色")
+            # ★ 内容与 probe-window 共用同一判据：阈值只区分"画了"与"全白"，
+            #   不衡量内容多少（hello ~0.2%，users 8.9%）。
+            stats = content_stats(win.grab(hwnd)[2], w, h)
+            check(f"③ {title} 有内容（不是空白窗口）", stats["ok"],
+                  f"非白 {stats['ratio'] * 100:.2f}%，{stats['colors']} 色")
 
-            # ④ 关第二个窗 ⇒ 它消失、第一个窗与进程都还在
-            win.user32.PostMessageW(second_hwnd, WM_CLOSE, 0, 0)
-            time.sleep(1.5)
-            check("④ 关掉第二窗 ⇒ 它消失了", not win.is_window(second_hwnd), "IsWindow(second) = 0")
-            check("④ 关掉第二窗 ⇒ 第一个窗还在", bool(win.is_window(main_hwnd)), "IsWindow(main) = 1")
-            check("④ 关掉第二窗 ⇒ 进程还在（没有被 quit 带走）", proc.poll() is None,
-                  f"poll={proc.poll()}")
+        # ④ 关第二个窗 ⇒ 它消失、第一个窗与进程都还在
+        win.user32.PostMessageW(second_hwnd, WM_CLOSE, 0, 0)
+        time.sleep(1.5)
+        check("④ 关掉第二窗 ⇒ 它消失了", not win.is_window(second_hwnd), "IsWindow(second) = 0")
+        check("④ 关掉第二窗 ⇒ 第一个窗还在", bool(win.is_window(main_hwnd)), "IsWindow(main) = 1")
+        check("④ 关掉第二窗 ⇒ 进程还在（没有被 quit 带走）", proc.poll() is None,
+              f"poll={proc.poll()}")
 
-            # ⑤ 再关第一个窗 ⇒ 进程退出
-            win.user32.PostMessageW(main_hwnd, WM_CLOSE, 0, 0)
-            time.sleep(1.5)
-            code = proc.poll()
-            # ★ 判据是**退出码 0**，不是"进程没了"（2026-10-30 修好后收紧）。
-            #   在这之前这里是放水的：`0xC0000005` 是引擎 shutdown 段的崩溃，因为
-            #   "早就存在"就不判 FAIL —— 那等于"崩溃也算退出"，是另一种静默失败。
-            #   根因已修（组合根退出前卸下 `Errors::installFatalBox` 与
-            #   `ResizeHookState::$pump` 两个静态闭包，实测 8/8 → 0/8），所以现在
-            #   非 0 一律 FAIL，不再有"已知崩溃"这个豁免。
-            check("⑤ 关掉最后一个窗 ⇒ 进程干净退出（退出码 0）", code == 0, f"poll={code}")
+        # ⑤ 再关第一个窗 ⇒ 进程退出
+        win.user32.PostMessageW(main_hwnd, WM_CLOSE, 0, 0)
+        time.sleep(1.5)
+        code = proc.poll()
+        # ★ 判据是**退出码 0**，不是"进程没了"（2026-10-30 修好后收紧）。
+        #   在这之前这里是放水的：`0xC0000005` 是引擎 shutdown 段的崩溃，因为
+        #   "早就存在"就不判 FAIL —— 那等于"崩溃也算退出"，是另一种静默失败。
+        #   根因已修（组合根退出前卸下 `Errors::installFatalBox` 与
+        #   `ResizeHookState::$pump` 两个静态闭包，实测 8/8 → 0/8），所以现在
+        #   非 0 一律 FAIL，不再有"已知崩溃"这个豁免。
+        check("⑤ 关掉最后一个窗 ⇒ 进程干净退出（退出码 0）", code == 0, f"poll={code}")
 
-            # ⑥ 状态文件：两组并存，且值**各自**等于该窗口的实际逻辑尺寸
-            state = read_state(state_path)
-            main_w = state.get(f"{SLOT_MAIN}.w")
-            second_w = state.get(f"{SLOT_SECOND}.w")
-            print(f"state = {os.path.basename(state_path)}: {state}")
+        # ⑥ 状态文件：两组并存，且值**各自**等于该窗口的实际逻辑尺寸
+        state = read_state(state_path)
+        main_w = state.get(f"{SLOT_MAIN}.w")
+        second_w = state.get(f"{SLOT_SECOND}.w")
+        print(f"state = {os.path.basename(state_path)}: {state}")
 
-            def near(text, want) -> bool:
-                try:
-                    return text is not None and abs(float(text) - float(want)) <= 2.0
-                except ValueError:
-                    return False
+        def near(text, want) -> bool:
+            try:
+                return text is not None and abs(float(text) - float(want)) <= 2.0
+            except ValueError:
+                return False
 
-            check(f"⑥ 状态文件里两窗各一组（{SLOT_MAIN} / {SLOT_SECOND} 都在）",
-                  main_w is not None and second_w is not None,
-                  f"{SLOT_MAIN}.w={main_w} {SLOT_SECOND}.w={second_w}")
-            # ★ 比**值**而不是比"有没有键"：整份覆盖的最后一次写入照样叫 `second`
-            check("⑥ 两组的 w 各自等于本窗尺寸（覆盖式写入会得到两个相同的值）",
-                  near(main_w, LOGICAL[TITLE_MAIN][0]) and near(second_w, LOGICAL[TITLE_SECOND][0]),
-                  f"{SLOT_MAIN}.w={main_w}（期望 {LOGICAL[TITLE_MAIN][0]}）"
-                  f" {SLOT_SECOND}.w={second_w}（期望 {LOGICAL[TITLE_SECOND][0]}）")
-            check("⑥ 版本号已抬到 2（v1 是平铺单窗格式）", state.get("v") == "2", f"v={state.get('v')}")
+        check(f"⑥ 状态文件里两窗各一组（{SLOT_MAIN} / {SLOT_SECOND} 都在）",
+              main_w is not None and second_w is not None,
+              f"{SLOT_MAIN}.w={main_w} {SLOT_SECOND}.w={second_w}")
+        # ★ 比**值**而不是比"有没有键"：整份覆盖的最后一次写入照样叫 `second`
+        check("⑥ 两组的 w 各自等于本窗尺寸（覆盖式写入会得到两个相同的值）",
+              near(main_w, LOGICAL[TITLE_MAIN][0]) and near(second_w, LOGICAL[TITLE_SECOND][0]),
+              f"{SLOT_MAIN}.w={main_w}（期望 {LOGICAL[TITLE_MAIN][0]}）"
+              f" {SLOT_SECOND}.w={second_w}（期望 {LOGICAL[TITLE_SECOND][0]}）")
+        check("⑥ 版本号已抬到 2（v1 是平铺单窗格式）", state.get("v") == "2", f"v={state.get('v')}")
 
-        # ── 第二轮：按状态文件各自还原 ────────────────────────────────────
-        # 外部写一份 v2 文件（两组不同尺寸）⇒ 启动后两窗应当**各自**落到各自的值。
-        # ★ 这是"槽位真的编进了持久化 key"的唯一硬证据：只按句柄/顺序存的应用，
-        #   这里会把第二个尺寸给到第一个窗（或者两个窗都变成同一个尺寸）。
-        with open(state_path, "w", encoding="utf-8") as fh:
-            fh.write(
-                "# Drift window state — do not edit while the app runs\n"
-                "v=2\n"
-                f"{SLOT_MAIN}.x=120\n{SLOT_MAIN}.y=120\n{SLOT_MAIN}.w={RESTORE_MAIN[0]}\n"
-                f"{SLOT_MAIN}.h={RESTORE_MAIN[1]}\n{SLOT_MAIN}.max=0\n"
-                f"{SLOT_SECOND}.x=800\n{SLOT_SECOND}.y=160\n{SLOT_SECOND}.w={RESTORE_SECOND[0]}\n"
-                f"{SLOT_SECOND}.h={RESTORE_SECOND[1]}\n{SLOT_SECOND}.max=0\n"
-            )
+    # ── 第二轮：按状态文件各自还原 ────────────────────────────────────
+    # 外部写一份 v2 文件（两组不同尺寸）⇒ 启动后两窗应当**各自**落到各自的值。
+    # ★ 这是"槽位真的编进了持久化 key"的唯一硬证据：只按句柄/顺序存的应用，
+    #   这里会把第二个尺寸给到第一个窗（或者两个窗都变成同一个尺寸）。
+    os.makedirs(os.path.dirname(state_path), exist_ok=True)
+    with open(state_path, "w", encoding="utf-8") as fh:
+        fh.write(
+            "# Drift window state — do not edit while the app runs\n"
+            "v=2\n"
+            f"{SLOT_MAIN}.x=120\n{SLOT_MAIN}.y=120\n{SLOT_MAIN}.w={RESTORE_MAIN[0]}\n"
+            f"{SLOT_MAIN}.h={RESTORE_MAIN[1]}\n{SLOT_MAIN}.max=0\n"
+            f"{SLOT_SECOND}.x=800\n{SLOT_SECOND}.y=160\n{SLOT_SECOND}.w={RESTORE_SECOND[0]}\n"
+            f"{SLOT_SECOND}.h={RESTORE_SECOND[1]}\n{SLOT_SECOND}.max=0\n"
+        )
 
-        proc2, main2, second2 = launch()
-        print(f"[轮 2] hwnd(main) = {main2}   hwnd(second) = {second2}   process poll = {proc2.poll()}")
+    proc2, main2, second2 = launch()
+    print(f"[轮 2] hwnd(main) = {main2}   hwnd(second) = {second2}   process poll = {proc2.poll()}")
 
-        if main2 and second2:
-            for hwnd, title, want in (
-                (main2, TITLE_MAIN, RESTORE_MAIN),
-                (second2, TITLE_SECOND, RESTORE_SECOND),
-            ):
-                w, h = win.client_size(hwnd)
-                dpr = win.dpr_of(hwnd)
-                ok = abs(w - want[0] * dpr) <= 2 and abs(h - want[1] * dpr) <= 2
-                check(f"⑦ {title} 按状态文件还原到 {want[0]}×{want[1]}", ok,
-                      f"{w}x{h}（期望 {want[0]}x{want[1]} × {dpr}）")
+    if main2 and second2:
+        for hwnd, title, want in (
+            (main2, TITLE_MAIN, RESTORE_MAIN),
+            (second2, TITLE_SECOND, RESTORE_SECOND),
+        ):
+            w, h = win.client_size(hwnd)
+            dpr = win.dpr_of(hwnd)
+            ok = abs(w - want[0] * dpr) <= 2 and abs(h - want[1] * dpr) <= 2
+            check(f"⑦ {title} 按状态文件还原到 {want[0]}×{want[1]}", ok,
+                  f"{w}x{h}（期望 {want[0]}x{want[1]} × {dpr}）")
 
-            win.user32.PostMessageW(second2, WM_CLOSE, 0, 0)
-            time.sleep(0.8)
-            win.user32.PostMessageW(main2, WM_CLOSE, 0, 0)
-            time.sleep(1.5)
-        else:
-            check("⑦ 轮 2 两个窗口都在", False, f"main={main2} second={second2}")
+        win.user32.PostMessageW(second2, WM_CLOSE, 0, 0)
+        time.sleep(0.8)
+        win.user32.PostMessageW(main2, WM_CLOSE, 0, 0)
+        time.sleep(1.5)
+    else:
+        check("⑦ 轮 2 两个窗口都在", False, f"main={main2} second={second2}")
 
-        if proc2.poll() is None:
-            proc2.terminate()
-    finally:
-        # 还原用户的真实配置（探针改的是 `%APPDATA%\<app>\window.state`）
-        stash.restore()
+    if proc2.poll() is None:
+        proc2.terminate()
+    # 临时 profile 由 probe_win 的 atexit 清理，不需要恢复用户配置
 
     return 0
 

@@ -117,7 +117,9 @@ interface WindowHost
 
     /**
      * 一次原子还原窗口几何（`WindowStateStore::restore()` 的写向侧）。
-     * 分两次会让窗口跳一下，且最大化语义夹中间没法表达。显示器夹取归平台；收逻辑像素。
+     * 分两次会让窗口跳一下，且最大化语义夹中间没法表达。收逻辑像素。
+     * `WindowStateStore::restore()` 已按 `Screen::monitors()` 在 PHP 侧做跨平台可见性适配；
+     * 平台桥仍可做原生精度修正（如 Win32 的外框换算与二次夹取）。
      */
     public function place(int $windowHandle, Rect $rect, bool $maximized): void;
 

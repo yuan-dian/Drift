@@ -5,14 +5,18 @@ namespace Drift\App;
 
 use Drift\Errors;
 use Drift\Geometry\Rect;
+use Drift\Platform\Monitor;
+use Drift\Platform\Screen;
 use Drift\Platform\WindowHost;
 
 /**
  * 窗口状态持久化 —— 启动读回一次、退出写回一次。
  * 存三样：客户区左上角屏幕坐标（逻辑像素）、客户区宽高、是否最大化。
- * 关窗时的位置和大小，下次启动原样还原。
+ * 关窗时的位置和大小，下次启动原样还原（恢复时按当前显示器工作区适配）。
  * 只在启动 / 退出各同步一次 IO（不在帧内）；恢复失败静默降级到默认值，
  * 不报错；存储后端可换但不进 `Platform`（本实现是可读的 kv 文本文件）。
+ * 写回走 {@see AtomicFile}（同目录临时文件 → 校验字节数 → rename），
+ * 进程中途退出不会留下半截状态。
  * 一个文件装 N 个窗口的状态，由构造时给的槽位名区分。
  * @api
  */
@@ -58,9 +62,11 @@ final class WindowStateStore
      * 必须在 `surface->resize()` 之前 —— 首帧就该是还原后的尺寸，否则用户会先看到
      * 一帧默认尺寸再被拽过去。
      * @param int $handle `createWindow()` 给的不透明句柄
+     * @param Screen|null $screen 当前窗口的屏幕端口；给了就在 place 前按显示器工作区适配
+     *   （为空时只做结构校验，保留旧调用兼容；`WindowSet::open()` 总传）
      * @api
      */
-    public function restore(WindowHost $window, int $handle): void
+    public function restore(WindowHost $window, int $handle, ?Screen $screen = null): void
     {
         // 路径为空：平台没给配置目录，跳过就是
         if ($this->path === '') {
@@ -116,7 +122,12 @@ final class WindowStateStore
 
         $maximized = ($group['max'] ?? '0') === '1';
 
-        $window->place($handle, new Rect($x, $y, $w, $h), $maximized);
+        $rect = new Rect($x, $y, $w, $h);
+        if ($screen !== null) {
+            $rect = self::fitToWorkAreas($rect, $screen->monitors(), $screen->scale());
+        }
+
+        $window->place($handle, $rect, $maximized);
     }
 
     /**
@@ -171,12 +182,124 @@ final class WindowStateStore
             return;
         }
 
-        if (\file_put_contents($this->path, self::serialize($groups)) === false) {
+        $error = AtomicFile::write($this->path, self::serialize($groups));
+        if ($error !== '') {
             Errors::report(
-                '窗口状态：写不进配置文件（' . $this->path . '）—— 本次不保存窗口几何',
+                '窗口状态：' . $error . '（' . $this->path . '）—— 本次不保存窗口几何',
                 Errors::DIAGNOSTIC
             );
         }
+    }
+
+    /**
+     * 把恢复的客户区几何适配到当前显示器工作区（逻辑像素进、逻辑像素出；内部按物理像素算）。
+     *
+     * 与 Win32 桥 §5.4 的夹取同口径，补上 X11 / macOS 桥缺的那一层：
+     *  ① 显示器枚举为空 / 缩放非法 ⇒ 原样返回（平台答不上来不算错误）；
+     *  ② 尺寸封顶到工作区并集的包络，防脏数据或换屏残留把渲染表面撑成天文尺寸；
+     *  ③ 选目标工作区：交叠面积最大者；都不交叠选距离最近者，再平局取主屏；
+     *  ④ 完全不交叠 ⇒ 左上角移到工作区原点；部分越界 ⇒ 整体平移回工作区（不缩普通窗口）。
+     * 单位口径：`WindowHost::position()/place()` 是逻辑像素，`Monitor` 工作区是物理像素，
+     * 换算用当前窗口的 `Screen::scale()`（与 position/place 同一把尺）。
+     *
+     * @param list<Monitor> $monitors
+     */
+    private static function fitToWorkAreas(Rect $rect, array $monitors, float $scale): Rect
+    {
+        if (!($scale > 0.0) || !\is_finite($scale)) {
+            return $rect;
+        }
+        $valid = [];
+        foreach ($monitors as $monitor) {
+            if (!$monitor instanceof Monitor) {
+                continue;
+            }
+            $area = $monitor->workArea;
+            if (!($area->width > 0.0) || !($area->height > 0.0)) {
+                continue;
+            }
+            $valid[] = $monitor;
+        }
+        if ($valid === []) {
+            return $rect;
+        }
+
+        $x = $rect->left * $scale;
+        $y = $rect->top * $scale;
+        $w = $rect->width * $scale;
+        $h = $rect->height * $scale;
+
+        $first = $valid[0]->workArea;
+        $minX = $first->left;
+        $minY = $first->top;
+        $maxX = $first->left + $first->width;
+        $maxY = $first->top + $first->height;
+        foreach ($valid as $monitor) {
+            $area = $monitor->workArea;
+            $minX = \min($minX, $area->left);
+            $minY = \min($minY, $area->top);
+            $maxX = \max($maxX, $area->left + $area->width);
+            $maxY = \max($maxY, $area->top + $area->height);
+        }
+        $w = \min($w, $maxX - $minX);
+        $h = \min($h, $maxY - $minY);
+
+        $pick = $valid[0];
+        $pickOverlap = 0.0;
+        $pickDist = 0.0;
+        $picked = false;
+        foreach ($valid as $monitor) {
+            $area = $monitor->workArea;
+            $right = $area->left + $area->width;
+            $bottom = $area->top + $area->height;
+            $overlapW = \max(0.0, \min($x + $w, $right) - \max($x, $area->left));
+            $overlapH = \max(0.0, \min($y + $h, $bottom) - \max($y, $area->top));
+            $overlap = $overlapW * $overlapH;
+            $dx = \max(0.0, \max($area->left - ($x + $w), $x - $right));
+            $dy = \max(0.0, \max($area->top - ($y + $h), $y - $bottom));
+            $dist = $dx * $dx + $dy * $dy;
+
+            $take = !$picked;
+            if ($picked) {
+                if ($overlap > $pickOverlap) {
+                    $take = true;
+                } elseif ($overlap === $pickOverlap && $dist < $pickDist) {
+                    $take = true;
+                } elseif ($overlap === $pickOverlap && $dist === $pickDist
+                    && $monitor->primary && !$pick->primary) {
+                    $take = true;
+                }
+            }
+            if ($take) {
+                $pick = $monitor;
+                $pickOverlap = $overlap;
+                $pickDist = $dist;
+                $picked = true;
+            }
+        }
+
+        $area = $pick->workArea;
+        $right = $area->left + $area->width;
+        $bottom = $area->top + $area->height;
+        if ($pickOverlap <= 0.0) {
+            $x = $area->left;
+            $y = $area->top;
+        } else {
+            if ($x < $area->left) {
+                $x = $area->left;
+            }
+            if ($y < $area->top) {
+                $y = $area->top;
+            }
+            if ($x + $w > $right) {
+                $x -= $x + $w - $right;
+            }
+            if ($y + $h > $bottom) {
+                $y -= $y + $h - $bottom;
+            }
+        }
+
+        return new Rect($x / $scale, $y / $scale, $w / $scale, $h / $scale);
     }
 
     /**

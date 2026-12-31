@@ -20,6 +20,11 @@
 
 ## Unreleased
 
+- **窗口状态持久化加固（Breaking：`WindowStateStore::restore()` 公开签名新增可选 `?Screen` 参数，旧两参调用仍兼容）**：写回走同目录临时文件 + `LOCK_EX` 校验字节数 + `rename` 原子替换（失败清理临时文件并报一条 Diagnostic）；恢复时若传入 `Screen`，先按 `Screen::monitors()` 工作区与 `scale()` 把几何适配到可见范围——尺寸封顶到工作区并集包络，选交叠最大 / 最近 / 主屏优先的工作区，完全不相交移到工作区原点、部分越界整体平移（与 Win32 §5.4 同口径，不缩普通窗口）；`Screen::monitors()` 为空或缩放非法则原样恢复。`WindowSet::open()` 提前取得屏幕端口并必传；Win32 桥原有夹取保留为平台精修。修复 X11 / macOS 恢复几何可能落到屏幕外或脏数据撑出超大窗口的问题。A307。
+- **状态文件原子替换抽成 `AtomicFile`，业务恢复状态同步加固**：`Drift\App\AtomicFile::write()`（`@internal`）统一承担同目录临时文件 + 字节数校验 + `rename` 原子替换；`WindowStateStore::persist()` 与 `RestorationStore::persist()` 共用。`RestorationStore` 原先是直接 `file_put_contents` 覆盖，崩在写一半会让业务状态（表单 / 页面 / 滚动 / 选中）下次冷启动整份回空；现在失败报一条 Diagnostic、保持 dirty、不抛异常。A309。
+- **`DRIFT_PROFILE_DIR` 统一 profile 隔离，取代探针 `StateStash` 与单实例放行开关**：新增 `Drift\Platform\ProfileDir`（`@internal`），三端 `Platform::configDir()` 优先返回非空的 `DRIFT_PROFILE_DIR`，窗口几何、业务恢复、激活 mailbox、X11/macOS 文件锁与 `WindowSet::file()` 全部隔离到 `<profile>/<app>/`；Win32 命名 mutex 的锁 id 在覆盖模式下按基础目录哈希作用域化（不同 profile 不互抢、同 profile 仍互斥 + 唤起）。撤回 `SingleInstance::claim()` 的 `DRIFT_NO_SINGLE_INSTANCE` 分支；`probe_win.py` / `probe-x11.py` 为子进程注入本次探针专属的临时 profile（同一探针内多次启动共享、退出清理），并删除 `StateStash` 与 `App(isolate_state / state_name)` 参数；`probe-two-windows.py` / `bench-coldstart.py` 改走临时 profile。A310。
+- **单实例文件锁 close-on-exec**：`FileInstanceLock` 以 `fopen($path, 'c+e')` 打开锁文件，防止 `proc_open` 起的 worker 继承 flock 句柄导致主进程退出后锁仍被占用。A308。
+
 - **`bin/drift new` 脚手架与独立工程的命令自动定位**：新增 `php bin/drift new <目录> [--name=<名字>] [--template=hello]`（composer 别名 `composer new`），模板住 `tools/Scaffold/templates/hello/`，生成 `main.php`、`src/Application.php`、`bin/Bootstrap.php`、`project.yml`、`composer.json`、`.gitignore`、`README.md`；命名空间按应用名推导为 `App\<Pascal>`，`project.yml` 版本取框架 `VERSION`，`composer.json` 的 path 仓库指回当前框架。目标目录必须不存在且不能在框架仓库内；同父目录临时目录写完再 `rename` 原子落盘；模板残留未替换占位符即失败。`bin/drift` 的 `new` 相对目录按调用者 cwd 解析；`dev` 无参数且站在独立工程（`main.php` 或 `entry.php`）里时自动补 `--project` / `--entry`，生成工程里 `php vendor/bin/drift dev` / `build` 直接可用。A305。
 
 - **CI 应用门扩多应用**：`linux-build.yml` 与 `macos-build.yml` 的应用门由只编 `hello` 改为逐应用跑 `hello` / `users` / `showcase`（同一 `app-gate.sh`，每应用独立工作区；Linux 编译 + 真窗口 + 标题尺寸/像素探针，macOS 编译可达性），失败现场与日志上传按应用展开；两条门的 paths filter 补 `examples/users/**`、`examples/showcase/**`；`assert-workflows.php` 增对应锚点。A306。

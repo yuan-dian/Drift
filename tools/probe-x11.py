@@ -9,12 +9,15 @@
 ★ 后端必须真是 skia：产物过期退回软光栅时应用照样能画，只有读启动日志才能分出来。
 """
 
+import atexit
 import ctypes
 import json
 import os
+import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import zlib
 
@@ -142,8 +145,14 @@ def main() -> int:
         "stats": {}, "source": "XGetImage", "exit_code": None,
     }
     win = 0
+    env = dict(os.environ)
+    # 与 probe_win.launch 同口径：持久化 / 单实例锁 / mailbox 整套指向临时 profile，
+    # 不碰用户真实配置，也不受外层 shell 同名变量影响；退出清理。
+    profile = tempfile.mkdtemp(prefix="drift-x11-probe-profile-")
+    atexit.register(shutil.rmtree, profile, ignore_errors=True)
+    env["DRIFT_PROFILE_DIR"] = profile
     with open(log or os.devnull, "w", encoding="utf-8", errors="replace") as logf:
-        proc = subprocess.Popen([elf], stdout=logf, stderr=subprocess.STDOUT)
+        proc = subprocess.Popen([elf], stdout=logf, stderr=subprocess.STDOUT, env=env)
         try:
             win = find_window(title, float(os.environ.get("DRIFT_PROBE_TIMEOUT", "20")))
             observed["window"] = win

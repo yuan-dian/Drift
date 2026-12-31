@@ -11,6 +11,10 @@
 
 ★ 与 `probe-window.py` 同一套 `probe_win` / `probe_check`：起窗、关窗、三态退出码
   都不在这里另写一份。`2` = 没测到（比如 exe 不存在），不是失败。
+
+★ 探针默认把 `DRIFT_PROFILE_DIR` 指到本进程专属的临时 profile；同一探针内多次
+  启动共享它 ⇒ 三次启动仍在同一把锁上，验的是真实单实例语义，同时不碰用户的
+  真实配置与正在运行的应用实例。
 """
 
 import sys
@@ -24,8 +28,7 @@ SW_MINIMIZE = 6
 
 
 def open_app(name: str) -> App:
-    app = App(f"{name}.exe", TITLE.get(name, name), interactive=False, settle=1.2,
-              state_name=name)
+    app = App(f"{name}.exe", TITLE.get(name, name), interactive=False, settle=1.2)
     app.__enter__()
     return app
 

@@ -13,9 +13,19 @@ use Drift\Theme\SystemTheme;
 /** `Screen` 的最小第二实现：固定 DPI / 视口 / Light，只为证明接口可替换。 */
 final class HeadlessScreen implements Screen
 {
+    private float $scale = 1.0;
+
     public function scale(): float
     {
-        return 1.0;
+        return $this->scale;
+    }
+
+    /** 注入假缩放（默认 1.0） */
+    public function withScale(float $scale): self
+    {
+        $this->scale = $scale;
+
+        return $this;
     }
 
     public function viewport(): BoxConstraints

@@ -3,10 +3,12 @@ declare(strict_types=1);
 
 namespace Drift\App\Restoration;
 
+use Drift\App\AtomicFile;
 use Drift\Errors;
 
 /**
  * 业务状态跨进程落盘。构造即恢复（无时机可漏），persist 由组合根在退出时调一次。
+ * 写回走 {@see AtomicFile}（同目录临时文件 → 校验字节数 → rename），中途退出不会截断原状态。
  *
  * @api
  */
@@ -80,8 +82,15 @@ final class RestorationStore
             ['v' => self::VERSION, 'data' => $this->bucket->all()],
             JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT,
         );
-        if ($text === false || file_put_contents($this->path, $text . "\n", LOCK_EX) === false) {
-            Errors::report('业务状态：写不进配置文件 —— 本次不保存', Errors::DIAGNOSTIC);
+        if ($text === false) {
+            Errors::report('业务状态：编码失败 —— 本次不保存', Errors::DIAGNOSTIC);
+
+            return;
+        }
+        // ★ 原子替换：业务状态比窗口几何更金贵，半截 JSON 会让下次冷启动整份回空。
+        $error = AtomicFile::write($this->path, $text . "\n");
+        if ($error !== '') {
+            Errors::report('业务状态：' . $error . ' —— 本次不保存', Errors::DIAGNOSTIC);
 
             return;
         }

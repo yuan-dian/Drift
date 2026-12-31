@@ -53,7 +53,9 @@ final class FileInstanceLock implements InstanceLock
             return self::$held[$path];
         }
 
-        $handle = @\fopen($path, 'c+');
+        // ★ `e`（close-on-exec）：`ProcessTaskHost` 用 `proc_open` 起 worker；子进程若继承锁句柄，
+        //   主进程退出/崩溃后 flock 仍被占着 ⇒ 下次启动误判"已有实例"，而锁里写的 pid 已死唤不起。
+        $handle = @\fopen($path, 'c+e');
         if ($handle === false) {
             return null;
         }

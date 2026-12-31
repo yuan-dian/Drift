@@ -29,7 +29,8 @@
 ★ 启动 / 截图 / 收尾 / 用户状态隔离全部走 `tools/probe_win.py`（唯一一份）。
   本文件原来自己抄了 `PHPRC` 临时 ini、`BitBlt`+`GetDIBits`、以及"先把
   `%APPDATA%\\<app>\\window.state` 挪开再还回去"那套 —— 前者 9 个探针各一份，
-  后者只有这里做，其余 8 个都在改用户的窗口位置。
+  后者只有这里做，其余 8 个都在改用户的窗口位置。现统一改为给子进程注入
+  临时 `DRIFT_PROFILE_DIR`（A310），业务状态、激活 mailbox 与单实例锁一起隔离。
 """
 
 import ctypes
@@ -244,7 +245,7 @@ def main() -> int:
         exe, args, env_extra = dev_profile(app, "--dev-runner" in flags)
 
     with App(exe, title, args=args, env_extra=env_extra, interactive=False,
-             settle=settle, state_name=app) as win:
+             settle=settle) as win:
         hwnd = win.hwnd
         print(f"hwnd = {hwnd}  标题 = {title!r}")
 

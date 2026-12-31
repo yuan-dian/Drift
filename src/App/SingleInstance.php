@@ -19,6 +19,8 @@ use Drift\Platform\Platform;
  *   `claim()` 返回后消失。现在 Win32 实现把句柄放在壳里，丢了对象也不会丢锁；
  *   但那是实现细节，契约是"拿到就一直有效"。
  * ★ 平台没接（`instanceLock()` 返回 `null`）⇒ 放行。宁可多开，也不要起不来。
+ * ★ 隔离不另设放行开关：探针/测试用 `DRIFT_PROFILE_DIR` 把配置目录换成临时 profile，
+ *   锁（X11/macOS 锁文件、Win32 按 profile 作用域化的 mutex）与激活 mailbox 随之隔离。
  *
  * @api
  */

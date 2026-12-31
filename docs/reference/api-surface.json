@@ -1601,7 +1601,7 @@
         "WindowStateStore": "",
         "WindowStateStore::__construct()": "public function __construct(string $path, string $slot = 'main')",
         "WindowStateStore::persist()": "public function persist(WindowHost $window, int $handle): void",
-        "WindowStateStore::restore()": "public function restore(WindowHost $window, int $handle): void",
+        "WindowStateStore::restore()": "public function restore(WindowHost $window, int $handle, ?Screen $screen = null): void",
         "Wire": "",
         "Wire::toArray()": "public function toArray(): array",
         "Wrap": "",

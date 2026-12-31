@@ -32,7 +32,7 @@ from ctypes import wintypes
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from probe_check import NotMeasured  # noqa: E402
-from probe_win import ROOT, StateStash, launch, grab  # noqa: E402
+from probe_win import ROOT, launch, grab, new_profile  # noqa: E402
 
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 psapi = ctypes.WinDLL("psapi", use_last_error=True)
@@ -185,14 +185,14 @@ def wait_timeline(title, proc, timeout=20.0):
 
 
 def measure(app, idle_s):
-    title, expect_viewport, state_name = APPS[app]
-    # ★ 每轮隔离窗口状态：否则上次最大化/拖大的尺寸被还原，首帧量的是另一块画布
-    stash = StateStash(state_name)
-    stash.take()
+    title, expect_viewport, _ = APPS[app]
+    # ★ 窗口状态隔离由 `launch` 的临时 profile 保证：每轮新建 `DRIFT_PROFILE_DIR`，
+    #   不会还原上次最大化/拖大的尺寸。
     proc = None
     handle = None
     try:
-        proc = launch(os.path.join(ROOT, app + ".exe"))
+        proc = launch(os.path.join(ROOT, app + ".exe"),
+                      env_extra={"DRIFT_PROFILE_DIR": new_profile()})
         handle = kernel32.OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, False, proc.pid)
         created_ticks, _ = process_times(handle)
         # 锚点：把进程创建的 FILETIME 映射到 perf_counter 域
@@ -250,7 +250,6 @@ def measure(app, idle_s):
         if proc is not None and proc.poll() is None:
             proc.terminate()
             proc.wait(timeout=5)
-        stash.restore()
 
 
 def med(values):

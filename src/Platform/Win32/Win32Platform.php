@@ -30,6 +30,7 @@ use Drift\Platform\Launcher;
 use Drift\Platform\Notifier;
 use Drift\Platform\Platform;
 use Drift\Platform\PlatformHooks;
+use Drift\Platform\ProfileDir;
 use Drift\Platform\QueueInputSource;
 use Drift\Platform\Screen;
 use Drift\Platform\SurfaceProvider;
@@ -503,7 +504,7 @@ final class Win32Platform implements Platform
      */
     public function configDir(): string
     {
-        return drift_win_config_dir();
+        return ProfileDir::resolve(drift_win_config_dir());
     }
 
     /** @return list<string> 空数组 = 精简版系统没装语言包（不是错误） */
@@ -519,7 +520,9 @@ final class Win32Platform implements Platform
      */
     public function instanceLock(string $id): ?InstanceLock
     {
-        return new Win32InstanceLock($id);
+        // 命名 mutex 不走文件路径：profile 覆盖时把基础目录哈希进锁 id，
+        // 隔离 profile 的探针/实例不与真实用户实例抢同一把锁。
+        return new Win32InstanceLock(ProfileDir::lockId($id, $this->configDir()));
     }
 
     public function imeCaret(int $windowHandle, ?array $rect): void

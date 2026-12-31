@@ -181,6 +181,8 @@ DataProvider 的 key 里，那些是给人读的内容，不是标识符。
 | `tools/probe-hotreload-p15.php` | `WM_CLOSE` 写 `window.state`、强杀不写（只读配置目录） |
 | `tools/bench-coldstart.py` | 冷启动时间线与 10s 空闲 CPU / RSS 峰值（A+B+D 面板） |
 
+探针起的应用进程一律带专属的临时 `DRIFT_PROFILE_DIR`（见 A310）：窗口几何、业务恢复文件、激活 mailbox 与单实例锁全部隔离在本次探针的临时 profile 里，不碰用户真实配置，也不与用户正开着的实例抢锁；同一探针内多次启动共享同一 profile（单实例探针验的仍是真实锁语义），探针退出时清理。
+
 ## Web 视图：契约自动判，渲染靠人眼
 
 Web 视图（`devtools/View/web/`）的错误几乎都不抛异常：少一段内容、接口改名、状态没措辞，页面只是安静地少一块，或把机器码印给读者。所以判据分两半：
