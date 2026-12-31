@@ -225,4 +225,12 @@ final class FakeWindowHost implements WindowHost
     {
         $this->pushedSemantics = $flatNodes;
     }
+
+    /** @var list<array{int, string, bool}> 记录 announce 调用（读屏播报夹具断言） */
+    public array $announces = [];
+
+    public function announce(int $windowHandle, string $message, bool $assertive): void
+    {
+        $this->announces[] = [$windowHandle, $message, $assertive];
+    }
 }

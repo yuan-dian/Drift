@@ -1995,6 +1995,30 @@ void php_drift_macos_a11y_push(Int hwnd, Array nodes)
     }
 }
 
+void php_drift_macos_a11y_announce(Int hwnd, String message, Bool assertive)
+{
+    @autoreleasepool {
+        NSString *text = toNSString(message);
+        if (text.length == 0) {
+            return;
+        }
+        NSWindow *window = g_windows[@(hwnd)];
+        if (window == nil) {
+            return;
+        }
+        NSView *view = window.contentView;
+        if (view == nil) {
+            return;
+        }
+        // VoiceOver 实时播报：礼貌型（Medium）排队、断言型（High）打断当前朗读。
+        NSDictionary *userInfo = @{
+            NSAccessibilityAnnouncementKey: text,
+            NSAccessibilityPriorityKey: @(assertive ? NSAccessibilityPriorityHigh : NSAccessibilityPriorityMedium),
+        };
+        NSAccessibilityPostNotificationWithUserInfo(view, NSAccessibilityAnnouncementRequestedNotification, userInfo);
+    }
+}
+
 void php_drift_macos_set_cursor(Int hwnd, Int shape)
 {
     @autoreleasepool {

@@ -1352,3 +1352,24 @@ void driftX11A11yForgetWindow(int hwnd)
         g_children.clear();
     }
 }
+
+bool driftX11A11yAnnounce(int hwnd, const std::string &message, bool assertive)
+{
+    if (message.empty() || g_conn == nullptr) {
+        return false;
+    }
+    bool known = false;
+    for (const int w : g_windows) {
+        if (w == hwnd) {
+            known = true;
+            break;
+        }
+    }
+    if (!known) {
+        return false;
+    }
+    // AT-SPI2 `Announcement`（at-spi2-core ≥ 2.46）：detail 子类型空串、detail1 = AtspiLive
+    // （1 = polite / 2 = assertive）、value 为播报文本；发在窗口根节点上。
+    emitEvent(-(long long)hwnd, "Announcement", "", assertive ? 2 : 1, message.c_str());
+    return true;
+}

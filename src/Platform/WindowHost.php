@@ -166,4 +166,16 @@ interface WindowHost
      * @api platform
      */
     public function pushSemantics(int $windowHandle, array $flatNodes): void;
+
+    /**
+     * 读屏实时播报（live region）。
+     *
+     * 把一句短消息交给平台无障碍桥：Win32 走 UIA `Notification`、macOS 走
+     * `AnnouncementRequested`、X11 走 AT-SPI `Announcement`。`$assertive = true`
+     * 打断当前朗读，默认排队。平台没接 / 空消息 ⇒ no-op；不是系统通知
+     * （那条走 `Notifier`）。
+     *
+     * @api platform
+     */
+    public function announce(int $windowHandle, string $message, bool $assertive): void;
 }

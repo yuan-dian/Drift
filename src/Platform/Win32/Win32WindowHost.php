@@ -35,6 +35,7 @@ use function drift_win_set_min_size;
 use function drift_win_set_topmost;
 use function drift_win_set_title;
 use function drift_win_show;
+use function drift_win_uia_announce;
 use function drift_win_uia_push;
 use function drift_win_window_position;
 
@@ -303,5 +304,13 @@ final class Win32WindowHost implements WindowHost
     public function pushSemantics(int $windowHandle, array $flatNodes): void
     {
         drift_win_uia_push($windowHandle, $flatNodes);
+    }
+
+    /**
+     * 读屏实时播报：桥侧走 UIA `UiaRaiseNotificationEvent`（老系统无此出口时静默忽略）。
+     */
+    public function announce(int $windowHandle, string $message, bool $assertive): void
+    {
+        drift_win_uia_announce($windowHandle, $message, $assertive);
     }
 }

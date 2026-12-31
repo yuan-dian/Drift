@@ -29,6 +29,12 @@ if (!function_exists('drift_macos_create')) {
         $GLOBALS['DRIFT_FAKE_MACOS_A11Y'][] = [$hwnd, $nodes];
     }
 
+    function drift_macos_a11y_announce(int $hwnd, string $message, bool $assertive): void
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_A11Y_ANNOUNCE'][] = [$hwnd, $message, $assertive];
+    }
+
+
     function drift_macos_hide(int $hwnd): void
     {
         $GLOBALS['DRIFT_FAKE_MACOS_HIDE'][] = $hwnd;
@@ -436,5 +442,6 @@ function macosFakeReset(): void
         $GLOBALS['DRIFT_FAKE_MACOS_NOTIFY_OK'],
         $GLOBALS['DRIFT_FAKE_MACOS_CONFIG_DIR'],
         $GLOBALS['DRIFT_FAKE_MACOS_UI_LANGUAGES'],
+        $GLOBALS['DRIFT_FAKE_MACOS_A11Y_ANNOUNCE'],
     );
 }

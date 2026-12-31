@@ -124,7 +124,7 @@ flowchart LR
 | 浮层 · 菜单 · 模态 · 快捷消息 | `overlays()`（只读）、`dismissOverlay()`、`overlayFade()`、`showMenu()`、`closeMenu()`（只关菜单层）、`closeAllOverlays()`、`isMenuOpen()`、`showModal()`、`closeModal()`、`isModalOpen()`、`modal()`、`showSnackbar()`、`dismissSnackbar()`、`hasSnackbar()`、`snackbarEntry()`、`snackbarQueueLength()`、`toggleWidgetPanel()` |
 | 拖放 | `drag()`（读面；相位只由 `dispatchInput()` 的指针序列推进，不提供直调起拖 / 移动 / 放下 / 取消的入口） |
 | 异步 · 定时器 · IO | `after()`、`cancelAfter()`、`hasPolledAsync()`、`submit()`、`submitWith()`、`taskHost()`、`io()`、`http()` |
-| 语义与 IME | `setSemanticsSink()`、`semanticsTree()`、`a11yAudit()`、`semanticsMode()`、`setSemanticsExpanded()`、`setSemanticsValue()`、`setSemanticsScroll()`、`invokeSemanticsNode()`、`imeCaretRect()` |
+| 语义与 IME | `setSemanticsSink()`、`setAnnounceSink()`、`announce()`、`semanticsTree()`、`a11yAudit()`、`semanticsMode()`、`setSemanticsExpanded()`、`setSemanticsValue()`、`setSemanticsScroll()`、`invokeSemanticsNode()`、`imeCaretRect()` |
 | 量具 · 线程守卫 · 端口 | `frameStats()`、`noteFrameCost()`、`metrics()`、`assertUiThread()`、`uiThreadId()`、`clipboard()` |
 | 调试叠加 | `setDebugHighlight()`、`setDebugOverlay()`、`requestOverlayRepaint()` |
 | 调试拾取 | `setDebugPickArmed()`、`debugPickArmed()` |

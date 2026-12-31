@@ -48,6 +48,7 @@
 | 外部打开 URL | 支持 | 退化（`xdg-open`，缺则 `null`） | 支持（`NSWorkspace`） | `Platform::launcher()` |
 | IME 组字与提交 | 支持（真机已验） | 退化（XIM；无输入法服务器退回键位表） | 支持（真机未验） | `Platform::imeCaret()` |
 | 无障碍语义桥 | 支持（UIA，真机未验） | 支持（AT-SPI，真机未验） | 支持（NSAccessibility，真机未验） | `WindowHost::pushSemantics()` |
+| 读屏实时播报（live region） | 支持（UIA Notification，真机未验） | 支持（AT-SPI Announcement，真机未验） | 支持（NSAccessibility AnnouncementRequested，真机未验） | `WindowHost::announce()` |
 | 文件拖放 | 支持（`WM_DROPFILES`） | 支持（XDND v5，未真机） | 支持（`NSDraggingDestination`，未真机） | `InputSource` |
 | 单实例与激活载荷 | 支持 | 支持（`flock` + 能力目录 mailbox） | 支持（`flock` + `NSRunningApplication`） | `Platform::instanceLock()` |
 | 应用级原生菜单栏 | 不支持（仅托盘菜单） | 不支持（仅托盘菜单） | 不支持（仅 AppKit 默认应用菜单） | — |

@@ -30,6 +30,9 @@ function drift_macos_show(int $hwnd): void {}
 /** 推语义树（NSAccessibility 代理元素）；节点字段与 Win32 UIA 推送同一份扁平数组。 */
 function drift_macos_a11y_push(int $hwnd, array $nodes): void {}
 
+/** 读屏实时播报（NSAccessibility `AnnouncementRequested`）；窗口不存在时静默忽略。 */
+function drift_macos_a11y_announce(int $hwnd, string $message, bool $assertive): void {}
+
 /** 隐藏窗口但不销毁（`orderOut:`）。 */
 function drift_macos_hide(int $hwnd): void {}
 

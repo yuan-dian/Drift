@@ -3288,6 +3288,12 @@ void php_drift_win_uia_push(Int hwnd, Array nodes) {
 
     driftUiaApply(slot, next);
 }
+
+// 读屏实时播报（live region）：PHP 传 UTF-8 文本，`toWide` 转 UTF-16 后交 UIA 通知。
+void php_drift_win_uia_announce(Int hwnd, String message, Bool assertive) {
+    WindowSlot &slot = slotOf((HWND)(INT_PTR)hwnd);
+    driftUiaAnnounce(slot, toWide(message), assertive);
+}
 // ─────────────────────── 图片解码（WIC，2026-11-02）───────────────────────
 // 取舍表见 `win32/image_decode.h`（JPEG / 零体积增量 / 格式全覆盖）。
 // ★ 返回**空数组**表示失败：解不出图是预期内结果，跨边界抛 C++ 异常要 phpx 翻译层。

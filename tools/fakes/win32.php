@@ -354,6 +354,13 @@ if (!function_exists('drift_win_uia_push')) {
     }
 }
 
+if (!function_exists('drift_win_uia_announce')) {
+    function drift_win_uia_announce(int $hwnd, string $message, bool $assertive): void
+    {
+        $GLOBALS['DRIFT_SMOKE_UIA_ANNOUNCE'][] = [$hwnd, $message, $assertive];
+    }
+}
+
 if (!function_exists('drift_win_set_cursor')) {
     function drift_win_set_cursor(int $hwnd, int $shape): void
     {

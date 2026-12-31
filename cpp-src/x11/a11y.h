@@ -6,7 +6,10 @@
 
 #include <phpx.h>
 
+#include <string>
+
 bool driftX11A11yPush(int hwnd, php::Array nodes, double originX, double originY, double dpr);
+bool driftX11A11yAnnounce(int hwnd, const std::string &message, bool assertive);
 bool driftX11A11yAvailable();
 int driftX11A11yFd();
 void driftX11A11yDispatch();

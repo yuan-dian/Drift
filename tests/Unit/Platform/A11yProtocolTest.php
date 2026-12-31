@@ -12,6 +12,7 @@ use Drift\Input\SemanticsSetValueEvent;
 use Drift\Platform\Macos\MacosPlatform;
 use Drift\Platform\Macos\MacosWindowHost;
 use Drift\Platform\Win32\Win32Platform;
+use Drift\Platform\Win32\Win32WindowHost;
 use Drift\Platform\X11\X11Platform;
 use Drift\Platform\X11\X11WindowHost;
 
@@ -138,6 +139,33 @@ final class A11yProtocolTest extends SmokeTestCase
         $this->flushChecks();
     }
 
+    public function testAnnounceReachesBridges(): void
+    {
+        unset(
+            $GLOBALS['DRIFT_FAKE_MACOS_A11Y_ANNOUNCE'],
+            $GLOBALS['DRIFT_FAKE_X11_A11Y_ANNOUNCE'],
+            $GLOBALS['DRIFT_SMOKE_UIA_ANNOUNCE'],
+        );
+
+        (new Win32WindowHost())->announce(9, '已保存', true);
+        (new MacosWindowHost())->announce(3, '已保存', false);
+        (new X11WindowHost())->announce(5, '保存失败', true);
+
+        check(
+            '接线 · Win32 announce 调 drift_win_uia_announce',
+            ($GLOBALS['DRIFT_SMOKE_UIA_ANNOUNCE'] ?? []) === [[9, '已保存', true]],
+        );
+        check(
+            '接线 · macOS announce 调 drift_macos_a11y_announce',
+            ($GLOBALS['DRIFT_FAKE_MACOS_A11Y_ANNOUNCE'] ?? []) === [[3, '已保存', false]],
+        );
+        check(
+            '接线 · X11 announce 调 drift_x11_a11y_announce',
+            ($GLOBALS['DRIFT_FAKE_X11_A11Y_ANNOUNCE'] ?? []) === [[5, '保存失败', true]],
+        );
+        $this->flushChecks();
+    }
+
     public function testBridgeAnchors(): void
     {
         $root = \dirname(__DIR__, 3);
@@ -145,6 +173,7 @@ final class A11yProtocolTest extends SmokeTestCase
         $x11 = (string) \file_get_contents($root . '/cpp-src/x11/drift_x11.cc');
         $atspi = (string) \file_get_contents($root . '/cpp-src/x11/a11y.cc');
         $win32 = (string) \file_get_contents($root . '/cpp-src/win32/drift_win32.cc');
+        $uia = (string) \file_get_contents($root . '/cpp-src/win32/uia.cc');
 
         check(
             '桥 · macOS 用 NSAccessibilityElement 子类并响应 press / value / frame',
@@ -177,6 +206,17 @@ final class A11yProtocolTest extends SmokeTestCase
             'wire · 三端统一用 a11y-*，Win32 不再发 uia-*',
             \str_contains($win32, '"a11y-invoke"') && !\str_contains($win32, '"uia-invoke"')
                 && \str_contains($win32, '"a11y-scroll"') && !\str_contains($win32, '"uia-scroll"'),
+        );
+        check(
+            '桥 · 读屏播报（announce）三端走 UIA Notification / NSAccessibility AnnouncementRequested / AT-SPI Announcement',
+            \str_contains($win32, 'php_drift_win_uia_announce')
+                && \str_contains($uia, 'UiaRaiseNotificationEvent')
+                && \str_contains($uia, 'driftUiaAnnounce')
+                && \str_contains($macos, 'php_drift_macos_a11y_announce')
+                && \str_contains($macos, 'NSAccessibilityAnnouncementRequestedNotification')
+                && \str_contains($atspi, 'driftX11A11yAnnounce')
+                && \str_contains($atspi, '"Announcement"')
+                && \str_contains($x11, 'php_drift_x11_a11y_announce'),
         );
         $this->flushChecks();
     }

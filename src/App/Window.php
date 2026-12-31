@@ -104,7 +104,7 @@ final class Window
     }
 
     /**
-     * 把 UIA 语义树的投递接到**本窗**。
+     * 把 UIA 语义树的投递接到**本窗**（语义树 + 读屏播报两条通道）。
      *
      * ★ 不接 ⇒ 框架不建语义树、零开销；接了就必须指定窗口 —— 语义树是每窗一棵
      *   （`pushSemantics($handle, …)`），不指定会推到"最后建的窗"的 provider 上。
@@ -116,6 +116,9 @@ final class Window
 
         $this->application->setSemanticsSink(static function (array $nodes) use ($host, $handle): void {
             $host->pushSemantics($handle, $nodes);
+        });
+        $this->application->setAnnounceSink(static function (string $message, bool $assertive) use ($host, $handle): void {
+            $host->announce($handle, $message, $assertive);
         });
 
         return $this;

@@ -10,7 +10,7 @@
 | 种类 | class |
 | 层 | App |
 | 源文件 | `src/App/Application.php` |
-| 公开成员 | 74（方法 74 · 属性 0 · 常量 0） |
+| 公开成员 | 75（方法 75 · 属性 0 · 常量 0） |
 
 每窗口的根树、帧循环、焦点、输入与浮层住 `AppShell`；本类保留公共
 入口，应用、组合根与测试的调用方式不变。
@@ -25,12 +25,12 @@
 | 主题与环境 | `theme()` · `environment()` · `environmentValues()` · `setEnvironment()` · `clipboard()` · `metrics()` · `scope()` |
 | 异步与定时 | `after()` · `cancelAfter()` · `taskHost()` · `submit()` · `submitWith()` · `http()` · `io()` |
 | 浮层与提示 | `showMenu()` · `closeMenu()` · `showModal()` · `closeModal()` · `dismissOverlay()` · `overlays()` · `closeAllOverlays()` · `overlayFade()` · `showSnackbar()` · `dismissSnackbar()` · `toggleWidgetPanel()` |
-| 语义与无障碍 | `semanticsTree()` · `invokeSemanticsNode()` · `setSemanticsValue()` · `setSemanticsExpanded()` · `setSemanticsScroll()` · `setSemanticsSink()` · `semanticsMode()` |
+| 语义与无障碍 | `semanticsTree()` · `invokeSemanticsNode()` · `setSemanticsValue()` · `setSemanticsExpanded()` · `setSemanticsScroll()` · `setSemanticsSink()` · `setAnnounceSink()` · `announce()` · `semanticsMode()` |
 | 调试与量具 | `setTraceSink()` · `traceSink()` · `setFrameObserver()` · `setDebugOverlay()` · `setDebugHighlight()` · `setDebugPickArmed()` · `debugPickArmed()` · `requestOverlayRepaint()` · `requestPaint()` · `pipeline()` |
 | 线程与 IME | `uiThreadId()` · `assertUiThread()` · `imeCaretRect()` |
 | 子类扩展点 | `buildRoot()`（抽象） · `onCloseRequested()` · `onExitRequested()` · `onSystemThemeChanged()` · `onTrayActivated()` |
 
-## 方法（74）
+## 方法（75）
 
 ### `__construct()`
 
@@ -445,6 +445,19 @@ public function setSemanticsSink(callable $sink): void
 ```
 
 注入语义树消费者；不注入 ⇒ 不建语义树。
+
+### `announce()`
+
+```php
+public function announce(string $message, bool $assertive = false): bool
+```
+
+读屏实时播报（live region）：让读屏念一句短消息，不依赖选中、不弹系统通知。
+
+`$assertive = true` 打断当前朗读（断言型），默认 `false` 排队等待（礼貌型）。
+需先开 `Window::onSemantics()`；未开或消息为空白时返回 `false` 且不调桥。
+
+**返回** `bool` — 是否交给了平台无障碍桥（已接播报消费者且消息非空白）
 
 ### `a11yAudit()`
 

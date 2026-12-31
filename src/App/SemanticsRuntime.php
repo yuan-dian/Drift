@@ -34,6 +34,8 @@ final class SemanticsRuntime
 
     private ?\Closure $sink = null;
 
+    private ?\Closure $announceSink = null;
+
     private string $mode = 'off';
 
     /** 超预算时还剩几帧才推（0 = 不节流） */
@@ -59,6 +61,30 @@ final class SemanticsRuntime
     public function setSink(callable $sink): void
     {
         $this->sink = \Closure::fromCallable($sink);
+    }
+
+    /** 注入读屏播报消费者（组合根接到 `WindowHost::announce()`）。不注入 ⇒ 不播报。 */
+    public function setAnnounceSink(callable $sink): void
+    {
+        $this->announceSink = \Closure::fromCallable($sink);
+    }
+
+    /**
+     * 读屏实时播报（live region）：把一句短消息交给平台无障碍桥，读屏按礼貌级别念出。
+     *
+     * ★ 不是系统通知（那条走 `Notifier`）：不弹气泡、不进通知中心，只给读屏听。
+     * ★ 与语义树同一个开关（`Window::onSemantics()`）：没接语义树的应用不会凭空播报。
+     * ★ `$assertive = true` 打断当前朗读；默认 `false` 排队。空消息 / 未接消费者 ⇒ false。
+     */
+    public function announce(string $message, bool $assertive = false): bool
+    {
+        if (\trim($message) === '' || $this->announceSink === null) {
+            return false;
+        }
+
+        ($this->announceSink)($message, $assertive);
+
+        return true;
     }
 
     /** @internal 夹具 / devtools：上次推送用的是哪一档（`full` / `coalesce` / `none`） */

@@ -31,3 +31,12 @@ void driftUiaApply(WindowSlot &slot, const std::vector<UiaNode> &nodes);
 
 /** 语义角色 ⇒ UIA ControlTypeId（PHP 侧不持平台常量） */
 long driftUiaControlTypeFor(const std::string &role);
+
+/**
+ * 读屏实时播报（live region）：经 UIA `UiaRaiseNotificationEvent` 发一条通知。
+ *
+ * `UiaRaiseNotificationEvent` 是 Win10 1709+ 的出口，动态解析：老系统 / 老
+ * UIAutomationCore 返回 false，不给进程加导入硬依赖。`assertive` 为真时按
+ * `ImportantMostRecent`（打断当前朗读），否则 `MostRecent`（排队）。
+ */
+bool driftUiaAnnounce(WindowSlot &slot, const std::wstring &message, bool assertive);

@@ -471,6 +471,14 @@ function drift_win_set_cursor(int $hwnd, int $shape): void {}
  */
 function drift_win_uia_push(int $hwnd, array $nodes): void {}
 
+/**
+ * 读屏实时播报（live region）：经 UIA `UiaRaiseNotificationEvent` 发一条通知。
+ *
+ * `$assertive = true` 打断当前朗读，默认排队；`$message` 是给人听的一句短句（不是日志）。
+ * 老系统无该 UIA 出口 / 未挂 provider ⇒ 静默忽略（静态链接也不增加导入依赖）。
+ */
+function drift_win_uia_announce(int $hwnd, string $message, bool $assertive): void {}
+
 // ---- 托盘与系统通知（壳服务，A240 / A241；`Shell_NotifyIconW`） ----
 
 /**

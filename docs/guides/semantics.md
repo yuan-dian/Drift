@@ -128,6 +128,14 @@ TextField::make()
 
 快照下标在两次推送之间可能指到别的节点（与任何 UI 自动化一样的竞态），结构变化会立刻整棵重推，窗口很短。
 
+## 读屏实时播报（announce / live region）
+
+`Application::announce(string $message, bool $assertive = false): bool` 让读屏念一句短消息：不依赖选中、不弹系统通知（那条走 `Notifier`）、不进语义树。端口是 `WindowHost::announce()`，由 `Window::onSemantics()` 与语义树一起接上（单独测播报可用 `Application::setAnnounceSink()`）；没接语义树 ⇒ 返回 `false` 且不调桥，空白消息同样拒绝。
+
+- **三端映射**：Win32 走 UIA `UiaRaiseNotificationEvent`（`NotificationKind_Other`，`$assertive` 映射 `ImportantMostRecent` / `MostRecent`；该出口 Win10 1709+ 才有，动态解析，老系统静默忽略）；macOS 走 `NSAccessibilityPostNotificationWithUserInfo` + `NSAccessibilityAnnouncementRequestedNotification`（`PriorityKey` High / Medium）；X11 走 AT-SPI2 `Announcement` 事件（`org.a11y.atspi.Event.Object`，`detail` 空串、`detail1` = `AtspiLive`：1 polite / 2 assertive，value 为文本），发在窗口根节点上。
+- **语义**：`$assertive = true` 打断当前朗读（断言型），默认排队（礼貌型）。消息是给人听的一句短句，不是日志——长文本会长时间占用朗读。
+- **边界**：需先 `onSemantics()`；三端真机读屏（NVDA / VoiceOver / Orca）均未验，目前只有协议接线与桥锚点判据。
+
 ## 测试与诊断
 
 - `SemanticsTree::toArrays()` 是 devtools 语义查询的唯一字段搬运工（`debug a11y` / `query('semantics')`）；`text()` 是人读转储。加语义字段只改 `SemanticsNode` 与 `toArrays()` 两处。查询拿到的下标是这份数组的顺序（与三端桥快照同源），**不是**结构节点号，别拿去 `debug node --node=N`。

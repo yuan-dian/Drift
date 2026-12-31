@@ -8,6 +8,8 @@ function drift_x11_create(string $title, int $width, int $height): int {}
 function drift_x11_show(int $hwnd): void {}
 /** 推语义树（AT-SPI；缺 libdbus / 无会话总线时静默关闭）。 */
 function drift_x11_a11y_push(int $hwnd, array $nodes): void {}
+/** 读屏实时播报（AT-SPI `Announcement` 事件；缺 libdbus / 窗口未注册时静默忽略）。 */
+function drift_x11_a11y_announce(int $hwnd, string $message, bool $assertive): void {}
 /** AT-SPI 桥是否可用。 */
 function drift_x11_a11y_available(): bool {}
 function drift_x11_hide(int $hwnd): void {}

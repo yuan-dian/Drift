@@ -49,7 +49,7 @@ use Drift\Widget\Widget;
  * | 主题与环境 | `theme()` · `environment()` · `environmentValues()` · `setEnvironment()` · `clipboard()` · `metrics()` · `scope()` |
  * | 异步与定时 | `after()` · `cancelAfter()` · `taskHost()` · `submit()` · `submitWith()` · `http()` · `io()` |
  * | 浮层与提示 | `showMenu()` · `closeMenu()` · `showModal()` · `closeModal()` · `dismissOverlay()` · `overlays()` · `closeAllOverlays()` · `overlayFade()` · `showSnackbar()` · `dismissSnackbar()` · `toggleWidgetPanel()` |
- * | 语义与无障碍 | `semanticsTree()` · `invokeSemanticsNode()` · `setSemanticsValue()` · `setSemanticsExpanded()` · `setSemanticsScroll()` · `setSemanticsSink()` · `semanticsMode()` |
+ * | 语义与无障碍 | `semanticsTree()` · `invokeSemanticsNode()` · `setSemanticsValue()` · `setSemanticsExpanded()` · `setSemanticsScroll()` · `setSemanticsSink()` · `setAnnounceSink()` · `announce()` · `semanticsMode()` |
  * | 调试与量具 | `setTraceSink()` · `traceSink()` · `setFrameObserver()` · `setDebugOverlay()` · `setDebugHighlight()` · `setDebugPickArmed()` · `debugPickArmed()` · `requestOverlayRepaint()` · `requestPaint()` · `pipeline()` |
  * | 线程与 IME | `uiThreadId()` · `assertUiThread()` · `imeCaretRect()` |
  * | 子类扩展点 | `buildRoot()`（抽象） · `onCloseRequested()` · `onExitRequested()` · `onSystemThemeChanged()` · `onTrayActivated()` |
@@ -716,6 +716,29 @@ abstract class Application implements ApplicationHost, FrameDriver
     public function setSemanticsSink(callable $sink): void
     {
         $this->shell->semantics()->setSink($sink);
+    }
+
+    /**
+     * 注入读屏播报消费者；不注入 ⇒ `announce()` 返回 `false`。
+     *
+     * @internal 组合根经 `Window::onSemantics()` 自动接上，应用一般不用直接调
+     */
+    public function setAnnounceSink(callable $sink): void
+    {
+        $this->shell->semantics()->setAnnounceSink($sink);
+    }
+
+    /**
+     * 读屏实时播报（live region）：让读屏念一句短消息，不依赖选中、不弹系统通知。
+     *
+     * `$assertive = true` 打断当前朗读（断言型），默认 `false` 排队等待（礼貌型）。
+     * 需先开 `Window::onSemantics()`；未开或消息为空白时返回 `false` 且不调桥。
+     *
+     * @return bool 是否交给了平台无障碍桥（已接播报消费者且消息非空白）
+     */
+    public function announce(string $message, bool $assertive = false): bool
+    {
+        return $this->shell->semantics()->announce($message, $assertive);
     }
 
     /**

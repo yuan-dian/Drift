@@ -1259,3 +1259,53 @@ void driftUiaApply(WindowSlot &slot, const std::vector<UiaNode> &nodes) {
         }
     }
 }
+
+bool driftUiaAnnounce(WindowSlot &slot, const std::wstring &message, bool assertive) {
+    if (message.empty() || slot.uiaProvider == nullptr) {
+        return false;
+    }
+    // `UiaRaiseNotificationEvent` 只在 Win10 1709+ 的 UIAutomationCore 导出：动态解析，
+    // 老系统只是没有播报（返回 false），不给进程加导入表硬依赖。
+    using RaiseNotificationFn = HRESULT(WINAPI *)(IRawElementProviderSimple *, NotificationKind,
+                                                  NotificationProcessing, BSTR, BSTR);
+    static RaiseNotificationFn raise = nullptr;
+    static bool looked = false;
+    if (!looked) {
+        looked = true;
+        HMODULE uia = GetModuleHandleW(L"UIAutomationCore.dll");
+        if (uia == nullptr) {
+            uia = LoadLibraryW(L"UIAutomationCore.dll");
+        }
+        if (uia != nullptr) {
+            raise = reinterpret_cast<RaiseNotificationFn>(
+                reinterpret_cast<void *>(GetProcAddress(uia, "UiaRaiseNotificationEvent")));
+        }
+    }
+    if (raise == nullptr) {
+        return false;
+    }
+
+    IRawElementProviderSimple *simple = nullptr;
+    if (FAILED(slot.uiaProvider->QueryInterface(__uuidof(IRawElementProviderSimple), (void **)&simple))
+        || simple == nullptr) {
+        return false;
+    }
+    BSTR text = SysAllocString(message.c_str());
+    BSTR activity = SysAllocString(L"");
+    if (text == nullptr || activity == nullptr) {
+        if (text != nullptr) SysFreeString(text);
+        if (activity != nullptr) SysFreeString(activity);
+        simple->Release();
+        return false;
+    }
+    const HRESULT hr = raise(
+        simple,
+        NotificationKind_Other,
+        assertive ? NotificationProcessing_ImportantMostRecent : NotificationProcessing_MostRecent,
+        text,
+        activity);
+    SysFreeString(text);
+    SysFreeString(activity);
+    simple->Release();
+    return SUCCEEDED(hr);
+}

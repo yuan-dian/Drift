@@ -2620,6 +2620,11 @@ Bool php_drift_x11_a11y_available()
     return driftX11A11yAvailable() ? Bool(true) : Bool(false);
 }
 
+void php_drift_x11_a11y_announce(Int hwnd, String message, Bool assertive)
+{
+    driftX11A11yAnnounce((int)hwnd, std::string(message.data(), message.length()), (bool)assertive);
+}
+
 // ── IME：XIM 组字 + 候选窗定位 ──
 // 优先 XIMPreeditCallbacks（框架画预编辑串），不支持退 XIMPreeditPosition（输入法自绘）。
 // 提交串在 KeyPress 经 Xutf8LookupString 取；XOpenIM 返回 null 时安静 no-op。

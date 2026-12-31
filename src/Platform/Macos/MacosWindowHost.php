@@ -15,6 +15,7 @@ use function drift_macos_begin_drag;
 use function drift_macos_client_size;
 use function drift_macos_create;
 use function drift_macos_destroy;
+use function drift_macos_a11y_announce;
 use function drift_macos_a11y_push;
 use function drift_macos_focus;
 use function drift_macos_hide;
@@ -225,5 +226,10 @@ final class MacosWindowHost implements WindowHost
     public function pushSemantics(int $windowHandle, array $flatNodes): void
     {
         drift_macos_a11y_push($windowHandle, $flatNodes);
+    }
+
+    public function announce(int $windowHandle, string $message, bool $assertive): void
+    {
+        drift_macos_a11y_announce($windowHandle, $message, $assertive);
     }
 }

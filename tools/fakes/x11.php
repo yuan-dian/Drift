@@ -24,6 +24,10 @@ if (!function_exists('drift_x11_create')) {
     {
         $GLOBALS['DRIFT_FAKE_X11_A11Y'][] = [$hwnd, $nodes];
     }
+    function drift_x11_a11y_announce(int $hwnd, string $message, bool $assertive): void
+    {
+        $GLOBALS['DRIFT_FAKE_X11_A11Y_ANNOUNCE'][] = [$hwnd, $message, $assertive];
+    }
     function drift_x11_a11y_available(): bool { return true; }
     function drift_x11_hide(int $hwnd): void
     {
@@ -263,5 +267,6 @@ function x11FakeReset(): void
         $GLOBALS['DRIFT_FAKE_X11_CONFIG_DIR'],
         $GLOBALS['DRIFT_FAKE_X11_PRESENT_SKIA'],
         $GLOBALS['DRIFT_FAKE_X11_PRESENT_SKIA_RECT'],
+        $GLOBALS['DRIFT_FAKE_X11_A11Y_ANNOUNCE'],
     );
 }
