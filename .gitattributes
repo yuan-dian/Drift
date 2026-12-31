@@ -34,3 +34,8 @@ licenses/** -text
 # `tools/skia/*.sh` 在 CRLF 下会把 \r 带进路径，headers.txt 每行也会多一个字符。
 /SKIA_REVISION -text
 tools/skia/** -text
+
+# 脚手架模板：生成物必须跨平台逐字节一致（测试断言 LF）。模板本身同样钉成 LF，
+# 防 Windows 检出（`* text=auto` + autocrlf）把 CRLF 带进新工程；NewProject 另做
+# 一次 CRLF→LF 归一，编辑器在 Windows 上把模板存成 CRLF 也不会污染生成物。
+*.tpl text eol=lf

@@ -112,7 +112,10 @@ final class NewProject
             if (!\is_dir($dir) && !@\mkdir($dir, 0777, true) && !\is_dir($dir)) {
                 throw new \RuntimeException('无法创建目录：' . $dir);
             }
-            $text = \strtr((string) \file_get_contents($item->getPathname()), $replace);
+            // 生成物统一 LF：模板可能被 Windows 检出或编辑器存成 CRLF，不能把行尾带进新工程
+            // （CI 的 Windows runner 就是 `core.autocrlf=true`，不归一会让 project.yml 断言红线）。
+            $raw = \str_replace(["\r\n", "\r"], "\n", (string) \file_get_contents($item->getPathname()));
+            $text = \strtr($raw, $replace);
             if (\preg_match(self::PLACEHOLDER_RE, $text) === 1) {
                 throw new \RuntimeException('模板残留未替换的占位符：' . $relative);
             }

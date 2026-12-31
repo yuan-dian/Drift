@@ -58,6 +58,7 @@ final class NewProjectTest extends SmokeTestCase
         foreach ($files as $file) {
             $text = (string) \file_get_contents($target . '/' . $file);
             check("{$file} 无残留占位符", \preg_match('/\{\{[A-Z][A-Z0-9_]*\}\}/', $text) !== 1, $text);
+            check("{$file} 统一 LF 行尾", !\str_contains($text, "\r"), $file);
         }
 
         $main = (string) \file_get_contents($target . '/main.php');
