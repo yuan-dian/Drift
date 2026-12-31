@@ -48,6 +48,7 @@
 
 ## 开发态与真机构建
 
+- `php bin/drift new <目录> [--name=<名字>]`（composer 别名 `composer new`）：生成新应用工程，目标须是仓库外的独立目录（已存在即拒绝）。模板 `hello` 生成入口 `main.php`、应用类 `Application`（`src/` 下）、组合根 `bin/Bootstrap.php`、`project.yml`、`composer.json`、`.gitignore`、`README.md`，命名空间按应用名推导为 `App\<Pascal>`，`project.yml` 版本取框架 `VERSION`，composer 的 path 仓库指回当前框架。生成后在工程根 `composer install`，再用 `php vendor/bin/drift dev`（站在工程里无参数调用时自动指向当前工程与 `main.php`）与 `php vendor/bin/drift build`。
 - `php bin/drift dev <app>`（composer 别名 `dev`）：T1 开发态壳，动态加载 PHP、开真窗口，免重编译。改 `examples/<app>/src/` 里的 PHP 即时生效。composer 别名 `composer dev`。`--project=<目录>` 指定宿主项目根（Drift 作为 composer 包引入时指向你的项目，相对路径按调用时的工作目录解析）；`--entry=<路径>` 覆盖动态入口（默认 Drift 包内的 `dev/dev-entry.php`，相对路径按 `--project` 解析）；`--prebuilt` 用现成 `dev.exe`，跳过壳指纹检查与编译（发布包场景）。
 - `php tools/drift-build.php <app>`：T2 AOT 构建，出 exe，需要完整工具链（PHPX、tpc、MSVC、Windows SDK、Skia；字体可选）。默认走 tpc 增量（不清缓存）；`--full` 透传 `--force` 全量重编。composer 别名 `composer build`。
 - `python tools/probe-window.py <app>`：T2 真机探针，需要 Python，`DRIFT_PYTHON` 可覆盖路径。composer 别名 `composer probe`。

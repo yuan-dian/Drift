@@ -13,6 +13,8 @@ on:
       - 'cpp-src/skia/**'
       - 'probes/macos_apple/**'
       - 'examples/hello/**'
+      - 'examples/users/**'
+      - 'examples/showcase/**'
       - 'deps.lock.json'
       - '.github/workflows/macos-build.yml'
   pull_request:
@@ -23,6 +25,8 @@ on:
       - 'cpp-src/skia/**'
       - 'probes/macos_apple/**'
       - 'examples/hello/**'
+      - 'examples/users/**'
+      - 'examples/showcase/**'
       - 'deps.lock.json'
       - '.github/workflows/macos-build.yml'
   workflow_dispatch:
@@ -163,13 +167,19 @@ jobs:
           # macOS 上 DYLD_* 与 LD_LIBRARY_PATH 是两套；tpc 起的 clang 链接要能找到 libphpx。
           echo "DYLD_FALLBACK_LIBRARY_PATH=${PHPX_HOME}/lib:${PHP_HOME}/lib" >> "${GITHUB_ENV}"
 
-      - name: App build gate (examples/hello)
+      # 三个应用各编一次（只编译不运行，原因见 app-gate.sh 头注）：多应用 AOT 可达性
+      # 不再只靠本机（T0-3 / A306）。
+      - name: App build gates (hello / users / showcase)
         shell: bash
         env:
           # ★ 不能提到 job 级 env：`runner` 上下文在 job 级 env 里不可用，
           #   GitHub 会整份判为"无效工作流"。
-          APP_WS: ${{ runner.temp }}/drift-hello-macos-gate
-        run: bash probes/macos_apple/app-gate.sh "${APP_WS}"
+          APP_WS: ${{ runner.temp }}/drift-apps-macos-gates
+        run: |
+          for app in hello users showcase; do
+            echo "──── app build gate: examples/${app} ────"
+            DRIFT_APP="$app" bash probes/macos_apple/app-gate.sh "${APP_WS}/${app}"
+          done
 
       - name: macOS bridge gate
         shell: bash
@@ -187,9 +197,14 @@ jobs:
         shell: bash
         env:
           MACOS_WS: ${{ runner.temp }}/drift-macos-verify
-          APP_WS: ${{ runner.temp }}/drift-hello-macos-gate
+          APP_WS: ${{ runner.temp }}/drift-apps-macos-gates
         run: |
-          for f in "${APP_WS}/build.log" "${MACOS_WS}/build.log" "${MACOS_WS}/run.log"; do
+          for app in hello users showcase; do
+            f="${APP_WS}/${app}/build.log"
+            echo "──── ${f} ────"
+            if [ -f "${f}" ]; then tail -80 "${f}"; else echo "(缺失)"; fi
+          done
+          for f in "${MACOS_WS}/build.log" "${MACOS_WS}/run.log"; do
             echo "──── ${f} ────"
             if [ -f "${f}" ]; then tail -80 "${f}"; else echo "(缺失)"; fi
           done
@@ -209,7 +224,7 @@ jobs:
           path: |
             ${{ runner.temp }}/drift-macos-verify/*.log
             ${{ runner.temp }}/drift-macos-verify/project.yml
-            ${{ runner.temp }}/drift-hello-macos-gate/*.log
-            ${{ runner.temp }}/drift-hello-macos-gate/project.yml
+            ${{ runner.temp }}/drift-apps-macos-gates/*/build.log
+            ${{ runner.temp }}/drift-apps-macos-gates/*/project.yml
           if-no-files-found: ignore
           retention-days: 7

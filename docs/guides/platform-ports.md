@@ -50,6 +50,9 @@
 | 无障碍语义桥 | 支持（UIA，真机未验） | 支持（AT-SPI，真机未验） | 支持（NSAccessibility，真机未验） | `WindowHost::pushSemantics()` |
 | 文件拖放 | 支持（`WM_DROPFILES`） | 支持（XDND v5，未真机） | 支持（`NSDraggingDestination`，未真机） | `InputSource` |
 | 单实例与激活载荷 | 支持 | 支持（`flock` + 能力目录 mailbox） | 支持（`flock` + `NSRunningApplication`） | `Platform::instanceLock()` |
+| 应用级原生菜单栏 | 不支持（仅托盘菜单） | 不支持（仅托盘菜单） | 不支持（仅 AppKit 默认应用菜单） | — |
+| 全局快捷键（应用失焦时生效） | 不支持（应用内 `AcceleratorTable` 只在窗口聚焦时生效） | 不支持（应用内 `AcceleratorTable` 只在窗口聚焦时生效） | 不支持（应用内 `AcceleratorTable` 只在窗口聚焦时生效） | — |
+| 应用链接 / 文件关联（deep link） | 不支持（单实例可带激活载荷，不解析协议 URL） | 不支持（单实例可带激活载荷，不解析协议 URL） | 不支持（单实例可带激活载荷，不解析协议 URL） | — |
 | 窗口材质（透明 / 模糊 / 圆角） | 支持（按 `materialCapabilities()` 能力位，Win10/11 有差） | 不支持（no-op，能力位 0） | 不支持（no-op，能力位 0） | `WindowHost::applyMaterial()` |
 | 光标形状 | 支持 | 支持（标准 cursor font） | 退化（`Wait` 回落箭头） | `WindowHost::setCursor()` |
 | 系统语言 | 支持 | 支持 | 支持 | `Platform::uiLanguages()` |
@@ -58,6 +61,16 @@
 | 零窗口后台循环（托盘常驻） | 支持 | 支持 | 支持 | `WindowSet::background()` |
 
 <!-- platform-matrix:end -->
+
+## 桌面整合边界口径
+
+原生菜单栏、全局快捷键与应用链接尚未接入（矩阵里三端都是「不支持」）；实现时沿用同一套边界值，不另起口径。这些常数是三端实现的共同约束，也是将来端口化时测试要覆盖的边界（已有的拖放 / 窗口几何等能力以现有实现与端口契约为准，不并入本表）：
+
+| 能力 | 边界 |
+|---|---|
+| 应用级菜单 | 一个窗口一次只显示一组菜单，最多 16 项；预设名与标题非空，标题不含 NUL；项 `id` 形如 `^[a-z][a-z0-9_.-]{0,63}$`，`label` 非空、≤ 256 字节、不含 NUL；空字符串表示移除菜单；只允许主窗口设置 |
+| 全局快捷键 | 单应用至多一个全局快捷键；具体键位在落地裁决里选定，不得与 A303 已禁的 `Ctrl+Alt`（AltGr 同形）冲突；默认关闭，只允许主窗口注册；被系统或其他应用占用时返回失败而不抛异常；Wayland 等不支持原生全局热键的平台按退化处理；主窗口关闭时释放 |
+| 应用链接（deep link） | scheme 形如 `^[a-z][a-z0-9+.-]{1,31}$`，禁止 `http` / `https` / `file` / `data` / `javascript`；只接受 `scheme://` 前缀、可见 ASCII、≤ 2048 字节的 URL；队列 ≤ 16 条，取走即删；框架不改系统默认关联，协议注册由安装包或应用配置（Linux `x-scheme-handler` + `%u`、Windows URL Protocol + 带引号的 `%1`、macOS `CFBundleURLTypes`） |
 
 ## 平台细节
 

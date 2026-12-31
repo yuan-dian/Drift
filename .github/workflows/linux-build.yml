@@ -13,6 +13,8 @@ on:
       - 'cpp-src/skia/**'
       - 'probes/linux_x11/**'
       - 'examples/hello/**'
+      - 'examples/users/**'
+      - 'examples/showcase/**'
       - 'tools/probe_app_contract.py'
       - 'tools/probe-x11.py'
       - 'tools/probe_check.py'
@@ -25,6 +27,8 @@ on:
       - 'cpp-src/skia/**'
       - 'probes/linux_x11/**'
       - 'examples/hello/**'
+      - 'examples/users/**'
+      - 'examples/showcase/**'
       - 'tools/probe_app_contract.py'
       - 'tools/probe-x11.py'
       - 'tools/probe_check.py'
@@ -248,18 +252,21 @@ jobs:
 
       # 结构判据由 verify.yml 统一跑（这里再跑一遍只是同一判据的第二次执行，
       # 失败信息还得去另一个 job 看）。Linux 门只负责真编译 + 真窗口。
-      # 应用门与 Windows 门编译对象/判据同源：同一份 examples/hello，同一份
-      # probe_app_contract。桥门（下一步）验的是另一件事——平台能力有没有断。
-      - name: App end-to-end gate (examples/hello)
+      # 应用门与 Windows 门编译对象/判据同源：同一份应用、同一份 probe_app_contract。
+      # 三个应用跑同一脚本（hello / users / showcase）：A299 改 Skia ABI、A289 改路由、
+      # A301 改手势，只编 hello 等于多应用 AOT 回归只靠本机（T0-3 / A306）。
+      - name: App end-to-end gates (hello / users / showcase)
         shell: bash
         env:
-          APP_WS: ${{ runner.temp }}/drift-hello-x11-gate
+          APP_WS: ${{ runner.temp }}/drift-apps-x11-gates
         run: |
           # 应用由 app-gate.sh 自己的 trap 收尸；这里只兜底"脚本超时被杀"的残留。
-          # 按可执行文件名匹配（不是脚本路径），避免匹配到本 bash 的命令行自身。
-          cleanup() { pkill -x hello || true; }
+          cleanup() { for app in hello users showcase; do pkill -x "$app" || true; done; }
           trap cleanup EXIT
-          bash probes/linux_x11/app-gate.sh "${APP_WS}"
+          for app in hello users showcase; do
+            echo "──── app gate: examples/${app} ────"
+            DRIFT_APP="$app" bash probes/linux_x11/app-gate.sh "${APP_WS}/${app}"
+          done
 
       - name: X11 bridge gate
         shell: bash
@@ -287,10 +294,15 @@ jobs:
         shell: bash
         env:
           X11_WS: ${{ runner.temp }}/drift-linux-x11-verify
-          APP_WS: ${{ runner.temp }}/drift-hello-x11-gate
+          APP_WS: ${{ runner.temp }}/drift-apps-x11-gates
         run: |
-          for f in "${APP_WS}/build.log" "${APP_WS}/run.log" \
-                   "${X11_WS}/build.log" "${X11_WS}/run.log" "${X11_WS}/watch.log" "${X11_WS}/gdb.log" \
+          for app in hello users showcase; do
+            for f in "${APP_WS}/${app}/build.log" "${APP_WS}/${app}/run.log"; do
+              echo "──── ${f} ────"
+              if [ -f "${f}" ]; then tail -60 "${f}"; else echo "(缺失)"; fi
+            done
+          done
+          for f in "${X11_WS}/build.log" "${X11_WS}/run.log" "${X11_WS}/watch.log" "${X11_WS}/gdb.log" \
                    /tmp/xvfb.log /tmp/fluxbox.log; do
             echo "──── ${f} ────"
             if [ -f "${f}" ]; then tail -60 "${f}"; else echo "(缺失)"; fi
@@ -309,8 +321,9 @@ jobs:
           path: |
             ${{ runner.temp }}/drift-linux-x11-verify/*.log
             ${{ runner.temp }}/drift-linux-x11-verify/project.yml
-            ${{ runner.temp }}/drift-hello-x11-gate/*.log
-            ${{ runner.temp }}/drift-hello-x11-gate/project.yml
+            ${{ runner.temp }}/drift-apps-x11-gates/*/build.log
+            ${{ runner.temp }}/drift-apps-x11-gates/*/run.log
+            ${{ runner.temp }}/drift-apps-x11-gates/*/project.yml
             /tmp/xvfb.log
             /tmp/fluxbox.log
           if-no-files-found: ignore

@@ -23,14 +23,14 @@ const OLD_DOC_PATHS = [
 /** 语义哨兵：修过又回潮的口径，按文件钉住。 */
 const STALE_CLAIMS = [
     'README.md' => [
-        'yuan-dian/drift:@dev' => '安装口径保持 v0.1.0，不引入开发分支约束',
+        'yuan-dian/drift:@dev' => '安装口径不引入开发分支约束（只装已发布版本，不写 @dev）',
         '尚无触控 / 笔、i18n / RTL' => 'i18n 已闭环，边界只写 RTL 未做',
     ],
     'docs/start/quickstart.md' => [
-        'yuan-dian/drift:@dev' => '安装口径保持 v0.1.0，不引入开发分支约束',
+        'yuan-dian/drift:@dev' => '安装口径不引入开发分支约束（只装已发布版本，不写 @dev）',
     ],
     'docs/start/first-5-minutes.md' => [
-        'yuan-dian/drift:@dev' => '安装口径保持 v0.1.0，不引入开发分支约束',
+        'yuan-dian/drift:@dev' => '安装口径不引入开发分支约束（只装已发布版本，不写 @dev）',
     ],
     'docs/decisions/platform.md' => [
         '| P5 | i18n 与 RTL | 不做。' => 'i18n 已落地，P5 不能再写不做',

@@ -202,6 +202,12 @@ function driftVersionCheck(?string $root = null): array
         $readme = (string) @file_get_contents($root . '/README.md');
         // README 的「当前值」表是给人看的第二份版本锚点；原来只核哈希块，
         // 于是 deps-v3 已发布而表里还写 deps-v2 时 version --check 照样绿。
+        // VERSION 行同口径：表里还写旧版本时，行内读者看到的就是错的「当前值」。
+        if (preg_match('/^\|\s*\[`VERSION`\]\(VERSION\)\s*\|[^\r\n]*\|\s*`([^`]+)`\s*\|/m', $readme, $vm) !== 1) {
+            $errors[] = 'README.md 版本表缺 VERSION 当前值行 —— 改版本后同步这一行';
+        } elseif ($vm[1] !== $version) {
+            $errors[] = 'README.md 版本表的 VERSION 是 ' . $vm[1] . '，应为 ' . $version . ' —— 改版本后同步这一行';
+        }
         if (preg_match('/^\|\s*\[`DEPS_VERSION`\]\(DEPS_VERSION\)\s*\|[^\r\n]*\|\s*`([^`]+)`\s*\|/m', $readme, $rm) !== 1) {
             $errors[] = 'README.md 版本表缺 DEPS_VERSION 当前值行 —— 换 tag 后同步这一行';
         } elseif ($rm[1] !== $depsTag) {

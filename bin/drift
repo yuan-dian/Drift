@@ -52,6 +52,41 @@ if ($name === 'build' && $rest === []) {
     }
 }
 
+// `drift new <dir>` 的相对目标按调用者 cwd 解析：子进程 cwd 被钉在仓库根（同上）。
+// 目标可以出现在选项之间（`new --name=x dir`），所以扫描时跳过 `--name` / `--template` 的取值。
+if ($name === 'new') {
+    $skipNext = false;
+    foreach ($rest as $index => $arg) {
+        if ($skipNext) {
+            $skipNext = false;
+            continue;
+        }
+        if ($arg === '--name' || $arg === '--template') {
+            $skipNext = true;
+            continue;
+        }
+        if (\str_starts_with($arg, '-')) {
+            continue;
+        }
+        if (\preg_match('~^(?:[A-Za-z]:)?[\\\\/]~', $arg) !== 1) {
+            $rest[$index] = (string) getcwd() . DIRECTORY_SEPARATOR . $arg;
+        }
+        break;
+    }
+}
+
+// `drift dev` 无参数且站在独立应用工程里：自动指向该工程（`vendor/bin/drift dev` 开箱即用）。
+// 需同时有 `composer.json` 与入口（`main.php` 优先，其次 `entry.php`）；否则保持原行为。
+if ($name === 'dev' && $rest === []) {
+    $caller = (string) getcwd();
+    if ($caller !== '' && realpath($caller) !== realpath($root) && is_file($caller . '/composer.json')) {
+        $entry = is_file($caller . '/main.php') ? 'main.php' : (is_file($caller . '/entry.php') ? 'entry.php' : null);
+        if ($entry !== null) {
+            $rest = ['--project=' . $caller, '--entry=' . $entry];
+        }
+    }
+}
+
 /** @return list<string> */
 $build = static function (string $script, array $rest, string $root): array {
     // 调试出口搬进了 devtools/bin/，工具链本体仍在 tools/；这里按前缀分流。
@@ -145,6 +180,7 @@ $cmd = match ($name) {
     // V2 验证入口：执行器住 tests/Verify/，判据清单只有 VerifyPlan 一份。
     'verify' => [...$verify, ...$rest],
     'lint' => $build('lint.php', $lintScope($rest, (string) getcwd(), $root), $root),
+    'new' => $build('drift-new.php', $rest, $root),
     'dev' => $build('drift-dev.php', $rest, $root),
     'build' => $build('drift-build.php', $rest, $root),
     'probe' => [
@@ -190,6 +226,7 @@ drift —— 统一开发入口
   composer checks          当前 V2 判据清单（--list，唯一权威）
   composer verify          V2 日常验证（static + behavior 快项）
   composer verify:full     V2 CI 口径；verify -- --list 看分层计划
+  composer new -- <目录> [--name=<名字>]  生成新应用工程（仓库外独立目录，模板 hello）
   composer dev -- <app>    T1 开发态壳（动态 PHP、真窗口、免重编译）
   composer build -- <app> --full   T2 AOT 构建
   composer probe -- <app>  T2 真机探针

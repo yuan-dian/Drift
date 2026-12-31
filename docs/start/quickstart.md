@@ -137,14 +137,14 @@ final class RuntimeBootstrap extends AppEntry
 
 ```yaml
 name: hello
-version: 0.1.0
+version: 0.2.0
 
 resource:
   version-info:
     internal-name: hello
     original-filename: hello.exe
-    file-version: 0.1.0
-    product-version: 0.1.0
+    file-version: 0.2.0
+    product-version: 0.2.0
     file-description: Hello Drift
 
 info:

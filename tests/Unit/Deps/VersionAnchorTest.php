@@ -48,7 +48,8 @@ final class VersionAnchorTest extends SmokeTestCase
         \file_put_contents($this->root . '/CHANGELOG.md', "## v{$version}\n");
         \file_put_contents(
             $this->root . '/README.md',
-            "| [`DEPS_VERSION`](DEPS_VERSION) | 配套二进制依赖包 tag | `deps-v1` |\n" . $hash . "\n",
+            "| [`VERSION`](VERSION) | 框架版本 | `{$version}` |\n"
+                . "| [`DEPS_VERSION`](DEPS_VERSION) | 配套二进制依赖包 tag | `deps-v1` |\n" . $hash . "\n",
         );
         \file_put_contents(
             $this->root . '/src/Core/Version.php',
@@ -104,7 +105,8 @@ final class VersionAnchorTest extends SmokeTestCase
         // README 的哈希块按「# <平台 id> + 哈希」成对解析（sync-lock-anchors 整段重写的那段）。
         \file_put_contents(
             $this->root . '/README.md',
-            "| [`DEPS_VERSION`](DEPS_VERSION) | 配套二进制依赖包 tag | `deps-v2` |\n"
+            "| [`VERSION`](VERSION) | 框架版本 | `0.1.0-preview.1` |\n"
+                . "| [`DEPS_VERSION`](DEPS_VERSION) | 配套二进制依赖包 tag | `deps-v2` |\n"
                 . "```text\n# win-x64\n" . \str_repeat('a', 64) . "\n```\n",
         );
         \file_put_contents($this->root . '/deps.lock.json', (string) \json_encode([
@@ -163,7 +165,8 @@ final class VersionAnchorTest extends SmokeTestCase
             );
             \file_put_contents(
                 $this->root . '/README.md',
-                "| [`DEPS_VERSION`](DEPS_VERSION) | 配套二进制依赖包 tag | `{$tag}` |\n"
+                "| [`VERSION`](VERSION) | 框架版本 | `0.1.0-preview.1` |\n"
+                    . "| [`DEPS_VERSION`](DEPS_VERSION) | 配套二进制依赖包 tag | `{$tag}` |\n"
                     . "```text\n# win-x64\n{$hash}\n# linux-x64\n{$hash}\n```\n",
             );
         };
@@ -193,13 +196,32 @@ final class VersionAnchorTest extends SmokeTestCase
         $this->seed(\str_repeat('a', 40), 'ci');
         \file_put_contents(
             $this->root . '/README.md',
-            "| [`DEPS_VERSION`](DEPS_VERSION) | 配套二进制依赖包 tag | `deps-v2` |\n" . \str_repeat('a', 64) . "\n",
+            "| [`VERSION`](VERSION) | 框架版本 | `0.1.0-preview.1` |\n"
+                . "| [`DEPS_VERSION`](DEPS_VERSION) | 配套二进制依赖包 tag | `deps-v2` |\n" . \str_repeat('a', 64) . "\n",
         );
 
         $errors = $this->errors();
         check(
             '版本锚点 · README 版本表写错 deps tag 必须报红（哈希块绿也不算）',
             \str_contains($errors, 'README.md 版本表的 DEPS_VERSION 是 deps-v2'),
+            $errors,
+        );
+        $this->flushChecks();
+    }
+
+    public function testReadmeFrameworkVersionRowMustMatch(): void
+    {
+        $this->seed(\str_repeat('a', 40), 'ci');
+        \file_put_contents(
+            $this->root . '/README.md',
+            "| [`VERSION`](VERSION) | 框架版本 | `0.0.9` |\n"
+                . "| [`DEPS_VERSION`](DEPS_VERSION) | 配套二进制依赖包 tag | `deps-v1` |\n" . \str_repeat('a', 64) . "\n",
+        );
+
+        $errors = $this->errors();
+        check(
+            '版本锚点 · README 版本表写错框架版本必须报红（deps tag 与哈希块绿也不算）',
+            \str_contains($errors, 'README.md 版本表的 VERSION 是 0.0.9'),
             $errors,
         );
         $this->flushChecks();

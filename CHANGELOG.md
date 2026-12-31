@@ -20,6 +20,12 @@
 
 ## Unreleased
 
+- **`bin/drift new` 脚手架与独立工程的命令自动定位**：新增 `php bin/drift new <目录> [--name=<名字>] [--template=hello]`（composer 别名 `composer new`），模板住 `tools/Scaffold/templates/hello/`，生成 `main.php`、`src/Application.php`、`bin/Bootstrap.php`、`project.yml`、`composer.json`、`.gitignore`、`README.md`；命名空间按应用名推导为 `App\<Pascal>`，`project.yml` 版本取框架 `VERSION`，`composer.json` 的 path 仓库指回当前框架。目标目录必须不存在且不能在框架仓库内；同父目录临时目录写完再 `rename` 原子落盘；模板残留未替换占位符即失败。`bin/drift` 的 `new` 相对目录按调用者 cwd 解析；`dev` 无参数且站在独立工程（`main.php` 或 `entry.php`）里时自动补 `--project` / `--entry`，生成工程里 `php vendor/bin/drift dev` / `build` 直接可用。A305。
+
+- **CI 应用门扩多应用**：`linux-build.yml` 与 `macos-build.yml` 的应用门由只编 `hello` 改为逐应用跑 `hello` / `users` / `showcase`（同一 `app-gate.sh`，每应用独立工作区；Linux 编译 + 真窗口 + 标题尺寸/像素探针，macOS 编译可达性），失败现场与日志上传按应用展开；两条门的 paths filter 补 `examples/users/**`、`examples/showcase/**`；`assert-workflows.php` 增对应锚点。A306。
+
+- **版本锚点与文档口径补口**：`tools/version.php --check` 增 README 版本表 `VERSION` 当前值行核对（缺行或与 `VERSION` 不符即红，`VersionAnchorTest` 补判据）；`doccheck` 的安装口径哨兵文案改为不绑定旧版本号；`docs/start/quickstart.md` 示例版本与 `0.2.0` 对齐。`docs/guides/platform-ports.md` 能力矩阵补「应用级原生菜单栏」「全局快捷键（应用失焦时生效）」「应用链接 / 文件关联」三行（三端均不支持），并增「桌面整合边界口径」（应用级菜单 16 项 / 单应用一个全局快捷键且键位不与 A303 的 `Ctrl+Alt` 冲突 / deep link 的 scheme 与队列限制）与 `docs/decisions/platform.md` P8。
+
 - **切页转场可叠加缩放 / 滑动（`PageTransition`）与 `Router::lastAction()`**：新增 `Drift\Routing\PageTransition`（`fade()` 默认 / `scale(float $from = 0.96)` / `slide(float $fraction = 0.25)`，越界抛 `InvalidArgumentException`）；`PageHost::transitionEffect(PageTransition $effect)` 在 `transition()` 基础上叠加合成变换，`PageHostState::slot()` 用 `Opacity::make(...)->scale(from + (1-from)*alpha)` 或 `->translate(dir * (±1) * width * fraction * (1-alpha), 0)`（绘制期变换/合成槽不重排，恒等不写 transform，首帧/收口零开销；默认 fade 行为与像素基线不变）；`Router::lastAction(): ?NavigationAction` 记录最近成功导航动作（守卫拦下 / 栈底失败 / `fromArray` 不改），slide 方向按页记录（Push/Forward 从右、Pop 从左，Replace/Reset 或无 Router 源退化 fade；已在本轮转场的页保留原方向，打断时从当前位移继续，收口清空）；`api-surface.json` 与生成式 API 参考同步。
 
 - **错误占位显示异常位置与上下文**：`Errors::location()` 给 `basename:行`（`Errors::formatLocation()` 在文件为空或行号 ≤ 0 时返回 null；`describe()` 无位置时退化回纯消息，不拼 `（:0）`）；`ErrorPlaceholder::make($message, $source = null, $label = null)` 次行按消息表显示 `位置：…` / `上下文：…`（新增内置键 `error.placeholder.source` / `.label`）；`ErrorBoundary::make($child, $label = null)` 透传上下文，`PageHostState` 传页面 id、`OverlayManager` 传 `overlay#<id>`；`ErrorBoundaryElement` 增 `caughtSource()` / `caughtLabel()`。AOT release 默认无源码跟踪（`traceDebugInfo` 仅 `--debug` 生成），位置为 null 时占位只显示消息与上下文；`api-surface.json` 同步。
