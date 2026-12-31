@@ -24,6 +24,8 @@ use Drift\Input\ThemeChangedEvent;
 use Drift\Input\WindowDeactivatedEvent;
 use Drift\Platform\Clipboard;
 use Drift\Platform\Dialog;
+use Drift\Platform\ExitHookState;
+use Drift\Platform\ExitReason;
 use Drift\Platform\FileInstanceLock;
 use Drift\Platform\InputSource;
 use Drift\Platform\InstanceLock;
@@ -201,6 +203,12 @@ final class X11Platform implements Platform
             return WakeReason::Timeout;
         }
         if ($type === 'wake') {
+            return WakeReason::Woken;
+        }
+        if ($type === 'exit-request') {
+            // SIGTERM / SIGINT：桥只投递事件，询问应用与收尾交给 EventLoop / 退出钩子。
+            ExitHookState::note(ExitReason::Signal);
+
             return WakeReason::Woken;
         }
 

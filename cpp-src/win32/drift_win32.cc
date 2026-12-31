@@ -105,6 +105,10 @@ using namespace php;
 //     否则两个窗的拖动会去重排同一个表面（不报错、只画错窗）。
 extern void php_drift_resize_hook_pump(Int hwnd);
 
+// ★ 会话结束询问入口（A311）：PHP 侧无命名空间全局函数（`src/Platform/Win32/ExitHook.php`）。
+//   同步调用：返回值决定 `WM_QUERYENDSESSION` 是否允许系统关机/注销。
+extern Bool php_drift_exit_hook_query(Int reason);
+
 // ★ COM 回调里重入 PHP 会让进程静默消失 ⇒ UIA Invoke 只投消息入队，壳里一次 PHP 都不进。
 
 namespace {
@@ -189,6 +193,13 @@ std::set<HWND> g_liveWindows;   // createWindow 成功 ⇒ 加入；WM_DESTROY �
 std::set<HWND> g_closeGuarded;  // 应用声明"关闭前要问我"的窗口
 /** 主窗 = 第一个建的窗口（托盘等应用级事件的投递目标；销毁时换给其余活窗） */
 HWND g_primaryWindow = NULL;
+
+// ── 会话结束询问（WM_QUERYENDSESSION 对每个顶层窗各发一次）──
+// 一次会话结束只问 PHP 一次并缓存结果；`WM_ENDSESSION(wp=0)` 表示关机被取消，复位。
+bool g_exitQueryAnswered = false;
+bool g_exitQueryAllow = true;
+bool g_exitQueryRunning = false;
+bool g_sessionEndRequested = false;   // WM_ENDSESSION(TRUE)：泵下一轮交 eventQuit
 
 /** `AdjustWindowRectExForDpi` 的前置声明（定义在文件后部，WndProc 要用） */
 void adjustFrameForDpi(RECT *rect, DWORD style, BOOL menu, DWORD exStyle, UINT dpi);
@@ -846,6 +857,32 @@ LRESULT CALLBACK driftWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             wakePump(hwnd);
             return 0;
         }
+
+        case WM_QUERYENDSESSION: {
+            // ★ 先同步问 PHP：Windows 靠返回值决定是否继续关机；应用同意前先把
+            //   窗口几何 / 业务状态落盘（PHP 侧同步回调），拒绝则返回 FALSE 拦下本次关机。
+            if (!g_exitQueryAnswered) {
+                if (g_exitQueryRunning) {
+                    return TRUE;   // 重入（不应发生）：先放行，避免卡死系统关机
+                }
+                g_exitQueryRunning = true;
+                g_exitQueryAllow = ::php_drift_exit_hook_query(1) ? true : false;
+                g_exitQueryRunning = false;
+                g_exitQueryAnswered = true;
+            }
+            return g_exitQueryAllow ? TRUE : FALSE;
+        }
+
+        case WM_ENDSESSION:
+            if (wp != 0) {
+                // 上面已落盘并同意；置退出标志并叫醒泵（不用 PostQuitMessage：零窗口
+                // 后台循环的既有约束是壳只叫醒、不替框架决定退出）。
+                g_sessionEndRequested = true;
+                drift::win32::requestWake();
+            } else {
+                g_exitQueryAnswered = false;   // 关机被取消：下次重新询问
+            }
+            return 0;
 
         case WM_CLOSE:
             // ★ 关闭的**唯一入口**（用户点 X 与应用调 `WindowHost::close()` 同路，
@@ -2797,6 +2834,9 @@ static HANDLE waitTimerHandle() {
 Array php_drift_win_pump() {
     PendingEvent event;
     for (;;) {
+        if (g_sessionEndRequested) {
+            return eventQuit();
+        }
         if (tryExtractQueued(event)) {
             return toArray(event);
         }
@@ -2841,6 +2881,9 @@ Array php_drift_win_pump() {
  */
 Array php_drift_win_wait(Float timeoutMs) {
     PendingEvent event;
+    if (g_sessionEndRequested) {
+        return eventQuit();
+    }
     if (tryExtractQueued(event)) {
         return toArray(event);
     }

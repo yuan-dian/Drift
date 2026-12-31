@@ -25,6 +25,18 @@ abstract class AbstractPlatformHooks implements PlatformHooks
     public function release(): void
     {
         $this->setResizePump(null);
+        $this->setExitHandler(null);
+        ExitHookState::reset();
         Errors::installFatalBox(null);
+    }
+
+    public function setExitHandler(?\Closure $handler): void
+    {
+        ExitHookState::setHandler($handler);
+    }
+
+    public function consumeExitReason(): ?ExitReason
+    {
+        return ExitHookState::consume();
     }
 }

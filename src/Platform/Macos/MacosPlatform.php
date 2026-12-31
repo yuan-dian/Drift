@@ -24,6 +24,8 @@ use Drift\Input\ThemeChangedEvent;
 use Drift\Input\WindowDeactivatedEvent;
 use Drift\Platform\Clipboard;
 use Drift\Platform\Dialog;
+use Drift\Platform\ExitHookState;
+use Drift\Platform\ExitReason;
 use Drift\Platform\FileInstanceLock;
 use Drift\Platform\InputSource;
 use Drift\Platform\InstanceLock;
@@ -213,6 +215,12 @@ final class MacosPlatform implements Platform
             return WakeReason::Timeout;
         }
         if ($type === 'wake') {
+            return WakeReason::Woken;
+        }
+        if ($type === 'exit-request') {
+            // `applicationShouldTerminate` 已被桥取消并投递到这里；询问与收尾归 EventLoop。
+            ExitHookState::note(ExitReason::ApplicationQuit);
+
             return WakeReason::Woken;
         }
 

@@ -113,6 +113,9 @@ function shellFingerprint(string $root): string
         "{$root}/build/app.manifest",
         "{$root}/src/Platform/Win32/ResizeHook.php",
         "{$root}/src/Platform/Win32/ResizeHookState.php",
+        "{$root}/src/Platform/Win32/ExitHook.php",
+        "{$root}/src/Platform/ExitHookState.php",
+        "{$root}/src/Platform/ExitReason.php",
     ];
     foreach (collectFiles("{$root}/cpp-src", ['.php', '.cc', '.h', '.hpp']) as $path) {
         $files[] = $path;
@@ -184,8 +187,8 @@ function resolveEntry(string $root, string $project, string $value): string
     return $path;
 }
 
-/** 业务输入快照：mtime + size，便宜到可以每 400ms 算一次。 */
-function businessSnapshot(string $root, string $app, ?string $entry = null, ?string $project = null): string
+/** 业务输入文件表：绝对路径 => `mtime:size`（missing 用固定串），便宜到可以每 400ms 算一次。 */
+function businessFiles(string $root, string $app, ?string $entry = null, ?string $project = null): array
 {
     $project ??= $root;
     $defaultEntry = str_replace('\\', '/', $root) . '/dev/dev-entry.php';
@@ -206,15 +209,70 @@ function businessSnapshot(string $root, string $app, ?string $entry = null, ?str
         $files = array_merge($files, collectFiles(dirname($entry), ['.php'], true));
     }
 
-    $ctx = hash_init('sha256');
+    $out = [];
     foreach ($files as $path) {
-        hash_update($ctx, relative($root, $path) . "\0");
         $stat = is_file($path) ? stat($path) : false;
-        hash_update($ctx, $stat === false ? 'missing' : $stat['mtime'] . ':' . $stat['size']);
-        hash_update($ctx, "\n");
+        $out[$path] = $stat === false ? 'missing' : $stat['mtime'] . ':' . $stat['size'];
+    }
+
+    return $out;
+}
+
+/** 业务输入快照（文件表的稳定哈希）；供 selftest 与启动基线用。 */
+function businessSnapshot(string $root, string $app, ?string $entry = null, ?string $project = null): string
+{
+    $ctx = hash_init('sha256');
+    foreach (businessFiles($root, $app, $entry, $project) as $path => $signature) {
+        hash_update($ctx, relative($root, $path) . "\0" . $signature . "\n");
     }
 
     return hash_final($ctx);
+}
+
+/**
+ * 对变动的 PHP 文件做语法预检（`php -l`）。
+ *
+ * 返回失败列表 `[['path' => ..., 'message' => ...], ...]`；空数组 = 全通过。
+ * 用当前 CLI 的 `PHP_BINARY`，不依赖 PATH；非 PHP / 已删除文件跳过。
+ *
+ * @param list<string> $paths
+ * @return list<array{path: string, message: string}>
+ */
+function syntaxProblems(array $paths): array
+{
+    $problems = [];
+    foreach ($paths as $path) {
+        if (!is_file($path) || strtolower(pathinfo($path, PATHINFO_EXTENSION)) !== 'php') {
+            continue;
+        }
+        $proc = @proc_open(
+            [PHP_BINARY, '-l', $path],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            null,
+            null,
+            ['bypass_shell' => true],
+        );
+        if (!is_resource($proc)) {
+            $problems[] = ['path' => $path, 'message' => '无法启动 php -l'];
+
+            return $problems;
+        }
+        fclose($pipes[0]);
+        $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $code = proc_close($proc);
+        if ($code !== 0) {
+            $text = trim($stdout . "\n" . $stderr);
+            $lines = preg_split('/\R/', $text) ?: [];
+            $message = $lines !== [] ? (string) $lines[0] : '语法错误';
+            $problems[] = ['path' => $path, 'message' => $message];
+        }
+    }
+
+    return $problems;
 }
 
 /**
@@ -528,6 +586,9 @@ function shellSourcesOk(array $sources): bool
         '../cpp-src/x11',
         '../src/Platform/Win32/ResizeHook.php',
         '../src/Platform/Win32/ResizeHookState.php',
+        '../src/Platform/Win32/ExitHook.php',
+        '../src/Platform/ExitHookState.php',
+        '../src/Platform/ExitReason.php',
     ];
 
     return $sources !== []
@@ -545,8 +606,11 @@ function shellContract(string $root): array
         '壳 sources 精确等于白名单' => shellSourcesOk($sources),
         '壳用变量路径 require' => preg_match('/require\s+\$\w+/', $shell) === 1
             && preg_match('/require\s*\(?\s*[\'"]/', $shell) !== 1,
-        '两个桥接回调文件存在' => is_file("{$root}/src/Platform/Win32/ResizeHook.php")
-            && is_file("{$root}/src/Platform/Win32/ResizeHookState.php"),
+        '桥接回调文件存在' => is_file("{$root}/src/Platform/Win32/ResizeHook.php")
+            && is_file("{$root}/src/Platform/Win32/ResizeHookState.php")
+            && is_file("{$root}/src/Platform/Win32/ExitHook.php")
+            && is_file("{$root}/src/Platform/ExitHookState.php")
+            && is_file("{$root}/src/Platform/ExitReason.php"),
     ];
 }
 
@@ -691,6 +755,14 @@ function selftest(): int
     clearstatcache();
     $checks['宿主项目 src 变化 ⇒ 触发重启'] = businessSnapshot($root, 'hello', $hostEntry, $host) !== $business;
     $checks['宿主项目变化不重编壳'] = shellFingerprint($root) === $shell;
+
+    $write("{$root}/src/syntax-ok.php", '<?php echo 1;');
+    $write("{$root}/src/syntax-bad.php", '<?php echo ;');
+    $checks['语法预检：合法 PHP 通过'] = syntaxProblems(["{$root}/src/syntax-ok.php"]) === [];
+    $syntax = syntaxProblems(["{$root}/src/syntax-ok.php", "{$root}/src/syntax-bad.php"]);
+    $checks['语法预检：坏 PHP 报出文件与原因'] = count($syntax) === 1
+        && realpath($syntax[0]['path']) === realpath("{$root}/src/syntax-bad.php")
+        && $syntax[0]['message'] !== '';
 
     $business = businessSnapshot($root, 'hello');
     touch("{$root}/src/build/cache.php", time() + 20);
@@ -973,7 +1045,9 @@ if ($web) {
 }
 out("应用 {$app} ｜ 监听 src/、{$appRelative}/、dev/dev-entry.php（Ctrl+C 退出）");
 
-$last = businessSnapshot($root, $appDir, $entry, $project);
+$lastFiles = businessFiles($root, $appDir, $entry, $project);
+/** @var array<string, true> 上次预检未通过的 PHP 文件；后续任何改动都要连它们一起复检 */
+$knownBad = [];
 $restarts = 0;
 while (true) {
     drain($pipes);
@@ -990,9 +1064,36 @@ while (true) {
         continue;
     }
 
-    $current = businessSnapshot($root, $appDir, $entry, $project);
-    if ($current !== $last) {
-        $last = $current;
+    $currentFiles = businessFiles($root, $appDir, $entry, $project);
+    if ($currentFiles !== $lastFiles) {
+        $changed = [];
+        foreach ($currentFiles as $path => $signature) {
+            if (($lastFiles[$path] ?? null) !== $signature) {
+                $changed[] = $path;
+            }
+        }
+        foreach ($lastFiles as $path => $signature) {
+            if (!array_key_exists($path, $currentFiles)) {
+                $changed[] = $path;
+            }
+        }
+        $lastFiles = $currentFiles;
+
+        // ★ 先做语法预检（A312）：坏 PHP 不杀旧进程、不重启；下一份好快照再重启。
+        //   同时带上上次仍坏的文件：避免改了别的文件就把带病代码拉起来。
+        $toCheck = array_values(array_unique(array_merge($changed, array_keys($knownBad))));
+        $problems = syntaxProblems($toCheck);
+        if ($problems !== []) {
+            $knownBad = [];
+            foreach ($problems as $problem) {
+                $knownBad[$problem['path']] = true;
+            }
+            $first = $problems[0];
+            out('✗ 语法检查未通过，保留当前进程：' . relative($root, $first['path']) . ' —— ' . $first['message']);
+            continue;
+        }
+        $knownBad = [];
+
         // 面板连的是旧会话的端口；壳重启后必须跟着换，否则页面挂在一个死连接上。
         $stopWeb();
         $stopProcess();

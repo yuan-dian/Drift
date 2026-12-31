@@ -10,7 +10,7 @@
 | 种类 | class |
 | 层 | App |
 | 源文件 | `src/App/Application.php` |
-| 公开成员 | 73（方法 73 · 属性 0 · 常量 0） |
+| 公开成员 | 74（方法 74 · 属性 0 · 常量 0） |
 
 每窗口的根树、帧循环、焦点、输入与浮层住 `AppShell`；本类保留公共
 入口，应用、组合根与测试的调用方式不变。
@@ -20,7 +20,7 @@
 | 域 | 入口 |
 |---|---|
 | 内容与结构 | `buildRoot()` · `title()` · `root()` · `rootBox()` · `treeRoots()` · `treeRootOrigins()` |
-| 生命周期与帧 | `attach()` · `frame()` · `repaintForResize()` · `willDestroy()` · `closeRequested()` · `wantsFrame()` · `needsFrameImmediately()` · `nextDeadlineMs()` · `frameStats()` · `noteFrameCost()` · `lastTimestampMs()` · `lastInputMs()` |
+| 生命周期与帧 | `attach()` · `frame()` · `repaintForResize()` · `willDestroy()` · `closeRequested()` · `exitRequested()` · `wantsFrame()` · `needsFrameImmediately()` · `nextDeadlineMs()` · `frameStats()` · `noteFrameCost()` · `lastTimestampMs()` · `lastInputMs()` |
 | 命令与输入 | `commands()` · `commandGates()` · `router()` · `register()` · `dispatch()` · `dispatchInput()` · `handleSystemEvent()` · `input()` · `accelerators()` · `drag()` · `focus()` · `requestFocus()` |
 | 主题与环境 | `theme()` · `environment()` · `environmentValues()` · `setEnvironment()` · `clipboard()` · `metrics()` · `scope()` |
 | 异步与定时 | `after()` · `cancelAfter()` · `taskHost()` · `submit()` · `submitWith()` · `http()` · `io()` |
@@ -28,9 +28,9 @@
 | 语义与无障碍 | `semanticsTree()` · `invokeSemanticsNode()` · `setSemanticsValue()` · `setSemanticsExpanded()` · `setSemanticsScroll()` · `setSemanticsSink()` · `semanticsMode()` |
 | 调试与量具 | `setTraceSink()` · `traceSink()` · `setFrameObserver()` · `setDebugOverlay()` · `setDebugHighlight()` · `setDebugPickArmed()` · `debugPickArmed()` · `requestOverlayRepaint()` · `requestPaint()` · `pipeline()` |
 | 线程与 IME | `uiThreadId()` · `assertUiThread()` · `imeCaretRect()` |
-| 子类扩展点 | `buildRoot()`（抽象） · `onCloseRequested()` · `onSystemThemeChanged()` · `onTrayActivated()` |
+| 子类扩展点 | `buildRoot()`（抽象） · `onCloseRequested()` · `onExitRequested()` · `onSystemThemeChanged()` · `onTrayActivated()` |
 
-## 方法（73）
+## 方法（74）
 
 ### `__construct()`
 
@@ -105,6 +105,20 @@ protected function onCloseRequested(): bool
 窗口被要求关闭 —— 回答“同意吗”。默认 `true`。
 
 只在组合根声明了守卫的窗口上会被问；调用点在帧边界，故可安全弹模态框。
+
+### `onExitRequested()`
+
+```php
+protected function onExitRequested(ExitReason $reason): bool
+```
+
+平台请求应用退出（系统会话结束 / 终止信号 / 系统要求退出）—— 回答"同意吗"。
+默认 `true`；返回 `false` 会取消本次退出（Windows 会话结束会拦截系统关机）。
+
+★ 与 `onCloseRequested()` 并列：那个是单窗关闭，这个是进程级退出。
+★ 调用点可能在原生回调里（Win32 `WM_QUERYENDSESSION`）：实现必须同步、尽快返回，
+  不要弹无限等待的确认框；确需延迟退出请先返回 `false` 取消本次请求，保存完成后再
+  自行调用 `quit()`（本版本不支持 macOS `NSTerminateLater` 式异步应答）。
 
 ### `focus()`
 

@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <sys/select.h>
 #include <sys/time.h>
@@ -472,6 +473,33 @@ static std::string g_pendingText;
 // 唤醒管道叫醒 ⇒ 真事件优先，唤醒先记在这里，下一轮 wait 吐（与 Win32 的
 // consumeWake「真事件 > 唤醒」同序）。管道字节已 drain，标记是唯一的暂存处。
 static bool g_wakePending = false;
+
+// 终止信号（A311）：处理函数里不能进 PHP（async-signal-safe），只记原因 + 叫醒
+// select 管道；`php_drift_x11_wait()` 在循环顶吐出 `exit-request` 事件，由 PHP 侧
+// 询问应用 + 走正常退出收尾（EventLoop → WindowSet::run finally 持久化）。
+static volatile sig_atomic_t g_exitSignal = 0;
+static bool g_exitSignalHandlers = false;
+
+static void driftX11ExitSignal(int sig)
+{
+    g_exitSignal = sig;
+    drift::x11::ioWakeNotify();
+}
+
+static void installExitSignalHandlers()
+{
+    if (g_exitSignalHandlers) {
+        return;
+    }
+    g_exitSignalHandlers = true;
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = driftX11ExitSignal;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;   // 不 SA_RESTART：select 被打断也要尽快回到循环顶消费退出标志
+    ::sigaction(SIGTERM, &sa, nullptr);
+    ::sigaction(SIGINT, &sa, nullptr);
+}
 
 // 托盘助手（yad）的事件 FIFO：读端进 select，写端只用于挡住 EOF（没有写端时
 // select 会一直报可读，泵会空转）。事件行在桥内排队，wait() 逐条吐给 PHP。
@@ -2047,6 +2075,14 @@ static bool isNoopEvent(Array &evt)
 
 Array php_drift_x11_wait(Float timeoutMs)
 {
+    installExitSignalHandlers();
+    if (g_exitSignal != 0) {
+        g_exitSignal = 0;
+        Array out;
+        out.set("type", "exit-request");
+        return out;
+    }
+
     // 无 vsync 平台"立刻要帧"给 0 会 select(0) 空转（实测 ~300fps 烧 CPU）；
     // 夹到 1ms 级最小等待（与 Win32 的 0.1ms 下限同一道防线）。
     double waitMs = (double) timeoutMs;
@@ -2092,6 +2128,12 @@ Array php_drift_x11_wait(Float timeoutMs)
     }
 
     for (;;) {
+        if (g_exitSignal != 0) {
+            g_exitSignal = 0;
+            Array out;
+            out.set("type", "exit-request");
+            return out;
+        }
         driftX11A11yDispatch();
         {
             Array a11yOut;

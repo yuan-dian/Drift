@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\App;
 
 use Drift\Errors;
+use Drift\Platform\ExitReason;
 use Drift\Platform\Platform;
 use Drift\Platform\PlatformHooks;
 
@@ -186,6 +187,30 @@ final class WindowSet
     }
 
     /**
+     * 把窗口几何与业务恢复状态各写回一次（幂等：`RestorationStore` 只在 dirty 时写）。
+     *
+     * ★ 正常退出由 `run()` 的 finally 调；原生同步退出钩子（Win32 `WM_QUERYENDSESSION`）
+     *   也会在进程被系统结束前调一次 —— 两条路径共用，不只靠 finally。
+     */
+    private function flushPersistentState(): ?AppScope
+    {
+        $host = $this->platform->window();
+        $restoration = null;
+        $scope = null;
+        foreach ($this->windows as $handle => $window) {
+            $window->state()?->persist($host, $handle);
+            // 进程一份：多窗口共享同一个 AppScope ⇒ 取到的一定是同一个 store
+            $restoration ??= $window->app()->scope()->restorationStore();
+            $scope ??= $window->app()->scope();
+        }
+        $scope ??= $this->background?->scope();
+        $restoration ??= $scope?->restorationStore();
+        $restoration?->persist();
+
+        return $scope;
+    }
+
+    /**
      * 跑主循环，然后**必然**做两件收尾：逐窗写回几何、卸静态钩子。
      * 用 `finally`：`EventLoop::run()` 抛异常时几何仍要写回，钩子更必须卸 —— 否则崩溃变"崩两次"。
      * ★ persist 遍历 `$windows` 而非循环里剩下的表：**已关的窗口也要存**
@@ -198,21 +223,25 @@ final class WindowSet
             $apps[$handle] = $window->app();
         }
 
+        // 平台发起的退出请求（Win32 同步询问 / X11 / macOS）：先问全部应用，同意则落盘再放行。
+        $this->hooks->setExitHandler(function (ExitReason $reason): bool {
+            $apps = [];
+            foreach ($this->windows as $handle => $window) {
+                $apps[$handle] = $window->app();
+            }
+            if (!EventLoop::approveExit($apps, $this->background, $reason)) {
+                return false;
+            }
+            $this->flushPersistentState();
+
+            return true;
+        });
+
         try {
             EventLoop::run($this->platform, $apps, $this->background);
         } finally {
-            $host = $this->platform->window();
-            $restoration = null;
-            $scope = null;
-            foreach ($this->windows as $handle => $window) {
-                $window->state()?->persist($host, $handle);
-                // 进程一份：多窗口共享同一个 AppScope ⇒ 取到的一定是同一个 store
-                $restoration ??= $window->app()->scope()->restorationStore();
-                $scope ??= $window->app()->scope();
-            }
-            $scope ??= $this->background?->scope();
-            $restoration ??= $scope?->restorationStore();
-            $restoration?->persist();
+            $this->hooks->setExitHandler(null);
+            $scope = $this->flushPersistentState();
 
             // 后台应用的 willDestroy() 由 EventLoop::run() 的 finally 收（幂等），与窗口同路径。
             // 这里只管几何写回与 scope 收尾。

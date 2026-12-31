@@ -24,6 +24,23 @@ interface PlatformHooks
      */
     public function setResizePump(?\Closure $pump): void;
 
-    /** 卸掉 install()/setResizePump() 装的一切；`WindowSet::run()` 的 finally 调。 */
+    /**
+     * 接平台发起的退出请求（会话结束 / 系统终止 / 信号）。
+     *
+     * `$handler` 回答"允许退出吗"：`true` 放行，`false` 拦截本次退出；
+     * Win32 在 `WM_QUERYENDSESSION` 里**同步**调用（阻塞系统关机直到返回），
+     * 事件式平台（X11 / macOS）先把请求入槽，`EventLoop` 调 `consumeExitReason()` 消费。
+     * 未装（`null`）⇒ 放行。
+     *
+     * @param null|\Closure(ExitReason):bool $handler
+     */
+    public function setExitHandler(?\Closure $handler): void;
+
+    /**
+     * 取走一条事件式退出请求（一次性）；`null` = 没有待处理请求。
+     */
+    public function consumeExitReason(): ?ExitReason;
+
+    /** 卸掉 install()/setResizePump()/setExitHandler() 装的一切；`WindowSet::run()` 的 finally 调。 */
     public function release(): void;
 }

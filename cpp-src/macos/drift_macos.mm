@@ -84,6 +84,10 @@ struct MacEvent
 static std::deque<MacEvent> g_events;
 static bool g_wakePending = false;
 
+// 应用级终止请求（A311）：applicationShouldTerminate 取消本次终止并投一条事件，
+// 由 PHP 询问应用、走正常退出路径；弹出事件后复位（应用拒绝时可再次请求）。
+static bool g_exitRequestQueued = false;
+
 // 窗口元数据：全屏还原点与置顶状态；presentationOptions 按窗口数引用计数。
 struct MacWindowMeta
 {
@@ -226,6 +230,10 @@ static Array popEvent()
 
     const MacEvent event = g_events.front();
     g_events.pop_front();
+
+    if (event.type == "exit-request") {
+        g_exitRequestQueued = false;
+    }
 
     out.set("type", String(event.type.c_str()));
     out.set("hwnd", (Int)event.hwnd);
@@ -887,6 +895,31 @@ static NSArray<NSString *> *draggedFilePaths(id<NSDraggingInfo> info)
 
 @end
 
+// ── 应用级终止代理（A311）──
+// `NSApp terminate:`（菜单 Quit / Cmd+Q / 系统注销）先到这里：不能直接放行
+// （Cocoa 会绕过 PHP 的收尾与持久化），改成取消 + 投 `exit-request` 事件；
+// 由 EventLoop 询问 `Application::onExitRequested()`，同意后主循环返回、进程结束。
+@interface DriftAppDelegate : NSObject <NSApplicationDelegate>
+@end
+
+@implementation DriftAppDelegate
+
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender
+{
+    (void) sender;
+    if (!g_exitRequestQueued) {
+        g_exitRequestQueued = true;
+        MacEvent event;
+        event.type = "exit-request";
+        pushEvent(event);
+    }
+    return NSTerminateCancel;
+}
+
+@end
+
+static DriftAppDelegate *g_appDelegate = nil;
+
 // ── 应用初始化 ─────────────────────────────────────────────────────────────
 
 static void installMenu()
@@ -914,6 +947,10 @@ static void ensureApp()
 
     NSApplication *app = [NSApplication sharedApplication];
     [app setActivationPolicy:NSApplicationActivationPolicyRegular];
+    if (g_appDelegate == nil) {
+        g_appDelegate = [[DriftAppDelegate alloc] init];
+        [app setDelegate:g_appDelegate];
+    }
     installMenu();
     [app finishLaunching];
 

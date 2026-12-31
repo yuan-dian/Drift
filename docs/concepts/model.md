@@ -117,7 +117,7 @@ flowchart LR
 
 | 能力域 | 方法 |
 |---|---|
-| 应用契约与装配 | `__construct()`、`attach()`、`attachBackground()`、`buildRoot()`、`title()`、`theme()`、`environmentValues()`、`setEnvironment()`、`scope()`、`root()`、`treeRoots()`、`treeRootOrigins()`、`rootBox()`、`closeRequested()`、`willDestroy()`（窗口销毁前由 `EventLoop` 调）、`activateFromPayload()`、`quit()`、`environment()` |
+| 应用契约与装配 | `__construct()`、`attach()`、`attachBackground()`、`buildRoot()`、`title()`、`theme()`、`environmentValues()`、`setEnvironment()`、`scope()`、`root()`、`treeRoots()`、`treeRootOrigins()`、`rootBox()`、`closeRequested()`、`exitRequested()`（平台退出请求表决，`EventLoop` / 退出钩子调）、`willDestroy()`（窗口销毁前由 `EventLoop` 调）、`activateFromPayload()`、`quit()`、`environment()` |
 | 帧与主循环 | `frame()`、`pump()`、`setFrameBudgetMs()`、`tickBackground()`、`wantsFrame()`、`needsFrameImmediately()`、`nextDeadlineMs()`、`repaintForResize()`、`pipeline()`、`lastTimestampMs()`、`lastInputMs()` |
 | 命令 | `commands()`、`commandGates()`、`register()`、`router()`、`dispatch()` |
 | 输入与焦点 | `dispatchInput()`、`handleSystemEvent()`（窗口级事件）、`accelerators()`、`input()`、`focus()`、`requestFocus()` |

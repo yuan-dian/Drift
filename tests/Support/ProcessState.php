@@ -13,6 +13,7 @@ use Drift\Errors;
 use Drift\Layout\LayoutSelfCheck;
 use Drift\Layout\LayoutTolerance;
 use Drift\Logging\Log;
+use Drift\Platform\ExitHookState;
 
 /**
  * 进程级静态状态的**唯一清场入口**（每个用例开头由 `SmokeTestCase::setUp()` 调）。
@@ -37,6 +38,7 @@ final class ProcessState
         Trace::uninstall();
         Log::reset();
         EventLoop::reset();
+        ExitHookState::reset();
         SingleInstance::release();
         HeadlessInstanceLock::reset();
         FramePhase::reset();

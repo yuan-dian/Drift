@@ -39,7 +39,7 @@ Fatal 的标准序列顺序不可换：① 写日志（错误 + 栈 + 最近Diag
 三层的边界要记清：
 
 - **T0**：`bin/drift verify` 的纯 PHP 判据，装 PHP 就能跑。
-- **T1**：`php bin/drift dev <app>` 的开发态壳。它只编一次"壳 + C++ 桥"，业务 PHP 由壳内嵌的 ZendVM 在运行时 `require`，改 PHP 保存即生效、不重编译。热更是**跨进程重启**：同进程 `require` 会缓存 opcode，所以重启前先优雅关窗让状态写回，新进程恢复；超时强杀不投 `WM_CLOSE`，收尾不跑，丢半截输入属预期降级。
+- **T1**：`php bin/drift dev <app>` 的开发态壳。它只编一次"壳 + C++ 桥"，业务 PHP 由壳内嵌的 ZendVM 在运行时 `require`，改 PHP 保存即生效、不重编译。热更是**跨进程重启**：同进程 `require` 会缓存 opcode，所以重启前先优雅关窗让状态写回，新进程恢复；超时强杀不投 `WM_CLOSE`，收尾不跑，丢半截输入属预期降级。重启前先对本次变动的 PHP 跑 `php -l`：语法不过只打印错误、**保留旧进程**（不杀窗、不断 `--web`），修好后下一次保存再重启。
 - **T2**：`drift-build` 的 AOT 产物（默认增量，发版用 `--full`）+ 真机探针，需要完整工具链。
 
 T1 能验解释器和壳层逻辑，**验不了 AOT 生成物**。`dual-mode-equivalence` 对解释器与 dev 壳做语义逐值等价，`aot-equivalence` 对解释器与全 AOT 做几何逐值等价，二者共用 fingerprint 作唯一 expected。判断"我改的东西要不要重编译"按[决策表](./testing.md#改什么--跑什么)：常规 PHP 改动由 CI 的 T2 门覆盖，碰 `cpp-src/` 或 AOT 敏感写法才本地重编译。

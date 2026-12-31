@@ -22,6 +22,7 @@ use Drift\Input\SemanticsTree;
 use Drift\Input\TrayActivation;
 use Drift\Layout\RenderBox;
 use Drift\Platform\Clipboard;
+use Drift\Platform\ExitReason;
 use Drift\Rendering\RenderSurface;
 use Drift\Text\TextMetricsProvider;
 use Drift\Theme\ThemeData;
@@ -43,7 +44,7 @@ use Drift\Widget\Widget;
  * | 域 | 入口 |
  * |---|---|
  * | 内容与结构 | `buildRoot()` · `title()` · `root()` · `rootBox()` · `treeRoots()` · `treeRootOrigins()` |
- * | 生命周期与帧 | `attach()` · `frame()` · `repaintForResize()` · `willDestroy()` · `closeRequested()` · `wantsFrame()` · `needsFrameImmediately()` · `nextDeadlineMs()` · `frameStats()` · `noteFrameCost()` · `lastTimestampMs()` · `lastInputMs()` |
+ * | 生命周期与帧 | `attach()` · `frame()` · `repaintForResize()` · `willDestroy()` · `closeRequested()` · `exitRequested()` · `wantsFrame()` · `needsFrameImmediately()` · `nextDeadlineMs()` · `frameStats()` · `noteFrameCost()` · `lastTimestampMs()` · `lastInputMs()` |
  * | 命令与输入 | `commands()` · `commandGates()` · `router()` · `register()` · `dispatch()` · `dispatchInput()` · `handleSystemEvent()` · `input()` · `accelerators()` · `drag()` · `focus()` · `requestFocus()` |
  * | 主题与环境 | `theme()` · `environment()` · `environmentValues()` · `setEnvironment()` · `clipboard()` · `metrics()` · `scope()` |
  * | 异步与定时 | `after()` · `cancelAfter()` · `taskHost()` · `submit()` · `submitWith()` · `http()` · `io()` |
@@ -51,7 +52,7 @@ use Drift\Widget\Widget;
  * | 语义与无障碍 | `semanticsTree()` · `invokeSemanticsNode()` · `setSemanticsValue()` · `setSemanticsExpanded()` · `setSemanticsScroll()` · `setSemanticsSink()` · `semanticsMode()` |
  * | 调试与量具 | `setTraceSink()` · `traceSink()` · `setFrameObserver()` · `setDebugOverlay()` · `setDebugHighlight()` · `setDebugPickArmed()` · `debugPickArmed()` · `requestOverlayRepaint()` · `requestPaint()` · `pipeline()` |
  * | 线程与 IME | `uiThreadId()` · `assertUiThread()` · `imeCaretRect()` |
- * | 子类扩展点 | `buildRoot()`（抽象） · `onCloseRequested()` · `onSystemThemeChanged()` · `onTrayActivated()` |
+ * | 子类扩展点 | `buildRoot()`（抽象） · `onCloseRequested()` · `onExitRequested()` · `onSystemThemeChanged()` · `onTrayActivated()` |
  *
  * @api
  */
@@ -167,6 +168,32 @@ abstract class Application implements ApplicationHost, FrameDriver
     public function closeRequested(): bool
     {
         return $this->onCloseRequested();
+    }
+
+    /**
+     * 平台请求应用退出（系统会话结束 / 终止信号 / 系统要求退出）—— 回答"同意吗"。
+     * 默认 `true`；返回 `false` 会取消本次退出（Windows 会话结束会拦截系统关机）。
+     *
+     * ★ 与 `onCloseRequested()` 并列：那个是单窗关闭，这个是进程级退出。
+     * ★ 调用点可能在原生回调里（Win32 `WM_QUERYENDSESSION`）：实现必须同步、尽快返回，
+     *   不要弹无限等待的确认框；确需延迟退出请先返回 `false` 取消本次请求，保存完成后再
+     *   自行调用 `quit()`（本版本不支持 macOS `NSTerminateLater` 式异步应答）。
+     *
+     * @api
+     */
+    protected function onExitRequested(ExitReason $reason): bool
+    {
+        return true;
+    }
+
+    /**
+     * 供 `EventLoop` / 退出钩子调（`onExitRequested()` 是 `protected`）。
+     *
+     * @internal 只有 `EventLoop` / `WindowSet` 的退出钩子该调；应用覆写 {@see self::onExitRequested()}
+     */
+    public function exitRequested(ExitReason $reason): bool
+    {
+        return $this->onExitRequested($reason);
     }
 
     /** 第二实例带来的激活（打开文件 / 参数 / cwd）。默认忽略。 */

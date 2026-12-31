@@ -6,6 +6,7 @@ namespace Drift\App;
 use Drift\Async\Future;
 use Drift\Errors;
 use Drift\Input\CloseRequestedEvent;
+use Drift\Platform\ExitReason;
 use Drift\Platform\Platform;
 use Drift\Platform\WakeReason;
 use Drift\Platform\WindowHost;
@@ -130,6 +131,13 @@ final class EventLoop
 
                 // ③ 退出：**先走再派发** —— 与拆分前的 `pump()` 同口径（quit 不投事件）
                 if ($why === WakeReason::Quit) {
+                    break;
+                }
+
+                // ③′ 平台发起的退出请求（X11 信号 / macOS applicationShouldTerminate）：
+                //   先问全部应用（含后台）同意，拒绝则继续跑；同意则跳出到 finally 收尾。
+                $exitReason = $platform->hooks()->consumeExitReason();
+                if ($exitReason !== null && self::approveExit($apps, $background, $exitReason)) {
                     break;
                 }
 
@@ -310,6 +318,32 @@ final class EventLoop
         }
 
         return $wait;
+    }
+
+    /**
+     * 询问全部循环成员是否允许本次退出（`onExitRequested()`）；任一拒绝即取消。
+     *
+     * 窗口应用各自一次（同一实例多窗时不重复问——`spl_object_id` 去重），最后问后台应用。
+     * `WindowSet` 的原生同步退出钩子与事件式退出路径共用本方法，保证两路口径一致。
+     *
+     * @param array<int, Application> $apps
+     * @internal 只有 `EventLoop` 与 `WindowSet` 的退出钩子该调
+     */
+    public static function approveExit(array $apps, ?Application $background, ExitReason $reason): bool
+    {
+        $seen = [];
+        foreach ($apps as $app) {
+            $id = \spl_object_id($app);
+            if (isset($seen[$id])) {
+                continue;
+            }
+            $seen[$id] = true;
+            if (!$app->exitRequested($reason)) {
+                return false;
+            }
+        }
+
+        return $background === null || $background->exitRequested($reason);
     }
 
     /**
