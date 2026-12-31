@@ -100,7 +100,7 @@
 | `props` | `debug-props.php` | driver | 按节点读 Widget / State 配置 | `--node` `--frame` `--maxDepth` `--maxFields` `--attach` `--session` |
 | `probe` | `debug-probe.php` | driver | dev 轻量内省：内存存活跨度 / 源码位置（不是证据） | `--what` `--source` `--limit` `--attach` `--session` |
 | `highlight` | `debug-highlight.php` | driver | 让一个节点在屏上被描边，并回答"真的上屏了没" | `--node` `--attach` `--session` |
-| `inspect` | `debug-inspect.php` | driver | 真机叠加层：全体边界 / 盒模型四层 / HUD | `--layer` `--attach` `--session` |
+| `inspect` | `debug-inspect.php` | driver | 真机叠加层：边界 / 盒模型 / 重绘彩虹 / 性能 HUD | `--layer` `--attach` `--session` |
 | `host` | `debug-host.php` | protocol | 宿主进程（被 --remote 拉起，也可手工对着 stdio 发消息） | — |
 | `serve` | `debug-serve.php` | driver | 常驻宿主：自己按脚本推帧，等人 attach 上来看 | `--speed` `--allow-eval` |
 | `ctl` | `debug-ctl.php` | protocol | 控制面：让自走的宿主停一下 / 走一步 / 接着跑 | — |

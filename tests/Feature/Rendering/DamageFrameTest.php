@@ -48,6 +48,8 @@ final class DamageFrameTest extends SmokeTestCase
         $app->frame(0.0, $tight);
 
         check('损伤帧 · 首帧整帧呈现（damage=null）', $presenter->damageAt(0) === null && $presenter->count() === 1);
+        $firstRegion = $app->pipeline()->lastPaintRegion();
+        check('损伤帧 · Pipeline 记录首帧整帧损伤', $firstRegion !== null && $firstRegion->isFull(), $firstRegion === null ? 'null' : 'not full');
 
         $rootBox = $app->root()?->effectiveBox();
         $firstBox = $app->root()?->childAt(0)?->effectiveBox();
@@ -61,6 +63,12 @@ final class DamageFrameTest extends SmokeTestCase
         $app->frame(16.0, $tight);
 
         $damage = $presenter->damageAt(1);
+        $lastRegion = $app->pipeline()->lastPaintRegion();
+        check(
+            '损伤帧 · Pipeline 记录与呈现同源的局部损伤区',
+            $lastRegion !== null && !$lastRegion->isFull() && $lastRegion->rects !== [],
+            $lastRegion === null ? 'null' : ($lastRegion->isFull() ? 'full' : 'rects=' . \count($lastRegion->rects)),
+        );
         check(
             '损伤帧 · 合成平移只报局部损伤（不是整帧）',
             $damage !== null && $damage->width < self::W && $damage->height < self::W,

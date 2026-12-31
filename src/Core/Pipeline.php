@@ -237,6 +237,14 @@ final class Pipeline
 
     private bool $damageFull = false;
 
+    /**
+     * 最近一次真正进入绘制帧的损伤区（`Frame` 定稿后登记；`null` = 还没画过）。
+     *
+     * ★ 与 `$damage` 分开：那是**待消费**的累计账，`takeDamage()` 即清；这里是已经
+     *   作用于本帧的最终区域（含退化成整帧的情况），供调试叠加层读同一份事实。
+     */
+    private ?DamageRegion $lastPaintRegion = null;
+
     private int $rebuiltCount = 0;
 
     /** @var list<object> 本帧挂载的 State（`callInit()` 登记，帧 ⑦ 段消费） */
@@ -858,6 +866,22 @@ final class Pipeline
         $this->damageFull = false;
 
         return $region;
+    }
+
+    /**
+     * @internal `Frame` 定稿本帧损伤区后登记（含整帧退化后的最终值）
+     */
+    public function notePaintRegion(DamageRegion $region): void
+    {
+        $this->lastPaintRegion = $region;
+    }
+
+    /**
+     * @internal 最近一次绘制帧实际使用的损伤区；`null` = 还没画过
+     */
+    public function lastPaintRegion(): ?DamageRegion
+    {
+        return $this->lastPaintRegion;
     }
 
     public function pendingComposite(): bool

@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * `debug-inspect` —— 真机叠加层：全体布局边界 / 选中节点的盒模型四层 / HUD。
+ * `debug-inspect` —— 真机叠加层：布局边界 / 盒模型四层 / 重绘彩虹 / 性能 HUD / 选中摘要。
  *
  * ## 这个出口回答什么
  *
@@ -27,6 +27,7 @@ declare(strict_types=1);
  * 用法：
  *   php devtools/bin/debug-inspect.php --page=table --at=2 --layer=bounds
  *   php devtools/bin/debug-inspect.php --page=table --at=2 --layer=bounds,box-model,hud
+ *   php devtools/bin/debug-inspect.php --page=table --at=2 --layer=perf,repaint
  *   php devtools/bin/debug-inspect.php --page=table --at=2                 # 全关
  *   php devtools/bin/debug-inspect.php --page=table --at=2 --layer=bounds --json
  */
@@ -50,7 +51,7 @@ $json = $args->bool('json');
 $layers = $args->strings('layer');
 $label = $args->label();
 if ($label === null) {
-    \fwrite(\STDERR, "用法：debug-inspect <AppClass|路由id> [--layer=bounds,box-model,hud] [--page=<路由id>] [--json] [--remote]\n");
+    \fwrite(\STDERR, "用法：debug-inspect <AppClass|路由id> [--layer=bounds,box-model,hud,perf,repaint] [--page=<路由id>] [--json] [--remote]\n");
     exit(2);
 }
 
@@ -107,6 +108,8 @@ try {
                 'selected' => $selection['node'] ?? 0,
                 'state' => $state['inspector'] ?? [],
                 'hud' => $answer['hud'] ?? [],
+                'perf' => $answer['perf'] ?? [],
+                'repaint' => $answer['repaint'] ?? [],
                 'pixels' => ['before' => $before, 'after' => $after],
             ],
             \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES | \JSON_PRETTY_PRINT,
@@ -118,6 +121,7 @@ try {
             $hasSelection,
             $before,
             $after,
+            \in_array('perf', $answer['layers'] ?? [], true) ? ($answer['perf'] ?? []) : [],
         ) as $line) {
             \fwrite(\STDOUT, $line . "\n");
         }

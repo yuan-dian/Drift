@@ -5,6 +5,8 @@ namespace Drift\Dev\Tests\Unit\Core;
 
 use Drift\Core\Pipeline;
 use Drift\Errors;
+use Drift\Geometry\DamageRegion;
+use Drift\Geometry\Rect;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -68,6 +70,21 @@ final class PipelineTest extends TestCase
         );
 
         $pipeline->endFrame();
+    }
+
+    #[Test]
+    public function lastPaintRegionStartsNullAndTakesTheFinalRegion(): void
+    {
+        $pipeline = new Pipeline();
+        self::assertNull($pipeline->lastPaintRegion(), '还没画过时不能伪造损伤区');
+
+        $partial = DamageRegion::of(new Rect(10.0, 20.0, 30.0, 40.0));
+        $pipeline->notePaintRegion($partial);
+        self::assertSame($partial, $pipeline->lastPaintRegion(), '定稿的局部损伤区必须原样可读');
+
+        $full = DamageRegion::full();
+        $pipeline->notePaintRegion($full);
+        self::assertTrue($pipeline->lastPaintRegion()?->isFull() === true, '退化成整帧后的最终值要覆盖局部账');
     }
 
     #[Test]

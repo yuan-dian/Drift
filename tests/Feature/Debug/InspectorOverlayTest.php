@@ -11,6 +11,7 @@ use Drift\DevTools\Inspect\BoxLayers;
 use Drift\DevTools\Debug\FrameRecord;
 use Drift\DevTools\Inspect\Hud;
 use Drift\DevTools\Inspect\Label;
+use Drift\DevTools\Inspect\PerfHud;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\EdgeInsets;
 use Drift\Geometry\Rect;
@@ -22,6 +23,7 @@ use Drift\Rendering\RecordingCanvas;
 use Drift\Widget\Button;
 use Drift\Widget\Column;
 use Drift\Widget\Element;
+use Drift\Widget\Text;
 use Drift\Widget\Widget;
 
 /**
@@ -472,6 +474,168 @@ final class InspectorOverlayTest extends SmokeTestCase
         }
     }
 
+    public function testPerfLayerDrawsWithoutSelectionAndAgreesWithRecorderAndDamage(): void
+    {
+        [$app, $session, $probe] = $this->open();
+        try {
+            $baseline = $this->pixels($probe);
+            $baselineOps = $probe->list()->count();
+
+            $answer = $session->inspect(['perf']);
+            check('perf 层不依赖选中即可生效', ($answer['layers'] ?? []) === ['perf'], \json_encode($answer['layers'] ?? null));
+            $perf = $answer['perf'] ?? [];
+            check(
+                'perf 回执带帧窗口与 60fps 预算',
+                \is_array($perf) && \array_key_exists('frame', $perf)
+                    && \array_key_exists('window', $perf)
+                    && ($perf['budgetMs'] ?? null) == Application::BUDGET_MS,
+                \json_encode($perf),
+            );
+
+            $session->pump(32.0);
+            check('perf 层无选中也上屏', $this->pixels($probe) !== $baseline, '像素没变 —— perf 需要选中才能画？');
+            check(
+                'perf 层真的多画了命令',
+                $probe->list()->count() > $baselineOps,
+                'ops=' . $probe->list()->count() . ' baseline=' . $baselineOps,
+            );
+            $state = $session->query('state');
+            check('state 镜像 perf 层', ($state['inspector'] ?? []) === ['perf'], \json_encode($state['inspector'] ?? null));
+            $drawn = $state['inspectorDrawn'] ?? null;
+            check('perf 层上屏帧前进了', $drawn !== null && (int) $drawn > 0, \json_encode($drawn));
+
+            $perf = $session->inspect(['perf'])['perf'] ?? [];
+            $page = $session->query('frames', ['limit' => 60]);
+            $frames = \is_array($page['frames'] ?? null) ? $page['frames'] : [];
+            $expectedAvg = 0.0;
+            $expectedWorst = 0.0;
+            $expectedOver = 0;
+            foreach ($frames as $frame) {
+                $cost = (float) ($frame['cost'] ?? 0.0);
+                $expectedAvg += $cost;
+                $expectedWorst = \max($expectedWorst, $cost);
+                if ($cost > Application::BUDGET_MS) {
+                    ++$expectedOver;
+                }
+            }
+            $expectedAvg = $frames === [] ? 0.0 : $expectedAvg / \count($frames);
+            $latestId = $frames === [] ? -2 : (int) ($frames[\count($frames) - 1]['id'] ?? -2);
+            check(
+                'perf 帧号取上一完成帧',
+                ($perf['frame'] ?? -1) === $latestId,
+                \json_encode([$perf['frame'] ?? null, $latestId]),
+            );
+            check(
+                'perf 平均耗时与 frames 同源',
+                \abs((float) ($perf['avgMs'] ?? -1.0) - $expectedAvg) < 0.01,
+                \json_encode([$perf['avgMs'] ?? null, $expectedAvg]),
+            );
+            check(
+                'perf 最差耗时与 frames 同源',
+                \abs((float) ($perf['worstMs'] ?? -1.0) - $expectedWorst) < 0.001,
+                \json_encode([$perf['worstMs'] ?? null, $expectedWorst]),
+            );
+            check(
+                'perf 超预算帧数与 frames 同源',
+                ($perf['overBudget'] ?? -1) === $expectedOver,
+                \json_encode([$perf['overBudget'] ?? null, $expectedOver]),
+            );
+
+            $region = $app->pipeline()->lastPaintRegion();
+            $damage = $perf['damage'] ?? null;
+            check(
+                'perf 损伤区与 Pipeline 同源',
+                $region !== null && \is_array($damage)
+                    && ($damage['full'] ?? null) === $region->isFull()
+                    && \count($damage['rects'] ?? []) === \count($region->rects),
+                \json_encode([$damage, $region?->isFull(), $region === null ? null : \count($region->rects)]),
+            );
+
+            $session->inspect([]);
+            $session->pump(32.0);
+            check('perf 关层后像素回到基线', $this->pixels($probe) === $baseline, 'perf 关不掉');
+        } finally {
+            $session->close();
+        }
+    }
+
+    public function testRepaintLayerDrawsRainbowAndReportsFacts(): void
+    {
+        [, $session, $probe] = $this->open(new RepaintFixtureApplication());
+        try {
+            $baseline = $this->pixels($probe);
+            $baselineOps = $probe->list()->count();
+
+            $answer = $session->inspect(['repaint']);
+            check('repaint 层不依赖选中', ($answer['layers'] ?? []) === ['repaint'], \json_encode($answer['layers'] ?? null));
+
+            $session->pump(32.0);
+            $repaint = $session->inspect(['repaint'])['repaint'] ?? [];
+            check(
+                'repaint 层上了屏',
+                $this->pixels($probe) !== $baseline && $probe->list()->count() > $baselineOps,
+                '像素没变 —— 彩虹层没画出来',
+            );
+            check(
+                'repaint 统计含盒与重绘边界',
+                ($repaint['boxes'] ?? 0) > 0 && ($repaint['boundaries'] ?? 0) > 0,
+                \json_encode($repaint),
+            );
+
+            $session->inspect([]);
+            $session->pump(32.0);
+            check('repaint 关层后像素回到基线', $this->pixels($probe) === $baseline, 'repaint 关不掉');
+        } finally {
+            $session->close();
+        }
+    }
+
+    public function testPerfLinesDescribeBudgetRebuildAndDamage(): void
+    {
+        $full = PerfHud::lines([
+            'frame' => 9,
+            'window' => 12,
+            'avgMs' => 2.5,
+            'worstMs' => 18.0,
+            'worstFrame' => 7,
+            'overBudget' => 1,
+            'budgetMs' => Application::BUDGET_MS,
+            'rebuilt' => 3,
+            'stage' => '布局 1.2ms',
+            'damage' => ['full' => true, 'rects' => []],
+        ]);
+        $text = \implode("\n", $full);
+        check('perf 行带平均/最差/最差帧', \str_contains($text, '均 2.5ms') && \str_contains($text, '最差 18ms (#7)'), $text);
+        check('perf 行带预算口径', \str_contains($text, '预算 16.7ms'), $text);
+        check('perf 行带超预算/重建/阶段', \str_contains($text, '超预算 1 帧') && \str_contains($text, '重建 3') && \str_contains($text, '布局 1.2ms'), $text);
+        check('整屏损伤直说', \str_contains($text, '损伤：整屏'), $text);
+
+        $partial = \implode("\n", PerfHud::lines([
+            'frame' => 10,
+            'window' => 12,
+            'avgMs' => 1.0,
+            'worstMs' => 2.0,
+            'worstFrame' => 10,
+            'overBudget' => 0,
+            'budgetMs' => Application::BUDGET_MS,
+            'rebuilt' => 0,
+            'stage' => null,
+            'damage' => ['full' => false, 'rects' => [
+                ['x' => 0.0, 'y' => 0.0, 'w' => 120.0, 'h' => 40.0],
+                ['x' => 10.0, 'y' => 10.0, 'w' => 20.0, 'h' => 10.0],
+            ]],
+        ]));
+        check('局部损伤报块数与最大矩形', \str_contains($partial, '损伤：2 块 · 最大 120×40'), $partial);
+        check('无超预算直说预算内', \str_contains($partial, '全部在预算内'), $partial);
+
+        check(
+            '无帧时也给说明行',
+            PerfHud::lines(['window' => 0]) === ['性能 · 暂无帧（跑一帧后出现）'],
+            \json_encode(PerfHud::lines(['window' => 0])),
+        );
+        $this->flushChecks();
+    }
+
     public function testAllLayersOffDrawsNothing(): void
     {
         [$app, $session, $probe] = $this->open();
@@ -516,10 +680,10 @@ final class InspectorOverlayTest extends SmokeTestCase
     }
 
     /** @return array{0: Application, 1: DebugSession, 2: SurfaceProbe} */
-    private function open(): array
+    private function open(?Application $app = null): array
     {
         $constraints = BoxConstraints::tight(new Size((float) self::W, (float) self::H));
-        $app = new InspectorFixtureApplication();
+        $app ??= new InspectorFixtureApplication();
         $probe = new SurfaceProbe();
         $probe->resize(self::W, self::H, 1.0);
         $app->attach($probe, $constraints);
@@ -596,6 +760,21 @@ final class InspectorFixtureApplication extends Application
             ->padding(EdgeInsets::all(20.0))
             ->children([
                 Button::make('box'),
+            ]);
+    }
+}
+
+/** @internal 判据夹具：带一个真实 `RepaintBoundary`，供彩虹层统计边界数 */
+final class RepaintFixtureApplication extends Application
+{
+    public function buildRoot(): Widget
+    {
+        return Column::make()
+            ->repaintBoundary()
+            ->padding(EdgeInsets::all(8.0))
+            ->children([
+                Text::make('rainbow'),
+                Button::make('ok'),
             ]);
     }
 }

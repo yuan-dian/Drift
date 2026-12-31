@@ -322,6 +322,10 @@ final class Frame
             $canvas = $this->surface->beginFrame($timestampMs, $region);
             $scene->replay($canvas);
 
+            // 登记最终损伤区给调试叠加读（afterPaint 里用）；放在重放成功之后，
+            // 半途抛错的帧不留下"像是画成了"的区域。
+            $this->pipeline->notePaintRegion($region);
+
             // ③ afterPaint：树与浮层画完、endFrame 之前，给应用级叠加一个口子
             // （焦点环：不侵入控件，一次覆盖全仓可聚焦点；调试叠加只上屏）。
             // 局部帧按损伤裁剪：叠加不参与损伤登记（变更由壳举手走整帧），

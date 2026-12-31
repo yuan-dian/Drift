@@ -50,10 +50,11 @@ php devtools/bin/debug-web.php --open     # 不用参数：自动接当前目录
 
 ## 真机窗口叠加层
 
-真机窗口自己也能叠三层，不用切到浏览器：`php devtools/bin/debug-inspect.php --page=table --layer=bounds,box-model,hud`。
+真机窗口自己也能叠五层，不用切到浏览器：`php devtools/bin/debug-inspect.php --page=table --layer=bounds,box-model,perf,repaint,hud`。
 
-- **三层**：`bounds` 画全体盒边界（容器淡、叶子浓、选中链满），答"谁把内容挤成这样"；`box-model` 画选中节点的 margin / border / padding / content 四层，答"它多大、padding 占多少"；`hud` 在右下角报上一完成帧的帧号 / 耗时 / 重画数，以及选中节点的类名、尺寸与三层数值。
+- **五层**：`bounds` 画全体盒边界（容器淡、叶子浓、选中链满），答"谁把内容挤成这样"；`box-model` 画选中节点的 margin / border / padding / content 四层，答"它多大、padding 占多少"；`repaint` 按盒身份着彩虹色描边（`RepaintBoundary` 加粗、上一帧重建的节点最粗），答"哪些重绘边界与节点在变"；`perf` 在右上角报最近 60 帧的均值 / 最差耗时、60fps 预算、超预算帧数、本帧重建 / 渲染段与最近绘制帧的损伤区（局部损伤同时描出矩形），不需要选中；`hud` 在右下角报选中节点的类名、尺寸、三层数值与上一完成帧耗时 / 段耗时。
 - **开关**：**覆盖式**传参——不给 `--layer` 就是全关；`box-model` 与 `hud` 需要先选中（`debug-highlight --node=N`，或在浏览器里点一个）。
+- **性能口径**：事件驱动的帧循环在静止时不画帧，live attach 的 25ms 唤醒还会让帧号照涨，因此不报墙钟 FPS；能跨形态比较的是帧成本相对 16.7ms 预算（与 `stats` / 帧记录同源）。损伤区读 `Frame` 定稿后的最终区域（含整帧退化），整帧时面板写「整屏」不画矩形。
 - **不进快照**：叠加层只上屏，web 的底图永远是"应用长什么样"，不会带着上一秒点的那圈框；拖动窗口时也不更新底图（那一帧没有自己的帧号，拍出来必与线框错配）。
 - **与浏览器同字段**：浏览器里选中节点时画布上叠同样的盒模型四层，节点卡片的 `margin` / `border` / `padding` 与真机 HUD 同字段、同格式；顶栏镜像真机此刻开着的层，但开关仍然只有 `debug-inspect` 一处。
 

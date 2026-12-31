@@ -23,7 +23,7 @@ Drift 的调试器建立在三条不同于多数 GUI 框架的取舍上：**因�
 | 确定性发现 | 切片：规则注册表 + 三级严重度 + 按编号开关 + 基线回归 | Lighthouse audits、Flutter lint | 缺规则权重与外部规则加载 |
 | 证据搜索 | 已落地：节点类型 / 网络骨架按字面子串找，产物是地址 | Chrome 全局搜索 | 未覆盖属性与绘制域 |
 | 结构树 / 检查器 | 已落地：节点注册表投影 + 按帧回放 + CLI / Web 共用查询 | Chrome Elements、Flutter Inspector | 不复制逐帧结构；靠生命周期两端反推 |
-| 真机检查器叠加 | 已落地：`bounds` / `box-model` / `hud` 三层，视口裁剪，选中链满 | Chrome Elements、Android Layout Inspector | 只做实时、不切窗、空间关系 |
+| 真机检查器叠加 | 已落地：`bounds` / `box-model` / `repaint` / `perf` / `hud` 五层，视口裁剪，选中链满；性能 HUD 不依赖选中并显示损伤区 | Chrome Elements、Android Layout Inspector、Flutter perf overlay | 只做实时、不切窗、空间关系；不报墙钟 FPS |
 | 两帧结构对比 | 已落地：出生 / 离开 / 重建事件，区间左开右闭 | Chrome Changes 抽屉 | 没有逐帧父 / 类型快照，移位与改型不报 |
 | 终端面板 | 切片：时间轴 + 因果树 + why + 结构树 + 节点卡 | Flutter DevTools、Chrome | 键盘可用，不做全屏 TUI |
 | Web 视图 | 切片：几何画布 + 帧 / 网络 / 异步泳道 + 结构树 + 发现 + 节点卡 + 搜索 | Chrome / Flutter 多标签 | 渲染正确性靠人工清单，不是自动判据 |

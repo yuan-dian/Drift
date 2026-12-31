@@ -324,7 +324,14 @@ final class DebugSession implements Session
      *   那正是要暴露的事实，不是错误。
      *
      * @param list<string> $layers
-     * @return array{layers: list<string>, drawnFrame: int|null}
+     * @return array{
+     *     layers: list<string>,
+     *     drawnFrame: int|null,
+     *     hud: array<string, mixed>,
+     *     labels: list<array{node: int, text: string}>,
+     *     perf: array<string, mixed>,
+     *     repaint: array{boxes: int, boundaries: int, rebuilt: int},
+     * }
      */
     public function inspect(array $layers): array
     {
@@ -340,6 +347,10 @@ final class DebugSession implements Session
             // 同上：这一帧真标出来的尺寸/间距标签。拖动窗口期间是空的（几何不稳，
             // 见 `Inspector::$stable`），停下来的那一帧立刻有 —— 判据拿它钉这两条。
             'labels' => $inspector->labels(),
+            // 性能层数据（不依赖选中）：帧成本窗口 + 最近绘制帧损伤区。
+            'perf' => $inspector->perfValues(),
+            // 重绘彩虹层最近一次绘制统计（与像素同源）。
+            'repaint' => $inspector->repaintValues(),
         ];
     }
 

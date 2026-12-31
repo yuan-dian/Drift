@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\DevTools\Inspect;
 
+use Drift\Rendering\Color;
 use Drift\Rendering\ColorToken;
 use Drift\Rendering\Paint;
 use Drift\Theme\ThemeData;
@@ -70,5 +71,42 @@ final class Palette
     public static function boundsPlain(ThemeData $theme, int $alpha): Paint
     {
         return Paint::stroke($theme->color(ColorToken::Accent)->withAlpha($alpha), 1.0);
+    }
+
+    /** 损伤区描边：`Warning` 实线，不填充（损伤区是"变化外接框"，不能盖住内容判断） */
+    public static function damage(ThemeData $theme): Paint
+    {
+        return Paint::stroke($theme->color(ColorToken::Warning)->withAlpha(220), 1.5);
+    }
+
+    /**
+     * 重绘彩虹：按稳定 seed 取色相（HSV 固定饱和/亮度），供 repaint 层按盒身份着色。
+     *
+     * ★ 这是本类唯一不来自主题 token 的颜色：彩虹的语义就是"任意两种身份颜色不同"，
+     *   主题表里没有这族 token；仍然集中在这里，不在 Inspector 里现造颜色。
+     *   黄金角步进让相邻节点号的色相差得最开；固定亮度保证深/浅主题上都看得见。
+     */
+    public static function rainbow(int $seed, int $alpha = 220, float $width = 2.0): Paint
+    {
+        $hue = \fmod((float) \abs($seed) * 137.508, 360.0);
+        $sector = $hue / 60.0;
+        $chroma = 158.0;      // 最大通道跨度：避免纯色刺眼（242 为最亮通道）
+        $low = 84.0;          // 242 - 158：最暗通道仍足够亮
+        $x = $chroma * (1.0 - \abs(\fmod($sector, 2.0) - 1.0));
+        [$r, $g, $b] = match ((int) \floor($sector)) {
+            0 => [$chroma, $x, 0.0],
+            1 => [$x, $chroma, 0.0],
+            2 => [0.0, $chroma, $x],
+            3 => [0.0, $x, $chroma],
+            4 => [$x, 0.0, $chroma],
+            default => [$chroma, 0.0, $x],
+        };
+
+        return Paint::stroke(Color::fromRgba(
+            (int) \round($r + $low),
+            (int) \round($g + $low),
+            (int) \round($b + $low),
+            $alpha,
+        ), $width);
     }
 }

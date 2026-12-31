@@ -315,11 +315,11 @@ final class RemoteSession implements Session
      * 例如 `box-model` 开着但还没有选中节点。那不是错误，是要暴露的事实。
      *
      * @param list<string> $layers
-     * @return array{layers: list<string>, drawnFrame: int|null}
+     * @return array{layers: list<string>, drawnFrame: int|null, hud: array<string, mixed>, perf: array<string, mixed>, repaint: array{boxes: int, boundaries: int, rebuilt: int}}
      */
     public function inspect(array $layers): array
     {
-        /** @var array{layers: list<string>, drawnFrame: int|null} */
+        /** @var array{layers: list<string>, drawnFrame: int|null, hud: array<string, mixed>, perf: array<string, mixed>, repaint: array{boxes: int, boundaries: int, rebuilt: int}} */
         return $this->callObject(Methods::INSPECT, ['layers' => $layers]);
     }
 

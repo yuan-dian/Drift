@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\DevTools\Inspect;
 
 use Drift\App\Application;
+use Drift\DevTools\Debug\FrameRecord;
 use Drift\DevTools\Debug\Recorder;
 use Drift\DevTools\Session\History;
 use Drift\Geometry\Rect;
@@ -16,12 +17,18 @@ use Drift\Theme\ThemeData;
 use Drift\Widget\Element;
 
 /**
- * 真机侧的检查器叠加：布局边界层、盒模型四层与 HUD。
+ * 真机侧的检查器叠加：布局边界层、盒模型四层、重绘彩虹、性能 HUD 与选中摘要。
  *
  * ## 只做 Web 给不了的三件事
  *
  * 实时、不切窗口、多窗空间关系。树、面板、搜索、请求列表都不在这里 —— 那些在
  * Web 上做得更好，重复一遍只会得到两份会漂的实现（`evidence-model.md` 边界表）。
+ *
+ * ## 层与前置条件
+ *
+ * - `bounds` / `repaint` / `perf`：不需要选中。`repaint` 按盒身份着彩虹色，重建节点加粗；
+ *   `perf` 在右上角报最近帧耗时、重建与最新损伤区，并描出局部损伤矩形。
+ * - `box-model` / `hud`：需要先 `highlight`（选中一个节点），否则该层如实不画。
  *
  * ## 为什么读活树而不是读几何记录
  *
@@ -38,14 +45,17 @@ use Drift\Widget\Element;
  */
 final class Inspector
 {
-    /** 支持的层；顺序即绘制顺序（先淡后浓，HUD 压在最上） */
-    public const array LAYERS = ['bounds', 'box-model', 'hud'];
+    /** 支持的层；顺序即绘制顺序（先淡后浓，重绘线在填充之上，HUD 压在最上） */
+    public const array LAYERS = ['bounds', 'box-model', 'repaint', 'perf', 'hud'];
 
     /** 没有选中节点就没有意义的层。输出层用它决定提示哪一句，别在视图里再写一遍层名 */
     public const array NEEDS_SELECTION = ['box-model', 'hud'];
 
     /** @var array<string, bool> */
-    private array $layers = ['bounds' => false, 'box-model' => false, 'hud' => false];
+    private array $layers = ['bounds' => false, 'box-model' => false, 'repaint' => false, 'perf' => false, 'hud' => false];
+
+    /** repaint 层最近一次绘制的统计（与像素同源；`repaintValues()` 读它） */
+    private array $repaintFacts = ['boxes' => 0, 'boundaries' => 0, 'rebuilt' => 0];
 
     private readonly Label $labels;
 
@@ -153,6 +163,8 @@ final class Inspector
 
         $roots = $app->treeRoots();
         if ($roots === []) {
+            $this->repaintFacts = ['boxes' => 0, 'boundaries' => 0, 'rebuilt' => 0];
+
             return false;
         }
 
@@ -160,6 +172,8 @@ final class Inspector
         $theme = $app->theme();
         $selected = $this->selected($roots, $recorder);
         $chain = $this->chainIds($selected);
+        $record = $recorder->frame($recorder->lastFrameId());
+        $this->repaintFacts = ['boxes' => 0, 'boundaries' => 0, 'rebuilt' => 0];
 
         // 稳定帧才标文字：几何签名 = 视口尺寸 + 选中盒尺寸。拖窗口时它每帧都变，
         // 于是拖动期间只有框、没有数字（本来也来不及看），停下来立刻补。
@@ -175,6 +189,15 @@ final class Inspector
         if ($this->layers['box-model'] && $selected !== null) {
             $box = $selected->effectiveBox();
             $drew = ($box !== null && $this->paintBoxModel($canvas, $box, $theme, $viewport, $annotate)) || $drew;
+        }
+        if ($this->layers['repaint']) {
+            $drew = $this->paintRepaint($canvas, $roots, $viewport, $record) || $drew;
+        }
+        if ($this->layers['perf']) {
+            $perf = $this->perfValues();
+            // 损伤框先画、性能面板后画：面板压在最上面，不被 Warning 描边划过文字。
+            $drew = $this->paintDamage($canvas, $perf['damage'] ?? null, $theme, $viewport) || $drew;
+            $drew = PerfHud::paint($canvas, $viewport, $perf, $theme, $app->metrics()) || $drew;
         }
         if ($this->layers['hud'] && $selected !== null) {
             $drew = Hud::paint(
@@ -212,6 +235,141 @@ final class Inspector
         $viewport = $this->viewport($roots);
 
         return $this->hudData($recorder, $selected, $app->debugPickArmed(), $viewport);
+    }
+
+    /**
+     * 性能 HUD 这一帧展示的数值（不依赖选中）。
+     *
+     * 帧成本取 `Recorder::frames()` 最近 `PerfHud::WINDOW` 帧；损伤区取
+     * `Pipeline::lastPaintRegion()`（`Frame` 定稿后的最终区域，含整帧退化）。
+     * `paint()` 与 `inspect` 回执共用本方法，不各算一份。
+     *
+     * @return array<string, mixed>
+     */
+    public function perfValues(): array
+    {
+        $app = $this->app;
+        $recorder = $this->recorder;
+        if ($app === null || $recorder === null) {
+            return [];
+        }
+
+        return PerfHud::values($recorder, $app->pipeline()->lastPaintRegion());
+    }
+
+    /**
+     * repaint 层最近一次绘制的统计（盒子数 / 重绘边界数 / 本帧重建节点数）。
+     *
+     * 与像素同源：`paintRepaint()` 边画边记，`inspect` 回执读它；层关掉时归零。
+     *
+     * @return array{boxes: int, boundaries: int, rebuilt: int}
+     */
+    public function repaintValues(): array
+    {
+        return $this->repaintFacts;
+    }
+
+    /**
+     * 重绘彩虹：给活树里每个有尺寸的盒描一圈按身份着色的细边。
+     *
+     * - 普通盒：1px、半透明（数量多，只做背景参考）；
+     * - `RepaintBoundary`：2px、更实（层缓存的单位）；
+     * - 上一完成帧重建过的节点：2.5px、满透明（`FrameRecord::$rebuilt`，与因果记录同源）。
+     *
+     * 与 `bounds` 层同一套去重（一个盒可能被多个 Stateless 元素报到）与视口裁剪；
+     * 不做文字标签（彩虹层回答"重绘边界在哪、谁变了"，尺寸去 `bounds` / `hud` 看）。
+     *
+     * @param list<Element> $roots
+     */
+    private function paintRepaint(Canvas $canvas, array $roots, Rect $viewport, ?FrameRecord $record): bool
+    {
+        $seen = [];
+        $boxes = 0;
+        $boundaries = 0;
+        $rebuilt = 0;
+        $drew = false;
+
+        foreach ($roots as $root) {
+            foreach ($this->walk($root) as $element) {
+                $box = $element->effectiveBox();
+                if ($box === null) {
+                    continue;
+                }
+                $boxId = \spl_object_id($box);
+                if (isset($seen[$boxId])) {
+                    continue;
+                }
+                $seen[$boxId] = true;
+
+                $layers = BoxLayers::of($box);
+                if ($layers === null) {
+                    continue;
+                }
+                $b = $layers['border'];
+                $rect = new Rect($b['x'], $b['y'], $b['w'], $b['h']);
+                if ($rect->intersect($viewport)->isEmpty()) {
+                    continue;
+                }
+
+                $node = (int) $element->debugId;
+                $isBoundary = $box->isRepaintBoundary();
+                $wasRebuilt = $node > 0 && $record !== null && $record->rebuilt($node);
+                $seed = $node > 0 ? $node : $boxId;
+                $alpha = $wasRebuilt ? 255 : ($isBoundary ? 235 : 140);
+                $width = $wasRebuilt ? 2.5 : ($isBoundary ? 2.0 : 1.0);
+                $canvas->drawRect($rect, Palette::rainbow($seed, $alpha, $width));
+
+                ++$boxes;
+                if ($isBoundary) {
+                    ++$boundaries;
+                }
+                if ($wasRebuilt) {
+                    ++$rebuilt;
+                }
+                $drew = true;
+            }
+        }
+
+        $this->repaintFacts = ['boxes' => $boxes, 'boundaries' => $boundaries, 'rebuilt' => $rebuilt];
+
+        return $drew;
+    }
+
+    /**
+     * 描出最近绘制帧的局部损伤矩形（整帧 / 未采集时不描，摘要由性能面板给）。
+     *
+     * @param mixed $damage `PerfHud::values()['damage']`
+     */
+    private function paintDamage(Canvas $canvas, mixed $damage, ThemeData $theme, Rect $viewport): bool
+    {
+        if (!\is_array($damage) || ($damage['full'] ?? false) === true) {
+            return false;
+        }
+        $rects = \is_array($damage['rects'] ?? null) ? $damage['rects'] : [];
+        if ($rects === []) {
+            return false;
+        }
+
+        $paint = Palette::damage($theme);
+        $drew = false;
+        foreach ($rects as $item) {
+            if (!\is_array($item)) {
+                continue;
+            }
+            $rect = new Rect(
+                (float) ($item['x'] ?? 0.0),
+                (float) ($item['y'] ?? 0.0),
+                (float) ($item['w'] ?? 0.0),
+                (float) ($item['h'] ?? 0.0),
+            );
+            if ($rect->isEmpty() || $rect->intersect($viewport)->isEmpty()) {
+                continue;
+            }
+            $canvas->drawRect($rect, $paint);
+            $drew = true;
+        }
+
+        return $drew;
     }
 
     /** HUD 唯一数据入口：路径只有这里取得到（History 是会话层的东西）。 */

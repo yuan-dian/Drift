@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\DevTools\View;
 
 use Drift\DevTools\Inspect\Inspector;
+use Drift\DevTools\Inspect\PerfHud;
 use Drift\DevTools\Session\Digest;
 
 /**
@@ -28,6 +29,7 @@ final class Inspect
      * @param bool         $hasSelection 当前有没有选中的节点
      * @param string|null  $before      叠加前的像素指纹（`null` = 没取）
      * @param string|null  $after       叠加后的像素指纹（`null` = 没取）
+     * @param array<string, mixed> $perf `inspect` 回执里的性能层数据（空 = 没开 perf）
      *
      * @return list<string>
      */
@@ -37,6 +39,7 @@ final class Inspect
         bool $hasSelection,
         ?string $before = null,
         ?string $after = null,
+        array $perf = [],
     ): array {
         if ($layers === []) {
             $lines = ['叠加层：全关'];
@@ -65,6 +68,11 @@ final class Inspect
 
         if ($drawnFrame === null) {
             $lines[] = '  ⚠ 一帧都还没画过：叠加只在**下一次绘制**时出现（推一帧 / 让应用动一下）';
+        }
+        if ($perf !== []) {
+            foreach (PerfHud::lines($perf) as $line) {
+                $lines[] = '  ' . $line;
+            }
         }
 
         return [...$lines, ...self::pixelLines($before, $after)];
