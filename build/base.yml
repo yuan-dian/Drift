@@ -75,7 +75,9 @@ platform: win32
 # （后者是关键 —— 否则 CRT 找不到入口）。代价：无 stdout/stderr，诊断一律走
 # `Errors` 的日志文件（§1.2 中止序列第 ① 步本来就是写日志）。
 no-console: true
-job: 12
+# 并发翻译单元数：本机 4 核 8 逻辑核（i7-10510U，16GB）⇒ 取逻辑核数 8；
+# 旧机器核多时是 12，换机后沿用会把线程压到 4 个物理核上反而更慢。
+job: 8
 
 # tpc 不传 -O 时默认 -O0；产物按 -O2 校准，别在 drift-build 命令行补
 optimize: 2

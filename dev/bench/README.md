@@ -142,8 +142,12 @@ rm build/m4.on              # 关掉，恢复无头三基准
 判据（[`25`](../../docs/decisions/README.md) §4）：`toRgba + present > 80%`
 ⇒ 不碰 `src/Layout/`，先修这条链；`< 50%` ⇒ 才轮到 measure/place 拆分。
 
-★ 实测落在 **50.9%**（灰区），但把 `beginFrame` 也算进"表面链"就是 **61.2%**；
-而修它只要 2–3 个文件、拆布局要 23 个 ⇒ 结论明确：**先修表面链**（`26` §5）。
+★ 帧账修对后（A315 起 `beginFrame` / `present` 由 `Frame::run()` 计时，`paint` 扣除式）
+重采的 1280×800 强制重绘帧：端到端 **14.0ms**，`beginFrame` 0.63ms + `present` 1.70ms
+= 表面链 **2.33ms（16.6%）**，`paint(记录+光栅)` **11.70ms（83.6%）**，其中 `op:shadow`
+约 9.4ms/帧（占 paint 67%）。按判据 `< 50%` ⇒ 下一站是 PHP 侧 / 光栅侧
+（脏矩形、repaint boundary、阴影缓存），不是 GDI 贴屏。
+旧口径（`beginFrame` / `present` 恒 0、`paint` 含首尾帧）的 50.9% / 61.2% **不再引用**。
 
 ★ 计时开关是 `Drift\Rendering\SurfaceProfile::$on`（默认关，关时每段只多一次静态读）。
 它在 `CanvasSurface` / 平台 presenter 里采样，不在 `App` 层 —— 那三段本来就属于 `RenderSurface`。
@@ -155,9 +159,49 @@ rm build/m4.on              # 关掉，恢复无头三基准
 
 ---
 
+## Scenes：四场景帧时（A287 触发判据回执，需要窗口）
+
+`Scenes.php` 量四类真实窗口场景的**端到端每帧成本**（p50 / p95 / max / mean）、
+A315 分段（`beginFrame` / `paint` / `present` / `layout` / `settle`）、present 占比，
+以及 A316 的整帧退化原因分布；CPU / RSS 由 [`tools/bench-scenes.py`](../../tools/bench-scenes.py)
+按进程量（`GetProcessTimes` / `GetProcessMemoryInfo`，与 `bench-coldstart` 同口径）。
+
+```bash
+php tools/drift-build.php bench     # 先重建 AOT 产物（改过 src/ 或 Scenes.php 必须重编）
+python tools/bench-scenes.py        # 四场景依次跑完，汇总 build/bench-scenes.txt
+python tools/bench-scenes.py --scenes=anim4k   # 单场景
+```
+
+四场景（`build/scenes.on` 写场景名作为文件开关，空 = 全部；产物无 stdout）：
+
+| 场景 | 树 / 驱动 | 预期整帧原因 |
+|---|---|---|
+| `anim4k` | 表面 3840×2160，全屏底色每帧变色 + 4 个 800px 块循环移动 + `requestPaint` | `damage-full` |
+| `scroll` | `LazyColumn` 10000 行 × 44px，每帧 `scrollBy(24)` | `local` / `layout-full` |
+| `backdrop` | 1920×1080 色块壁纸 + 模态内 420 宽 sigma 18 `BackdropFilter`，每帧改背景小计数（小损伤） | `backdrop-blur` |
+| `multi` | 两窗各 1280×800 满屏动画，同帧顺序驱动（样本为两窗合计） | `damage-full` × 窗数 |
+
+读数口径：窗口客户区受屏幕限制（本机 1920×1080，4K 窗会被夹到约 1924×1061），
+`anim4k` 把表面 `resize(3840, 2160, 1.0)` 并给 tight 约束 ⇒ 布局 / 光栅是真实 4K 像素，
+但 present 贴屏被 GDI 裁到可见窗口 ⇒ **present 读作下界**（报告「口径」行会写明）。
+输出：`build/bench-scenes-<场景>.txt` 与 `.json`（含 `frameMs` / `stagesMs` /
+`presentShare` / `paintShare` / `reasons` / `resources`）。实测回执见 A318。
+
+---
+
 ## 结果去哪
 
-`build/bench-out.txt`。三个基准一次跑完，含判据与结论行。
+| 开关 | 产物 | 内容 |
+|---|---|---|
+| 无 | `build/bench-out.txt` | M0 / M1 / M2 / M3（无头三基准 + 阶段分解） |
+| `build/m4.first.on` | `build/bench-first.txt` | 首帧 `attach()` 分解（冷启动建树 + 首尾帧） |
+| `build/m4.on` | `build/bench-m4.txt` | M4 稳态强制重绘帧（`build/m4.repaint` 存在） |
+| `build/table-frame.on` | `build/table-frame.txt` | Table 换窗 / 窗内帧时 + HarfBuzz 塑形 |
+| `build/scenes.on` | `build/bench-scenes.txt` / `.json` | 四场景帧时（见上节，`tools/bench-scenes.py` 汇总） |
+
+★ 四个窗口档互斥，一次只放一个开关；跑完删掉开关文件。
+★ 以上数字均为 A315 帧账修正后的 AOT 重采值（`beginFrame` / `present` 非 0，
+`paint` 不含首尾帧）；修正前的旧数字不再引用。
 
 ★ 报告是**一次运行**的结果，不是多次取平均。计时噪声由"每组 200 轮取中位"吸收；
 如果某个数字看着可疑，重跑一次对比，不要在同一份报告里挑。
@@ -180,4 +224,5 @@ dev/bench/
     Trees.php          M3 参数化树（branch × depth）
     M3.php             四段计时 + 占比判据
     Runner.php         编排 + 写 build/bench-out.txt
+    Scenes.php         四场景帧时量具（A318 回执；文件开关 build/scenes.on）
 ```

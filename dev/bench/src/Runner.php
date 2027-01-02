@@ -56,6 +56,19 @@ final class Runner
             exit(0);
         }
 
+        // ★★ 四场景帧时量具（R3 / A287 回执）：`build/scenes.on` 的内容 = 场景名
+        //   （`anim4k` / `scroll` / `backdrop` / `multi`；空或 `all` = 全部）。
+        //   每个场景单独起进程跑（CPU / RSS 由 tools/bench-scenes.py 按进程量）。
+        if (\is_file('build/scenes.on')) {
+            $only = \trim((string) \file_get_contents('build/scenes.on'));
+            if ($only === '') {
+                $only = 'all';
+            }
+            $lines = Scenes::run($only);
+            \file_put_contents('build/bench-scenes-' . $only . '.txt', \implode("\n", $lines) . "\n");
+            exit(0);
+        }
+
         // ★★ 真机模式：`build/m4.on` 存在 ⇒ 只跑 M4（要窗口，不能与无头基准同进程跑）。
         //   用**文件开关**而不是 `$_SERVER['argv']`：GUI 子系统的 AOT 产物拿 argv 要过
         //   CRT 的初始化，而 `main()` 是 tpc 生成的入口 —— 不值得为一行参数去赌。
