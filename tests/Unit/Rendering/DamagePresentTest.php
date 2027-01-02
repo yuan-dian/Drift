@@ -6,6 +6,7 @@ namespace Drift\Dev\Tests\Unit\Rendering;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\Rect;
 use Drift\Geometry\Scale;
+use Drift\Platform\Macos\MacosPresenter;
 use Drift\Platform\Win32\Win32Presenter;
 use Drift\Rendering\Color;
 use Drift\Rendering\SkiaCanvas;
@@ -64,5 +65,40 @@ final class DamagePresentTest extends SmokeTestCase
             ($GLOBALS['DRIFT_SMOKE_PRESENT_SKIA'] ?? []) === [[5, 1]],
             \json_encode($GLOBALS['DRIFT_SMOKE_PRESENT_SKIA'] ?? []),
         );
+    }
+
+    public function testMacosPresenterDispatchesDamageRectToBridge(): void
+    {
+        skiaBridgeReset();
+        macosFakeReset();
+        $canvas = new SkiaCanvas(64, 32, Color::white(), Scale::of(1.0));
+        $presenter = new MacosPresenter();
+
+        $presenter->present(7, $canvas, 64, 32, new Rect(1.0, 2.0, 10.0, 8.0));
+        check(
+            'MacosPresenter · 局部帧走 present_skia_rect（物理整数矩形）',
+            ($GLOBALS['DRIFT_FAKE_MACOS_PRESENT_SKIA_RECT'] ?? []) === [[7, 1, 1, 2, 10, 8]],
+            \json_encode($GLOBALS['DRIFT_FAKE_MACOS_PRESENT_SKIA_RECT'] ?? []),
+        );
+        check(
+            'MacosPresenter · 局部帧不走整帧 present_skia',
+            ($GLOBALS['DRIFT_FAKE_MACOS_PRESENT_SKIA'] ?? []) === [],
+            \json_encode($GLOBALS['DRIFT_FAKE_MACOS_PRESENT_SKIA'] ?? []),
+        );
+
+        $presenter->present(7, $canvas, 64, 32, null);
+        check(
+            'MacosPresenter · 整帧走 present_skia',
+            ($GLOBALS['DRIFT_FAKE_MACOS_PRESENT_SKIA'] ?? []) === [[7, 1]],
+            \json_encode($GLOBALS['DRIFT_FAKE_MACOS_PRESENT_SKIA'] ?? []),
+        );
+
+        $presenter->present(7, $canvas, 64, 32, Rect::zero());
+        check(
+            'MacosPresenter · 零面积损伤不贴屏',
+            \count($GLOBALS['DRIFT_FAKE_MACOS_PRESENT_SKIA_RECT'] ?? []) === 1
+                && \count($GLOBALS['DRIFT_FAKE_MACOS_PRESENT_SKIA'] ?? []) === 1,
+        );
+        macosFakeReset();
     }
 }

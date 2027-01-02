@@ -143,6 +143,63 @@ static NSMutableDictionary<NSNumber *, NSNumber *> *g_closeGuard = nil;
 static NSMutableDictionary<NSNumber *, id> *g_delegates = nil;
 static int g_nextId = 1;
 
+// ── 贴屏持久帧缓冲（Skia 直贴 / 局部损伤，A317）────────────────────────────
+// 每窗一份紧致 BGRA premul（与 Skia N32 同布局）：整帧覆盖写全幅，局部帧只覆盖
+// 损伤行；`DriftView.image` 直接引用这份缓冲（`CFDataCreateWithBytesNoCopy`
+// 不复制）⇒ 局部帧省掉整幅拷贝 + 整窗重画。
+// 缓冲随 `DriftView` 的 dealloc 一起丢（先释图再删缓冲，避免图还引用已释放内存）。
+struct MacPresentBuffer
+{
+    std::vector<unsigned char> pixels;
+    int w = 0;
+    int h = 0;
+};
+
+static std::unordered_map<int, MacPresentBuffer> g_presentBuffers;
+
+static CGImageRef createPresentImage(const unsigned char *pixels, int w, int h)
+{
+    if (pixels == nullptr || w <= 0 || h <= 0) {
+        return nullptr;
+    }
+    const size_t size = (size_t)w * (size_t)h * 4U;
+    // 不拷贝：CFData 只引用像素缓冲（`kCFAllocatorNull` 不负责释放），provider 持有它；
+    // 缓冲归 `g_presentBuffers` 所有，随 `DriftView` 释放。
+    CFDataRef data = CFDataCreateWithBytesNoCopy(
+        nullptr,
+        (const UInt8 *)pixels,
+        (CFIndex)size,
+        kCFAllocatorNull
+    );
+    if (data == nullptr) {
+        return nullptr;
+    }
+    CGDataProviderRef provider = CGDataProviderCreateWithCFData(data);
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGImageRef image = CGImageCreate(
+        (size_t)w,
+        (size_t)h,
+        8,
+        32,
+        (size_t)w * 4U,
+        space,
+        (CGBitmapInfo)(kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little),
+        provider,
+        nullptr,
+        false,
+        kCGRenderingIntentDefault
+    );
+    CGColorSpaceRelease(space);
+    CGDataProviderRelease(provider);
+    CFRelease(data);
+    return image;
+}
+
+static void forgetPresentBuffer(int hwnd)
+{
+    g_presentBuffers.erase(hwnd);
+}
+
 static NSString *toNSString(const String &value)
 {
     NSString *result = [[NSString alloc] initWithBytes:value.data()
@@ -539,6 +596,8 @@ static bool isPrintableKeyName(const char *name)
         CGImageRelease(_image);
         _image = NULL;
     }
+    // 图已释放，再丢像素缓冲（顺序反了会让图指向已释放内存）
+    forgetPresentBuffer(_winId);
 }
 
 - (void)resetCursorRects
@@ -1393,7 +1452,10 @@ void php_drift_macos_present(Int hwnd, String rgba, Int width, Int height)
 
         if (view.image != NULL) {
             CGImageRelease(view.image);
+            view.image = NULL;
         }
+        // 软光栅自建 CFData 背书的图：顺手丢掉 Skia 持久缓冲（若有），免得旧图/旧缓冲被误用
+        forgetPresentBuffer((int)hwnd);
         view.image = image;
         [view setNeedsDisplay:YES];
         [view displayIfNeeded];
@@ -1402,8 +1464,9 @@ void php_drift_macos_present(Int hwnd, String rgba, Int width, Int height)
 
 // ───────────────────────────────────────── Skia 直贴（免 PHP 字符串）──
 // ★ 像素指针由 `drift_skia.cc` 零拷取出；与 Win32 / X11 同一条约定（不进 stub）。
-// ★ `view.image` 要长期持有（系统触发的重绘会再读），所以这里仍复制一份；
-//   省掉的是 `read_pixels` 的逐像素 swizzle 与 4MB PHP 字符串的构造/传递。
+// ★ 持久帧缓冲（`g_presentBuffers`）：整帧覆盖全幅，局部帧只覆盖损伤行；
+//   `view.image` 直接引用这份缓冲（不复制）—— 省掉 `read_pixels` 的 swizzle、4MB
+//   PHP 串，也省掉每帧整幅拷贝与整窗重画（A317）。
 // ★ Skia N32 是小端 BGRA premul ⇒ `PremultipliedFirst | 32Little` 直接认这个布局，
 //   不需要再转 RGBA（旧的 `AlphaLast | 32Big` 是给逐字节 RGBA 用的）。
 extern "C" bool drift_skia_surface_pixels(
@@ -1412,6 +1475,115 @@ extern "C" bool drift_skia_surface_pixels(
     int *w,
     int *h,
     size_t *rowBytes);
+
+/**
+ * 把 Skia 表面像素贴到 `view`：`full` = 整幅覆盖 + 整窗重画；否则只覆盖
+ * `[dx,dx+dw)×[dy,dy+dh)` 物理像素并只重画该块（越界夹取，夹空时 no-op）。
+ * 首次 / 尺寸变化 / 图缺失时自动升级为整帧。`view.image` 复用同一张 CGImage，
+ * 只改缓冲内容 —— 必须保持 `view.image` 绑定在 `buf.pixels` 上。
+ */
+static void presentSkiaPixels(
+    DriftView *view,
+    const unsigned char *src,
+    int fw,
+    int fh,
+    size_t rowBytes,
+    bool full,
+    int dx,
+    int dy,
+    int dw,
+    int dh
+)
+{
+    if (src == nullptr || fw <= 0 || fh <= 0 || rowBytes < (size_t)fw * 4U) {
+        return;
+    }
+    MacPresentBuffer &buf = g_presentBuffers[view.winId];
+    const size_t need = (size_t)fw * (size_t)fh * 4U;
+    const size_t rowPixels = (size_t)fw * 4U;
+
+    if (buf.w != fw || buf.h != fh || buf.pixels.size() != need) {
+        // 换缓冲前先放旧图（它引用旧 pixels 的地址）
+        if (view.image != NULL) {
+            CGImageRelease(view.image);
+            view.image = NULL;
+        }
+        buf.pixels.assign(need, 0);
+        buf.w = fw;
+        buf.h = fh;
+        full = true;   // 新缓冲必须整幅拷
+    }
+    if (view.image == NULL) {
+        // 没有图绑定这份缓冲（图曾创建失败 / 被外部清掉）⇒ 缓冲其余区域不可信，
+        // 不能只拷局部，必须整幅重拷后整窗重画。
+        full = true;
+    }
+
+    int rx0 = 0;
+    int ry0 = 0;
+    int rx1 = fw;
+    int ry1 = fh;
+    if (!full) {
+        rx0 = dx < 0 ? 0 : (dx > fw ? fw : dx);
+        ry0 = dy < 0 ? 0 : (dy > fh ? fh : dy);
+        rx1 = dx + dw < rx0 ? rx0 : (dx + dw > fw ? fw : dx + dw);
+        ry1 = dy + dh < ry0 ? ry0 : (dy + dh > fh ? fh : dy + dh);
+        if (rx1 <= rx0 || ry1 <= ry0) {
+            return;   // 夹空：零面积不贴
+        }
+    }
+
+    if (rx0 == 0 && rx1 == fw) {
+        for (int row = ry0; row < ry1; row++) {
+            std::memcpy(
+                buf.pixels.data() + (size_t)row * rowPixels,
+                src + (size_t)row * rowBytes,
+                rowPixels
+            );
+        }
+    } else {
+        const size_t span = (size_t)(rx1 - rx0) * 4U;
+        for (int row = ry0; row < ry1; row++) {
+            std::memcpy(
+                buf.pixels.data() + (size_t)row * rowPixels + (size_t)rx0 * 4U,
+                src + (size_t)row * rowBytes + (size_t)rx0 * 4U,
+                span
+            );
+        }
+    }
+
+    if (view.image == NULL) {
+        CGImageRef image = createPresentImage(buf.pixels.data(), fw, fh);
+        if (image == nullptr) {
+            return;
+        }
+        view.image = image;
+        full = true;   // 第一次有图：整窗重画
+    }
+
+    if (full) {
+        [view setNeedsDisplay:YES];
+    } else {
+        const NSRect bounds = view.bounds;
+        if (bounds.size.width <= 0.0 || bounds.size.height <= 0.0) {
+            [view setNeedsDisplay:YES];
+        } else {
+            // 物理像素 → 视图点（bounds 是点）；AppKit 原点在左下，故翻 y
+            const CGFloat sx = (CGFloat)fw / bounds.size.width;
+            const CGFloat sy = (CGFloat)fh / bounds.size.height;
+            const CGFloat top = (CGFloat)ry0 / sy;
+            const CGFloat height = (CGFloat)(ry1 - ry0) / sy;
+            const NSRect dirty = NSMakeRect(
+                (CGFloat)rx0 / sx,
+                bounds.size.height - (top + height),
+                (CGFloat)(rx1 - rx0) / sx,
+                height
+            );
+            [view setNeedsDisplayInRect:dirty];
+        }
+    }
+    [view displayIfNeeded];
+}
 
 void php_drift_macos_present_skia(Int hwnd, Int canvas)
 {
@@ -1437,40 +1609,35 @@ void php_drift_macos_present_skia(Int hwnd, Int canvas)
             return;
         }
 
-        CFDataRef data = CFDataCreate(nullptr, (const UInt8 *)src, (CFIndex)((size_t)h * rowBytes));
-        if (data == nullptr) {
-            return;
-        }
-        CGDataProviderRef provider = CGDataProviderCreateWithCFData(data);
-        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-        CGImageRef image = CGImageCreate(
-            (size_t)w,
-            (size_t)h,
-            8,
-            32,
-            rowBytes,
-            space,
-            (CGBitmapInfo)(kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little),
-            provider,
-            nullptr,
-            false,
-            kCGRenderingIntentDefault
-        );
+        presentSkiaPixels(view, src, w, h, rowBytes, true, 0, 0, w, h);
+    }
+}
 
-        CGColorSpaceRelease(space);
-        CGDataProviderRelease(provider);
-        CFRelease(data);
-
-        if (image == nullptr) {
+void php_drift_macos_present_skia_rect(Int hwnd, Int canvas, Int x, Int y, Int w, Int h)
+{
+    @autoreleasepool {
+        NSWindow *window = g_windows[@(hwnd)];
+        if (window == nil) {
             return;
         }
 
-        if (view.image != NULL) {
-            CGImageRelease(view.image);
+        DriftView *view = (DriftView *)window.contentView;
+        if (![view isKindOfClass:[DriftView class]]) {
+            return;
         }
-        view.image = image;
-        [view setNeedsDisplay:YES];
-        [view displayIfNeeded];
+
+        const unsigned char *src = nullptr;
+        int fw = 0;
+        int fh = 0;
+        size_t rowBytes = 0;
+        if (!drift_skia_surface_pixels((int)canvas, &src, &fw, &fh, &rowBytes)) {
+            return;
+        }
+        if (fw <= 0 || fh <= 0 || w <= 0 || h <= 0) {
+            return;
+        }
+
+        presentSkiaPixels(view, src, fw, fh, rowBytes, false, (int)x, (int)y, (int)w, (int)h);
     }
 }
 

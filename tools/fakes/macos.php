@@ -131,6 +131,11 @@ if (!function_exists('drift_macos_create')) {
         $GLOBALS['DRIFT_FAKE_MACOS_PRESENT_SKIA'][] = [$hwnd, $canvas];
     }
 
+    function drift_macos_present_skia_rect(int $hwnd, int $canvas, int $x, int $y, int $w, int $h): void
+    {
+        $GLOBALS['DRIFT_FAKE_MACOS_PRESENT_SKIA_RECT'][] = [$hwnd, $canvas, $x, $y, $w, $h];
+    }
+
     function drift_macos_now_ms(): float
     {
         return 0.0;
@@ -407,6 +412,8 @@ function macosFakeReset(): void
         $GLOBALS['DRIFT_FAKE_MACOS_MINSIZE'],
         $GLOBALS['DRIFT_FAKE_MACOS_PLACE'],
         $GLOBALS['DRIFT_FAKE_MACOS_PRESENT'],
+        $GLOBALS['DRIFT_FAKE_MACOS_PRESENT_SKIA'],
+        $GLOBALS['DRIFT_FAKE_MACOS_PRESENT_SKIA_RECT'],
         $GLOBALS['DRIFT_FAKE_MACOS_CURSOR'],
         $GLOBALS['DRIFT_FAKE_MACOS_IME_CARET'],
         $GLOBALS['DRIFT_FAKE_MACOS_FRAMELESS'],

@@ -46,7 +46,7 @@ abstract class RgbaPresenter implements SurfacePresenter
     /** 平台桥：整帧直贴原生画布 */
     abstract protected function presentNative(int $windowHandle, int $native): void;
 
-    /** 平台桥：只贴损伤矩形；默认退整帧（macOS 仍整帧更新） */
+    /** 平台桥：只贴损伤矩形；默认退整帧（留给只支持整帧的 presenter；三端 Skia 均已覆写） */
     protected function presentNativeRect(int $windowHandle, int $native, Rect $damage): void
     {
         $this->presentNative($windowHandle, $native);

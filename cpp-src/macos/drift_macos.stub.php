@@ -94,11 +94,17 @@ function drift_macos_present(int $hwnd, string $rgba, int $width, int $height): 
 /**
  * 直贴：从 Skia 位图取像素，不经过 PHP 字符串。
  *
- * ★ 免掉 `read_pixels` 的逐像素 swizzle 与 4MB PHP 字符串；`view.image` 要长期持有
- *   （系统重绘会再读），所以 C++ 侧仍复制一份，但源是 Skia 指针而不是 PHP 串。
+ * ★ 免掉 `read_pixels` 的逐像素 swizzle 与 4MB PHP 字符串；桥内维护每窗持久帧缓冲，
+ *   `view.image` 直接引用这份缓冲（不复制），整帧只拷整幅并整窗重画。
  * ★ Skia N32 是小端 BGRA premul ⇒ `kCGImageAlphaPremultipliedFirst | 32Little` 直接认。
  */
 function drift_macos_present_skia(int $hwnd, int $canvas): void {}
+
+/**
+ * 直贴局部：只把损伤矩形（物理像素）从 Skia 位图拷进持久帧缓冲并只重画该矩形。
+ * 首次 / 尺寸变化 / 缓冲缺失时桥内退化为整帧，矩形两轴夹空时为 no-op（见 A317）。
+ */
+function drift_macos_present_skia_rect(int $hwnd, int $canvas, int $x, int $y, int $w, int $h): void {}
 
 /** 单调毫秒时钟（帧时间戳唯一来源）。 */
 function drift_macos_now_ms(): float {}
