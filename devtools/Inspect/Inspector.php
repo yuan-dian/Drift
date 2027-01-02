@@ -241,7 +241,8 @@ final class Inspector
      * 性能 HUD 这一帧展示的数值（不依赖选中）。
      *
      * 帧成本取 `Recorder::frames()` 最近 `PerfHud::WINDOW` 帧；损伤区取
-     * `Pipeline::lastPaintRegion()`（`Frame` 定稿后的最终区域，含整帧退化）。
+     * `Pipeline::lastPaintRegion()`（`Frame` 定稿后的最终区域，含整帧退化），
+     * 整帧原因取 `Pipeline::lastPaintFullReason()`。
      * `paint()` 与 `inspect` 回执共用本方法，不各算一份。
      *
      * @return array<string, mixed>
@@ -254,7 +255,12 @@ final class Inspector
             return [];
         }
 
-        return PerfHud::values($recorder, $app->pipeline()->lastPaintRegion());
+        return PerfHud::values(
+            $recorder,
+            $app->pipeline()->lastPaintRegion(),
+            $app->frameBudgetMs(),
+            $app->pipeline()->lastPaintFullReason(),
+        );
     }
 
     /**

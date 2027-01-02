@@ -66,14 +66,14 @@ final class FrameStageAccountingTest extends SmokeTestCase
      * ② 计时里没有名单外的段 —— 防止"多记一份"（`stage()` 被调两次、或段名拼错
      *    后被静默吞掉）。
      *
-     * ★ 框架自己会记 `layout` / `paint`（`Frame::run()` 内），它们不在
-     *   `FrameStage::all()` 的九段里，是合法的额外项。
+     * ★ 框架自己会记 `layout` / `paint` / `beginFrame` / `present`（`Frame::run()` 内），
+     *   它们不在 `FrameStage::all()` 的九段里，是 `timedOnly()` 登记的合法额外项。
      */
     public function testNoUnlistedStagesAreTimed(): void
     {
         $calls = $this->runFramesAndCollectCalls();
 
-        $allowed = [...FrameStage::all(), FrameStage::LAYOUT, FrameStage::PAINT];
+        $allowed = [...FrameStage::all(), ...FrameStage::timedOnly()];
         $extra = \array_diff(\array_keys($calls), $allowed);
         check(
             '计时里没有名单外的段',
@@ -155,6 +155,94 @@ final class FrameStageAccountingTest extends SmokeTestCase
         } finally {
             SurfaceProfile::$ns = $ns0;
             SurfaceProfile::$calls = $calls0;
+            SurfaceProfile::$on = $on0;
+        }
+
+        $this->flushChecks();
+    }
+
+    /**
+     * ⑤ 表面两段：画过的帧 `beginFrame` / `present` 各记一次，且 `paint` 不含它们。
+     *
+     * ★ 判据为什么是「三段之和 ≤ 帧总耗时」：没去重时 `paint` 已含 beginFrame + present，
+     *   三段相加会超过帧耗时（`unattributedMs()` 因此被 clamp 成 0，段外账消失）。
+     *   只查「有没有 present」抓不到这个重复计。
+     */
+    public function testSurfaceSegmentsAreTimedOncePerPaintedFrameAndExcludedFromPaint(): void
+    {
+        $app = new class () extends Application {
+            public function buildRoot(): Widget
+            {
+                return Column::make()->children([Text::make('a'), Text::make('b')]);
+            }
+
+            public function title(): string
+            {
+                return 'surface-segments';
+            }
+        };
+
+        $tight = BoxConstraints::tight(new Size(200.0, 160.0));
+        $surface = new SurfaceProbe();
+        $surface->resize(200, 160, 1.0);
+        // 让首尾帧各花几毫秒 — 不睡的话各段都是微秒级，重复计与正确计都淹没在噪声里
+        $surface->beginDelayUs = 2_000;
+        $surface->endDelayUs = 3_000;
+
+        $on0 = SurfaceProfile::$on;
+        SurfaceProfile::$on = true;
+        try {
+            $app->attach($surface, $tight);
+            SurfaceProfile::reset();
+
+            $painted = 3;
+            $elapsedNs = 0;
+            for ($i = 1; $i <= $painted; $i++) {
+                // 不登记重画就会被绘制门控整段跳过（那时本来就不该有 present）
+                $app->pipeline()->markNeedsPaint();
+                $t0 = \hrtime(true);
+                $app->frame((float) ($i * 16), $tight);
+                $elapsedNs += \hrtime(true) - $t0;
+            }
+
+            $calls = SurfaceProfile::$calls;
+            check(
+                '画过的帧 · 每帧各记一次 beginFrame / present / paint',
+                ($calls[FrameStage::BEGIN_FRAME] ?? 0) === $painted
+                    && ($calls[FrameStage::PRESENT] ?? 0) === $painted
+                    && ($calls[FrameStage::PAINT] ?? 0) === $painted,
+                \json_encode($calls),
+            );
+
+            $ns = SurfaceProfile::$ns;
+            $begin = (int) ($ns[FrameStage::BEGIN_FRAME] ?? 0);
+            $present = (int) ($ns[FrameStage::PRESENT] ?? 0);
+            $paint = (int) ($ns[FrameStage::PAINT] ?? 0);
+            check(
+                'beginFrame / present 的耗时真的记到了各自段上（不是 0）',
+                $begin >= 1_500_000 * $painted && $present >= 2_500_000 * $painted,
+                \sprintf('begin=%.3fms present=%.3fms', $begin / 1e6, $present / 1e6),
+            );
+
+            $sum = $paint + $begin + $present;
+            check(
+                '三段之和 ≤ 帧总耗时（beginFrame / present 已从 paint 扣除，没有重复计）',
+                $sum <= $elapsedNs,
+                \sprintf('sum=%.3fms elapsed=%.3fms（大到超出 = paint 里还含着首尾帧）', $sum / 1e6, $elapsedNs / 1e6),
+            );
+
+            // 空闲帧（没人登记重画）：整段跳过 ⇒ 三个段都不记
+            SurfaceProfile::reset();
+            $app->frame((float) (($painted + 1) * 16), $tight);
+            $idle = SurfaceProfile::$calls;
+            check(
+                '跳过的空闲帧不记 beginFrame / present / paint',
+                ($idle[FrameStage::BEGIN_FRAME] ?? 0) === 0
+                    && ($idle[FrameStage::PRESENT] ?? 0) === 0
+                    && ($idle[FrameStage::PAINT] ?? 0) === 0,
+                \json_encode($idle),
+            );
+        } finally {
             SurfaceProfile::$on = $on0;
         }
 

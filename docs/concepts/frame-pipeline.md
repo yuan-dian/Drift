@@ -20,7 +20,7 @@
 | `focusCollect` | settle 后 | 焦点链握着已移除的 Element，按键静默丢给死节点 |
 | `pumpSemantics` | settle 后 | 读屏停在上一帧 |
 
-只计时段四段：`layout` / `paint` / `beginFrame` / `present`。它们有耗时，但不参与跨段顺序校验——不要把它们和有序段混成一套口径。
+只计时段四段：`layout` / `paint` / `beginFrame` / `present`。它们有耗时，但不参与跨段顺序校验——不要把它们和有序段混成一套口径。`Frame::run()` 给 `beginFrame`（清底色）与 `present`（`endFrame` 贴屏）各自计时，并把它们从 `paint` 段扣除：`paint` 只含录制场景 + 重放 + `afterPaint`，四段之和才对得上帧耗时（重复计会把「段外」账压成 0）。
 
 `FrameStage` 提供 `all()` / `beforeSettle()` / `afterSettle()` / `core()` / `consequence()`，以及表完备性自检 `selfTest()`：常量集、表集、后果登记、分组与重名都会被检查，拼错段名或未登记新段会响亮失败。
 
@@ -81,7 +81,7 @@ UI 单线程亲和：后台结果不直接碰树。`TaskHost` 有同步 / 线程
 
 - 重建：标脏序号、盒换代序号、结构版本三者都没变，就既不重建也不挂接。
 - 重绘：本帧没跑布局（整树或局部边界都没排）、`paintEpoch` 没变、没有应用级重绘请求、浮层集合也没变，就整段跳过 paint 与 present。
-- 布局：首帧、根约束变、结构变化、约束反馈轮或自校验开启时从根整树重排（并回退整帧重绘）；否则只重排 `Pipeline` 脏表里的重排边界，损伤由几何写点按旧/新外接框登记。
+- 布局：首帧、根约束变、结构变化、约束反馈轮或自校验开启时从根整树重排（并回退整帧重绘）；否则只重排 `Pipeline` 脏表里的重排边界，损伤由几何写点按旧/新外接框登记。整帧退化的原因记在 `Pipeline::lastPaintFullReason()`（`FULL_*` 常量：`first` / `layout-full` / `no-damage-support` / `damage-empty` / `damage-full` / `backdrop-blur`），局部帧为 `null`；perf HUD 的损伤行直接显示它。
 - 浮层栈不属于主树，它的增删不动主树结构序号，所以浮层集合单独作为一路信号，避免关掉模态后遮罩永久残留。
 
 约束反馈在 layout 之后检测：只有布局实际拿到尺寸才知道「这层多大」，变了就同帧再来一轮，收敛后才 paint，不存在「先画错版式、下一帧跳一下」的中间态。

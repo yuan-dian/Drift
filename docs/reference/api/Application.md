@@ -10,7 +10,7 @@
 | 种类 | class |
 | 层 | App |
 | 源文件 | `src/App/Application.php` |
-| 公开成员 | 75（方法 75 · 属性 0 · 常量 0） |
+| 公开成员 | 76（方法 76 · 属性 0 · 常量 0） |
 
 每窗口的根树、帧循环、焦点、输入与浮层住 `AppShell`；本类保留公共
 入口，应用、组合根与测试的调用方式不变。
@@ -20,7 +20,7 @@
 | 域 | 入口 |
 |---|---|
 | 内容与结构 | `buildRoot()` · `title()` · `root()` · `rootBox()` · `treeRoots()` · `treeRootOrigins()` |
-| 生命周期与帧 | `attach()` · `frame()` · `repaintForResize()` · `willDestroy()` · `closeRequested()` · `exitRequested()` · `wantsFrame()` · `needsFrameImmediately()` · `nextDeadlineMs()` · `frameStats()` · `noteFrameCost()` · `lastTimestampMs()` · `lastInputMs()` |
+| 生命周期与帧 | `attach()` · `frame()` · `repaintForResize()` · `willDestroy()` · `closeRequested()` · `exitRequested()` · `wantsFrame()` · `needsFrameImmediately()` · `nextDeadlineMs()` · `frameStats()` · `frameBudgetMs()` · `noteFrameCost()` · `lastTimestampMs()` · `lastInputMs()` |
 | 命令与输入 | `commands()` · `commandGates()` · `router()` · `register()` · `dispatch()` · `dispatchInput()` · `handleSystemEvent()` · `input()` · `accelerators()` · `drag()` · `focus()` · `requestFocus()` |
 | 主题与环境 | `theme()` · `environment()` · `environmentValues()` · `setEnvironment()` · `clipboard()` · `metrics()` · `scope()` |
 | 异步与定时 | `after()` · `cancelAfter()` · `taskHost()` · `submit()` · `submitWith()` · `http()` · `io()` |
@@ -30,7 +30,7 @@
 | 线程与 IME | `uiThreadId()` · `assertUiThread()` · `imeCaretRect()` |
 | 子类扩展点 | `buildRoot()`（抽象） · `onCloseRequested()` · `onExitRequested()` · `onSystemThemeChanged()` · `onTrayActivated()` |
 
-## 方法（75）
+## 方法（76）
 
 ### `__construct()`
 
@@ -429,6 +429,15 @@ public function frameStats(): FrameStats
 ```
 
 一帧的完整事实（一次取快照，见 `FrameStats`）。
+
+### `frameBudgetMs()`
+
+```php
+public function frameBudgetMs(): float
+```
+
+当前帧预算（毫秒）：随窗口所在显示器的刷新率变化（未知或还没跑过帧时是 60Hz 的 16.7ms）。
+与 `frameStats()` 同属帧事实；HUD、自适配策略读它，不自己假设 60fps。
 
 ### `noteFrameCost()`
 

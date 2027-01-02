@@ -70,8 +70,9 @@ final class M3
      *        盒没换代"时会**跳过 layout** —— 滚动帧正是这种形态 ⇒ 用直调
      *        `layout()` 的口径去量滚动，会把"生产里根本不会发生的重排"算进账
      *        （实测 3.65ms，占一半），结论必然是"优化无效"。
-     *        ★ 分段改由 `SurfaceProfile` 出（`Frame` 自己 add 三段）；`paint`
-     *        段**含** `beginFrame`/`endFrame` ⇒ 与旧口径的 `paint + present` 对应。
+     *        ★ 分段改由 `SurfaceProfile` 出（`Frame` 自己 add 各段）；自 A315 起
+     *        `PAINT` 不含 `beginFrame`/`present` ⇒ 本方法把 `beginFrame` 并回 `paint`
+     *        与手搓分支同口径、`present` 单列。
      *
      * @return array{
      *   label: string, nodes: int, frames: int,
@@ -122,7 +123,7 @@ final class M3
 
             // ★★ 真 `Frame` 分支（`$frameGates`）：settle / layout（含跳过判据）/
             //   paint / present 全在 `Frame::run()` 里，分段由它自己 add 到
-            //   `SurfaceProfile`。每帧 reset 一次 ⇒ 拿到的是**稳态单帧**的三段。
+            //   `SurfaceProfile`。每帧 reset 一次 ⇒ 拿到的是**稳态单帧**的各段。
             //   ★ `$perFrame`（输入派发）刻意放在 reset 之前：它既不属于 settle
             //   也不属于 layout，只应计入 `total`。
             if ($frameGates && $frame !== null) {
@@ -139,10 +140,11 @@ final class M3
                 if ($i >= self::WARMUP) {
                     $settle[] = (int) (SurfaceProfile::$ns[FrameStage::SETTLE] ?? 0);
                     $layout[] = (int) (SurfaceProfile::$ns[FrameStage::LAYOUT] ?? 0);
-                    // `Frame` 的 paint 段**含** begin/endFrame ⇒ 对应旧口径的
-                    // paint + present，所以 present 单列 0（不是漏了）。
-                    $paint[] = (int) (SurfaceProfile::$ns[FrameStage::PAINT] ?? 0);
-                    $present[] = 0;
+                    // `Frame` 的 PAINT 自 A315 起不含 beginFrame / present ⇒ 把 beginFrame
+                    // 并回 paint 与手搓分支同口径（那里 beginFrame 计入绘制），present 单列。
+                    $paint[] = (int) (SurfaceProfile::$ns[FrameStage::PAINT] ?? 0)
+                        + (int) (SurfaceProfile::$ns[FrameStage::BEGIN_FRAME] ?? 0);
+                    $present[] = (int) (SurfaceProfile::$ns[FrameStage::PRESENT] ?? 0);
                     $total[] = $t4 - $t0;
                 }
 

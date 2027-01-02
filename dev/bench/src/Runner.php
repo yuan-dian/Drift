@@ -410,12 +410,8 @@ final class Runner
         self::line(\sprintf('      settle  %10s ms', Stats::ms((int) $r['settle'])));
         self::line(\sprintf('      layout  %10s ms', Stats::ms((int) $r['layout'])));
         self::line(\sprintf('      paint   %10s ms', Stats::ms((int) $r['paint'])));
-        if ($frameGates) {
-            // `Frame` 的 paint 段已含 beginFrame/endFrame ⇒ present 不单列
-            self::line('      present   含在 paint 段（Frame 口径）');
-        } else {
-            self::line(\sprintf('      present %10s ms', Stats::ms((int) $r['present'])));
-        }
+        // 两条分支都单列 present（A315 起 `Frame` 的 PAINT 不含 beginFrame / present）
+        self::line(\sprintf('      present %10s ms', Stats::ms((int) $r['present'])));
         self::line(\sprintf('      total   %10s ms', Stats::ms((int) $r['total'])));
         self::line(\sprintf(
             '      每节点 layout %s us',

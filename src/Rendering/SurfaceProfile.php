@@ -4,7 +4,8 @@ declare(strict_types=1);
 namespace Drift\Rendering;
 
 /**
- * 表面级计时：`beginFrame` / `toRgba` / `present` 三段。
+ * 段计时账本：帧段（`Frame::run()` 记 `settle` / `layout` / `beginFrame` / `paint` /
+ * `present`）与壳的泵段都写这里；绘制原语另走 `$ops`。
  *
  * ★ **两个桶，别混**：`$ns` 只收 `FrameStage` 常量（帧循环的段），`$ops` 只收
  *   绘制原语（`op:*`，落在 `paint` 段**内部**）。混桶的后果见 `$ops` 注释。
@@ -12,8 +13,9 @@ namespace Drift\Rendering;
  * ★ **默认关闭，零开销**：`$on` 为 false 时各调用点只做一次静态 bool 读
  *   （AOT 下是一次全局读 + 分支），不取时钟、不写数组。
  *
- * ★ 计时器住 `Rendering` 不住 `App`：这三段在 `RenderSurface` 实现里，
- *   放 `App` 会让 `Platform/Win32/*` 反向依赖 `App`。
+ * ★ 放 `Rendering` 不放 `App`：`Platform` 侧与 `Frame` 都要写它，放 `App` 会让
+ *   `Platform/Win32/*` 反向依赖 `App`。`beginFrame` / `present` 由 `Frame` 在调用
+ *   表面首尾帧处计时并从 `paint` 扣除（`CanvasSurface` 不知道自己被谁包着）。
  * ★ 用途：M3 的分母（settle + layout + paint）不含 present，而真机上一帧的大头
  *   可能就在这里 —— 先知道 present 占比，才能判断该不该拆布局。
  *

@@ -148,9 +148,9 @@ final class M4
         $present = (int) ($per[FrameStage::PRESENT] ?? 0);
         $surfaceSum = $begin + $present;
 
-        // ★ 全分解（`26` §8）：paint 段**含** beginFrame/present ⇒ 扣掉才是"画"自己的。
-        //   段键由 Frame.php / Application.php 的 guarded 计时喂（SurfaceProfile 默认关）。
-        $paintOwn = \max(0, (int) ($per[FrameStage::PAINT] ?? 0) - $surfaceSum);
+        // ★ 全分解（`26` §8）：`PAINT` 自 A315 起不含 beginFrame / present（`Frame::run` 扣除式）
+        //   ⇒ 这里就是「画」自己的耗时，不再二次扣减。段键由 Frame.php / AppShell 的 guarded 计时喂。
+        $paintOwn = (int) ($per[FrameStage::PAINT] ?? 0);
         $layout = (int) ($per[FrameStage::LAYOUT] ?? 0);
         $settle = (int) ($per[FrameStage::SETTLE] ?? 0);
         // ★ 泵段名单从 `FrameStage` 派生（2026-11-02）：先前手写的这份里

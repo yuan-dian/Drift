@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\Dev\Tests\Feature\Debug;
 
 use Drift\App\Application;
+use Drift\Core\Pipeline;
 use Drift\Dev\Smoke\Frame\SurfaceProbe;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\DevTools\App\DebugSession;
@@ -318,13 +319,14 @@ final class InspectorOverlayTest extends SmokeTestCase
             9.0,
             [],
             [],
-            ['pumpIo', 'pumpTasks', 'pumpTimers', 'layout', 'paint'],
+            ['pumpIo', 'pumpTasks', 'pumpTimers', 'layout', 'paint', 'present'],
             [
                 'pumpIo' => 6_000_000,
                 'pumpTasks' => 2_000_000,
                 'pumpTimers' => 1_000_000,
                 'layout' => 1_200_000,
                 'paint' => 800_000,
+                'present' => 300_000,
                 'settle' => 40_000,   // 0.04ms，低于阈值，不该出现
             ],
             false,
@@ -332,10 +334,10 @@ final class InspectorOverlayTest extends SmokeTestCase
         );
         $text = (string) Hud::stageText($frame);
 
-        check('布局与绘制在屏上', \str_contains($text, '布局 1.2ms') && \str_contains($text, '绘制 0.8ms'), $text);
+        check('布局、绘制与呈现在屏上', \str_contains($text, '布局 1.2ms') && \str_contains($text, '绘制 0.8ms') && \str_contains($text, '呈现 0.3ms'), $text);
         check('pump 段即使很大也不上屏', !\str_contains($text, 'pump'), $text);
         check('低于 0.05ms 的段不占位', !\str_contains($text, '整理'), $text);
-        check('段名翻成人话', !\str_contains($text, 'layout') && !\str_contains($text, 'paint'), $text);
+        check('段名翻成人话', !\str_contains($text, 'layout') && !\str_contains($text, 'paint') && !\str_contains($text, 'present'), $text);
     }
 
     public function testHudLinesExplainInvisible(): void
@@ -551,9 +553,50 @@ final class InspectorOverlayTest extends SmokeTestCase
                 \json_encode([$damage, $region?->isFull(), $region === null ? null : \count($region->rects)]),
             );
 
+            $fullReason = $perf['fullReason'] ?? null;
+            check(
+                'perf 整帧原因与 Pipeline 同源（SurfaceProbe 不支持损伤 ⇒ no-damage-support）',
+                $fullReason === $app->pipeline()->lastPaintFullReason()
+                    && $fullReason === Pipeline::FULL_UNSUPPORTED,
+                \json_encode([$fullReason, $app->pipeline()->lastPaintFullReason()]),
+            );
+
             $session->inspect([]);
             $session->pump(32.0);
             check('perf 关层后像素回到基线', $this->pixels($probe) === $baseline, 'perf 关不掉');
+        } finally {
+            $session->close();
+        }
+    }
+
+    public function testPerfBudgetFollowsActualFrameBudget(): void
+    {
+        [$app, $session] = $this->open();
+        try {
+            // 非 60Hz 的预算：远小于固定的 16.7ms，用来区分「读实际预算」与「写死 16.7」
+            $app->setFrameBudgetMs(0.001);
+            $session->pump(32.0);
+
+            $perf = $session->inspect(['perf'])['perf'] ?? [];
+            check(
+                'perf 回执的预算取实际帧预算（不是写死的 16.7ms）',
+                ($perf['budgetMs'] ?? null) == 0.001,
+                \json_encode($perf['budgetMs'] ?? null),
+            );
+
+            $page = $session->query('frames', ['limit' => 60]);
+            $frames = \is_array($page['frames'] ?? null) ? $page['frames'] : [];
+            $expectedOver = 0;
+            foreach ($frames as $frame) {
+                if ((float) ($frame['cost'] ?? 0.0) > 0.001) {
+                    ++$expectedOver;
+                }
+            }
+            check(
+                'perf 超预算帧数按实际预算算（不是按 16.7ms）',
+                ($perf['overBudget'] ?? -1) === $expectedOver,
+                \json_encode([$perf['overBudget'] ?? null, $expectedOver]),
+            );
         } finally {
             $session->close();
         }
@@ -603,12 +646,27 @@ final class InspectorOverlayTest extends SmokeTestCase
             'rebuilt' => 3,
             'stage' => '布局 1.2ms',
             'damage' => ['full' => true, 'rects' => []],
+            'fullReason' => Pipeline::FULL_BACKDROP_BLUR,
         ]);
         $text = \implode("\n", $full);
         check('perf 行带平均/最差/最差帧', \str_contains($text, '均 2.5ms') && \str_contains($text, '最差 18ms (#7)'), $text);
         check('perf 行带预算口径', \str_contains($text, '预算 16.7ms'), $text);
+        $custom = \implode("\n", PerfHud::lines([
+            'frame' => 11,
+            'window' => 12,
+            'avgMs' => 5.0,
+            'worstMs' => 9.0,
+            'worstFrame' => 11,
+            'overBudget' => 0,
+            'budgetMs' => 8.3,
+            'rebuilt' => 0,
+            'stage' => null,
+            'damage' => ['full' => true, 'rects' => []],
+        ]));
+        check('perf 行显示调用方给的实际预算', \str_contains($custom, '预算 8.3ms'), $custom);
         check('perf 行带超预算/重建/阶段', \str_contains($text, '超预算 1 帧') && \str_contains($text, '重建 3') && \str_contains($text, '布局 1.2ms'), $text);
         check('整屏损伤直说', \str_contains($text, '损伤：整屏'), $text);
+        check('整屏损伤带原因人话', \str_contains($text, '损伤：整屏（背景模糊）'), $text);
 
         $partial = \implode("\n", PerfHud::lines([
             'frame' => 10,
@@ -624,9 +682,26 @@ final class InspectorOverlayTest extends SmokeTestCase
                 ['x' => 0.0, 'y' => 0.0, 'w' => 120.0, 'h' => 40.0],
                 ['x' => 10.0, 'y' => 10.0, 'w' => 20.0, 'h' => 10.0],
             ]],
+            'fullReason' => Pipeline::FULL_FIRST,
         ]));
         check('局部损伤报块数与最大矩形', \str_contains($partial, '损伤：2 块 · 最大 120×40'), $partial);
+        check('局部帧即便给了原因也不显示', !\str_contains($partial, '首帧'), $partial);
         check('无超预算直说预算内', \str_contains($partial, '全部在预算内'), $partial);
+
+        $unknown = \implode("\n", PerfHud::lines([
+            'frame' => 12,
+            'window' => 12,
+            'avgMs' => 1.0,
+            'worstMs' => 1.0,
+            'worstFrame' => 12,
+            'overBudget' => 0,
+            'budgetMs' => Application::BUDGET_MS,
+            'rebuilt' => 0,
+            'stage' => null,
+            'damage' => ['full' => true, 'rects' => []],
+            'fullReason' => 'experimental-reason',
+        ]));
+        check('未知整帧原因原样显示（不吞）', \str_contains($unknown, '损伤：整屏（experimental-reason）'), $unknown);
 
         check(
             '无帧时也给说明行',

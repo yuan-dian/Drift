@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Drift\Dev\Tests\Feature\Rendering;
 
+use Drift\Core\Pipeline;
 use Drift\Dev\Bench\FrameTaxApp;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\BoxConstraints;
@@ -15,6 +16,7 @@ use Drift\Rendering\RasterCanvas;
 use Drift\Rendering\RenderBackend;
 use Drift\Rendering\SurfaceCanvas;
 use Drift\Rendering\SurfacePresenter;
+use Drift\Widget\BackdropFilter;
 use Drift\Widget\Column;
 use Drift\Widget\Element;
 use Drift\Widget\ScrollView;
@@ -50,6 +52,11 @@ final class DamageFrameTest extends SmokeTestCase
         check('损伤帧 · 首帧整帧呈现（damage=null）', $presenter->damageAt(0) === null && $presenter->count() === 1);
         $firstRegion = $app->pipeline()->lastPaintRegion();
         check('损伤帧 · Pipeline 记录首帧整帧损伤', $firstRegion !== null && $firstRegion->isFull(), $firstRegion === null ? 'null' : 'not full');
+        check(
+            '损伤帧 · 首帧整帧原因是 first',
+            $app->pipeline()->lastPaintFullReason() === Pipeline::FULL_FIRST,
+            (string) $app->pipeline()->lastPaintFullReason(),
+        );
 
         $rootBox = $app->root()?->effectiveBox();
         $firstBox = $app->root()?->childAt(0)?->effectiveBox();
@@ -68,6 +75,11 @@ final class DamageFrameTest extends SmokeTestCase
             '损伤帧 · Pipeline 记录与呈现同源的局部损伤区',
             $lastRegion !== null && !$lastRegion->isFull() && $lastRegion->rects !== [],
             $lastRegion === null ? 'null' : ($lastRegion->isFull() ? 'full' : 'rects=' . \count($lastRegion->rects)),
+        );
+        check(
+            '损伤帧 · 局部帧清掉整帧原因（不残留上一帧的 first）',
+            $app->pipeline()->lastPaintFullReason() === null,
+            (string) $app->pipeline()->lastPaintFullReason(),
         );
         check(
             '损伤帧 · 合成平移只报局部损伤（不是整帧）',
@@ -191,6 +203,51 @@ final class DamageFrameTest extends SmokeTestCase
             '损伤帧 · 滚动损伤被视口裁剪（视口 200×150 + 1px 外扩）',
             $damage !== null && $damage->width <= 202.0 && $damage->height <= 152.0,
             $damage === null ? 'null' : \sprintf('%g×%g @%g,%g', $damage->width, $damage->height, $damage->left, $damage->top),
+        );
+    }
+
+    /**
+     * 背景模糊会采样已画像素 ⇒ 局部损伤帧必须退化为整帧，且原因可查（`backdrop-blur`）。
+     *
+     * ★ 判据要有"本来能局部"的对照：这一帧只平移旁边的色块（不重建 / 不重排），
+     *   若没有背景模糊它就是局部帧 —— 「退整帧 + 原因 backdrop-blur」不是假绿。
+     */
+    public function testBackdropBlurDegradesPartialFrameToFullWithReason(): void
+    {
+        $presenter = new FrameCapturePresenter();
+        $surface = new CanvasSurface(23, RenderBackend::Soft, $presenter);
+        $surface->resize(self::W, self::W, 1.0);
+        $app = new FrameTaxApp(static fn(): Widget => Column::make()->children([
+            BackdropFilter::make(
+                SizedBox::make()->size(80.0, 60.0)->background(Color::fromRgb(200, 200, 200))
+            ),
+            SizedBox::make()->size(40.0, 40.0)->background(Color::fromRgb(255, 0, 0)),
+        ]));
+        $tight = BoxConstraints::tight(new Size((float) self::W, (float) self::W));
+        $app->attach($surface, $tight);
+        $app->frame(0.0, $tight);
+
+        $pipeline = $app->pipeline();
+        check(
+            '损伤帧 · 首帧整帧原因是 first',
+            $pipeline->lastPaintFullReason() === Pipeline::FULL_FIRST,
+            (string) $pipeline->lastPaintFullReason(),
+        );
+
+        // 只动旁边的色块（不重建、不重排 ⇒ 损伤只有一小块），场景仍含背景模糊
+        $sibling = $app->root()?->childAt(1)?->effectiveBox();
+        check('损伤帧 · 找到背景模糊旁的色块盒', $sibling !== null);
+        if ($sibling === null) {
+            return;
+        }
+        $sibling->setCompose(1.0, 10.0, 0.0);
+        $app->frame(16.0, $tight);
+
+        check(
+            '损伤帧 · 背景模糊帧退整帧且原因是 backdrop-blur',
+            $pipeline->lastPaintFullReason() === Pipeline::FULL_BACKDROP_BLUR
+                && $pipeline->lastPaintRegion()?->isFull() === true,
+            (string) $pipeline->lastPaintFullReason(),
         );
     }
 

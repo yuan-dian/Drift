@@ -21,8 +21,8 @@ use Drift\Rendering\SurfaceProfile;
  *   `SurfaceProfile::$on` 在 attach **之前**打开，段账本覆盖首帧的
  *   settle / layout / paint / beginFrame / present 与各泵段。
  *
- * ★ 与 M4 一致：paint 段含 beginFrame + present，扣掉才是 paint 自身；
- *   泵段名单从 `FrameStage::pumpStages()` 派生（不手写，避免拼错段名）。
+ * ★ 与 M4 一致：`PAINT` 自 A315 起不含 `beginFrame` / `present`（`Frame::run` 扣除式），
+ *   两者单列；泵段名单从 `FrameStage::pumpStages()` 派生（不手写，避免拼错段名）。
  *
  * ★ 不改产品代码：文件开关在量具 Runner 里分流，应用侧只开现成的 SurfaceProfile。
  * ★ 平台实现与 M4 逐字同构（直接 new Win32Platform）：量具是编译期单平台产物，
@@ -108,7 +108,8 @@ final class FirstFrame
         $begin = (int) ($per[FrameStage::BEGIN_FRAME] ?? 0);
         $present = (int) ($per[FrameStage::PRESENT] ?? 0);
         $surfaceSum = $begin + $present;
-        $paintOwn = \max(0, (int) ($per[FrameStage::PAINT] ?? 0) - $surfaceSum);
+        // `Frame` 的 PAINT 自 A315 起不含 beginFrame / present ⇒ 这里就是「画」自己，不再二次扣减
+        $paintOwn = (int) ($per[FrameStage::PAINT] ?? 0);
         $layout = (int) ($per[FrameStage::LAYOUT] ?? 0);
         $settle = (int) ($per[FrameStage::SETTLE] ?? 0);
         $pumpSum = 0;
@@ -165,8 +166,8 @@ final class FirstFrame
         $lines[] = \sprintf('   %-22s %10s ms  %6s%%',
             '  残差(PHP)', Stats::ms(\max(0, $paintOwn - $opSum)),
             self::pct(\max(0, $paintOwn - $opSum), \max(1, $paintOwn)));
-        $lines[] = '   ★ beginFrame/present 为 0 是首帧路径与稳态 M4 不同：首帧的表面';
-        $lines[] = '     由 attach() 直接录绘，present 段只在平台 presenter 的稳态帧计时。';
+        $lines[] = '   ★ beginFrame / present 自 A315 起由 `Frame::run()` 计时（首帧同样计入，';
+        $lines[] = '     与稳态 M4 同口径）；此前恒 0 的旧数据不可比。';
         $lines[] = '   ★ 未归属大头 = **建树**（buildRoot/createElement/mount）—— attach() 全程';
         $lines[] = '     含建树，但建树不在任何 FrameStage 段里；这段正是冷启动 body 的主体，';
         $lines[] = '     不是测量缺口。稳态帧没有它（M4 未归属 <1%）。';

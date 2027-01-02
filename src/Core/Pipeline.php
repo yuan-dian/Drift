@@ -21,6 +21,28 @@ use Drift\Geometry\Rect;
  */
 final class Pipeline
 {
+    // ── 整帧退化原因（`lastPaintFullReason()` 的值域，kebab）────────────────
+    // 只在 `Frame::run()` 的退化判定链里选一个：同一次判定产出一个原因，`$region` 由
+    // 「原因非 null」派生 —— 不维护「布尔 + 原因」两份状态（漏同步就是静默错归因）。
+
+    /** 首帧（还没有可复用的后缓冲内容） */
+    public const string FULL_FIRST = 'first';
+
+    /** 整树重排（几何全变，局部损伤没有意义） */
+    public const string FULL_LAYOUT = 'layout-full';
+
+    /** 表面不支持损伤（软光栅 / 无损伤化能力的实现） */
+    public const string FULL_UNSUPPORTED = 'no-damage-support';
+
+    /** 本帧没有任何损伤登记（保守整帧，宁可多画不漏画） */
+    public const string FULL_DAMAGE_EMPTY = 'damage-empty';
+
+    /** 登记的损伤并集已覆盖整幅 */
+    public const string FULL_DAMAGE_FULL = 'damage-full';
+
+    /** 场景含背景模糊（采样已画像素，跨损伤边界） */
+    public const string FULL_BACKDROP_BLUR = 'backdrop-blur';
+
     /**
      * 当前执行上下文的管线（帧 / 输入 / 命令 / 后台 tick 等入口经 `scoped()` 设置）。
      * 作用域外为 `null` —— `active()` 只看它，不把"游离实例存在"误当成"有活跃窗口"。
@@ -244,6 +266,12 @@ final class Pipeline
      *   作用于本帧的最终区域（含退化成整帧的情况），供调试叠加层读同一份事实。
      */
     private ?DamageRegion $lastPaintRegion = null;
+
+    /**
+     * 最近绘制帧整帧退化的原因（`FULL_*` 之一）；`null` = 局部帧，或还没画过。
+     * 与 `lastPaintRegion` 同一次登记写入、同帧定稿。
+     */
+    private ?string $lastPaintFullReason = null;
 
     private int $rebuiltCount = 0;
 
@@ -870,10 +898,13 @@ final class Pipeline
 
     /**
      * @internal `Frame` 定稿本帧损伤区后登记（含整帧退化后的最终值）
+     *
+     * @param string|null $fullReason 整帧退化原因（`FULL_*` 之一）；局部帧传 `null`（清掉上一帧的原因）
      */
-    public function notePaintRegion(DamageRegion $region): void
+    public function notePaintRegion(DamageRegion $region, ?string $fullReason = null): void
     {
         $this->lastPaintRegion = $region;
+        $this->lastPaintFullReason = $fullReason;
     }
 
     /**
@@ -882,6 +913,14 @@ final class Pipeline
     public function lastPaintRegion(): ?DamageRegion
     {
         return $this->lastPaintRegion;
+    }
+
+    /**
+     * @internal 最近绘制帧整帧退化的原因（`FULL_*` 之一）；`null` = 局部帧或还没画过
+     */
+    public function lastPaintFullReason(): ?string
+    {
+        return $this->lastPaintFullReason;
     }
 
     public function pendingComposite(): bool

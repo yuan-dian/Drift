@@ -49,6 +49,15 @@ final class SurfaceProbe implements RenderSurface
     public int $resizes = 0;
     public ?float $lastTimestamp = null;
 
+    /**
+     * 测试钩子：`beginFrame()` / `endFrame()` 各睡这么久（微秒，0 = 不睡）。
+     * 给「段计时把 present 算进 paint」这类判据造**可区分**的耗时 —— 不睡的话
+     * 假表面上各段都是微秒级，重复计与正确计都在噪声里。
+     */
+    public int $beginDelayUs = 0;
+
+    public int $endDelayUs = 0;
+
     private int $width = 0;
     private int $height = 0;
 
@@ -94,12 +103,18 @@ final class SurfaceProbe implements RenderSurface
         $this->lastTimestamp = $timestampMs;
         // 新的一帧 ⇒ 上一帧的像素作废（但**不**在新帧开头分配它）
         $this->rasterCache = null;
+        if ($this->beginDelayUs > 0) {
+            \usleep($this->beginDelayUs);
+        }
 
         return $this->recorder->beginFrame($timestampMs);
     }
 
     public function endFrame(): void
     {
+        if ($this->endDelayUs > 0) {
+            \usleep($this->endDelayUs);
+        }
         $this->ends++;
     }
 

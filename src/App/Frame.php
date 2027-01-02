@@ -282,14 +282,27 @@ final class Frame
         $this->pipeline->clearPendingPaint();
         $this->pipeline->clearPendingComposite();
         $damage = $this->pipeline->takeDamage();
-        $full = !$this->painted
-            || $layoutFull
-            || !$this->surface->supportsDamage()
-            || $damage->isEmpty()
-            || $damage->isFull();
+        // 整帧退化的原因：一条链选出一个（`null` = 局部帧），`$region` 由它派生 ——
+        // 不再另维护布尔 `$full`，免得「布尔说整帧、原因说局部」各说一套。
+        $fullReason = null;
+        if (!$this->painted) {
+            $fullReason = Pipeline::FULL_FIRST;
+        } elseif ($layoutFull) {
+            $fullReason = Pipeline::FULL_LAYOUT;
+        } elseif (!$this->surface->supportsDamage()) {
+            $fullReason = Pipeline::FULL_UNSUPPORTED;
+        } elseif ($damage->isEmpty()) {
+            $fullReason = Pipeline::FULL_DAMAGE_EMPTY;
+        } elseif ($damage->isFull()) {
+            $fullReason = Pipeline::FULL_DAMAGE_FULL;
+        }
 
-        // 本段含 beginFrame 与 endFrame（各自另有计时），报告里扣掉才是「画」自己（DisplayList + Skia 光栅）。
+        // 本段只算「画」自己（录 DisplayList + 重放 + afterPaint）：beginFrame 与 endFrame
+        // 各自单独计时（FrameStage::BEGIN_FRAME / PRESENT），并从本段扣除。同一次耗时
+        // 记两处会让各段之和超过帧耗时，`unattributedMs()` 被 clamp 成 0，「段外」就消失了。
         $t = $prof ? \hrtime(true) : 0;
+        $beginNs = 0;
+        $presentNs = 0;
         $painted = false;
         try {
             // ① 录制本帧场景：主树 + 浮层，写进新 DisplayList（不碰表面）。
@@ -312,19 +325,24 @@ final class Frame
             $list = $recorder->displayList();
 
             // 背景模糊会采样已画像素（跨损伤边界），局部帧退化为整帧。
-            if (!$full && $list->containsOp(DisplayList::OP_BLUR_BACKDROP)) {
-                $full = true;
+            if ($fullReason === null && $list->containsOp(DisplayList::OP_BLUR_BACKDROP)) {
+                $fullReason = Pipeline::FULL_BACKDROP_BLUR;
             }
-            $region = $full ? DamageRegion::full() : $damage;
+            $region = $fullReason !== null ? DamageRegion::full() : $damage;
             $scene = new Scene($list, $region);
 
             // ② 开始帧（按损伤清底色）→ 按损伤裁剪重放场景。
+            $tb = $prof ? \hrtime(true) : 0;
             $canvas = $this->surface->beginFrame($timestampMs, $region);
+            if ($prof) {
+                $beginNs = \hrtime(true) - $tb;
+                SurfaceProfile::add(FrameStage::BEGIN_FRAME, $beginNs);
+            }
             $scene->replay($canvas);
 
-            // 登记最终损伤区给调试叠加读（afterPaint 里用）；放在重放成功之后，
-            // 半途抛错的帧不留下"像是画成了"的区域。
-            $this->pipeline->notePaintRegion($region);
+            // 登记最终损伤区与整帧原因给调试叠加读（afterPaint 里用）；放在重放成功之后，
+            // 半途抛错的帧不留下"像是画成了"的记录。
+            $this->pipeline->notePaintRegion($region, $fullReason);
 
             // ③ afterPaint：树与浮层画完、endFrame 之前，给应用级叠加一个口子
             // （焦点环：不侵入控件，一次覆盖全仓可聚焦点；调试叠加只上屏）。
@@ -342,7 +360,12 @@ final class Frame
 
             // 帧末自证：直接画路径没有录制侧的深度计数兜底。
             $canvas->assertFrameBalanced();
+            $tp = $prof ? \hrtime(true) : 0;
             $this->surface->endFrame();
+            if ($prof) {
+                $presentNs = \hrtime(true) - $tp;
+                SurfaceProfile::add(FrameStage::PRESENT, $presentNs);
+            }
             $this->painted = true;
             $painted = true;
         } catch (Throwable $e) {
@@ -364,7 +387,8 @@ final class Frame
         }
 
         if ($prof) {
-            SurfaceProfile::add(FrameStage::PAINT, \hrtime(true) - $t);
+            // 扣除式：异常路径只扣实际跑到的段（初值 0）；总和仍 ≤ 帧耗时，「段外」账才对得上。
+            SurfaceProfile::add(FrameStage::PAINT, \max(0, \hrtime(true) - $t - $beginNs - $presentNs));
         }
 
         return $painted;

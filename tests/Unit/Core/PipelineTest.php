@@ -88,6 +88,37 @@ final class PipelineTest extends TestCase
     }
 
     #[Test]
+    public function lastPaintFullReasonTracksWholeFrameAndClearsOnPartial(): void
+    {
+        $pipeline = new Pipeline();
+        self::assertNull($pipeline->lastPaintFullReason(), '还没画过时不能伪造整帧原因');
+
+        $pipeline->notePaintRegion(DamageRegion::full(), Pipeline::FULL_FIRST);
+        self::assertSame(Pipeline::FULL_FIRST, $pipeline->lastPaintFullReason(), '整帧原因必须原样可读');
+
+        $partial = DamageRegion::of(new Rect(10.0, 20.0, 30.0, 40.0));
+        $pipeline->notePaintRegion($partial);
+        self::assertNull($pipeline->lastPaintFullReason(), '局部帧要清掉上一帧的整帧原因（不能残留）');
+
+        $pipeline->notePaintRegion(DamageRegion::full(), Pipeline::FULL_BACKDROP_BLUR);
+        self::assertSame(Pipeline::FULL_BACKDROP_BLUR, $pipeline->lastPaintFullReason());
+
+        $reasons = [
+            Pipeline::FULL_FIRST,
+            Pipeline::FULL_LAYOUT,
+            Pipeline::FULL_UNSUPPORTED,
+            Pipeline::FULL_DAMAGE_EMPTY,
+            Pipeline::FULL_DAMAGE_FULL,
+            Pipeline::FULL_BACKDROP_BLUR,
+        ];
+        self::assertSame(
+            $reasons,
+            \array_values(\array_unique($reasons)),
+            '整帧原因 code 不能重名（devtools 按 code 映射人话）',
+        );
+    }
+
+    #[Test]
     public function testCloseRunsEachHookOnceAndOnlyOnce(): void
     {
         $pipeline = new Pipeline();

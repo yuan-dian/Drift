@@ -44,7 +44,7 @@ use Drift\Widget\Widget;
  * | 域 | 入口 |
  * |---|---|
  * | 内容与结构 | `buildRoot()` · `title()` · `root()` · `rootBox()` · `treeRoots()` · `treeRootOrigins()` |
- * | 生命周期与帧 | `attach()` · `frame()` · `repaintForResize()` · `willDestroy()` · `closeRequested()` · `exitRequested()` · `wantsFrame()` · `needsFrameImmediately()` · `nextDeadlineMs()` · `frameStats()` · `noteFrameCost()` · `lastTimestampMs()` · `lastInputMs()` |
+ * | 生命周期与帧 | `attach()` · `frame()` · `repaintForResize()` · `willDestroy()` · `closeRequested()` · `exitRequested()` · `wantsFrame()` · `needsFrameImmediately()` · `nextDeadlineMs()` · `frameStats()` · `frameBudgetMs()` · `noteFrameCost()` · `lastTimestampMs()` · `lastInputMs()` |
  * | 命令与输入 | `commands()` · `commandGates()` · `router()` · `register()` · `dispatch()` · `dispatchInput()` · `handleSystemEvent()` · `input()` · `accelerators()` · `drag()` · `focus()` · `requestFocus()` |
  * | 主题与环境 | `theme()` · `environment()` · `environmentValues()` · `setEnvironment()` · `clipboard()` · `metrics()` · `scope()` |
  * | 异步与定时 | `after()` · `cancelAfter()` · `taskHost()` · `submit()` · `submitWith()` · `http()` · `io()` |
@@ -700,6 +700,15 @@ abstract class Application implements ApplicationHost, FrameDriver
     public function frameStats(): FrameStats
     {
         return $this->shell->frameStats();
+    }
+
+    /**
+     * 当前帧预算（毫秒）：随窗口所在显示器的刷新率变化（未知或还没跑过帧时是 60Hz 的 16.7ms）。
+     * 与 `frameStats()` 同属帧事实；HUD、自适配策略读它，不自己假设 60fps。
+     */
+    public function frameBudgetMs(): float
+    {
+        return $this->shell->frameBudgetMs();
     }
 
     /** 记一次帧耗时。 */

@@ -422,7 +422,7 @@ final class Hud
      * 从帧的累计账里挑渲染段，翻成一行人话；没有值得显示的段就 null。
      *
      * 读 `stageNs`（Frame::run + 壳的累计账），不是 `stages`（壳记的执行段名）。
-     * 后者只有 pump*，而决定"这帧为什么贵"的 settle/layout/paint 全在前者里 ——
+     * 后者只有 pump*，而决定"这帧为什么贵"的 settle/layout/paint/present 全在前者里 ——
      * 按执行顺序取前三个非零段，屏幕上就会永远显示三行 0 的 pump 噪声。
      */
     public static function stageText(?FrameRecord $record): ?string
@@ -445,7 +445,7 @@ final class Hud
     }
 
     /**
-     * 段名 → 人话标签。硬编码三段的中文名是刻意的：这是**展示层的词汇表**，
+     * 段名 → 人话标签。硬编码的中文名是刻意的：这是**展示层的词汇表**，
      * 与 `FrameStage` 的唯一名字表一一对应，改段名时这里必须跟着改（lint 无此
      * 约束，故在注释里点明）；换成动态取 `FrameStage` 常量反而会把 `pumpIo`
      * 那种内部名直接漏到屏幕上。
@@ -453,6 +453,7 @@ final class Hud
     private const array COST_STAGES = [
         FrameStage::LAYOUT,
         FrameStage::PAINT,
+        FrameStage::PRESENT,
         FrameStage::SETTLE,
     ];
 
@@ -461,6 +462,7 @@ final class Hud
         return match ($name) {
             FrameStage::LAYOUT => '布局',
             FrameStage::PAINT => '绘制',
+            FrameStage::PRESENT => '呈现',
             FrameStage::SETTLE => '整理',
             default => $name,
         };

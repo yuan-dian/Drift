@@ -11,7 +11,8 @@ namespace Drift\Rendering;
  * ★ 用常量不用 enum：`SurfaceProfile::add()` 要收任意段名（测试用 probe），
  *   签名一放宽枚举的检查就没了；常量的防护是"拼错 = 未定义常量"，
  *   表自身完整性由 `FrameStageTest` 钉住。
- * ★ 住 `Rendering` 不住 `App`：表面三段在 Platform 侧计时，Platform 不依赖 App。
+ * ★ 住 `Rendering` 不住 `App`：段名表被 `Frame` / `AppShell` / `dev/bench` 共用，
+ *   放 `Rendering` 才不让 `Platform` 依赖 `App`。
  *
  * @api dev 量具入口（`dev/bench` 与各 probe 的段名从这里取）
  */
@@ -89,6 +90,18 @@ final class FrameStage
     public static function afterSettle(): array
     {
         return self::inGroup(self::AFTER);
+    }
+
+    /**
+     * 只计时、不参与顺序校验的四段（`layout` / `paint` / `beginFrame` / `present`）。
+     *
+     * 测试白名单从这里取，不在用例里手抄常量 —— 新增只计时段时只改表。
+     *
+     * @return list<string>
+     */
+    public static function timedOnly(): array
+    {
+        return self::TIMED_ONLY;
     }
 
     /** @return list<string> */

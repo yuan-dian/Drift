@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Drift\DevTools\Inspect;
 
 use Drift\App\Application;
+use Drift\Core\Pipeline;
 use Drift\DevTools\Debug\Recorder;
 use Drift\Geometry\DamageRegion;
 use Drift\Geometry\Rect;
@@ -23,7 +24,14 @@ use Drift\Theme\ThemeData;
  * 事件驱动的帧循环在静止时不画帧；live attach 的 `waitHintMs` 又会按 25ms 叫醒
  * 主循环（帧号照涨）。拿帧号/时间戳算 FPS，静止应用会显示一个被调试桥制造出来的
  * 假数字。能跨形态比较的只有帧**成本**：最近 `WINDOW` 帧的均值/最差值，落到
- * `Application::BUDGET_MS`（60fps）预算上，与 `Hud` 的耗时口径一致。
+ * 实际帧预算上（默认 60fps 的 `Application::BUDGET_MS`；`Inspector` 传
+ * `Application::frameBudgetMs()`，随窗口所在显示器的刷新率变化）。
+ *
+ * ## 为什么预算不能写死 16.7ms
+ *
+ * `FrameClock::advance()` 把当前周期写进 `FrameBudgetMeter`（120Hz=8.3ms、30Hz=33.3ms），
+ * 判超预算也按它。HUD 若固定用 `BUDGET_MS`，高刷屏少报、低刷屏多报 —— 同一批帧
+ * 在 HUD 与诊断里得出两个结论。
  *
  * ## 数据与绘制只有一份
  *
@@ -56,8 +64,10 @@ final class PerfHud
      * 这一帧性能 HUD 要展示的数值。
      *
      * `damage` = `null` 表示还没画过帧 / 没采集；否则是 `Frame` 定稿后的最终损伤区
-     * （`full=true` 时整屏，`rects` 为空）。`stage` 沿用 `Hud::stageText()` 的渲染
-     * 三段口径，不另造一套阶段名。
+     * （`full=true` 时整屏，`rects` 为空）。`stage` 沿用 `Hud::stageText()` 的渲染段
+     * 口径，不另造一套阶段名。`$budgetMs` 由调用方给实际帧预算（`Application::frameBudgetMs()`），
+     * 缺省/非法回退 60fps 的 `Application::BUDGET_MS`。`$fullReason` 是整帧退化原因
+     * （`Pipeline::FULL_*`），只在 `$damage` 为整幅时进回执（局部帧不带原因）。
      *
      * @return array{
      *     frame: int,
@@ -70,10 +80,18 @@ final class PerfHud
      *     rebuilt: int,
      *     stage: string|null,
      *     damage: null|array{full: bool, rects: list<array{x: float, y: float, w: float, h: float}>},
+     *     fullReason: string|null,
      * }
      */
-    public static function values(Recorder $recorder, ?DamageRegion $damage): array
-    {
+    public static function values(
+        Recorder $recorder,
+        ?DamageRegion $damage,
+        float $budgetMs = Application::BUDGET_MS,
+        ?string $fullReason = null,
+    ): array {
+        if (!\is_finite($budgetMs) || $budgetMs <= 0.0) {
+            $budgetMs = Application::BUDGET_MS;   // 坏值不把每帧都判成超预算
+        }
         $frames = \array_slice(\array_values($recorder->frames()), -self::WINDOW);
         $count = \count($frames);
         $sum = 0.0;
@@ -86,7 +104,7 @@ final class PerfHud
                 $worst = $record->costMs;
                 $worstFrame = $record->id;
             }
-            if ($record->costMs > Application::BUDGET_MS) {
+            if ($record->costMs > $budgetMs) {
                 ++$overBudget;
             }
         }
@@ -109,6 +127,9 @@ final class PerfHud
             $damageShape = ['full' => $damage->isFull(), 'rects' => $rects];
         }
 
+        // 原因只在整幅损伤时成立：局部帧即便调用方传了也丢掉（防错配）
+        $reason = $damage !== null && $damage->isFull() ? $fullReason : null;
+
         return [
             'frame' => $recorder->lastFrameId(),
             'window' => $count,
@@ -116,10 +137,11 @@ final class PerfHud
             'worstMs' => $worst,
             'worstFrame' => $worstFrame,
             'overBudget' => $overBudget,
-            'budgetMs' => Application::BUDGET_MS,
+            'budgetMs' => $budgetMs,
             'rebuilt' => $last === null ? 0 : \count($last->rebuilt),
             'stage' => $last === null ? null : Hud::stageText($last),
             'damage' => $damageShape,
+            'fullReason' => $reason,
         ];
     }
 
@@ -154,7 +176,10 @@ final class PerfHud
             $summary[] = (string) $values['stage'];
         }
         $lines[] = \implode(' · ', $summary);
-        $lines[] = self::damageLine($values['damage'] ?? null);
+        $lines[] = self::damageLine(
+            $values['damage'] ?? null,
+            isset($values['fullReason']) && \is_string($values['fullReason']) ? $values['fullReason'] : null,
+        );
 
         return $lines;
     }
@@ -224,13 +249,15 @@ final class PerfHud
     }
 
     /** @param mixed $damage `values()['damage']` */
-    private static function damageLine(mixed $damage): string
+    private static function damageLine(mixed $damage, ?string $fullReason = null): string
     {
         if (!\is_array($damage)) {
             return '损伤：未采集';
         }
         if (($damage['full'] ?? false) === true) {
-            return '损伤：整屏';
+            return $fullReason === null
+                ? '损伤：整屏'
+                : '损伤：整屏（' . self::fullReasonLabel($fullReason) . '）';
         }
 
         $rects = \is_array($damage['rects'] ?? null) ? $damage['rects'] : [];
@@ -253,6 +280,22 @@ final class PerfHud
             \count($rects),
             Label::size((float) ($largest['w'] ?? 0.0), (float) ($largest['h'] ?? 0.0)),
         );
+    }
+
+    /**
+     * 整帧退化原因 code → 人话；未知值原样显示（不吞，免得新原因变成"整屏"查无此因）。
+     */
+    private static function fullReasonLabel(string $reason): string
+    {
+        return match ($reason) {
+            Pipeline::FULL_FIRST => '首帧',
+            Pipeline::FULL_LAYOUT => '整树重排',
+            Pipeline::FULL_UNSUPPORTED => '表面不支持损伤',
+            Pipeline::FULL_DAMAGE_EMPTY => '无损伤登记',
+            Pipeline::FULL_DAMAGE_FULL => '损伤覆盖整幅',
+            Pipeline::FULL_BACKDROP_BLUR => '背景模糊',
+            default => $reason,
+        };
     }
 
     /** @param mixed $rect @return float */

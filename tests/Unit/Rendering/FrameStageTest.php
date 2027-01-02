@@ -197,6 +197,21 @@ final class FrameStageTest extends SmokeTestCase
     }
 
     /**
+     * ⑧ 只计时段名单：四段，与 `FrameStage` 常量同源（测试白名单取它，不手抄）。
+     */
+    public function testTimedOnlyIsTheFourTimedSegments(): void
+    {
+        $want = [FrameStage::LAYOUT, FrameStage::PAINT, FrameStage::BEGIN_FRAME, FrameStage::PRESENT];
+        check(
+            'FrameStage::timedOnly() 是四段（layout / paint / beginFrame / present）',
+            FrameStage::timedOnly() === $want,
+            '实得 ' . \implode(',', FrameStage::timedOnly()),
+        );
+
+        $this->flushChecks();
+    }
+
+    /**
      * @return list<string> 全部 public 段名常量的值
      */
     private static function declaredStages(): array
