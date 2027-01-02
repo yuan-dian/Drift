@@ -40,7 +40,7 @@ final class Pipeline
     /** 登记的损伤并集已覆盖整幅 */
     public const string FULL_DAMAGE_FULL = 'damage-full';
 
-    /** 场景含背景模糊（采样已画像素，跨损伤边界） */
+    /** 场景含背景模糊且定不了界（无法静态展开的层），只能整帧重画 */
     public const string FULL_BACKDROP_BLUR = 'backdrop-blur';
 
     /**

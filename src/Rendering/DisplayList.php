@@ -246,6 +246,190 @@ final class DisplayList
     }
 
     /**
+     * 背景模糊（`OP_BLUR_BACKDROP`）在根坐标系里的采样/输出矩形列表。
+     *
+     * 仅用于损伤判定：`null` = 存在**含背景模糊但无法静态展开**的层（自定义层等）
+     * ⇒ 调用方退回整帧；空数组 = 没有背景模糊。
+     * 不含模糊的 `OP_DRAW_LAYER`（合成位移 / 裁剪 / 不透明度 / 页面转场）直接跳过；
+     * 含模糊的内置层（画面 / 裁剪 / 不透明度 / 分组 / 变换）按各自坐标语义展开。
+     * 返回的是保守外接框（含 `3*sigma` 模糊采样光晕、不做裁剪交集），
+     * 比真实采样区域大不会漏画；sigma 是设备像素口径，按 3σ+1px 外扩。
+     *
+     * @return list<Rect>|null
+     */
+    public function backdropRects(): ?array
+    {
+        if (!$this->containsOp(self::OP_BLUR_BACKDROP)) {
+            return [];
+        }
+        $out = [];
+        $a = 1.0;
+        $b = 0.0;
+        $c = 0.0;
+        $d = 1.0;
+        $e = 0.0;
+        $f = 0.0;
+        /** @var list<array{float, float, float, float, float, float}> $stack */
+        $stack = [];
+        for ($i = 0, $n = $this->length; $i < $n; $i++) {
+            $base = $i * self::SLOTS;
+            $op = (int) $this->buffer[$base];
+            if ($op === self::OP_SAVE) {
+                $stack[] = [$a, $b, $c, $d, $e, $f];
+            } elseif ($op === self::OP_RESTORE) {
+                $saved = \array_pop($stack);
+                if ($saved !== null) {
+                    $a = (float) $saved[0];
+                    $b = (float) $saved[1];
+                    $c = (float) $saved[2];
+                    $d = (float) $saved[3];
+                    $e = (float) $saved[4];
+                    $f = (float) $saved[5];
+                }
+            } elseif ($op === self::OP_TRANSLATE) {
+                $dx = (float) $this->buffer[$base + 1];
+                $dy = (float) $this->buffer[$base + 2];
+                $e += $a * $dx + $c * $dy;
+                $f += $b * $dx + $d * $dy;
+            } elseif ($op === self::OP_TRANSFORM) {
+                $m = $this->buffer[$base + 1];
+                if ($m instanceof Matrix2D) {
+                    $ma = (float) $m->a;
+                    $mb = (float) $m->b;
+                    $mc = (float) $m->c;
+                    $md = (float) $m->d;
+                    $mtx = (float) $m->tx;
+                    $mty = (float) $m->ty;
+                    $na = $a * $ma + $c * $mb;
+                    $nb = $b * $ma + $d * $mb;
+                    $nc = $a * $mc + $c * $md;
+                    $nd = $b * $mc + $d * $md;
+                    $ne = $a * $mtx + $c * $mty + $e;
+                    $nf = $b * $mtx + $d * $mty + $f;
+                    $a = $na;
+                    $b = $nb;
+                    $c = $nc;
+                    $d = $nd;
+                    $e = $ne;
+                    $f = $nf;
+                }
+            } elseif ($op === self::OP_BLUR_BACKDROP) {
+                $rect = $this->buffer[$base + 2];
+                if ($rect instanceof Rect) {
+                    $bounds = self::unionBounds(null, $a, $b, $c, $d, $e, $f, $rect);
+                    $out[] = self::padBackdrop($bounds, (float) $this->buffer[$base + 1]);
+                }
+            } elseif ($op === self::OP_DRAW_LIST) {
+                $child = $this->buffer[$base + 1];
+                if ($child instanceof self && $child->containsOp(self::OP_BLUR_BACKDROP)) {
+                    $inner = $child->backdropRects();
+                    if ($inner === null) {
+                        return null;
+                    }
+                    foreach ($inner as $r) {
+                        $out[] = self::unionBounds(null, $a, $b, $c, $d, $e, $f, $r);
+                    }
+                }
+            } elseif ($op === self::OP_DRAW_LAYER) {
+                $layer = $this->buffer[$base + 1];
+                if (!$layer instanceof Layer) {
+                    return null;
+                }
+                // 与背景模糊无关的活层（合成位移 / 裁剪 / 不透明度）不参与定界 ——
+                // 否则页面上任意一个动画/裁剪兄弟都会把带模糊的局部帧拖回整帧。
+                if (!$layer->containsOp(self::OP_BLUR_BACKDROP)) {
+                    continue;
+                }
+                $inner = self::layerBackdropRects($layer);
+                if ($inner === null) {
+                    return null;
+                }
+                foreach ($inner as $r) {
+                    $out[] = self::unionBounds(null, $a, $b, $c, $d, $e, $f, $r);
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * 图层里背景模糊矩形（父坐标系）；`null` = 层含模糊但无法静态展开（自定义层等）。
+     *
+     * ★ 内置层按 replay 的坐标语义展开：裁剪 / 不透明度 / 裁剪路径不改坐标（不做
+     *   裁剪求交，保守取外接），分组拼接子层，变换层按 `offset → matrix → dx/dy`
+     *   折算（与 `TransformLayer::bounds()` 同序），画面层递归 `backdropRects()`。
+     *
+     * @return list<Rect>|null
+     */
+    private static function layerBackdropRects(Layer $layer, int $depth = 0): ?array
+    {
+        if ($depth > 32) {
+            return null;
+        }
+        if ($layer instanceof PictureLayer) {
+            return $layer->picture->backdropRects();
+        }
+        if ($layer instanceof ClipRectLayer || $layer instanceof OpacityLayer || $layer instanceof ClipPathLayer) {
+            return self::layerBackdropRects($layer->child, $depth + 1);
+        }
+        if ($layer instanceof GroupLayer) {
+            $out = [];
+            foreach ($layer->children as $child) {
+                $inner = self::layerBackdropRects($child, $depth + 1);
+                if ($inner === null) {
+                    return null;
+                }
+                foreach ($inner as $r) {
+                    $out[] = $r;
+                }
+            }
+
+            return $out;
+        }
+        if ($layer instanceof TransformLayer) {
+            $inner = self::layerBackdropRects($layer->child, $depth + 1);
+            if ($inner === null) {
+                return null;
+            }
+            $out = [];
+            foreach ($inner as $r) {
+                $t = $r;
+                if ($layer->offsetX !== 0.0 || $layer->offsetY !== 0.0) {
+                    $t = $t->translate($layer->offsetX, $layer->offsetY);
+                }
+                if ($layer->matrix !== null) {
+                    $t = $layer->matrix->applyRect($t);
+                }
+                if ($layer->dx !== 0.0 || $layer->dy !== 0.0) {
+                    $t = $t->translate($layer->dx, $layer->dy);
+                }
+                $out[] = $t;
+            }
+
+            return $out;
+        }
+
+        return null;
+    }
+
+    /**
+     * 背景模糊输出矩形外扩采样光晕（Skia `SkImageFilters::Blur` 的有限支撑约 3σ）。
+     * 损伤碰到模糊矩形时，光晕内的底色像素也会流进模糊输出 ⇒ 必须一同重放。
+     */
+    private static function padBackdrop(Rect $rect, float $sigma): Rect
+    {
+        $pad = \max(0.0, 3.0 * $sigma) + 1.0;
+
+        return Rect::fromLtrb(
+            $rect->left - $pad,
+            $rect->top - $pad,
+            $rect->right() + $pad,
+            $rect->bottom() + $pad,
+        );
+    }
+
+    /**
      * 是否自足：不含活层引用（`OP_DRAW_LAYER`，层属性会变）与背景采样
      * （`OP_BLUR_BACKDROP`，读画布已有像素）。只有自足的流才能按内容身份光栅缓存。
      *

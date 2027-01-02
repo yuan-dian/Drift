@@ -407,27 +407,67 @@ final class TimeViewTest extends SmokeTestCase
         return null;
     }
 
-    /** 时列里有没有这个钟点（按"标签 == 两位补零"判定，避开分列同名的撞车） */
+    /** 时列里有没有这个钟点（只算视口内可见格；缓冲带 overscan 会多造视口外的格） */
     private function hasHourLabel(Element $root, int $hour): bool
     {
         $label = \str_pad((string) $hour, 2, '0', STR_PAD_LEFT);
 
-        return $this->buttonLabeled($root, $label) !== null;
+        return \in_array($label, $this->visibleHourLabels($root), true);
     }
 
-    /** 时列第一格（x 最小那一列里 y 最小的按钮） */
+    /** 时列第一格（视口内可见的最小 y；默认缓冲带会多造上下各几行，不能按"已造的首格"算） */
     private function firstHourLabel(Element $root): string
     {
-        $first = null;
+        $labels = $this->visibleHourLabels($root);
+
+        return $labels[0] ?? '(none)';
+    }
+
+    /**
+     * 时列视口内可见的格子标签（按 y 从上到下）。
+     *
+     * @return list<string>
+     */
+    private function visibleHourLabels(Element $root): array
+    {
+        // 找 x 最小的那一列滚动视口（时列）的绝对矩形
+        $viewport = null;
+        $walk = function (Element $el) use (&$walk, &$viewport): void {
+            $box = $el->effectiveBox();
+            if ($box instanceof RenderScrollView && $box->size() !== null) {
+                [$x, $y] = boxOrigin($box);
+                $size = $box->size();
+                if ($viewport === null || $x < $viewport[0]) {
+                    $viewport = [$x, $y, $size->width, $size->height];
+                }
+            }
+            $el->visitChildren($walk);
+        };
+        $walk($root);
+        if ($viewport === null) {
+            return [];
+        }
+        [$vx, $vy, $vw, $vh] = $viewport;
+
+        $visible = [];
         foreach ($this->cells($root) as $cell) {
-            if ($cell[1] > 0.5) {
-                continue;   // 只在第一列（x = 0）里找
+            [$button, $x, $y] = $cell;
+            if ($x < $vx - 0.5 || $x >= $vx + $vw) {
+                continue;
             }
-            if ($first === null || $cell[2] < $first[2]) {
-                $first = $cell;
+            // 格子上沿落在视口内才算可见（缓冲带里的上下格 y 在视口外）
+            if ($y < $vy - 0.5 || $y >= $vy + $vh - 0.5) {
+                continue;
             }
+            $visible[] = [$y, $button->label()];
+        }
+        \usort($visible, static fn(array $a, array $b): int => $a[0] <=> $b[0]);
+
+        $labels = [];
+        foreach ($visible as [$y, $label]) {
+            $labels[] = $label;
         }
 
-        return $first === null ? '(none)' : $first[0]->label();
+        return $labels;
     }
 }

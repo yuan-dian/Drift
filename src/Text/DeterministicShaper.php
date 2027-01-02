@@ -44,6 +44,25 @@ final class DeterministicShaper implements TextShaper
             );
         }
         $chain = $collection->resolve($style->family, $style->weight, $style->slant, $style->width, $style->variations);
+        if ($text === '') {
+            return [];
+        }
+        // 简单单 run 快路（A323）：纯 ASCII 可打印字符 + 汉字/中文标点、LTR、首面全覆盖
+        // ⇒ 跳过字素分组 / bidi / 脚本分段 / 逐簇选面，直接整段送整形端口。
+        // 覆盖不到、混合脚本、RTL、控制符、组合字素一律回通用路径。
+        // ★ 调用方传了段落级 bidi（富文本 `layoutSpans()`）时不能忽略它：只有段落级别与
+        //   所有码位级别都为 0 才等价于「无 bidi 的纯 LTR」；RTL 段落里拉丁 span 的
+        //   level 是 2，快路给 0 会让 `visualRuns()` 的 L2 反转排错序。
+        if (
+            $style->direction === TextDirection::Ltr
+            && $this->shaping !== null
+            && self::bidiIsPlainLtr($bidi)
+        ) {
+            $fast = $this->shapeSimpleLtr($text, $style, $chain);
+            if ($fast !== null) {
+                return $fast;
+            }
+        }
         if ($bidi === null) {
             $bidi = BidiResolver::resolve($text, $style->direction);
         }
@@ -144,6 +163,215 @@ final class DeterministicShaper implements TextShaper
         }
 
         return $runs;
+    }
+
+    /**
+     * 段落 bidi 是否「纯 LTR 全 0 级」：`null`（还没解析）或段落级别 0 且每码位 level 0。
+     * 有任一非 0 级 ⇒ 快路不可用（快路产出的 run level 恒 0，与通用路径不等价）。
+     */
+    private static function bidiIsPlainLtr(?BidiResult $bidi): bool
+    {
+        if ($bidi === null) {
+            return true;
+        }
+        if ($bidi->paragraphLevel !== 0) {
+            return false;
+        }
+        foreach ($bidi->levels as $level) {
+            if ($level !== 0) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * 简单单 run 快路：ASCII 可打印字符 + 汉字（U+4E00–9FFF）/ 中文标点（U+3000–303F，
+     * 排除组合音调符 U+302A–302F）、LTR 且段落 bidi 全 0 级、链首面覆盖全部字符、
+     * 整形端口可用。返回 `null` ⇒ 交通用路径。
+     *
+     * ★ 与通用路径**逐字节等价**：通用路径下这些字符全是单码位字素、bidi level 0、
+     *   单一脚本（有汉字 ⇒ Hani；仅 ASCII 有字母 ⇒ Latn；纯数字/标点 ⇒ null），
+     *   首面全覆盖 ⇒ 只有一个 run（level 0、face = chain[0]）；端口请求参数、Glyph
+     *   字段（cluster 区间 / 码位归属 / 缩放）与 buildRun + shapeWithPort 同式。
+     * ★ 不进快路的：ASCII 字母与汉字混排（要按 script 切 run）、RTL、控制符 /
+     *   换行 / 组合字素（含 U+302A–302F）、非上述码位、首面覆盖不全（回退可能切多 run）、
+     *   无端口、传入非零 bidi 级别（RTL 段落里的 span）。
+     *
+     * @param list<FontFace> $chain
+     * @return list<GlyphRun>|null
+     */
+    private function shapeSimpleLtr(string $text, TextStyle $style, array $chain): ?array
+    {
+        $len = \strlen($text);
+        $hasHan = false;
+        $hasLetter = false;
+        $i = 0;
+        while ($i < $len) {
+            $b = \ord($text[$i]);
+            if ($b < 0x80) {
+                if ($b < 0x20 || $b === 0x7F) {
+                    return null;
+                }
+                if (($b >= 0x41 && $b <= 0x5A) || ($b >= 0x61 && $b <= 0x7A)) {
+                    $hasLetter = true;
+                }
+                ++$i;
+                continue;
+            }
+            if ($b < 0xE0 || $b > 0xEF || $i + 2 >= $len) {
+                return null;
+            }
+            $b1 = \ord($text[$i + 1]);
+            $b2 = \ord($text[$i + 2]);
+            if (($b1 & 0xC0) !== 0x80 || ($b2 & 0xC0) !== 0x80) {
+                return null;
+            }
+            $cp = (($b & 0x0F) << 12) | (($b1 & 0x3F) << 6) | ($b2 & 0x3F);
+            if ($cp >= 0x4E00 && $cp <= 0x9FFF) {
+                $hasHan = true;
+                $i += 3;
+                continue;
+            }
+            if ($cp >= 0x3000 && $cp <= 0x303F) {
+                // 302A–302F 是组合音调符（Mn/Mc），与基字构成一个字素簇 ⇒ 不是单码位字素
+                if ($cp >= 0x302A && $cp <= 0x302F) {
+                    return null;
+                }
+                $i += 3;
+                continue;
+            }
+            return null;
+        }
+        if ($hasHan && $hasLetter) {
+            return null;
+        }
+        $script = $hasHan ? 'Hani' : ($hasLetter ? 'Latn' : null);
+
+        $face = $chain[0] ?? null;
+        if ($face === null) {
+            return null;
+        }
+        $fontKey = $face->fontKey();
+        if (!\str_starts_with($fontKey, 'ttf:')) {
+            return null;
+        }
+        $upem = $face->unitsPerEm();
+        if ($upem <= 0) {
+            return null;
+        }
+        if (!$this->simpleFaceCovers($face, $text)) {
+            return null;
+        }
+
+        $shaped = $this->shaping->shape(new ShapeRequest(
+            $fontKey,
+            $text,
+            0,
+            $len,
+            TextDirection::Ltr,
+            $style->features,
+            $script,
+        ));
+        $count = \count($shaped);
+        if ($count === 0) {
+            return null;
+        }
+        if ($shaped[0]->cluster < 0 || $shaped[$count - 1]->cluster >= $len) {
+            return null;
+        }
+
+        $ends = [];
+        $next = $len;
+        for ($k = $count - 1; $k >= 0; --$k) {
+            $cluster = $shaped[$k]->cluster;
+            $ends[$k] = $next;
+            if ($k > 0 && $shaped[$k - 1]->cluster < $cluster) {
+                $next = $cluster;
+            }
+        }
+
+        $scale = $style->size / (float) $upem;
+        $letterSpacing = $style->letterSpacing;
+        $glyphs = [];
+        $width = 0.0;
+        for ($k = 0; $k < $count; ++$k) {
+            $g = $shaped[$k];
+            $cp = self::simpleCodepointAt($text, $g->cluster);
+            if ($cp < 0) {
+                return null;
+            }
+            $advance = $g->advance * $scale;
+            $glyphs[] = new Glyph(
+                $cp,
+                $g->glyphId,
+                $advance,
+                $g->offsetX * $scale,
+                $g->offsetY * $scale,
+                $g->cluster,
+                $ends[$k],
+            );
+            $width += $advance + $letterSpacing;
+        }
+
+        return [new GlyphRun($glyphs, $face, $style, $width, 0, $len, -1, '', false, -1, 0)];
+    }
+
+    /**
+     * 快路的字符覆盖检查：链首面含文本里每个字符（按码位去重，避免长串重复查）。
+     */
+    private function simpleFaceCovers(FontFace $face, string $text): bool
+    {
+        $len = \strlen($text);
+        $i = 0;
+        $seen = [];
+        while ($i < $len) {
+            $b = \ord($text[$i]);
+            if ($b < 0x80) {
+                $cp = $b;
+                ++$i;
+            } else {
+                $cp = (($b & 0x0F) << 12)
+                    | ((\ord($text[$i + 1]) & 0x3F) << 6)
+                    | (\ord($text[$i + 2]) & 0x3F);
+                $i += 3;
+            }
+            if (isset($seen[$cp])) {
+                continue;
+            }
+            $seen[$cp] = true;
+            if (!$face->hasGlyph($cp)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** 快路的码位解码：只有字节落在码位起点才返回码位，否则 -1（交通用路径） */
+    private static function simpleCodepointAt(string $text, int $offset): int
+    {
+        if ($offset < 0 || $offset >= \strlen($text)) {
+            return -1;
+        }
+        $b = \ord($text[$offset]);
+        if ($b < 0x80) {
+            return ($b >= 0x20 && $b !== 0x7F) ? $b : -1;
+        }
+        if ($b < 0xE0 || $b > 0xEF) {
+            return -1;   // 快路里只有 3 字节汉字 / 中文标点
+        }
+        $b1 = \ord($text[$offset + 1] ?? '');
+        $b2 = \ord($text[$offset + 2] ?? '');
+        if (($b1 & 0xC0) !== 0x80 || ($b2 & 0xC0) !== 0x80) {
+            return -1;
+        }
+        $cp = (($b & 0x0F) << 12) | (($b1 & 0x3F) << 6) | ($b2 & 0x3F);
+        $inRange = ($cp >= 0x4E00 && $cp <= 0x9FFF)
+            || ($cp >= 0x3000 && $cp <= 0x303F && ($cp < 0x302A || $cp > 0x302F));
+
+        return $inRange ? $cp : -1;
     }
 
     /**

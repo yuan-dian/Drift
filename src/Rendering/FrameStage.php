@@ -34,7 +34,7 @@ final class FrameStage
     public const string LAYOUT = 'layout';
     public const string PAINT = 'paint';
 
-    /** `Platform` 侧的表面三段 */
+    /** `Frame::run()` 在表面首尾帧处计时（与 `layout` / `paint` 同属只计时段） */
     public const string BEGIN_FRAME = 'beginFrame';
     public const string PRESENT = 'present';
 

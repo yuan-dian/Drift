@@ -229,13 +229,9 @@ function drift_skia_draw_image(
  * `$argb` 阴影色（alpha = 浓度）；`$radius` 被投影形状圆角；`$dx,$dy` 偏移；
  * `$blur` 模糊半径（0 ⇒ 硬边）。
  *
- * ★ `$blur > 0` 走**遮罩缓存**：模糊结果只是 `(w,h,radius,blur,argb)` 的函数，
- *   每帧重算一次完整高斯模糊纯属重复劳动（真机量到 8 次/帧 1.5ms，占 paint 段 33%）。
- *   缓存的是**已着色的 premul 图像**，绘制时就是一次 blit ⇒ 视觉等价：实测全窗
- *   最大通道差 1/255，只落在模糊尾巴上。
- * ★ 探针开关 `DRIFT_NO_SHADOW_CACHE=1` 退回不缓存的画法 —— 量前后对照要用
- *   **同一份二进制**，否则机器状态漂移会冒充优化收益。
- * ★ 离屏表面建不出来（尺寸/内存极端）时按老路画，不丢阴影。
+ * ★ 软阴影**直画**（`drawPath` + `SkMaskFilter::MakeBlur`），不缓存：当前机器实测
+ *   缓存命中反而更慢（9 次小模糊阴影：直画 2.7ms/帧，缓存 blit 8.3ms/帧），见 A319。
+ *   硬边（`$blur=0`）直接填充圆角矩形，不进模糊路径。
  */
 function drift_skia_draw_shadow(
     int $canvas,

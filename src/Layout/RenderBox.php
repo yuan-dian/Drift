@@ -272,22 +272,32 @@ abstract class RenderBox extends RenderObject
      * 改位置 ⇒ **必须标重绘**。
      * ★ 收口在本字段的写入点：调用方有十几处，让每个调用方记得标脏 ⇒ 漏一处就是
      *   "位置变了但画面不动"（静默）。
+     * ★ `$trackDamage = false` 只给滚动容器用：整块内容平移时损伤就是它的视口矩形
+     *   （由容器自己登记一次），不必对整棵子树逐盒扫两次外接框（A320）。
      */
-    protected function setOffset(float $x, float $y): void
+    protected function setOffset(float $x, float $y, bool $trackDamage = true): void
     {
         if ($this->offsetX === $x && $this->offsetY === $y) {
             return;
         }
 
         $pipeline = $this->pipeline();
-        $track = !$pipeline->damageIsFull();
-        $old = $track ? self::subtreeWindowRect($this) : null;
+        $track = $trackDamage && !$pipeline->damageIsFull();
+        $old = null;
+        if ($track) {
+            $old = self::subtreeWindowRect($this);
+            if ($old === null) {
+                // 定不了界（>256 盒 / 遇浮层根）⇒ 记整帧就够，别再扫一遍新位置
+                $pipeline->noteFullDamage();
+                $track = false;
+            }
+        }
         $this->offsetX = $x;
         $this->offsetY = $y;
 
         if ($track) {
             $new = self::subtreeWindowRect($this);
-            if ($old === null || $new === null) {
+            if ($new === null) {
                 $pipeline->noteFullDamage();
             } else {
                 $this->noteDamageRect($old);
@@ -1434,8 +1444,8 @@ abstract class RenderBox extends RenderObject
         return 0.0;
     }
 
-    /** @internal 损伤登记：null = 无法定界 ⇒ 整帧；空框忽略；外扩 1px 吸收量化/抗锯齿 */
-    private function noteDamageRect(?Rect $rect): void
+    /** @internal 损伤登记：null = 无法定界 ⇒ 整帧；空框忽略；外扩 1px 吸收量化/抗锯齿（子类滚动容器也调） */
+    protected function noteDamageRect(?Rect $rect): void
     {
         if ($rect === null) {
             $this->pipeline()->noteFullDamage();
@@ -1526,6 +1536,10 @@ abstract class RenderBox extends RenderObject
         if ($rect === null) {
             return null;
         }
+        // 自己裁剪内容 ⇒ 后代画不出自己的外接框之外，不必往下扫
+        if ($box->clipsContent()) {
+            return $rect;
+        }
         $stack = [];
         for ($i = 0; $i < $box->childCount(); $i++) {
             $c = $box->childAt($i);
@@ -1544,6 +1558,10 @@ abstract class RenderBox extends RenderObject
                 return null;
             }
             $rect = $rect->union($r);
+            // 同 `windowRectOf` 的裁剪语义：裁剪盒之外的后代不可见，子树到此为止
+            if ($node->clipsContent()) {
+                continue;
+            }
             for ($i = 0; $i < $node->childCount(); $i++) {
                 $c = $node->childAt($i);
                 if ($c instanceof self) {

@@ -126,7 +126,7 @@ SplitView::make($this->sidebar(), $this->content())
 
 滚动条偏移是"就地更新"，不走重建也不走重排：`ScrollBarHost::setScrollOffset(Axis, float)` 就地改偏移并返回**夹过的**实际值，`applyScrollOffsets()` 把偏移写到子盒的 `offset` 上。只改 State 字段不落子盒 offset，画面会停在旧位置甚至整段 paint 被跳过；借 `markNeedsLayout()` 让它生效则会重排整棵树。State 持有偏移作为权威，推给盒之后要回写盒夹过的值，否则增量长期大于上限，真机表现是"滚轮转了画面不动"。
 
-内容长度变化必然伴随 State 标脏重建，走完整 layout；只有滚动不必重建。虚拟化窗口就是在这种形状下守住的：`LazyListState` 记下上一帧窗口的内容坐标范围 `[windowStart, windowEnd)`，滚动时判"窗还盖不盖得住视口"，盖不住才 `markDirty()`。`overscan()` / `cacheExtent()` 是两端缓冲带，不是可选优化——没有它，偏移动一像素窗口就变，重建收益当场归零。列宽可变的表用纯函数 `ExtentWindow::visible()` 求可见窗口。
+内容长度变化必然伴随 State 标脏重建，走完整 layout；只有滚动不必重建。虚拟化窗口就是在这种形状下守住的：`LazyListState` 记下上一帧窗口的内容坐标范围 `[windowStart, windowEnd)`，滚动时判"窗还盖不盖得住视口"，盖不住才 `markDirty()`。`overscan()` / `cacheExtent()` 是两端缓冲带，不是可选优化——没有它，偏移动一像素窗口就变，重建收益当场归零；两者的默认值都是 200px（`overscan(0)` / `cacheExtent(0)` 可关掉缓冲带、换最小节点数）。列宽可变的表用纯函数 `ExtentWindow::visible()` 求可见窗口。
 
 滚轮三条入口按语义分：`scrollBy(Δ)` 立即改，`scrollByAxis(轴, Δ)` 立即且带轴判定（thumb 拖动要 1:1 跟手），`glideByAxis(轴, Δ)` 把一次增量摊成若干帧。动画 = 把大增量拆成小增量再交给现成的 `scrollBy()`，夹取、换窗、锚点都只写一份。
 

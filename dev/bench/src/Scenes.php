@@ -228,6 +228,8 @@ final class SceneWallpaperState extends State
  * ★ 文件开关：`build/scenes.on` 的内容是场景名（`anim4k` / `scroll` / `backdrop` /
  *   `multi` / 空 = 全部）。AOT 产物无 stdout，结果写 `build/bench-scenes-<场景>.txt`
  *   与 `.json`。
+ * ★ 每帧计时覆盖「状态推进/滚动输入 + frame()」：`advance()` / `scrollBy()` 在
+ *   计时区间内（与 M3 滚动档同口径；放区间外会把滚动成本藏掉，A320）。
  * ★ 量**端到端**每帧成本（p50 / p95 / max / mean）与 R1 后可观测的段分摊
  *   （beginFrame / present / paint / layout / settle），并记整帧退化原因分布
  *   （`Pipeline::lastPaintFullReason()`；`local` = 局部帧）。present 占比 = present
@@ -351,11 +353,11 @@ final class Scenes
                 $reasons = [];
                 $skipped = 0;
             }
-            $state->advance();
-            $app->requestPaint();
             $skipBefore = $app->pipeline()->paintSkipCount();
             $ts = (float) ($i + 1) * 16.6667;
             $t0 = \hrtime(true);
+            $state->advance();
+            $app->requestPaint();
             $app->frame($ts, $constraints);
             $t1 = \hrtime(true);
             if ($i >= self::WARMUP) {
@@ -428,10 +430,11 @@ final class Scenes
                 $reasons = [];
                 $skipped = 0;
             }
-            $state->scrollBy(24.0);
             $skipBefore = $app->pipeline()->paintSkipCount();
             $ts = (float) ($i + 1) * 16.6667;
             $t0 = \hrtime(true);
+            // 滚动输入计入帧成本（与 M3 / TableFrame 同口径）：它发生在输入之后、帧末之前
+            $state->scrollBy(24.0);
             $app->frame($ts, $constraints);
             $t1 = \hrtime(true);
             if ($i >= self::WARMUP) {
@@ -447,7 +450,7 @@ final class Scenes
 
         return self::report(
             'scroll',
-            '长列表滚动（LazyColumn 10000 行 × 44px，每帧 scrollBy 24px）',
+            '长列表滚动（LazyColumn 10000 行 × 44px，每帧 scrollBy 24px；帧成本含滚动输入）',
             1200,
             800,
             1,
@@ -465,8 +468,8 @@ final class Scenes
      * 场景 3：模态 BackdropFilter（1920×1080 壁纸 + 居中模态内的 18px 毛玻璃面板）。
      *
      * ★ 每帧改壁纸左上角的一个小计数文本（小损伤，不调 `requestPaint`）——
-     *   这样走的是 `Frame::run` 的 backdrop 分支：损伤非整屏但 DisplayList 含
-     *   `OP_BLUR_BACKDROP` ⇒ 整帧退化为 `backdrop-blur`。
+     *   验证 `Frame::run` 的 backdrop 分支：只有损伤碰到模糊矩形+3σ 光晕才并入该矩形，
+     *   仍是局部帧（`local`；A324 起，以前一律整帧退化 `backdrop-blur`）。
      *
      * @return list<string>
      */
@@ -514,10 +517,10 @@ final class Scenes
                 $reasons = [];
                 $skipped = 0;
             }
-            $wall->advance();
             $skipBefore = $app->pipeline()->paintSkipCount();
             $ts = (float) ($i + 1) * 16.6667;
             $t0 = \hrtime(true);
+            $wall->advance();
             $app->frame($ts, $constraints);
             $t1 = \hrtime(true);
             if ($i >= self::WARMUP) {
@@ -533,7 +536,7 @@ final class Scenes
 
         return self::report(
             'backdrop',
-            '模态 BackdropFilter（1920×1080 壁纸 + 420×面板 sigma 18，每帧改背景小计数 → 小损伤触发 backdrop 退化）',
+            '模态 BackdropFilter（1920×1080 壁纸 + 420×面板 sigma 18，每帧改背景小计数 → 局部损伤并入模糊矩形）',
             1920,
             1080,
             1,
@@ -597,14 +600,14 @@ final class Scenes
                 $reasons = [];
                 $skipped = 0;
             }
-            $stateA->advance();
-            $stateB->advance();
-            $appA->requestPaint();
-            $appB->requestPaint();
             $skipA = $appA->pipeline()->paintSkipCount();
             $skipB = $appB->pipeline()->paintSkipCount();
             $ts = (float) ($i + 1) * 16.6667;
             $t0 = \hrtime(true);
+            $stateA->advance();
+            $stateB->advance();
+            $appA->requestPaint();
+            $appB->requestPaint();
             $appA->frame($ts, $constraintsA);
             $appB->frame($ts, $constraintsB);
             $t1 = \hrtime(true);

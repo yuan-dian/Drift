@@ -104,7 +104,7 @@ final class LazyFixtures
      * ★ 行高 40 + 视口 240 ⇒ 6 行/窗；滚到 4000 时顶部是第 100 行（4000/40），
      *   "删掉第 1 行 ⇒ 3960" 这个减法才有唯一的正确值。
      */
-    public static function keyed(array $items, bool $withKey): LazyColumn
+    public static function keyed(array $items, bool $withKey, ?float $overscan = 0.0): LazyColumn
     {
         $widget = LazyColumn::make(40.0)->items(
             $items,
@@ -112,6 +112,11 @@ final class LazyFixtures
         );
         if ($withKey) {
             $widget->keyOf(static fn(int $i): string => 'k' . $i);
+        }
+        // 锚点/坐标数学按「6 行/窗」的整窗几何断言 ⇒ 默认钉 overscan 0；
+        // 传 null 才用产品默认缓冲带（`LazyListTest` 的缓冲带用例走 null）。
+        if ($overscan !== null) {
+            $widget->overscan($overscan);
         }
 
         return $widget;

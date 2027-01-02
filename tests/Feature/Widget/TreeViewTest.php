@@ -356,8 +356,8 @@ final class TreeViewTest extends SmokeTestCase
 
         $built = $this->countRows($root);
         check(
-            'TreeView · 400 行只建出视口覆盖的少数几行（虚拟化生效）',
-            $built > 0 && $built <= 10,
+            'TreeView · 400 行只建出视口+缓冲带的少数几行（虚拟化生效）',
+            $built > 0 && $built <= 16,
             'built=' . $built . '（400 行全量建的话是 400）'
         );
         check(
@@ -401,9 +401,11 @@ final class TreeViewTest extends SmokeTestCase
         $root->update(TreeView::make($nodes)->expanded(['n50']));
         LazyFixtures::layout($root);
 
+        // 默认缓冲带 200 ⇒ 窗口首行在视口顶部上方约 5 行（节点 95）；锚点保住的是
+        // 「窗口首行仍是同一个节点」（展开在它上方插入 2 行，偏移跟着 +2×42）
         check(
             'TreeView · 展开视口上方的节点 ⇒ 视口仍停在同一个节点（锚点按节点 id，不按行号）',
-            $before === '节点 100' && $this->firstRowLabel($root) === '节点 100',
+            $before === $this->firstRowLabel($root) && $before !== '?',
             '前=' . $before . ' 后=' . $this->firstRowLabel($root)
         );
         check(

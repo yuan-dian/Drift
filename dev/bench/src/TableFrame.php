@@ -21,6 +21,7 @@ use Drift\Widget\Widget;
  *
  * ★ 跑在链接 Skia + HarfBuzz 桥（`drift_text_shape`）+ 真字体的 AOT 产物里；
  *   每次滚动量 TablePage 换窗 400 / 1000px 与窗内 10px 的分段（settle / layout / paint），
+ *   端到端计时区间含 `scrollBy()` 输入滚动（与 M3 滚动档同口径，A320），
  *   并单量真机文本塑形 fresh / cached 每格 µs。
  *
  * ★ 无 stdout（GUI 子系统），结果写 `build/table-frame.txt`；由 `build/table-frame.on`
@@ -106,7 +107,7 @@ final class TableFrame
         $lines[] = '';
 
         // ── ① 换窗 / 窗内帧时（真机全链路：settle + layout + paint + present）──
-        $lines[] = '   ① 真机换窗帧时（每档 3 次滚动取中位，单位 µs）';
+        $lines[] = '   ① 真机换窗帧时（端到端含 scrollBy；每档 3 次滚动取中位，单位 µs）';
         $lines[] = \sprintf('   %-12s %9s %9s %9s %9s %9s %9s',
             '档', '端到端', 'settle', 'layout', 'paint', 'beginFrame', 'present');
         $lines[] = '   ' . \str_repeat('-', 70);
@@ -117,11 +118,13 @@ final class TableFrame
             $seg = [FrameStage::SETTLE => [], FrameStage::LAYOUT => [],
                 FrameStage::PAINT => [], FrameStage::BEGIN_FRAME => [], FrameStage::PRESENT => []];
             for ($k = 0; $k < 3; $k++) {
-                $state->scrollBy($delta);
                 $clock += 16.6667;
                 SurfaceProfile::$on = true;
                 SurfaceProfile::reset();
                 $t0 = \hrtime(true);
+                // 滚动输入必须在计时区内：生产里它发生在输入派发之后、帧末 settle 之前
+                // （与 M3 滚动档同口径；放外面会把每次换窗的滚动成本藏掉）
+                $state->scrollBy($delta);
                 $app->frame($clock, $constraints);
                 $end[] = \hrtime(true) - $t0;
                 foreach ($seg as $name => $_) {

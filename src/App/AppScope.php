@@ -17,7 +17,9 @@ use Drift\Platform\Tray;
 use Drift\Text\DeterministicFontManager;
 use Drift\Text\DeterministicMetricsProvider;
 use Drift\Text\DeterministicShaper;
+use Drift\Text\FontCollection;
 use Drift\Text\FontLocator;
+use Drift\Text\LazyFontCollection;
 use Drift\Text\NativeTextShaping;
 use Drift\Text\TextMetricsProvider;
 use Drift\Text\TtfFace;
@@ -178,21 +180,9 @@ final class AppScope
                 ++$registered;
             }
         }
-        // 枚举全部字体面（含 TTC）：按字体自带家族名注册，供 named 家族与样式匹配；
-        // 彩色字体（emoji）另挂全局回退链 —— 任何家族缺字都落到它
-        foreach (FontLocator::faceFiles($exeDir) as [$fontPath, $faceIndex]) {
-            $ttf = TtfFace::fromFile($fontPath, [$latin, $cjk], null, $faceIndex);
-            if ($ttf !== null) {
-                $manager->registerFace($ttf);
-                if ($ttf->colorFormat() !== null) {
-                    $manager->registerFallback($ttf);
-                }
-                ++$registered;
-            }
-        }
         if ($registered === 0) {
             Errors::report(
-                '没有可用的真实字体文件（包内 fonts/ 与系统字体都没命中）⇒ 文本退回内置位图面，Skia 后端不绘制位图面字形',
+                '没有可用的真实字体文件（包内 fonts/ 与常见系统字体都没命中）⇒ 文本先用内置位图面，缺字时再按需枚举系统字体',
                 Errors::DIAGNOSTIC,
             );
         }
@@ -200,8 +190,29 @@ final class AppScope
         $manager->registerFace($latin);
         $manager->registerFace($cjk);
 
+        // 系统字体面（含 TTC）不在这里同步扫：按字体自带家族名注册供命名家族与样式匹配，
+        // 彩色字体（emoji）另挂全局回退链。首次需要命名家族或缺字时才枚举（A322）；
+        // 启动时扫全系统字体在本机实测 ~300ms（341 face），是首帧 attach 的大头。
+        $base = $manager->collection();
+        $collection = new LazyFontCollection(
+            static fn(): FontCollection => $base,
+            static function () use ($manager, $exeDir, $latin, $cjk): FontCollection {
+                foreach (FontLocator::faceFiles($exeDir) as [$fontPath, $faceIndex]) {
+                    $ttf = TtfFace::fromFile($fontPath, [$latin, $cjk], null, $faceIndex);
+                    if ($ttf !== null) {
+                        $manager->registerFace($ttf);
+                        if ($ttf->colorFormat() !== null) {
+                            $manager->registerFallback($ttf);
+                        }
+                    }
+                }
+
+                return $manager->collection();
+            },
+        );
+
         $this->metrics = new DeterministicMetricsProvider(
-            $manager->collection(),
+            $collection,
             \function_exists('drift_text_shape')
                 ? new DeterministicShaper(new NativeTextShaping())
                 : new DeterministicShaper(),

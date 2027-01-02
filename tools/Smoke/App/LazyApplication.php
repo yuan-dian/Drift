@@ -49,14 +49,16 @@ final class LazyApplication extends Application
             $rows[] = $i;
         }
 
+        // 这两个夹具钉的是「窗口只造视口覆盖的 10 行 + sliceOrigin 坐标链」的整窗几何
+        // ⇒ 显式关掉产品默认缓冲带（overscan 200 会多造上下各 10 行、sliceOrigin 变 0）。
         if ($this->vertical) {
-            return LazyColumn::make(self::EXTENT)->items(
+            return LazyColumn::make(self::EXTENT)->overscan(0.0)->items(
                 $rows,
                 static fn(int $i): Widget => Text::make('row ' . $i),
             );
         }
 
-        return LazyRow::make(self::EXTENT)->items(
+        return LazyRow::make(self::EXTENT)->overscan(0.0)->items(
             $rows,
             static fn(int $i): Widget => Text::make('col ' . $i),
         );

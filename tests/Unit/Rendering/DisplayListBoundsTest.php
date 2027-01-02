@@ -6,10 +6,12 @@ namespace Drift\Dev\Tests\Unit\Rendering;
 use Drift\Dev\Tests\Support\SmokeTestCase;
 use Drift\Geometry\Matrix2D;
 use Drift\Geometry\Rect;
+use Drift\Rendering\Canvas;
 use Drift\Rendering\ClipRectLayer;
 use Drift\Rendering\Color;
 use Drift\Rendering\DisplayList;
 use Drift\Rendering\GroupLayer;
+use Drift\Rendering\Layer;
 use Drift\Rendering\OpacityLayer;
 use Drift\Rendering\Paint;
 use Drift\Rendering\Path;
@@ -246,5 +248,91 @@ final class DisplayListBoundsTest extends SmokeTestCase
         );
 
         $this->flushChecks();
+    }
+
+    public function testBackdropRectsCarrySamplingHaloAndTransform(): void
+    {
+        [$plain] = self::list();
+        check('背景模糊矩形 · 无模糊的空列表', $plain->backdropRects() === []);
+
+        $list = new DisplayList();
+        $list->record(DisplayList::OP_SAVE);
+        $list->record(DisplayList::OP_TRANSLATE, 10.0, 20.0);
+        $list->record(DisplayList::OP_BLUR_BACKDROP, 4.0, new Rect(0.0, 0.0, 80.0, 60.0));
+        $list->record(DisplayList::OP_RESTORE);
+        $rects = $list->backdropRects();
+        // pad = 3σ+1 = 13；再叠加 translate(10,20) ⇒ (-3,7)..(103,93)
+        check(
+            '背景模糊矩形 · 含 3σ+1 采样光晕与平移变换',
+            $rects !== null && \count($rects) === 1
+                && $rects[0]->left === -3.0 && $rects[0]->top === 7.0
+                && $rects[0]->right() === 103.0 && $rects[0]->bottom() === 93.0,
+            $rects === null ? 'null' : \sprintf('%g,%g..%g,%g', $rects[0]->left, $rects[0]->top, $rects[0]->right(), $rects[0]->bottom()),
+        );
+
+        $nested = new DisplayList();
+        $nested->record(DisplayList::OP_BLUR_BACKDROP, 0.0, new Rect(0.0, 0.0, 20.0, 20.0));
+        $parent = new DisplayList();
+        $parent->record(DisplayList::OP_SAVE);
+        $parent->record(DisplayList::OP_TRANSLATE, 5.0, 0.0);
+        $parent->record(DisplayList::OP_DRAW_LIST, $nested);
+        $parent->record(DisplayList::OP_RESTORE);
+        $pr = $parent->backdropRects();
+        check(
+            '背景模糊矩形 · 嵌套子流按父变换折算',
+            $pr !== null && \count($pr) === 1 && $pr[0]->left === 4.0 && $pr[0]->right() === 26.0,
+            $pr === null ? 'null' : \sprintf('%g..%g', $pr[0]->left, $pr[0]->right()),
+        );
+
+        // 与模糊无关的活层（合成位移 / 裁剪）不参与定界：跳过，不把整帧拖下水
+        $unrelated = new DisplayList();
+        $unrelated->record(DisplayList::OP_DRAW_LAYER, new PictureLayer(new DisplayList()));
+        $unrelated->record(
+            DisplayList::OP_DRAW_LAYER,
+            new TransformLayer(
+                new ClipRectLayer(new PictureLayer(new DisplayList()), new Rect(0.0, 0.0, 10.0, 10.0)),
+                5.0,
+                0.0,
+            ),
+        );
+        $unrelated->record(DisplayList::OP_BLUR_BACKDROP, 0.0, new Rect(0.0, 0.0, 20.0, 20.0));
+        $ur = $unrelated->backdropRects();
+        check(
+            '背景模糊矩形 · 无关活层跳过（不因兄弟层退整帧）',
+            $ur !== null && \count($ur) === 1 && $ur[0]->left === -1.0 && $ur[0]->right() === 21.0,
+            $ur === null ? 'null' : (string) \count($ur),
+        );
+
+        // 含模糊的 PictureLayer 可展开（带层自身变换）
+        $inner = new DisplayList();
+        $inner->record(DisplayList::OP_BLUR_BACKDROP, 0.0, new Rect(0.0, 0.0, 20.0, 20.0));
+        $withLayer = new DisplayList();
+        $withLayer->record(DisplayList::OP_DRAW_LAYER, new TransformLayer(new PictureLayer($inner), 10.0, 0.0));
+        $lr = $withLayer->backdropRects();
+        check(
+            '背景模糊矩形 · 含模糊的图层按变换折算展开',
+            $lr !== null && \count($lr) === 1 && $lr[0]->left === 9.0 && $lr[0]->right() === 31.0,
+            $lr === null ? 'null' : \sprintf('%g..%g', $lr[0]->left, $lr[0]->right()),
+        );
+
+        // 自定义层：含模糊但无法静态展开 ⇒ null（整帧）
+        $live = new DisplayList();
+        $live->record(DisplayList::OP_DRAW_LAYER, new BlurOnlyLayer());
+        check('背景模糊矩形 · 无法展开的自定义层退回整帧', $live->backdropRects() === null);
+
+        $this->flushChecks();
+    }
+}
+
+/** @internal 测试替身：含背景模糊但无法静态展开的自定义层 */
+final class BlurOnlyLayer extends Layer
+{
+    public function replay(Canvas $canvas): void
+    {
+    }
+
+    public function containsOp(int $op, int $depth = 0): bool
+    {
+        return $op === DisplayList::OP_BLUR_BACKDROP;
     }
 }

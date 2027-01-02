@@ -5,6 +5,7 @@ namespace Drift\Dev\Tests\Unit\Text;
 
 use Drift\Diagnostics;
 use Drift\Errors;
+use Drift\Text\BidiResult;
 use Drift\Text\DeterministicFontManager;
 use Drift\Text\DeterministicShaper;
 use Drift\Text\FontLocator;
@@ -177,6 +178,96 @@ final class TextShapingTest extends TestCase
         self::assertSame('Latn', $port->calls[0][6]);
         self::assertSame('Hani', $port->calls[1][6]);
         self::assertSame([0, 1], [$runs[0]->textStart, $runs[1]->textStart]);
+    }
+
+    public function testSimpleCjkAndDigitsTakeSingleRunFastPath(): void
+    {
+        [$collection, $ttf] = $this->ttfCollection();
+        $text = '用户。12';
+        $len = \strlen($text);
+        $port = new FakeShapingPort([
+            new ShapedGlyph(10, 0, 600),
+            new ShapedGlyph(11, 3, 600),
+            new ShapedGlyph(12, 6, 300),
+            new ShapedGlyph(13, 9, 500),
+            new ShapedGlyph(14, 10, 500),
+        ]);
+        $shaper = new DeterministicShaper($port);
+        $style = TextStyle::of(20.0);
+
+        $runs = $shaper->shape($text, $style, $collection);
+
+        self::assertSame(
+            [[$ttf->fontKey(), $text, 0, $len, 0, [], 'Hani']],
+            $port->calls,
+            '汉字+数字/标点单脚本 ⇒ 整段一次整形、script=Hani',
+        );
+        self::assertCount(1, $runs);
+        $run = $runs[0];
+        self::assertSame([0, $len], [$run->textStart, $run->textLength]);
+        $glyphs = $run->glyphs;
+        self::assertSame(
+            [0x7528, 0x6237, 0x3002, 0x31, 0x32],
+            \array_map(static fn($g): int => $g->codepoint, $glyphs),
+        );
+        self::assertSame([0, 3, 6, 9, 10], \array_map(static fn($g): int => $g->cluster, $glyphs));
+        self::assertSame([3, 6, 9, 10, 11], \array_map(static fn($g): int => $g->clusterEnd(), $glyphs));
+
+        // 纯数字/标点：无强脚本 ⇒ script=null，仍单 run
+        $port2 = new FakeShapingPort([new ShapedGlyph(1, 0, 500), new ShapedGlyph(2, 1, 500)]);
+        (new DeterministicShaper($port2))->shape('12', $style, $collection);
+        self::assertSame(
+            [[$ttf->fontKey(), '12', 0, 2, 0, [], null]],
+            $port2->calls,
+            '纯 ASCII 数字（无字母）⇒ script=null',
+        );
+    }
+
+    public function testSimpleFastPathSkipsNonSimpleInputs(): void
+    {
+        [$collection] = $this->ttfCollection();
+        $style = TextStyle::of(14.0);
+
+        // 换行控制符 ⇒ 不走单 run 快路（交通用路径）
+        $port = new FakeShapingPort([]);
+        $runs = (new DeterministicShaper($port))->shape("AB\nCD", $style, $collection);
+        self::assertNotEmpty($runs);
+
+        // RTL 段落 ⇒ 不走快路（中性括号在 RTL 段里升为 level 1 ⇒ 通用路径送 RTL 方向）
+        $portRtl = new FakeShapingPort([new ShapedGlyph(1, 1, 500), new ShapedGlyph(2, 0, 500)]);
+        (new DeterministicShaper($portRtl))->shape('()', $style->withDirection(TextDirection::Rtl), $collection);
+        self::assertSame(1, $portRtl->calls[0][4], 'RTL 仍由通用路径送 RTL 方向');
+    }
+
+    public function testSimpleFastPathHonoursPassedParagraphBidi(): void
+    {
+        [$collection, $ttf] = $this->ttfCollection();
+        $style = TextStyle::of(20.0);
+        // RTL 段落里拉丁 span 的级别是 2（富文本 `layoutSpans()` 把段落级 bidi 传进来）
+        $bidi = new BidiResult(1, [2, 2], [0, 1], [0, 1]);
+        $port = new FakeShapingPort([new ShapedGlyph(1, 0, 500), new ShapedGlyph(2, 1, 500)]);
+
+        $runs = (new DeterministicShaper($port))->shape('AB', $style, $collection, $bidi);
+
+        self::assertCount(1, $runs);
+        self::assertSame(2, $runs[0]->level, '传入非零 bidi 级别时不能走 level=0 的快路');
+        self::assertSame(
+            [[$ttf->fontKey(), 'AB', 0, 2, 0, [], 'Latn']],
+            $port->calls,
+            '通用路径仍单 run 送端口（方向 LTR、script=Latn）',
+        );
+
+        // 全 0 级的段落 bidi（LTR 富文本）与不传等价
+        $port2 = new FakeShapingPort([new ShapedGlyph(1, 0, 500), new ShapedGlyph(2, 1, 500)]);
+        $runs2 = (new DeterministicShaper($port2))->shape(
+            'AB',
+            $style,
+            $collection,
+            new BidiResult(0, [0, 0], [0, 1], [0, 1]),
+        );
+        self::assertCount(1, $runs2);
+        self::assertSame(0, $runs2[0]->level);
+        self::assertCount(1, $port2->calls, '全 0 级 bidi 仍是单 run 一次整形');
     }
 
     public function testNativeTextShapingEncodesFeaturesAndScript(): void

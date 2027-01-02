@@ -7,6 +7,7 @@ use Drift\Core\Pipeline;
 use Drift\Errors;
 use Drift\Geometry\BoxConstraints;
 use Drift\Geometry\DamageRegion;
+use Drift\Geometry\Rect;
 use Drift\Layout\LayoutSelfCheck;
 use Drift\Layout\RenderBox;
 use Drift\Layout\RenderObject;
@@ -324,9 +325,17 @@ final class Frame
             $recorder->assertFrameBalanced();
             $list = $recorder->displayList();
 
-            // 背景模糊会采样已画像素（跨损伤边界），局部帧退化为整帧。
+            // 背景模糊会采样已画像素：只有损伤碰到某个背景模糊矩形时，才把它整块并入
+            // 损伤（它采样到的像素变了 ⇒ 整块输出要重画；互相重叠的模糊块要闭包传播）。
+            // 损伤碰不到任何模糊矩形 ⇒ 原局部损伤即可（A324 起；以前一律退整帧）。
+            // 含模糊却定不了界（自定义层等）才退回整帧并记 backdrop-blur。
             if ($fullReason === null && $list->containsOp(DisplayList::OP_BLUR_BACKDROP)) {
-                $fullReason = Pipeline::FULL_BACKDROP_BLUR;
+                $backdrops = $list->backdropRects();
+                if ($backdrops === null) {
+                    $fullReason = Pipeline::FULL_BACKDROP_BLUR;
+                } elseif ($backdrops !== []) {
+                    $damage = self::expandDamageForBackdrops($damage, $backdrops);
+                }
             }
             $region = $fullReason !== null ? DamageRegion::full() : $damage;
             $scene = new Scene($list, $region);
@@ -392,5 +401,48 @@ final class Frame
         }
 
         return $painted;
+    }
+
+    /**
+     * 损伤碰到背景模糊矩形时把该矩形整块并入（闭包：模糊输出也可能被别的模糊采样）。
+     *
+     * @param list<Rect> $backdrops
+     */
+    private static function expandDamageForBackdrops(DamageRegion $damage, array $backdrops): DamageRegion
+    {
+        $maxRounds = \count($backdrops) + 1;
+        for ($round = 0; $round < $maxRounds; ++$round) {
+            $added = false;
+            foreach ($backdrops as $br) {
+                $touches = false;
+                foreach ($damage->rects as $r) {
+                    if ($r->overlaps($br)) {
+                        $touches = true;
+                        break;
+                    }
+                }
+                if (!$touches) {
+                    continue;
+                }
+                $covered = false;
+                foreach ($damage->rects as $r) {
+                    if ($r->left <= $br->left && $r->top <= $br->top
+                        && $r->right() >= $br->right() && $r->bottom() >= $br->bottom()) {
+                        $covered = true;
+                        break;
+                    }
+                }
+                if ($covered) {
+                    continue;
+                }
+                $damage = $damage->with($br);
+                $added = true;
+            }
+            if (!$added) {
+                break;
+            }
+        }
+
+        return $damage;
     }
 }

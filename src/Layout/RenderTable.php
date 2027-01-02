@@ -203,9 +203,23 @@ final class RenderTable extends RenderBox implements ScrollBarHost
 
         $offsetX = $this->appliedOffsetX();
         $offsetY = $this->appliedOffsetY();
-
-        $header->setOffset(-$offsetX, 0.0);
-        $body->setOffset(-$offsetX, $this->headerBoxH - ($offsetY - $this->sliceOrigin));
+        $bx = -$offsetX;
+        $by = $this->headerBoxH - ($offsetY - $this->sliceOrigin);
+        $hx = -$offsetX;
+        $moved = false;
+        if ($header->offsetX() !== $hx || $header->offsetY() !== 0.0) {
+            $header->setOffset($hx, 0.0, false);
+            $moved = true;
+        }
+        if ($body->offsetX() !== $bx || $body->offsetY() !== $by) {
+            $body->setOffset($bx, $by, false);
+            $moved = true;
+        }
+        // 表头 / 行区都裁在自己的区域里；滚动后整张表可见区都要重画 ⇒ 按整表登记一次损伤
+        // （不再让 setOffset 对行区子树逐盒扫外接框，A320）
+        if ($moved) {
+            $this->noteDamageRect(self::windowRectOf($this));
+        }
     }
 
     /**

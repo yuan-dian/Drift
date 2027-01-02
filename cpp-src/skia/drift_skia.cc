@@ -948,140 +948,6 @@ Bool php_drift_skia_draw_image(
     return (Bool)true;
 }
 
-// ── 软阴影遮罩缓存 ─────────────────────────────────────────────────────────
-// 真机量到：8 次 drawShadow/帧 合计 1.56ms，占 paint 段 33%（`dev/bench` M4 的
-// `op:shadow`）。每次调用都 `MakeBlur` + `drawPath` ⇒ **对同一张卡片每帧重做一次
-// 完整高斯模糊**。模糊结果只是 `(w, h, radius, sigma, color)` 的函数，与帧无关。
-//
-// ★ 缓存的是**已着色**的 premul 图像，不是 alpha 遮罩：图像给像素、画笔不参与
-//   混合 ⇒ 不依赖 alpha-only 图像的取色语义。视觉等价，模糊尾巴取整最多差 1/255。
-// ★ 只缓存 blur > 0 的：硬边阴影是一次矩形填充，查缓存反而更贵。
-// ★ 上限按**字节**算不按条数：卡片尺寸差得远，按条数会在大卡片上爆内存；淘汰按
-//   最近使用（LRU），循环工作集大于容量时 FIFO 会每帧全部 miss。
-struct ShadowMaskKey {
-    int32_t w;
-    int32_t h;
-    uint32_t radiusBits;
-    uint32_t sigmaBits;
-    uint32_t color;
-
-    bool operator==(const ShadowMaskKey &other) const {
-        return w == other.w && h == other.h
-            && radiusBits == other.radiusBits
-            && sigmaBits == other.sigmaBits
-            && color == other.color;
-    }
-};
-
-struct ShadowMask {
-    ShadowMaskKey key;
-    sk_sp<SkImage> image;
-    uint64_t lastUsed;
-};
-
-// 阴影遮罩是 (w, h, radius, sigma, color) 的纯函数缓存，跨上下文共享；自己的锁。
-std::mutex g_shadowMutex;
-std::vector<ShadowMask> g_shadowMasks;
-size_t g_shadowMaskBytes = 0;
-uint64_t g_shadowClock = 0;
-const size_t kShadowMaskBytesMax = 16u * 1024u * 1024u;
-
-/**
- * 键用位模式而不是 `%.3f` 字符串：float 量化会碰撞、每帧一次 snprintf 也白花。
- * Skia 的 SkScalar 是 float；若哪天改成 double，这里会先被 static_assert 拦下。
- */
-static ShadowMaskKey shadowMaskKey(int iw, int ih, SkScalar radius, SkScalar sigma, SkColor color) {
-    static_assert(sizeof(SkScalar) == sizeof(uint32_t), "SkScalar 不是 32 位浮点");
-    ShadowMaskKey key;
-    key.w = iw;
-    key.h = ih;
-    std::memcpy(&key.radiusBits, &radius, sizeof key.radiusBits);
-    std::memcpy(&key.sigmaBits, &sigma, sizeof key.sigmaBits);
-    key.color = (uint32_t)color;
-    return key;
-}
-
-static size_t shadowMaskBytes(const sk_sp<SkImage> &image) {
-    return (size_t)image->width() * (size_t)image->height() * 4u;
-}
-
-/** 超预算或超条数时逐出**最久未用**的一条：循环工作集大于容量时 FIFO 会每帧全 miss */
-static void evictShadowMasks(size_t incoming) {
-    while (!g_shadowMasks.empty()
-           && (g_shadowMaskBytes + incoming > kShadowMaskBytesMax || g_shadowMasks.size() >= 32u)) {
-        size_t victim = 0;
-        for (size_t i = 1; i < g_shadowMasks.size(); i++) {
-            if (g_shadowMasks[i].lastUsed < g_shadowMasks[victim].lastUsed) {
-                victim = i;
-            }
-        }
-        g_shadowMaskBytes -= shadowMaskBytes(g_shadowMasks[victim].image);
-        g_shadowMasks.erase(
-            g_shadowMasks.begin() + static_cast<std::vector<ShadowMask>::difference_type>(victim)
-        );
-    }
-}
-
-/** 把「圆角矩形 + 高斯模糊 + 着色」烘成一张 `(iw+2·pad) × (ih+2·pad)` 的 premul 图 */
-static sk_sp<SkImage> buildShadowMask(
-    int iw, int ih, SkScalar radius, SkScalar sigma, int pad, SkColor color
-) {
-    SkImageInfo info = SkImageInfo::MakeN32Premul(iw + pad * 2, ih + pad * 2);
-    sk_sp<SkSurface> surface = SkSurfaces::Raster(info);
-    if (surface == nullptr) {
-        return nullptr;
-    }
-    SkCanvas *sc = surface->getCanvas();
-    sc->clear(SK_ColorTRANSPARENT);
-
-    SkPaint paint;
-    paint.setAntiAlias(true);
-    paint.setColor(color);
-    paint.setMaskFilter(SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, sigma));
-
-    SkRect r = SkRect::MakeXYWH((SkScalar)pad, (SkScalar)pad, (SkScalar)iw, (SkScalar)ih);
-    if (radius > 0.0f) {
-        sc->drawRRect(SkRRect::MakeRectXY(r, radius, radius), paint);
-    } else {
-        sc->drawRect(r, paint);
-    }
-    return surface->makeImageSnapshot();
-}
-
-/**
- * 不缓存的画法：`MakeBlur` + `drawPath`，每帧重做一次完整高斯模糊。
- * 两条用途：① 探针 A/B（同一份二进制，避开机器状态漂移）；② 缓存建不出来时的退化。
- */
-static void drawShadowDirect(
-    SkCanvas *c, SkScalar x, SkScalar y, SkScalar w, SkScalar h,
-    SkColor color, SkScalar radius, SkScalar dx, SkScalar dy, SkScalar sigma
-) {
-    SkRect r = SkRect::MakeXYWH(x + dx, y + dy, w, h);
-    SkPathBuilder builder;
-    if (radius > 0.0f) {
-        builder.addRRect(SkRRect::MakeRectXY(r, radius, radius));
-    } else {
-        builder.addRect(r);
-    }
-    SkPath path = builder.detach();
-
-    SkPaint paint;
-    paint.setAntiAlias(true);
-    paint.setColor(color);
-    paint.setMaskFilter(SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, sigma));
-    c->drawPath(path, paint);
-}
-
-/** 探针开关：`DRIFT_NO_SHADOW_CACHE=1` ⇒ 退回不缓存的画法（量前后对照用） */
-static bool shadowCacheOff() {
-    // 函数内静态的初始化自 C++11 起线程安全（只算一次、之后只读），不再手写 lazy。
-    static const bool off = [] {
-        const char *v = std::getenv("DRIFT_NO_SHADOW_CACHE");
-        return v != NULL && v[0] == '1';
-    }();
-    return off;
-}
-
 /**
  * P4 · 阴影（投影形状的几何 + 偏移 + 模糊 + 浓度）。
  *
@@ -1089,8 +955,12 @@ static bool shadowCacheOff() {
  *   Skia 没有独立的"画阴影"原语，模糊的实心形状就是软阴影。blur=0 ⇒ 关掉
  *   mask filter（硬边阴影，等价于偏移的不透明矩形）。
  * ★ 坐标已是设备像素（PHP 侧按 toDevice 同变换把 rect 转设备）。
- * ★ 软阴影走**遮罩缓存**（见上）：模糊结果只取决于 `(w, h, radius, blur, color)`，
- *   而 UI 里的卡片每帧都是同一张 —— 不缓存就是每帧对同一形状重做一次高斯模糊。
+ * ★ 直画，不缓存（A319 撤回 A219 的遮罩缓存）：当前机器实测缓存命中
+ *   （2700 命中 / 9 次构建）反而更慢 —— 9 次 1028×124、blur 3.54 的影子，
+ *   直画 `drawPath` + MakeBlur 2.7ms/帧，缓存烘好的 premul RGBA 图再线性采样贴回
+ *   8.3ms/帧（整帧 8.5 → 13.8ms）。小模糊下 Skia 的模糊路径本来就不贵，缓存只多了
+ *   一张带 pad 的 RGBA 图双线性采样与混合；且布局位置多为小数，不能退化为 nearest。
+ *   若将来出现大模糊 / 大面积阴影，先在同一二进制上 A/B 再决定是否分档缓存。
  */
 void php_drift_skia_draw_shadow(
     Int canvas,
@@ -1105,101 +975,33 @@ void php_drift_skia_draw_shadow(
     }
 
     const SkColor color = (SkColor)(uint32_t)argb;
+    const SkRect r = SkRect::MakeXYWH((SkScalar)(x + dx), (SkScalar)(y + dy), (SkScalar)w, (SkScalar)h);
 
-    // 硬边：一次圆角矩形填充，比"查缓存 + 采样一张图"还便宜 ⇒ 不进缓存
+    // 硬边：一次圆角矩形填充（等价于偏移后的实心矩形）
     if (blur <= 0.0) {
         SkPaint flat;
         flat.setAntiAlias(true);
         flat.setColor(color);
-        SkRect fr = SkRect::MakeXYWH((SkScalar)(x + dx), (SkScalar)(y + dy), (SkScalar)w, (SkScalar)h);
         if (radius > 0.0) {
-            c->drawRRect(SkRRect::MakeRectXY(fr, (SkScalar)radius, (SkScalar)radius), flat);
+            c->drawRRect(SkRRect::MakeRectXY(r, (SkScalar)radius, (SkScalar)radius), flat);
         } else {
-            c->drawRect(fr, flat);
+            c->drawRect(r, flat);
         }
         return;
     }
 
-    const float sigma = (SkScalar)(blur * 0.5f);
-
-    if (shadowCacheOff()) {
-        drawShadowDirect(c, (SkScalar)x, (SkScalar)y, (SkScalar)w, (SkScalar)h,
-                         color, (SkScalar)radius, (SkScalar)dx, (SkScalar)dy, (SkScalar)sigma);
-        return;
+    SkPathBuilder builder;
+    if (radius > 0.0) {
+        builder.addRRect(SkRRect::MakeRectXY(r, (SkScalar)radius, (SkScalar)radius));
+    } else {
+        builder.addRect(r);
     }
 
-    // 模糊外扩 ≈ 3σ = 1.5·blur；留 4σ + 3 保证尾巴不被缓存边界裁掉（裁掉的是可见的硬边）
-    const int pad = (int)((SkScalar)blur * 2.0f) + 3;
-    const int iw = (int)((SkScalar)w + 0.5f);
-    const int ih = (int)((SkScalar)h + 0.5f);
-    if (iw <= 0 || ih <= 0) {
-        return;
-    }
-
-    const ShadowMaskKey key = shadowMaskKey(iw, ih, (SkScalar)radius, sigma, color);
-
-    // 单张就超过总预算 ⇒ 干脆不缓存：否则每次插入都把缓存清空（抖动），
-    //   还不如每帧直接画一次 —— 反正这一张也放不下第二张。
-    const size_t bytes = (size_t)(iw + pad * 2) * (size_t)(ih + pad * 2) * 4u;
-    if (bytes > kShadowMaskBytesMax) {
-        drawShadowDirect(c, (SkScalar)x, (SkScalar)y, (SkScalar)w, (SkScalar)h,
-                         color, (SkScalar)radius, (SkScalar)dx, (SkScalar)dy, (SkScalar)sigma);
-        return;
-    }
-
-    sk_sp<SkImage> mask;
-    {
-        std::lock_guard<std::mutex> shadowLock(g_shadowMutex);
-        for (size_t i = 0; i < g_shadowMasks.size(); i++) {
-            if (g_shadowMasks[i].key == key) {
-                mask = g_shadowMasks[i].image;
-                g_shadowMasks[i].lastUsed = ++g_shadowClock;
-                break;
-            }
-        }
-    }
-    if (mask == nullptr) {
-        // 锁外建（离屏表面分配 + 高斯模糊较慢，不该挡别的窗口画阴影），建完回锁内去重插入：
-        // 并发两线程同时 miss 同一形状 ⇒ 只留先插入的那张，后到的直接复用它（不重复占预算）。
-        sk_sp<SkImage> built = buildShadowMask(iw, ih, (SkScalar)radius, sigma, pad, color);
-        if (built == nullptr) {
-            // 建不出离屏表面（内存/尺寸极端）⇒ 这一帧按老路画，不丢阴影
-            drawShadowDirect(c, (SkScalar)x, (SkScalar)y, (SkScalar)w, (SkScalar)h,
-                             color, (SkScalar)radius, (SkScalar)dx, (SkScalar)dy, (SkScalar)sigma);
-            return;
-        }
-        std::lock_guard<std::mutex> shadowLock(g_shadowMutex);
-        bool found = false;
-        for (size_t i = 0; i < g_shadowMasks.size(); i++) {
-            if (g_shadowMasks[i].key == key) {
-                mask = g_shadowMasks[i].image;
-                g_shadowMasks[i].lastUsed = ++g_shadowClock;
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            evictShadowMasks(bytes);
-            ShadowMask entry;
-            entry.key = key;
-            entry.image = built;
-            entry.lastUsed = ++g_shadowClock;
-            g_shadowMasks.push_back(entry);
-            g_shadowMaskBytes += bytes;
-            mask = built;
-        }
-    }
-
-    // 图像给像素、画笔不参与混合（像素里已经是 premul 的阴影色）。
-    // blit 位置可能是小数；默认 nearest 会让滚动/动画里的阴影边缘跳像素，必须线性采样。
-    const SkSamplingOptions sampling(SkFilterMode::kLinear, SkMipmapMode::kNone);
-    c->drawImage(
-        mask,
-        (SkScalar)(x + dx) - (SkScalar)pad,
-        (SkScalar)(y + dy) - (SkScalar)pad,
-        sampling,
-        nullptr
-    );
+    SkPaint paint;
+    paint.setAntiAlias(true);
+    paint.setColor(color);
+    paint.setMaskFilter(SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, (SkScalar)(blur * 0.5f)));
+    c->drawPath(builder.detach(), paint);
 }
 
 /**

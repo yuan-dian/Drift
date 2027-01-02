@@ -19,6 +19,7 @@ use Drift\Rendering\SurfacePresenter;
 use Drift\Widget\BackdropFilter;
 use Drift\Widget\Column;
 use Drift\Widget\Element;
+use Drift\Widget\Opacity;
 use Drift\Widget\ScrollView;
 use Drift\Widget\ScrollViewState;
 use Drift\Widget\SizedBox;
@@ -212,7 +213,11 @@ final class DamageFrameTest extends SmokeTestCase
      * ★ 判据要有"本来能局部"的对照：这一帧只平移旁边的色块（不重建 / 不重排），
      *   若没有背景模糊它就是局部帧 —— 「退整帧 + 原因 backdrop-blur」不是假绿。
      */
-    public function testBackdropBlurDegradesPartialFrameToFullWithReason(): void
+    /**
+     * 与背景模糊无关的合成层（`setCompose` 平移 → `OP_DRAW_LAYER`）不该把带模糊的
+     * 局部帧拖回整帧：`backdropRects()` 跳过不含模糊的层，损伤仍只并入模糊矩形。
+     */
+    public function testBackdropBlurWithUnrelatedComposeLayerStaysLocal(): void
     {
         $presenter = new FrameCapturePresenter();
         $surface = new CanvasSurface(23, RenderBackend::Soft, $presenter);
@@ -234,7 +239,8 @@ final class DamageFrameTest extends SmokeTestCase
             (string) $pipeline->lastPaintFullReason(),
         );
 
-        // 只动旁边的色块（不重建、不重排 ⇒ 损伤只有一小块），场景仍含背景模糊
+        // 只动旁边的色块（不重建、不重排 ⇒ 损伤只有一小块）；setCompose 平移会生成
+        // 一个与模糊无关的合成层，它不该触发整帧退化
         $sibling = $app->root()?->childAt(1)?->effectiveBox();
         check('损伤帧 · 找到背景模糊旁的色块盒', $sibling !== null);
         if ($sibling === null) {
@@ -243,12 +249,160 @@ final class DamageFrameTest extends SmokeTestCase
         $sibling->setCompose(1.0, 10.0, 0.0);
         $app->frame(16.0, $tight);
 
+        $region = $pipeline->lastPaintRegion();
+        $right = -1.0;
+        if ($region !== null) {
+            foreach ($region->rects as $r) {
+                $right = \max($right, $r->right());
+            }
+        }
         check(
-            '损伤帧 · 背景模糊帧退整帧且原因是 backdrop-blur',
-            $pipeline->lastPaintFullReason() === Pipeline::FULL_BACKDROP_BLUR
-                && $pipeline->lastPaintRegion()?->isFull() === true,
-            (string) $pipeline->lastPaintFullReason(),
+            '损伤帧 · 无关合成层不触发整帧，模糊局部化仍生效',
+            $pipeline->lastPaintFullReason() === null
+                && $region !== null && !$region->isFull() && $right >= 117.0,
+            \sprintf(
+                'reason=%s full=%s right=%g',
+                (string) $pipeline->lastPaintFullReason(),
+                $region?->isFull() ? 'y' : 'n',
+                $right,
+            ),
         );
+
+        $rootBox = $app->root()?->effectiveBox();
+        check('损伤帧 · 背景模糊场景根盒存在', $rootBox !== null);
+        if ($rootBox !== null) {
+            $fresh = new RasterCanvas(self::W, self::W, Color::white(), Scale::of(1.0));
+            $rootBox->paintComposed($fresh);
+            check(
+                '损伤帧 · 无关合成层下背景模糊局部帧像素与全量重绘逐字节相同',
+                $presenter->rgbaAt($presenter->count() - 1) === $fresh->toRgba(),
+                $this->firstDiff($presenter->rgbaAt($presenter->count() - 1), $fresh->toRgba()),
+            );
+        }
+    }
+
+    /**
+     * 模糊在可展开的合成层（`Opacity` → 画面层）里仍能按层变换折算，保持局部帧。
+     */
+    public function testBackdropBlurInsideOpacityLayerStillLocalizes(): void
+    {
+        $presenter = new FrameCapturePresenter();
+        $surface = new CanvasSurface(25, RenderBackend::Soft, $presenter);
+        $surface->resize(self::W, self::W, 1.0);
+        $app = new FrameTaxApp(static fn(): Widget => Column::make()->children([
+            SizedBox::make()->size(40.0, 40.0)->background(Color::fromRgb(255, 0, 0)),
+            Opacity::make(0.5, BackdropFilter::make(
+                SizedBox::make()->size(80.0, 60.0)->background(Color::fromRgb(200, 200, 200))
+            )->sigma(4.0)),
+        ]));
+        $tight = BoxConstraints::tight(new Size((float) self::W, (float) self::W));
+        $app->attach($surface, $tight);
+        $app->frame(0.0, $tight);
+
+        $pipeline = $app->pipeline();
+        $pipeline->noteDamage(new Rect(2.0, 45.0, 10.0, 10.0));
+        $pipeline->bumpPaintEpoch();
+        $app->frame(16.0, $tight);
+
+        $region = $pipeline->lastPaintRegion();
+        $right = -1.0;
+        if ($region !== null) {
+            foreach ($region->rects as $r) {
+                $right = \max($right, $r->right());
+            }
+        }
+        check(
+            '损伤帧 · 模糊在合成层（Opacity）内仍展开为局部帧',
+            $pipeline->lastPaintFullReason() === null
+                && $region !== null && !$region->isFull() && $right >= 90.0,
+            \sprintf(
+                'reason=%s full=%s right=%g',
+                (string) $pipeline->lastPaintFullReason(),
+                $region?->isFull() ? 'y' : 'n',
+                $right,
+            ),
+        );
+
+        $rootBox = $app->root()?->effectiveBox();
+        check('损伤帧 · 合成层内模糊场景根盒存在', $rootBox !== null);
+        if ($rootBox !== null) {
+            $fresh = new RasterCanvas(self::W, self::W, Color::white(), Scale::of(1.0));
+            $rootBox->paintComposed($fresh);
+            check(
+                '损伤帧 · 合成层内背景模糊局部帧像素与全量重绘逐字节相同',
+                $presenter->rgbaAt($presenter->count() - 1) === $fresh->toRgba(),
+                $this->firstDiff($presenter->rgbaAt($presenter->count() - 1), $fresh->toRgba()),
+            );
+        }
+    }
+
+    /**
+     * 背景模糊只在损伤碰到它的采样区时才并入矩形（不再一律退整帧）。
+     *
+     * ★ 两侧判据：碰不到 ⇒ 保持局部且不扩张；碰到 ⇒ 并入模糊矩形 + 3σ 光晕，
+     *   仍是局部帧，且像素与全量重绘逐字节一致。
+     */
+    public function testBackdropDamageExpandsToItsBoundsInsteadOfFullFrame(): void
+    {
+        $presenter = new FrameCapturePresenter();
+        $surface = new CanvasSurface(24, RenderBackend::Soft, $presenter);
+        $surface->resize(self::W, self::W, 1.0);
+        $app = new FrameTaxApp(static fn(): Widget => Column::make()->children([
+            SizedBox::make()->size(40.0, 40.0)->background(Color::fromRgb(255, 0, 0)),
+            BackdropFilter::make(
+                SizedBox::make()->size(80.0, 60.0)->background(Color::fromRgb(200, 200, 200))
+            )->sigma(4.0),
+        ]));
+        $tight = BoxConstraints::tight(new Size((float) self::W, (float) self::W));
+        $app->attach($surface, $tight);
+        $app->frame(0.0, $tight);
+
+        $pipeline = $app->pipeline();
+        $pipeline->noteDamage(new Rect(2.0, 2.0, 20.0, 20.0));
+        $pipeline->bumpPaintEpoch();
+        $app->frame(16.0, $tight);
+        $far = $pipeline->lastPaintRegion();
+        $farRight = -1.0;
+        if ($far !== null) {
+            foreach ($far->rects as $r) {
+                $farRight = \max($farRight, $r->right());
+            }
+        }
+        check(
+            '损伤帧 · 不碰背景模糊的局部损伤不扩张',
+            $pipeline->lastPaintFullReason() === null && $far !== null
+                && !$far->isFull() && $farRight <= 25.0,
+            \sprintf('reason=%s full=%s right=%g', $pipeline->lastPaintFullReason(), $far?->isFull() ? 'y' : 'n', $farRight),
+        );
+
+        $pipeline->noteDamage(new Rect(2.0, 45.0, 10.0, 10.0));
+        $pipeline->bumpPaintEpoch();
+        $app->frame(32.0, $tight);
+        $near = $pipeline->lastPaintRegion();
+        $nearRight = -1.0;
+        if ($near !== null) {
+            foreach ($near->rects as $r) {
+                $nearRight = \max($nearRight, $r->right());
+            }
+        }
+        check(
+            '损伤帧 · 碰到背景模糊时并入矩形+光晕且仍为局部帧',
+            $pipeline->lastPaintFullReason() === null && $near !== null
+                && !$near->isFull() && $nearRight >= 90.0,
+            \sprintf('reason=%s full=%s right=%g', $pipeline->lastPaintFullReason(), $near?->isFull() ? 'y' : 'n', $nearRight),
+        );
+
+        $rootBox = $app->root()?->effectiveBox();
+        check('损伤帧 · 背景模糊场景根盒存在', $rootBox !== null);
+        if ($rootBox !== null) {
+            $fresh = new RasterCanvas(self::W, self::W, Color::white(), Scale::of(1.0));
+            $rootBox->paintComposed($fresh);
+            check(
+                '损伤帧 · 背景模糊局部帧像素与全量重绘逐字节相同',
+                $presenter->rgbaAt($presenter->count() - 1) === $fresh->toRgba(),
+                $this->firstDiff($presenter->rgbaAt($presenter->count() - 1), $fresh->toRgba()),
+            );
+        }
     }
 
     private static function findScrollState(?Element $e): ?ScrollViewState

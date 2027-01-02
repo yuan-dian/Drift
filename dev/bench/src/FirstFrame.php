@@ -74,6 +74,13 @@ final class FirstFrame
 
         $app = new BenchApplication();
         $marks[] = ['new BenchApplication', \microtime(true)];
+        // 首次度量初始化（进程级一次性：字体面解析；系统字体面已懒加载，命名家族 /
+        // 缺字回退时才枚举）单独计时，不计入 attach —— 此前它藏在 attach 的未归属里
+        // 被误当成"建树"（A322）。
+        $tm = \hrtime(true);
+        $app->metrics();
+        $metricsNs = \hrtime(true) - $tm;
+        $marks[] = ['metrics', \microtime(true)];
         SurfaceProfile::$on = true;
         SurfaceProfile::reset();
         $t0 = \hrtime(true);
@@ -134,6 +141,8 @@ final class FirstFrame
             $tEntry, \implode(' · ', $seg));
         $lines[] = \sprintf('   节点 %d 个 · buildRoot 单独 %s ms · 路由反射(36 页) %s ms',
             $nodes, Stats::ms($buildRootNs), Stats::ms($routeNs));
+        $lines[] = \sprintf('   度量初始化（首次 metrics，进程级）%s ms · 冷启动合计（metrics+attach）%s ms',
+            Stats::ms($metricsNs), Stats::ms($metricsNs + $total));
         $lines[] = '';
         $rows = [
             ['端到端(attach)', $total],
@@ -143,7 +152,7 @@ final class FirstFrame
             ['  beginFrame', $begin],
             ['  present(直贴)', $present],
             ['  各泵+语义', $pumpSum],
-            ['  未归属(建树+帧头尾)', $unattributed],
+            ['  未归属(建树/挂载+帧头尾)', $unattributed],
         ];
         foreach ($rows as [$name, $ns]) {
             $lines[] = \sprintf('   %-22s %10s ms  %6s%%',
@@ -168,9 +177,9 @@ final class FirstFrame
             self::pct(\max(0, $paintOwn - $opSum), \max(1, $paintOwn)));
         $lines[] = '   ★ beginFrame / present 自 A315 起由 `Frame::run()` 计时（首帧同样计入，';
         $lines[] = '     与稳态 M4 同口径）；此前恒 0 的旧数据不可比。';
-        $lines[] = '   ★ 未归属大头 = **建树**（buildRoot/createElement/mount）—— attach() 全程';
-        $lines[] = '     含建树，但建树不在任何 FrameStage 段里；这段正是冷启动 body 的主体，';
-        $lines[] = '     不是测量缺口。稳态帧没有它（M4 未归属 <1%）。';
+        $lines[] = '   ★ 未归属 = attach 的建树/挂载（buildRoot/createElement/mount + 焦点链等，';
+        $lines[] = '     不在任何 FrameStage 段里）；首次度量初始化已单列（含字体面解析，';
+        $lines[] = '     系统字体面懒加载：命名家族 / 缺字回退时才枚举）。稳态帧没有它（M4 未归属 <1%）。';
         $lines[] = '';
 
         return $lines;

@@ -110,11 +110,16 @@ final class RenderScrollView extends RenderProxyBox implements ScrollBarHost
         }
 
         $shift = $this->applied() - $this->sliceOrigin;
-        if ($this->vertical) {
-            $child->setOffset(0.0, -$shift);
-        } else {
-            $child->setOffset(-$shift, 0.0);
+        $x = $this->vertical ? 0.0 : -$shift;
+        $y = $this->vertical ? -$shift : 0.0;
+        if ($child->offsetX() === $x && $child->offsetY() === $y) {
+            return;
         }
+
+        // 内容整块平移后整个视口都要重画 ⇒ 直接按视口矩形登记一次损伤，不让
+        // `setOffset()` 对内容子树逐盒扫外接框（A320：滚动步的毫秒级成本就来自那里）。
+        $child->setOffset($x, $y, false);
+        $this->noteDamageRect(self::windowRectOf($this));
     }
 
     /** 本视口的唯一轴（单轴视口 ⇒ scrollAxes() 只有一个元素） */

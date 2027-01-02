@@ -1,9 +1,9 @@
 """四场景帧时测量驱动（R3 / A287 触发判据回执）。
 
 逐个场景写 `build/scenes.on` → 跑 `bench.exe`（AOT 产物）→ 读
-`build/bench-scenes-<name>.json` → 按进程量 CPU / RSS（GetProcessTimes /
-GetProcessMemoryInfo，与 `tools/bench-coldstart.py` 同口径）→ 汇总
-`build/bench-scenes.txt`。
+`build/bench-scenes-<name>.txt`（页面文本）与 `.json`（回填进程资源）→ 按进程量
+CPU / RSS（GetProcessTimes / GetProcessMemoryInfo，与 `tools/bench-coldstart.py` 同口径）→
+汇总 `build/bench-scenes.txt`。
 
 用法：
     python tools/bench-scenes.py                    # 全部四场景

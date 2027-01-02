@@ -138,12 +138,14 @@ final class SurfaceProfileContractTest extends SmokeTestCase
     {
         $ns = SurfaceProfile::$ns;
         $calls = SurfaceProfile::$calls;
+        $on = SurfaceProfile::$on;
         SurfaceProfile::$on = true;
         SurfaceProfile::reset();
 
         try {
             $body();
         } finally {
+            SurfaceProfile::$on = $on;
             SurfaceProfile::$ns = $ns;
             SurfaceProfile::$calls = $calls;
         }

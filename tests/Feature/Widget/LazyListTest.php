@@ -51,8 +51,9 @@ final class LazyListTest extends SmokeTestCase
 {
     public function testWindowCoversOnlyTheViewport(): void
     {
-        // ① 视口 240 / 行高 56 ⇒ 5 行（ceil(240/56) = 5）
-        $small = LazyFixtures::mount(LazyFixtures::column(5000, 56.0));
+        // ① 视口 240 / 行高 56 ⇒ 5 行（ceil(240/56) = 5）；本测钉整窗几何（overscan 0），
+        //    产品默认缓冲带 200 的省重建行为见 `testOverscanDecidesWhetherScrollingRebuilds`
+        $small = LazyFixtures::mount(LazyFixtures::column(5000, 56.0)->overscan(0.0));
         check(
             'Lazy · 窗口只造视口覆盖的行（5000 行 ⇒ 5 行，不是 5000）',
             LazyFixtures::childCount($small, Column::class) === 5,
@@ -60,7 +61,7 @@ final class LazyListTest extends SmokeTestCase
         );
 
         // ② 与行数无关：20000 行仍然 5 行（这是虚拟化与全量列表的分界判据）
-        $big = LazyFixtures::mount(LazyFixtures::column(20000, 56.0));
+        $big = LazyFixtures::mount(LazyFixtures::column(20000, 56.0)->overscan(0.0));
         check(
             'Lazy · 窗口行数与总行数无关（20000 行 ⇒ 仍 5 行）',
             LazyFixtures::childCount($big, Column::class) === 5,
@@ -82,7 +83,7 @@ final class LazyListTest extends SmokeTestCase
 
     public function testSliceOriginEntersTheCoordinateChain(): void
     {
-        $big = LazyFixtures::mount(LazyFixtures::column(20000, 56.0));
+        $big = LazyFixtures::mount(LazyFixtures::column(20000, 56.0)->overscan(0.0));
 
         // ④ 滚到 400：第 7 行是窗的第一行（400 ÷ 56 = 7.14）⇒ 窗起点 392
         //    ⇒ 子盒 offsetY = −(400 − 392) = −8（★ sliceOrigin 的正负号判据）
@@ -173,7 +174,7 @@ final class LazyListTest extends SmokeTestCase
         //   ★ 判据选"确定会变"的量：视口 320 **宽** / 格 56 ⇒ 6 列（ceil(320/56)）；
         //     纵向同规格是 5 行（240/56）—— 两个数字不同本身就是"取的是 width 不是
         //     height"的证据（若误用纵向公式，这里会得 5）。
-        $big = LazyFixtures::mount(LazyFixtures::row(20000, 56.0));
+        $big = LazyFixtures::mount(LazyFixtures::row(20000, 56.0)->overscan(0.0));
         check(
             'LazyRow · 窗口只造视口覆盖的列（20000 项 ⇒ 6 列，按 width 算不是 height）',
             LazyFixtures::childCount($big, Row::class) === 6,
@@ -190,7 +191,7 @@ final class LazyListTest extends SmokeTestCase
 
     public function testHorizontalScrollAndHitFollowTheWindow(): void
     {
-        $big = LazyFixtures::mount(LazyFixtures::row(20000, 56.0));
+        $big = LazyFixtures::mount(LazyFixtures::row(20000, 56.0)->overscan(0.0));
 
         $state = LazyFixtures::stateOf($big);
         $state?->scrollBy(400.0);
@@ -256,14 +257,25 @@ final class LazyListTest extends SmokeTestCase
 
     public function testOverscanDecidesWhetherScrollingRebuilds(): void
     {
-        // 缓冲带由 `overscan()` 显式给（**默认 0**，与 `Table::cacheExtent` 默认 200
-        // 不同 —— 那边是数据面、行高 40+ 所以 200px 只是 4~5 行；这边格高可能很小，
-        // 按 px 给固定值会把 6 格的列表撑成 16 格）。两档都断言，把默认行为写实：
-        //   ① 默认 overscan 0 ⇒ 滚一行就换窗（1 次重建）—— 不是缺陷，是没配缓冲
-        //   ② overscan 200 ⇒ 缓冲带内 0 重建（与表格同一条机制）
-        [$delta0, $offset0] = $this->rebuildsOf(LazyFixtures::keyed(LazyFixtures::range(0, 60), false), 40.0);
+        // 缓冲带默认 200px（与 `Table::cacheExtent` 默认 200 同为"覆盖一屏内小步滚动"）：
+        //   ① 默认 200 ⇒ 缓冲带内滚一行 0 重建（与表格同一条机制）
+        //   ② overscan(0) 显式关闭 ⇒ 滚一行就换窗（1 次重建，最小节点数模式）
+        [$deltaDefault, $offsetDefault] = $this->rebuildsOf(
+            LazyFixtures::keyed(LazyFixtures::range(0, 60), false, null),
+            40.0,
+        );
         check(
-            'LazyColumn · 默认（overscan 0）滚一行 ⇒ 重建 1 次（没配缓冲，行为写实）',
+            'LazyColumn · 默认（overscan 200）滚一行 ⇒ 缓冲带内重建 0 次',
+            $deltaDefault === 0 && $offsetDefault === 40.0,
+            'rebuilt=' . $deltaDefault . ' / offset=' . $offsetDefault,
+        );
+
+        [$delta0, $offset0] = $this->rebuildsOf(
+            LazyFixtures::keyed(LazyFixtures::range(0, 60), false)->overscan(0.0),
+            40.0,
+        );
+        check(
+            'LazyColumn · overscan(0) 关掉缓冲带 ⇒ 滚一行重建 1 次',
             $delta0 === 1 && $offset0 === 40.0,
             'rebuilt=' . $delta0 . ' / offset=' . $offset0,
         );
@@ -314,7 +326,7 @@ final class LazyListTest extends SmokeTestCase
         );
     }
 
-    /** ① 默认 overscan 0 ⇒ 滚一行就换窗；② overscan 200 ⇒ 缓冲带内 0 重建 */
+    /** ① 默认 overscan 200 ⇒ 缓冲带内 0 重建；② overscan(0) ⇒ 滚一行就换窗 */
     private function rebuildsOf(LazyColumn $widget, float $delta): array
     {
         $root = $widget->createElement();

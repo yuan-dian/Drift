@@ -25,8 +25,12 @@ use Drift\Input\SemanticsRole;
  */
 abstract class LazyList extends StatefulWidget
 {
-    /** 默认"视口外多造几格"= 0：窗口恰好覆盖视口，翻页时靠下一帧补齐 */
-    private const float DEFAULT_OVERSCAN = 0.0;
+    /**
+     * 默认视口外多造的缓冲带（像素），与 `Table::cacheExtentPx` 默认 200 同量级：
+     * 覆盖一屏内的小步滚动，只有滚出缓冲带才重建窗口（默认 0 时滚 24px 就换窗，
+     * 每步都重建窗口并触发整树布局，实测占滚动帧成本的大头）。
+     */
+    private const float DEFAULT_OVERSCAN = 200.0;
 
     /** @var list<mixed> */
     private array $items = [];
@@ -108,9 +112,10 @@ abstract class LazyList extends StatefulWidget
     }
 
     /**
-     * 视口外多造多少像素（默认 0）。
-     * 用途只有"滚动时少一帧白边"：窗口按**上一帧**视口算，视口尺寸变化那一帧会短一截，
-     * overscan ≥ 一格尺寸就能盖住。
+     * 视口外多造多少像素（默认 200）。
+     * 用途：缓冲带覆盖的小幅滚动不触发窗口重建（只改偏移）；`overscan(0)` 可关掉，
+     * 回到「窗口恰好覆盖视口、翻页时靠下一帧补齐」的最小节点数模式。视口尺寸变化
+     * 那一帧窗口按**上一帧**视口算，overscan ≥ 一格尺寸也能盖住那一帧的短边。
      */
     public function overscan(float $px): static
     {

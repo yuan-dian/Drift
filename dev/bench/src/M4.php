@@ -60,8 +60,8 @@ final class BenchApplication extends Application
  *   （A107 登记制），不举手量到的是"没画"。
  *
  * ★ paint 段还有一层 `op:*` 拆分（`SkiaCanvas` 的分类计时）：`op:*` 是「跨界 +
- *   C++ 光栅」，残差是 PHP 侧的盒树遍历 / 取整 / 打包。改原语成本时用
- *   `DRIFT_NO_SHADOW_CACHE=1` 之类**同一份二进制**的开关做前后对照。
+ *   C++ 光栅」，残差是 PHP 侧的盒树遍历 / 取整 / 打包。改原语成本时要在
+ *   **同一份二进制**上做前后对照（不同二进制的差异会被机器状态漂移冒充收益）。
  */
 final class M4
 {

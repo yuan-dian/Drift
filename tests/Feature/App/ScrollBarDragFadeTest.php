@@ -55,8 +55,7 @@ final class ScrollBarDragFadeTest extends SmokeTestCase
                     Expanded::make(
                         // ★ overscan 402 > 一行：窗口**盖得住**任意一次小步滚动
                         //   ⇒ `windowCovers()` 为真 ⇒ 不 `markDirty()` ⇒ 这条判据
-                        //   才只测"淡出要不要帧"（默认 overscan = 0，一滚就重建，
-                        //   重建顺手把 State 带进活跃表 ⇒ 判据碰巧恒真）。
+                        //   才只测"淡出要不要帧"（显式给 402，不依赖默认缓冲带 200）。
                         LazyColumn::make(44.0)
                             ->overscan(402.0)
                             ->items(range(1, 5000), static fn(int $i): Widget => Text::make('行 ' . $i))

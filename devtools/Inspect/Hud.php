@@ -423,7 +423,7 @@ final class Hud
      *
      * 读 `stageNs`（Frame::run + 壳的累计账），不是 `stages`（壳记的执行段名）。
      * 后者只有 pump*，而决定"这帧为什么贵"的 settle/layout/paint/present 全在前者里 ——
-     * 按执行顺序取前三个非零段，屏幕上就会永远显示三行 0 的 pump 噪声。
+     * 按固定段序输出所有非零段（只按 `stages` 读会永远显示 pump 噪声）。
      */
     public static function stageText(?FrameRecord $record): ?string
     {
